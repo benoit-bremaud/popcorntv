@@ -43,6 +43,11 @@ function makeApi(overrides: Partial<DiscoverApi> = {}): DiscoverApi {
     wishlist: vi.fn<DiscoverApi['wishlist']>(async () => []),
     setWishlisted: vi.fn<DiscoverApi['setWishlisted']>(async () => true),
     providers: vi.fn<DiscoverApi['providers']>(async () => ({ link: null, offers: [] })),
+    sources: vi.fn(async () => ({
+      state: 'not_configured' as const,
+      candidateCount: 0,
+      retryAtMs: null,
+    })),
     titleLink: {
       load: vi.fn(async () => ({ url: null, editable: false })),
       save: vi.fn(async () => true),
@@ -56,6 +61,24 @@ function rowOf(name: string): HTMLElement {
 }
 
 describe('DiscoverPage', () => {
+  it.each([
+    { row: DUNE, searches: 1 },
+    { row: { ...DUNE, mediaId: 'local-film' }, searches: 0 },
+    { row: { ...DARK, mediaId: null }, searches: 0 },
+  ])(
+    'searches sources only for an absent film sheet: $row.kind / $row.mediaId',
+    async ({ row, searches }) => {
+      const api = makeApi({ details: vi.fn(async () => ({ ...row, genres: [], cast: [] })) });
+      render(
+        <DiscoverPage profileId="p1" api={api} openTitle={row} onPlayInLibrary={() => undefined} />,
+      );
+      await screen.findByRole('dialog', { name: row.title });
+      await waitFor(() => expect(api.details).toHaveBeenCalled());
+      if (searches)
+        await waitFor(() => expect(api.sources).toHaveBeenCalledExactlyOnceWith('p1', row.tmdbId));
+      else expect(api.sources).not.toHaveBeenCalled();
+    },
+  );
   it('opens a requested title with its My list match when the details fail (UC28 R11)', async () => {
     const api = makeApi({
       details: vi.fn(async () => Promise.reject(new Error('offline'))),

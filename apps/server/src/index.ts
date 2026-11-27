@@ -27,6 +27,7 @@ const app = await buildApp({
         fetch: globalThis.fetch,
       })
     : null,
+  prowlarr: config.prowlarr ? { ...config.prowlarr, fetch: globalThis.fetch } : null,
   artworkDir: config.artworkDir,
   transcoder: createTranscoder(config.ffmpegPath),
   keyframeProbe: createKeyframeProbe(config.ffmpegPath),

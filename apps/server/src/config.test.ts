@@ -6,6 +6,24 @@ import { loadConfig, trustProxyWarning } from './config.js';
 const BASE = { PUBLIC_URL: 'http://localhost:5173' };
 
 describe('loadConfig', () => {
+  it('reads an explicitly configured loopback Prowlarr boundary without logging its credentials', () => {
+    const config = loadConfig({
+      ...BASE,
+      TMDB_API_KEY: 'synthetic-token',
+      PROWLARR_URL: ' http://127.0.0.1:19696/ ',
+      PROWLARR_API_KEY: 'a'.repeat(32),
+    });
+    expect(config.prowlarr).toEqual({ origin: 'http://127.0.0.1:19696', apiKey: 'a'.repeat(32) });
+  });
+  it.each([
+    { PROWLARR_URL: 'http://127.0.0.1:19696' },
+    { PROWLARR_API_KEY: 'a'.repeat(32) },
+    { PROWLARR_URL: 'http://127.0.0.1:19696', PROWLARR_API_KEY: 'PRIVATE' },
+    { PROWLARR_URL: 'https://remote.invalid', PROWLARR_API_KEY: 'a'.repeat(32) },
+    { PROWLARR_URL: 'http://127.0.0.1:19696', PROWLARR_API_KEY: 'a'.repeat(32), TMDB_API_KEY: '' },
+  ])('refuses partial, unsafe or unusable discovery configuration %#', (fields) => {
+    expect(() => loadConfig({ ...BASE, TMDB_API_KEY: 'synthetic-token', ...fields })).toThrow();
+  });
   it.each([
     ['debug', 'debug'],
     [' WARN ', 'warn'],
@@ -42,6 +60,7 @@ describe('loadConfig', () => {
       transcodeDir: resolve('data/transcode'),
       transcodeMaxSessions: 1,
       tmdbApiKey: null,
+      prowlarr: null,
       tmdbLanguage: 'en-US',
       artworkDir: resolve('data/artwork'),
       publicUrl: 'http://localhost:5173',
@@ -84,6 +103,7 @@ describe('loadConfig', () => {
       transcodeDir: '/tmp/hls',
       transcodeMaxSessions: 3,
       tmdbApiKey: 'k3y',
+      prowlarr: null,
       tmdbLanguage: 'fr-FR',
       artworkDir: '/tmp/art',
       publicUrl: 'https://tv.example.org',

@@ -47,6 +47,10 @@ import {
 } from './discover/routes.js';
 import { StaleCache } from './discover/stale-cache.js';
 import { WishlistRepository } from './discover/wishlist-repository.js';
+import { SourceSearchRepository } from './discover/source-search-repository.js';
+import { MovieSourceSearch } from './discover/source-search.js';
+import { createProwlarrDiscovery } from './discover/prowlarr-discovery.js';
+import { registerSourceSearchRoutes } from './discover/source-search-routes.js';
 import { registerMetadataRoutes } from './metadata/routes.js';
 import { MetadataService } from './metadata/service.js';
 import { ProgressRepository } from './progress/repository.js';
@@ -82,6 +86,12 @@ export interface AppOptions {
   readonly mediaRoot: string;
   /** HTTP boundary to TMDB; null when no key is configured (UC2 disabled). */
   readonly tmdb: TmdbClient | null;
+  /** Optional fixed-loopback discovery boundary; never a source URL supplied by a viewer. */
+  readonly prowlarr?: {
+    readonly origin: string;
+    readonly apiKey: string;
+    readonly fetch: typeof globalThis.fetch;
+  } | null;
   /** Folder the artwork cache writes to and `GET /artwork/:file` serves from. */
   readonly artworkDir: string;
   /** Process boundary to FFmpeg, injected so tests never spawn it (ADR-0006). */
@@ -290,6 +300,19 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     profiles,
     providers,
   });
+  const sourceRepository = new SourceSearchRepository(options.db);
+  const sourceSearch =
+    options.prowlarr && options.tmdb
+      ? new MovieSourceSearch(
+          sourceRepository,
+          createProwlarrDiscovery({
+            ...options.prowlarr,
+            metadata: options.tmdb,
+            backoff: sourceRepository,
+          }),
+        )
+      : null;
+  registerSourceSearchRoutes(app, { profiles, search: sourceSearch });
   const notifications = new NotificationRepository(options.db);
   const myProviders = new MyProviderRepository(options.db);
   registerNotificationRoutes(app, { notifications, myProviders, profiles });
@@ -340,7 +363,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.addHook('preClose', async () => {
     // Kill FFmpeg first: a scan in flight may outlast the shutdown deadline.
     extractor.closeAll();
-    await Promise.all([sessions.closeAll(), stopSchedule?.(), stopCheck?.()]);
+    await Promise.all([sessions.closeAll(), stopSchedule?.(), stopCheck?.(), sourceSearch?.stop()]);
   });
 
   return app;

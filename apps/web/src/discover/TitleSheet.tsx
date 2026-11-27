@@ -5,6 +5,7 @@ import type { DiscoverApi } from './discover-api.js';
 import { useHistoryLayer } from '../history-layer.js';
 import { TitleLink } from './TitleLink.js';
 import { WhereToWatch } from './WhereToWatch.js';
+import { MovieSourceStatus } from './MovieSourceStatus.js';
 
 type Props = {
   readonly title: DiscoverTitle;
@@ -114,6 +115,14 @@ export function TitleSheet({
                 {wishlisted ? '✓ In my list' : '+ My list'}
               </button>
             </div>
+            {title.kind === 'movie' && shown.mediaId === null && (
+              <MovieSourceStatus
+                key={title.tmdbId}
+                profileId={profileId}
+                tmdbId={title.tmdbId}
+                search={api.sources}
+              />
+            )}
             <WhereToWatch
               kind={title.kind}
               tmdbId={title.tmdbId}

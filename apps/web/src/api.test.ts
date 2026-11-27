@@ -17,6 +17,7 @@ import {
   saveTitleLink,
   posterUrl,
   searchDiscover,
+  searchMovieSources,
   setWishlisted,
   subtitleUrl,
   loadCatalog,
@@ -33,6 +34,43 @@ import { media } from './test-fixtures.js';
 function respond(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status });
 }
+
+describe('searchMovieSources', () => {
+  it('posts only the encoded profile and movie identity, without title or source fields', async () => {
+    const answer = { state: 'sources_found', candidateCount: 2, retryAtMs: 1000 };
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json(answer));
+    expect(await searchMovieSources('profile /1', 603, fetch)).toEqual(answer);
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      '/api/profiles/profile%20%2F1/retrieval/movies/603/search',
+      { method: 'POST' },
+    );
+  });
+  it.each([
+    {},
+    null,
+    { state: 'ready', candidateCount: 1, retryAtMs: null },
+    { state: 'sources_found', candidateCount: -1, retryAtMs: null },
+    { state: 'sources_found', candidateCount: 1, retryAtMs: 'soon' },
+  ])('rejects malformed source status %#', async (body) => {
+    await expect(
+      searchMovieSources('p', 603, async () => Response.json(body)),
+    ).rejects.toBeInstanceOf(ApiRequestError);
+  });
+  it('handles rejected HTTP and transport and reports session expiry', async () => {
+    const expired = vi.fn();
+    onUnauthenticated(expired);
+    await expect(
+      searchMovieSources('p', 603, async () => new Response('', { status: 401 })),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(expired).toHaveBeenCalledTimes(1);
+    onUnauthenticated(() => undefined);
+    await expect(
+      searchMovieSources('p', 603, async () => {
+        throw new Error('offline');
+      }),
+    ).rejects.toMatchObject({ status: null });
+  });
+});
 
 describe('loadCatalog', () => {
   it('merges the media of every library', async () => {
