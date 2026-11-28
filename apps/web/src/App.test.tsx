@@ -144,6 +144,11 @@ describe('App', () => {
       wishlist: vi.fn(async () => []),
       setWishlisted: vi.fn(async () => true),
       providers: vi.fn(async () => ({ link: null, offers: [] })),
+      sources: vi.fn(async () => ({
+        state: 'not_configured' as const,
+        candidateCount: 0,
+        retryAtMs: null,
+      })),
       titleLink: {
         load: vi.fn(async () => ({ url: null, editable: false })),
         save: vi.fn(async () => true),
@@ -176,6 +181,11 @@ describe('App', () => {
       wishlist: vi.fn(async () => []),
       setWishlisted: vi.fn(async () => true),
       providers: vi.fn(async () => ({ link: null, offers: [] })),
+      sources: vi.fn(async () => ({
+        state: 'not_configured' as const,
+        candidateCount: 0,
+        retryAtMs: null,
+      })),
       titleLink: {
         load: vi.fn(async () => ({ url: null, editable: false })),
         save: vi.fn(async () => true),
@@ -242,6 +252,11 @@ describe('App', () => {
       wishlist: vi.fn(async () => []),
       setWishlisted: vi.fn(async () => true),
       providers: vi.fn(async () => ({ link: null, offers: [] })),
+      sources: vi.fn(async () => ({
+        state: 'not_configured' as const,
+        candidateCount: 0,
+        retryAtMs: null,
+      })),
       titleLink: {
         load: vi.fn(async () => ({ url: null, editable: false })),
         save: vi.fn(async () => true),
@@ -312,6 +327,11 @@ describe('App', () => {
       wishlist: vi.fn(async () => []),
       setWishlisted: vi.fn(async () => true),
       providers: vi.fn(async () => ({ link: null, offers: [] })),
+      sources: vi.fn(async () => ({
+        state: 'not_configured' as const,
+        candidateCount: 0,
+        retryAtMs: null,
+      })),
       titleLink: {
         load: vi.fn(async () => ({ url: null, editable: false })),
         save: vi.fn(async () => true),

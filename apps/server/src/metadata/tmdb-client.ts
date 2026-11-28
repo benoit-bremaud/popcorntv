@@ -31,6 +31,9 @@ export interface TmdbCastMember {
 /** Movie or TV details with credits, normalised to one shape by the response schemas. */
 export interface TmdbTitleDetails {
   readonly id: number;
+  /** Movie external identity, present only when the provider explicitly supplies it. */
+  readonly imdbId?: string | null;
+  readonly originalLanguage?: string | null;
   readonly title: string;
   readonly overview: string;
   readonly genres: readonly { readonly id: number; readonly name: string }[];
@@ -82,7 +85,7 @@ export interface TmdbClient {
   /** `/find/{imdbId}` — the movie or TV results depending on `kind`. */
   findByImdb(kind: TmdbKind, imdbId: string): Promise<readonly TmdbCandidate[]>;
   /** `/movie/{id}` or `/tv/{id}` with `append_to_response=credits`. */
-  details(kind: TmdbKind, id: number): Promise<TmdbTitleDetails>;
+  details(kind: TmdbKind, id: number, signal?: AbortSignal): Promise<TmdbTitleDetails>;
   /** `/tv/{id}/season/{n}`. */
   season(seriesId: number, season: number): Promise<readonly TmdbEpisode[]>;
   /** `/trending/{kind}/week` or `/{kind}/popular`, first page. */
@@ -165,6 +168,13 @@ const genreList = z
   .default([]);
 const detailsCommon = {
   id: z.number().int(),
+  original_language: z
+    .string()
+    .regex(/^[a-z]{2,3}$/)
+    .nullable()
+    // log: n/a — malformed optional language is unknown, not an invented audio guarantee
+    .catch(null)
+    .optional(),
   overview: z.string().max(TEXT_MAX).optional().default(''),
   genres: genreList,
   vote_average: z.number().optional().default(0),
@@ -178,6 +188,13 @@ const movieDetails = z.object({
   title: z.string().max(NAME_MAX),
   release_date: nullableString,
   runtime: z.number().int().nullable().optional(),
+  imdb_id: z
+    .string()
+    .regex(/^tt\d{7,10}$/)
+    .nullable()
+    // log: n/a — Zod normalizes an unusable optional external ID; movie details remain available
+    .catch(null)
+    .optional(),
 });
 const tvDetails = z.object({
   ...detailsCommon,
@@ -377,15 +394,19 @@ export function createTmdbClient(options: TmdbClientOptions): TmdbClient {
     path: string,
     params: Record<string, string>,
     retried = false,
+    parent?: AbortSignal,
   ): Promise<unknown> {
     const url = new URL(`${API_BASE}${path}`);
     for (const [key, value] of Object.entries({ ...params, language: options.language })) {
       url.searchParams.set(key, value);
     }
     const outcome = await serial(async (): Promise<{ retryAfter: number } | { body: unknown }> => {
+      if (parent?.aborted) throw new TmdbRequestError(path, 0);
       const response = await reach(path, url, {
         headers: { Authorization: `Bearer ${options.apiKey}`, Accept: 'application/json' },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: parent
+          ? AbortSignal.any([parent, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
+          : AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
       if (response.status === 429 && !retried) {
         const retryAfter = Number.parseInt(response.headers.get('retry-after') ?? '1', 10);
@@ -406,7 +427,7 @@ export function createTmdbClient(options: TmdbClientOptions): TmdbClient {
     });
     if ('body' in outcome) return outcome.body;
     await delay(Math.min(outcome.retryAfter, RETRY_AFTER_CAP_S) * 1000);
-    return request(path, params, true);
+    return request(path, params, true, parent);
   }
 
   /** `/configuration` is read on the first image of the client's life, then memoised. */
@@ -427,8 +448,9 @@ export function createTmdbClient(options: TmdbClientOptions): TmdbClient {
     path: string,
     params: Record<string, string>,
     schema: z.ZodType<T>,
+    signal?: AbortSignal,
   ): Promise<T> {
-    const result = schema.safeParse(await request(path, params));
+    const result = schema.safeParse(await request(path, params, false, signal));
     // 200 with an unexpected shape: reported as a request failure (spec 5a), not a crash.
     if (!result.success) throw new TmdbRequestError(path, 200);
     return result.data;
@@ -451,12 +473,16 @@ export function createTmdbClient(options: TmdbClientOptions): TmdbClient {
       return (kind === 'movie' ? body.movie_results : body.tv_results).map(toCandidate);
     },
 
-    async details(kind, id) {
+    async details(kind, id, signal) {
       const params = { append_to_response: 'credits' };
       if (kind === 'movie') {
-        const body = await parsed(`/movie/${id}`, params, movieDetails);
+        const body = await parsed(`/movie/${id}`, params, movieDetails, signal);
         return {
           id: body.id,
+          ...(body.imdb_id === undefined ? {} : { imdbId: body.imdb_id }),
+          ...(body.original_language === undefined
+            ? {}
+            : { originalLanguage: body.original_language }),
           title: body.title,
           overview: body.overview,
           genres: body.genres,
@@ -469,9 +495,12 @@ export function createTmdbClient(options: TmdbClientOptions): TmdbClient {
           cast: normaliseCast(body.credits?.cast ?? []),
         };
       }
-      const body = await parsed(`/tv/${id}`, params, tvDetails);
+      const body = await parsed(`/tv/${id}`, params, tvDetails, signal);
       return {
         id: body.id,
+        ...(body.original_language === undefined
+          ? {}
+          : { originalLanguage: body.original_language }),
         title: body.name,
         overview: body.overview,
         genres: body.genres,

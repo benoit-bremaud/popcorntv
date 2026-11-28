@@ -232,4 +232,5 @@ export * from './auth.js';
 export * from './discover.js';
 export * from './playback.js';
 export * from './profiles.js';
+export * from './retrieval.js';
 export * from './subtitles.js';

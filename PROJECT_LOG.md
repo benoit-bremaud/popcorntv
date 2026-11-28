@@ -4,6 +4,26 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-11-28 — #310 on-demand movie source search (PR #467)
+
+- Branch `feat/310-sheet-source-search` adds authenticated source searches when a missing
+  film's sheet opens. Searches are shared across profiles, serial and bounded, with persisted
+  indexer backoff and fenced SQLite leases. The browser receives provisional status only;
+  no wishlist entry is required and no retrieval starts.
+- Reused the existing implementation `64033ac`. Independent review found a conflicting hash
+  could reappear after a malformed source reference and a deadline; the regression failed
+  before the fix and passed afterward. Strengthened indexer filtering and two-connection lease tests. The
+  final runtime source is `9ee5dea`; implementation review has no remaining findings.
+- Complete gate on published `e9a5754`: all 31 steps passed, including 2,149 L1 tests, fresh
+  discovery containers and the production adapter contract, eight Chromium cases, SonarQube,
+  scans, production image and software bill of materials (SBOM). Its exact-SHA attestation
+  was verified. Documentation presence is 772/807 (95.66%) with the reconstructed method in the
+  [review record](docs/architecture/review-local/2026-11-28-feat-310-sheet-source-search.md).
+  This evidence/log follow-up retains its own published-head gate requirement before merge.
+- No deployment or real retrieval. Reviewed discovery/VPN wiring and owner-run qualification
+  remain required before real-source use. #437 owns version admission and selection next;
+  cache, scheduling and progressive playback remain separate bricks of #306.
+
 ## 2026-11-27 — #459 retrieval protocol failure cleanup (PR #463)
 
 - Branch `fix/459-stop-retrieval-protocol-error`: translates HTTP protocol exceptions

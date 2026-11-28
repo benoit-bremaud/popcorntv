@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import type {
   Account,
   AuthStatus,
+  DiscoverDetails,
   Library,
   Media,
   MediaFolderList,
@@ -70,6 +71,7 @@ async function openCatalog(
     route.fulfill({ json: { setupRequired: false, user } satisfies AuthStatus }),
   );
   await page.route('**/api/profiles', (route) => route.fulfill({ json: [PROFILE] }));
+  await page.route('**/api/version', (route) => route.fulfill({ json: { version: 'test' } }));
   await page.route(`**/api/profiles/${PROFILE.id}/progress`, (route) =>
     route.fulfill({ json: [] }),
   );
@@ -80,6 +82,60 @@ async function openCatalog(
   await page.goto('/');
   await page.getByRole('button', { name: 'Me', exact: true }).click();
 }
+
+test('a missing film sheet searches sources and remains distinct from library playback', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  await openCatalog(page);
+  const movie: DiscoverDetails = {
+    kind: 'movie',
+    tmdbId: 603,
+    title: 'Synthetic film',
+    year: 2000,
+    overview: '',
+    voteAverage: 0,
+    posterPath: null,
+    mediaId: null,
+    genres: [],
+    cast: [],
+  };
+  await page.route('**/api/discover?*', (route) => route.fulfill({ json: [movie] }));
+  await page.route('**/api/profiles/default/wishlist', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/discover/movie/603', (route) => route.fulfill({ json: movie }));
+  await page.route('**/api/discover/movie/603/providers', (route) =>
+    route.fulfill({ json: { link: null, offers: [] } }),
+  );
+  await page.route('**/api/profiles/default/providers', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/title-links/movie/603', (route) =>
+    route.fulfill({ json: { url: null, editable: false } }),
+  );
+  let searches = 0;
+  await page.route('**/api/profiles/default/retrieval/movies/603/search', (route) => {
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postData()).toBeNull();
+    searches += 1;
+    return route.fulfill({ json: { state: 'sources_found', candidateCount: 2, retryAtMs: 1000 } });
+  });
+  await page.getByRole('button', { name: 'Discover', exact: true }).click();
+  await page.getByRole('button', { name: 'Synthetic film (2000)' }).first().click();
+  const sheet = page.getByRole('dialog', { name: 'Synthetic film' });
+  await expect(sheet.getByRole('status')).toHaveText(
+    'Sources found. Playback preparation is not available yet.',
+  );
+  await expect(sheet.getByRole('button', { name: 'Play in my library' })).toHaveCount(0);
+  await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Synthetic film (2000)' }).first().click();
+  await expect(sheet.getByRole('status')).toHaveText(
+    'Sources found. Playback preparation is not available yet.',
+  );
+  expect(searches).toBe(2);
+  expect(errors).toEqual([]);
+});
 
 for (const username of ['qa-owner', 'long-owner-name-without-spaces']) {
   test(`the signed-in header fits on narrow screens for ${username}`, async ({ page }) => {

@@ -29,6 +29,78 @@ function requestedUrl(fetch: ReturnType<typeof makeFetch>, index = 0): URL {
 }
 
 describe('createTmdbClient', () => {
+  it('does not start a cancelled details lookup after waiting for another request serial slot', async () => {
+    let release: ((response: Response) => void) | undefined;
+    const fetch = vi.fn<FetchFn>().mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    const client = makeClient(fetch);
+    const first = client.details('movie', 1);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    const abort = new AbortController();
+    const queued = client.details('movie', 603, abort.signal);
+    abort.abort();
+    release?.(jsonResponse({ id: 1, title: 'Synthetic' }));
+    await first;
+    await expect(queued).rejects.toBeInstanceOf(TmdbRequestError);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it('does not retry a rate-limited details request cancelled during its retry delay', async () => {
+    let release: (() => void) | undefined;
+    const delay = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const fetch = vi.fn<FetchFn>(
+      async () => new Response('', { status: 429, headers: { 'retry-after': '1' } }),
+    );
+    const client = makeClient(fetch, delay);
+    const abort = new AbortController();
+    const operation = client.details('movie', 603, abort.signal);
+    await vi.waitFor(() => expect(delay).toHaveBeenCalledTimes(1));
+    abort.abort();
+    release?.();
+    await expect(operation).rejects.toBeInstanceOf(TmdbRequestError);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it('propagates details cancellation to an in-flight transport request', async () => {
+    const fetch = vi.fn<FetchFn>(
+      async (_url, options) =>
+        new Promise((_resolve, reject) => {
+          options?.signal?.addEventListener('abort', () => reject(new Error('synthetic abort')), {
+            once: true,
+          });
+        }),
+    );
+    const abort = new AbortController();
+    const operation = makeClient(fetch).details('movie', 603, abort.signal);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    abort.abort();
+    await expect(operation).rejects.toBeInstanceOf(TmdbRequestError);
+  });
+  it.each(['tt0133093', null])('retains an explicit movie IMDb identity %j', async (imdbId) => {
+    const fetch = makeFetch({
+      '/movie/603': () => jsonResponse({ id: 603, title: 'The Matrix', imdb_id: imdbId }),
+    });
+    expect(await makeClient(fetch).details('movie', 603)).toMatchObject({ id: 603, imdbId });
+  });
+  it.each(['PRIVATE', '', 'tt123', 133093])(
+    'keeps movie details usable without trusting malformed external identity %j',
+    async (imdbId) => {
+      const fetch = makeFetch({
+        '/movie/603': () => jsonResponse({ id: 603, title: 'The Matrix', imdb_id: imdbId }),
+      });
+      expect(await makeClient(fetch).details('movie', 603)).toMatchObject({
+        id: 603,
+        imdbId: null,
+      });
+    },
+  );
   it('searches movies with the year, the key in the header and the language, never in the URL', async () => {
     const fetch = makeFetch({
       '/search/movie': () =>

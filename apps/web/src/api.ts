@@ -1,4 +1,6 @@
+import { SOURCE_SEARCH_STATES } from '@popcorntv/shared';
 import type {
+  SourceSearchStatus,
   Account,
   ApiError,
   ApiErrorCode,
@@ -42,6 +44,37 @@ import type {
 
 /** Prefix the dev server (and the production reverse proxy) forwards to the API. */
 const API = '/api';
+
+/** Explicit sheet-open search; never sends title text, history or an upstream URL. */
+export async function searchMovieSources(
+  profileId: string,
+  tmdbId: number,
+  fetchFn: Fetch = fetch,
+): Promise<SourceSearchStatus> {
+  const path = `/profiles/${encodeURIComponent(profileId)}/retrieval/movies/${tmdbId}/search`;
+  let response: Response;
+  try {
+    response = watched(await fetchFn(`${API}${path}`, { method: 'POST' }));
+  } catch {
+    throw new ApiRequestError(path, null);
+  }
+  if (!response.ok) throw new ApiRequestError(path, response.status);
+  const value: unknown = await response.json();
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    !('state' in value) ||
+    !(SOURCE_SEARCH_STATES as readonly unknown[]).includes(value.state) ||
+    !('candidateCount' in value) ||
+    !Number.isSafeInteger(value.candidateCount) ||
+    Number(value.candidateCount) < 0 ||
+    !('retryAtMs' in value) ||
+    (value.retryAtMs !== null &&
+      (!Number.isSafeInteger(value.retryAtMs) || Number(value.retryAtMs) < 0))
+  )
+    throw new ApiRequestError(path, response.status);
+  return value as SourceSearchStatus;
+}
 
 /** A non-2xx answer or a network failure while loading the catalog. */
 export class ApiRequestError extends Error {

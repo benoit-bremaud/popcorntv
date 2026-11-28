@@ -4,7 +4,7 @@ Behaviour contract of epic [#306](https://github.com/benoit-bremaud/popcorntv/is
 redefined on 2026-11-23 ([#434](https://github.com/benoit-bremaud/popcorntv/issues/434)): what the
 server does from the sheet opening to the deletion of a retrieved file.
 
-- Status: accepted conception (owner validation pending in the #434 PR), not implemented.
+- Status: accepted conception ([PR #436](https://github.com/benoit-bremaud/popcorntv/pull/436)); runtime implementation in progress.
 - Requirements: [08-on-demand-retrieval.md](../../requirements/08-on-demand-retrieval.md).
 - Decisions: [ADR-0043](../decisions/0043-start-playback-from-a-sheet-prefetch.md),
   [ADR-0044](../decisions/0044-size-the-start-buffer-and-cap-the-cache.md),
@@ -161,6 +161,6 @@ this file.
 | Timers | [`startSerialTimer`](../../../apps/server/src/timer.ts) | deletion and purge sweep |
 | Retrieval scheduler | `apps/server/src/retrieval/scheduler.ts` | planned: priorities, quotas, bandwidth cap |
 | Retrieval cache | `apps/server/src/retrieval/cache.ts` | planned: generations, verified ranges, ceiling, eviction (reuses #311 after review) |
-| Retrieval source | `apps/server/src/retrieval/source.ts` | planned: search and fetch through the VPN (reuses #310, #328 after review) |
+| Retrieval source | `apps/server/src/discover/prowlarr-discovery.ts`, `MovieSourceSearch` | #310 [read-only sheet search](on-demand-source-search.md); version admission (#437), actual retrieval and reviewed VPN wiring remain separate |
 | Deletion sweep | `apps/server/src/retrieval/sweep.ts` | planned: 6 h purge, 48 h deletion, favourite trim |
 | Push and e-mail | `apps/server/src/notifications/channels.ts` | planned, slice 3 (ADR-0047) |
