@@ -48,7 +48,7 @@ export function registerSourceSearchRoutes(
               },
               'Sheet source search completed',
             );
-          return reply.send(status);
+          return reply.type('application/json').send(status);
         } catch {
           // Never send/log SQLite parameters, source URLs or credentials from a failed search.
           request.log.warn(

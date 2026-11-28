@@ -100,6 +100,7 @@ it('searches a non-wishlisted film through the real application and exposes only
   const h = await setup();
   const first = await h.post();
   expect(first.statusCode).toBe(200);
+  expect(first.headers['content-type']).toMatch(/^application\/json\b/);
   expect(first.json()).toMatchObject({ state: 'sources_found', candidateCount: 1 });
   expect(new SourceSearchRepository(h.db).candidates(603)).toHaveLength(1);
   expect(h.db.$client.prepare('SELECT count(*) AS n FROM wishlist').get()).toEqual({ n: 0 });
