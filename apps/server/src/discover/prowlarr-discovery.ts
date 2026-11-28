@@ -129,7 +129,7 @@ export function createProwlarrDiscovery(options: {
             continue;
           const reference = release.infoHash.toLowerCase();
           if (release.guid.startsWith('magnet:')) {
-            const identities = new URL(release.guid).searchParams.getAll('xt');
+            const identities = URL.parse(release.guid)?.searchParams.getAll('xt') ?? [];
             if (identities.length !== 1 || identities[0]?.toLowerCase() !== `urn:btih:${reference}`)
               continue;
           }
@@ -138,6 +138,7 @@ export function createProwlarrDiscovery(options: {
           if (prior && prior.expectedBytes !== release.size) {
             candidates.delete(reference);
             conflicts.add(reference);
+            onCandidates?.([...candidates.values()]);
             continue;
           }
           if (!prior || release.seeders > prior.seeders)

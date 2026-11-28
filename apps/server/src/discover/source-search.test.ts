@@ -166,18 +166,23 @@ it('stops promptly even if a dependency has not settled, and ignores its late an
   expect(h.repository.candidates(603)).toEqual([]);
 });
 
-it('fences a crashed lease and ignores old completions after a newer claimant', () => {
-  const h = setup();
+it('fences a crashed lease across SQLite connections and ignores old completions', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'pctv-source-fencing-'));
+  dirs.push(dir);
+  const path = join(dir, 'db.sqlite');
+  const h = setup(path);
+  const other = setup(path);
   const first = h.repository.claim(603);
   expect(typeof first).toBe('string');
-  expect(h.repository.claim(603)).toMatchObject({ state: 'searching' });
+  expect(other.repository.claim(603)).toMatchObject({ state: 'searching' });
   h.advance(120_000);
-  const second = h.repository.claim(603);
+  other.advance(120_000);
+  const second = other.repository.claim(603);
   expect(typeof second).toBe('string');
   expect(first).not.toBe(second);
   h.repository.finish(603, String(first), 'sources_found', [candidate]);
   expect(h.repository.observe(603).state).toBe('searching');
-  expect(h.repository.finish(603, String(second), 'inconclusive', [])).toMatchObject({
+  expect(other.repository.finish(603, String(second), 'inconclusive', [])).toMatchObject({
     state: 'inconclusive',
     candidateCount: 0,
   });

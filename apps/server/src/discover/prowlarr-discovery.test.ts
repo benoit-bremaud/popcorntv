@@ -36,9 +36,13 @@ afterEach(() => {
   for (const db of databases.splice(0)) db.$client.close();
 });
 
-it.each([false, true])(
-  'retains completed healthy evidence at the movie deadline, but not a rejected conflict (%s)',
-  async (conflict) => {
+it.each([
+  [false, false],
+  [true, false],
+  [true, true],
+])(
+  'retains healthy evidence at the deadline without reviving conflicts (conflict=%s, malformed=%s)',
+  async (conflict, malformed) => {
     const h = setup([], conflict ? [1, 2, 3] : [1, 2]);
     const deadline = new AbortController();
     const timeout = AbortSignal.timeout.bind(AbortSignal);
@@ -55,7 +59,10 @@ it.each([false, true])(
       const indexerId = Number(url.searchParams.get('indexerIds'));
       if (indexerId === 1) return Response.json([release]);
       if (conflict && indexerId === 2)
-        return Response.json([{ ...release, indexerId: 2, size: 200 }]);
+        return Response.json([
+          { ...release, indexerId: 2, size: 200 },
+          ...(malformed ? [{ ...release, indexerId: 2, guid: 'magnet://[' }] : []),
+        ]);
       deadline.abort(new DOMException('synthetic deadline', 'TimeoutError'));
       return Response.json([]);
     });
@@ -289,12 +296,17 @@ it('ignores disabled and non-torrent indexers and caps a search at 16 enabled in
     const url = new URL(String(input));
     if (url.pathname.endsWith('/indexer'))
       return Response.json([
-        { id: 90, enable: false, protocol: 'torrent' },
-        { id: 91, enable: true, protocol: 'usenet' },
-        ...Array.from({ length: 17 }, (_, i) => ({ id: i + 1, enable: true, protocol: 'torrent' })),
+        { id: 1, enable: false, protocol: 'torrent' },
+        { id: 2, enable: true, protocol: 'usenet' },
+        ...Array.from({ length: 17 }, (_, i) => ({ id: i + 3, enable: true, protocol: 'torrent' })),
       ]);
     return Response.json([]);
   });
   await h.run();
-  expect(h.fetch.mock.calls.filter(([url]) => String(url).includes('/search?'))).toHaveLength(16);
+  expect(
+    h.fetch.mock.calls
+      .map(([input]) => new URL(String(input)))
+      .filter((url) => url.pathname.endsWith('/search'))
+      .map((url) => Number(url.searchParams.get('indexerIds'))),
+  ).toEqual(Array.from({ length: 16 }, (_, i) => i + 3));
 });
