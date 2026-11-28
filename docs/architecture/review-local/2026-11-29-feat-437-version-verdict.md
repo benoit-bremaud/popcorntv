@@ -52,15 +52,27 @@ Issue #437 adds the pure version policy and a confined local-file admission boun
 | Targeted pure policy | 39 tests passed |
 | Targeted server/process contracts | 74 tests passed, real FFmpeg enabled; five suites |
 | Types and lint | Passed |
-| Production build | In progress at checkpoint |
-| Complete L1 | In progress; must pass before publication |
-| SonarQube | Pending stable coverage reports; required before qualification |
+| Production build | Passed on `8de9715` |
+| Complete L1 | Passed on `8de9715`, exit 0, 2,242 tests; correction head must be rechecked |
+| SonarQube | Failed on `8de9715`: two S9382 findings; correction verification pending |
 | Exact-head L2 and signature | Pending publication and complete gate; no merge claim |
 
 The initial L1 attempt was diagnostic: sandbox restrictions denied cache writes, Docker access
 and native child-process fixtures. Retained separately at `/tmp/popcorntv-437-check-diagnostic.log`.
 The authorized rerun uses `/tmp/popcorntv-437-check.log`. Neither a partial pass nor an isolated
 fixture pass substitutes for the full recipe. No scanner rule, hook or test limit was weakened.
+
+The first complete authorized L1 passed 96 shared, 1,062 server, 513 web, 74 local-runner,
+350 retrieval-Python, 136 discovery-Python and 11 dependency-controller tests. Semgrep inspected
+254 targets with 225 rules and zero findings. New policy coverage was 100% in all metrics;
+admission was 100% lines/functions and 96.84% branches. Overall line coverage was shared 100%,
+server 98.77% and web 99%; retrieval-Python 93.19%, discovery-Python 94.34%.
+
+Sonar's first analysis on `8de9715` passed new coverage (93.8%) and duplication (0.0%) but
+rejected the two sequential `await` loops in root opening and post-probe snapshot verification
+(S9382). Both were replaced by sequential async recursion without changing file validation,
+process limits or the rejection contract. The corrected source requires fresh L1, Sonar and
+independent verification; the first successful L1 does not qualify these later bytes.
 
 ## Documentation presence
 

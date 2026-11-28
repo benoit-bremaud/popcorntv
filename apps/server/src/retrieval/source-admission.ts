@@ -94,13 +94,17 @@ function inventoryOf(files: readonly SourceFile[]): Map<string, SourceFile> {
 async function openRoot(root: string, handles: FileHandle[]): Promise<FileHandle> {
   if (process.platform !== 'linux' || !isAbsolute(root) || root === '/' || normalize(root) !== root)
     throw new AdmissionError('unsafe_file');
-  let directory = await open('/', DIRECTORY_FLAGS);
+  const directory = await open('/', DIRECTORY_FLAGS);
   handles.push(directory);
-  for (const component of root.slice(1).split('/')) {
-    directory = await open(`/proc/self/fd/${directory.fd}/${component}`, DIRECTORY_FLAGS);
-    handles.push(directory);
-  }
-  return directory;
+  const components = root.slice(1).split('/');
+  const next = async (parent: FileHandle, index: number): Promise<FileHandle> => {
+    const component = components[index];
+    if (component === undefined) return parent;
+    const child = await open(`/proc/self/fd/${parent.fd}/${component}`, DIRECTORY_FLAGS);
+    handles.push(child);
+    return next(child, index + 1);
+  };
+  return next(directory, 0);
 }
 
 function unchanged(a: BigIntStats, b: BigIntStats): boolean {
@@ -112,6 +116,17 @@ function unchanged(a: BigIntStats, b: BigIntStats): boolean {
     a.ctimeNs === b.ctimeNs &&
     a.nlink === b.nlink
   );
+}
+
+async function verifySnapshots(
+  snapshots: readonly { readonly handle: FileHandle; readonly before: BigIntStats }[],
+  index = 0,
+): Promise<void> {
+  const snapshot = snapshots[index];
+  if (!snapshot) return;
+  if (!unchanged(snapshot.before, await snapshot.handle.stat({ bigint: true })))
+    throw new AdmissionError('source_changed');
+  await verifySnapshots(snapshots, index + 1);
 }
 
 /** Walk the entire local snapshot, not just the paths a caller elects to probe. */
@@ -202,7 +217,7 @@ async function probeFiles(
 /**
  * Inspect a complete, isolated local snapshot against the transport's complete manifest.
  * The caller owns the snapshot and must keep it immutable until this call finishes.
- * All accepted files are probed serially; unknown files reject the whole source before IO.
+ * All accepted files are probed serially; unknown files reject the source before probing.
  * No retrieval is started. A later generation must revalidate its own inode/verified ranges.
  */
 export async function admitSource(
@@ -227,10 +242,7 @@ export async function admitSource(
       throw new AdmissionError('inventory_mismatch');
     const videos = await probeFiles(files, inventory, originalLanguage, probes);
     if (videos.length === 0) throw new AdmissionError('invalid_media');
-    for (const snapshot of [...snapshots, ...files]) {
-      if (!unchanged(snapshot.before, await snapshot.handle.stat({ bigint: true })))
-        throw new AdmissionError('source_changed');
-    }
+    await verifySnapshots([...snapshots, ...files]);
     return { state: 'accepted', videos };
   } catch (error) {
     // log: n/a — callers receive a closed categorical result, never paths or process stderr.
