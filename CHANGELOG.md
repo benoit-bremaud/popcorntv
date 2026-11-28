@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Retrieval version policy (#437): conformity reasons, fastest-conforming selection and
+  degraded alternatives requiring explicit choice. A local source-admission boundary checks
+  the complete file inventory and probes every accepted video/subtitle with confined ffprobe;
+  runtime retrieval/playback wiring remains separate.
+
 - Project bootstrap: monorepo skeleton, CI, Docker, conception documents.
 - Library scan (#3): `POST /libraries`, `GET /libraries`, `POST /libraries/:id/scan`,
   `GET /libraries/:id/media`; Plex / Jellyfin file-name parsing, `ffprobe` stream probing,

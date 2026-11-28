@@ -115,6 +115,68 @@ over quota is queued and the sheet says so; it is never dropped silently.
    degraded versions, fastest first, with their reasons; play one only on explicit choice.
 4. "Other versions" lists every acceptable version with its verdict.
 
+### Local admission and policy boundary (#437)
+
+`versionVerdict` and `rankVersions` in `packages/shared/src/retrieval.ts` implement the pure
+policy. Quality is the primary video's probed height, with a 720 minimum/default; a higher
+profile target is an integer. Original-language metadata comes from the title, not a release
+name. ISO language aliases and regional tags are canonicalized; missing, undetermined,
+multiple-language, uncoded or invalid tags do not prove an audio requirement. Tags without a
+name in the runtime's locale data are conservatively unknown as well. French original audio
+satisfies both audio requirements. Missing French subtitles produce a degraded verdict until
+an associated external subtitle is available (#186); this brick does not fetch subtitles.
+
+Ranking uses measured bytes/s, then peers. Null, negative or non-finite observations are
+unmeasured and follow measured zero. Complete ties preserve input order. Conforming and degraded
+alternatives are returned separately; an empty conforming list always gives a null selection.
+These functions do not measure throughput, admit files or authorize playback.
+
+`createSourceAdmission` in `apps/server/src/retrieval/source-admission.ts` is the local process
+boundary. Its caller supplies a complete transport manifest and an isolated, immutable local
+snapshot of that source. Missing local files cannot be silently omitted from the manifest:
+the complete directory tree must match it. Every file of an accepted source is probed serially.
+An invalid source may be rejected before all probes finish. Supported files are the scanner's
+video containers and SRT/WebVTT sidecars; other formats reject the whole source. Video calls
+retain the existing `localInputArgs()`; subtitle calls use `localInputArgs('subtitle')`, allowing
+only `file` and `srt,webvtt` as anticipated by ADR-0028.
+
+Admission returns per-video probe evidence. Sidecars contribute only to the video explicitly
+associated by trusted metadata; a language-looking filename is not evidence. Unassociated
+sidecars are still probed but cannot satisfy a version's subtitle requirement. A source must
+contain a real video. A subtitle file must probe as subtitles only.
+
+The boundary is implemented and tested locally. The #310 search remains provisional; no
+transport, cache-generation admission, automatic prefetch or playback route invokes it yet.
+Those integrations must provide the complete manifest, freeze the snapshot during inspection,
+and revalidate the selected generation/inodes and verified ranges (ADR-0034). An accepted
+snapshot is neither a permanent file authorization nor playback readiness. This preserves
+progressive playback: this boundary introduces no full-file-only playback latch.
+
+### Admission threat model
+
+Source-controlled names, filesystem objects and media bytes cross into ffprobe. The manifest
+is complete transport evidence, not a filtered download list; subtitle association/language
+comes from a trusted caller. No profile data enters this boundary. The server chooses the
+snapshot root; it must never pass a library or `MEDIA_ROOT` tree.
+
+- Paths: normalized relative manifest paths; no controls, traversal, links, special files,
+  empty files or filesystem crossings. Linux directory descriptors are held while traversing
+  every root component with `O_NOFOLLOW`; probes read held file descriptors through procfs.
+- Substitution: compare file and directory identity/size/change timestamps after all probes;
+  a changed snapshot rejects whole. In-place concurrent writes remain forbidden by the caller
+  contract; future reads need their own verified-generation checks.
+- Resource limits: 256 directory entries, eight directory levels, serial probes with the existing
+  30 s timeout and 4 MiB output bound per file. A caller must schedule/limit concurrent admission
+  operations; this component has no scheduler or public endpoint.
+- Process input: ffprobe receives an argument array and explicit local demuxer/protocol lists;
+  video and subtitle contents never become executable code or shell arguments.
+- Disclosure: categorical rejection reasons only; no raw process stderr, filename, source URL
+  or absolute path is logged or returned in an error. Accepted relative paths remain server-side.
+
+Tests use synthetic manifests, temporary local trees and generated media only. Relevant process
+and descriptor semantics are documented in the [ffprobe manual](https://ffmpeg.org/ffprobe.html)
+and [Node.js 22 filesystem reference](https://nodejs.org/docs/latest-v22.x/api/fs.html).
+
 ## 8. Security and privacy
 
 - Sources see a title identity only, never a profile, a wish or a history (NFR-18).
@@ -149,11 +211,11 @@ this file.
 | Bell | [`NotificationBell`](../../../apps/web/src/discover/NotificationBell.tsx), `notificationText` | "source found" and "degraded only" reasons (slice 3) |
 | Playback decision | [`decidePlayback`](../../../packages/shared/src/playback.ts), `audioTracks`, `effectiveAudioIndex` | input becomes a retrieved generation as well as a library file |
 | Start buffer rule | `startBufferTarget` in `packages/shared/src/retrieval.ts` | planned, pure |
-| Version conformity | `versionVerdict` in `packages/shared/src/retrieval.ts` | planned, pure |
+| Version conformity | `versionVerdict`, `rankVersions` in `packages/shared/src/retrieval.ts` | pure verdict and selection policy (#437); runtime wiring pending |
 | Playback sessions | [`registerSessionRoutes`](../../../apps/server/src/playback/session-routes.ts), [`SessionManager`](../../../apps/server/src/playback/session-manager.ts) | accept a retrieved generation, hold the playback lease |
 | Transcode | [`createTranscoder`](../../../apps/server/src/playback/transcoder.ts), [`ffmpegArgs`](../../../apps/server/src/playback/ffmpeg-args.ts) | read from the verified-piece pipe (ADR-0034 item 4) |
 | Complete-file serving | [`confinedPath`](../../../apps/server/src/playback/routes.ts), `registerPlaybackRoutes` | confine `RETRIEVAL_DIR` beside `MEDIA_ROOT` |
-| Probe | [`createFfprobe`](../../../apps/server/src/library/ffprobe.ts), [`localInputArgs`](../../../apps/server/src/ffmpeg-input.ts) | probe every source file before admission |
+| Probe | [`createFfprobe`](../../../apps/server/src/library/ffprobe.ts), [`localInputArgs`](../../../apps/server/src/ffmpeg-input.ts), `createSourceAdmission` | complete local-source inventory and per-file confined probes (#437); video/subtitle demuxers separated |
 | Wishlist | [`WishlistRepository`](../../../apps/server/src/discover/wishlist-repository.ts) | becomes « À venir » (slice 3) |
 | Preparation requests | [`PreparationRequestRepository`](../../../apps/server/src/discover/preparation-request-repository.ts) | reused for shared, deduplicated retrieval requests |
 | Notifications | [`NotificationRepository`](../../../apps/server/src/discover/notification-repository.ts), [`registerNotificationRoutes`](../../../apps/server/src/discover/notification-routes.ts) | new reasons; channels (slice 3) |

@@ -96,4 +96,30 @@ describe.runIf(process.env['FFMPEG_IT'] === '1')('confined FFmpeg input', () => 
     );
     expect(connections).toBe(0);
   });
+
+  it.each(['srt', 'vtt'])(
+    'confines a concat list named .%s on the subtitle-only call',
+    async (extension) => {
+      const file = join(dir, `concat.${extension}`);
+      await writeFile(file, "ffconcat version 1.0\nfile 'ok.mkv'\n");
+
+      const control = await execFileAsync('ffprobe', [
+        '-v',
+        'error',
+        '-show_entries',
+        'format=format_name',
+        '-of',
+        'csv=p=0',
+        '-protocol_whitelist',
+        'file',
+        '-i',
+        file,
+      ]);
+
+      expect(control.stdout.trim()).toBe('concat');
+      await expect(execFileAsync('ffprobe', ffprobeArgs(file, 'subtitle'))).rejects.toThrow(
+        /Format not on whitelist/,
+      );
+    },
+  );
 });
