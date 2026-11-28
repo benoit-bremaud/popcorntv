@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { TmdbClient } from '../metadata/tmdb-client.js';
+import type { TmdbClient, TmdbTitleDetails } from '../metadata/tmdb-client.js';
 import { createDiscoveryReader, DiscoveryUpstreamError } from './discovery-http.js';
 import type { SourceSearchRepository } from './source-search-repository.js';
 import type { MovieSourceReader, SourceCandidate } from './source-search.js';
@@ -18,7 +18,7 @@ const statusesSchema = z
   .array(
     z.object({
       indexerId: z.number().int().positive(),
-      disabledTill: z.string().datetime({ offset: true }).nullable().optional(),
+      disabledTill: z.iso.datetime({ offset: true }).nullable().optional(),
     }),
   )
   .max(1000);
@@ -40,6 +40,38 @@ const releasesSchema = z
     }),
   )
   .max(100);
+
+/** Search metadata identifies a title; it never attests to a source's file or audio contents. */
+function candidateFrom(
+  release: z.infer<typeof releasesSchema>[number],
+  indexerId: number,
+  movie: TmdbTitleDetails,
+): SourceCandidate | undefined {
+  if (
+    release.indexerId !== indexerId ||
+    release.protocol !== 'torrent' ||
+    release.seeders === 0 ||
+    release.imdbId !== Number(movie.imdbId?.slice(2)) ||
+    (release.tmdbId !== 0 && release.tmdbId !== movie.id) ||
+    !release.categories.some((category) => category.id >= 2000 && category.id < 3000) ||
+    !release.infoHash ||
+    !/^[a-f0-9]{40}$/i.test(release.infoHash)
+  )
+    return undefined;
+  const reference = release.infoHash.toLowerCase();
+  if (release.guid.startsWith('magnet:')) {
+    const identities = URL.parse(release.guid)?.searchParams.getAll('xt') ?? [];
+    if (identities.length !== 1 || identities[0]?.toLowerCase() !== `urn:btih:${reference}`)
+      return undefined;
+  }
+  return {
+    reference,
+    indexerId,
+    expectedBytes: release.size,
+    seeders: release.seeders,
+    originalLanguage: movie.originalLanguage ?? null,
+  };
+}
 
 /** Read-only search across individually isolated indexers; results remain unadmitted for #437. */
 export function createProwlarrDiscovery(options: {
@@ -70,7 +102,7 @@ export function createProwlarrDiscovery(options: {
     if (movie.id !== tmdbId) throw new DiscoveryUpstreamError();
     if (
       !movie.imdbId ||
-      !/^tt[0-9]{7,10}$/.test(movie.imdbId) ||
+      !/^tt\d{7,10}$/.test(movie.imdbId) ||
       !movie.title.trim() ||
       Number(movie.imdbId.slice(2)) === 0
     )
@@ -96,16 +128,33 @@ export function createProwlarrDiscovery(options: {
       .slice(0, 16);
     const candidates = new Map<string, SourceCandidate>();
     const conflicts = new Set<string>();
-    for (const indexerId of ids) {
+    function collect(releases: z.infer<typeof releasesSchema>, indexerId: number): void {
+      for (const release of releases) {
+        const candidate = candidateFrom(release, indexerId, movie);
+        if (!candidate || conflicts.has(candidate.reference)) continue;
+        const prior = candidates.get(candidate.reference);
+        if (prior && prior.expectedBytes !== candidate.expectedBytes) {
+          candidates.delete(candidate.reference);
+          conflicts.add(candidate.reference);
+          onCandidates?.([...candidates.values()]);
+          continue;
+        }
+        if (!prior || candidate.seeders > prior.seeders)
+          candidates.set(candidate.reference, candidate);
+      }
+      onCandidates?.([...candidates.values()]);
+    }
+
+    async function searchIndexer(indexerId: number): Promise<void> {
       signal.throwIfAborted();
-      if (options.backoff.deferred(indexerId)) continue;
+      if (options.backoff.deferred(indexerId)) return;
       const deferOnDeadline = () => {
         if (signal.reason instanceof DOMException && signal.reason.name === 'TimeoutError')
           options.backoff.defer(indexerId, 300_000);
       };
       signal.addEventListener('abort', deferOnDeadline, { once: true });
       try {
-        if (await blocked(indexerId, signal)) continue;
+        if (await blocked(indexerId, signal)) return;
         const query = new URLSearchParams({
           type: 'search',
           query: movie.title,
@@ -114,43 +163,8 @@ export function createProwlarrDiscovery(options: {
           limit: '100',
         });
         const releases = releasesSchema.parse(await read(`search?${query}`, signal));
-        if (await blocked(indexerId, signal)) continue;
-        for (const release of releases) {
-          if (
-            release.indexerId !== indexerId ||
-            release.protocol !== 'torrent' ||
-            release.seeders === 0 ||
-            release.imdbId !== Number(movie.imdbId.slice(2)) ||
-            (release.tmdbId !== 0 && release.tmdbId !== tmdbId) ||
-            !release.categories.some((category) => category.id >= 2000 && category.id < 3000) ||
-            !release.infoHash ||
-            !/^[a-f0-9]{40}$/i.test(release.infoHash)
-          )
-            continue;
-          const reference = release.infoHash.toLowerCase();
-          if (release.guid.startsWith('magnet:')) {
-            const identities = URL.parse(release.guid)?.searchParams.getAll('xt') ?? [];
-            if (identities.length !== 1 || identities[0]?.toLowerCase() !== `urn:btih:${reference}`)
-              continue;
-          }
-          if (conflicts.has(reference)) continue;
-          const prior = candidates.get(reference);
-          if (prior && prior.expectedBytes !== release.size) {
-            candidates.delete(reference);
-            conflicts.add(reference);
-            onCandidates?.([...candidates.values()]);
-            continue;
-          }
-          if (!prior || release.seeders > prior.seeders)
-            candidates.set(reference, {
-              reference,
-              indexerId,
-              expectedBytes: release.size,
-              seeders: release.seeders,
-              originalLanguage: movie.originalLanguage ?? null,
-            });
-        }
-        onCandidates?.([...candidates.values()]);
+        if (await blocked(indexerId, signal)) return;
+        collect(releases, indexerId);
         if (releases.length === 0) options.backoff.defer(indexerId, 60_000);
       } catch (error) {
         // log: n/a — the route logs the outcome; the failed indexer's backoff is persisted
@@ -163,6 +177,14 @@ export function createProwlarrDiscovery(options: {
         signal.removeEventListener('abort', deferOnDeadline);
       }
     }
+    // Serial recursion is bounded by the 16-indexer cap, including deferred indexers.
+    async function searchAt(index: number): Promise<void> {
+      const id = ids[index];
+      if (id === undefined) return;
+      await searchIndexer(id);
+      await searchAt(index + 1);
+    }
+    await searchAt(0);
     const found = [...candidates.values()].sort(
       (a, b) => b.seeders - a.seeders || a.reference.localeCompare(b.reference),
     );

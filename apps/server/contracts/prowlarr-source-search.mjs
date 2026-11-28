@@ -1,5 +1,5 @@
 // Invoked only by the disposable, network-isolated discovery contract journey.
-/* global AbortSignal */
+/* global AbortSignal, Request */
 import assert from 'node:assert/strict';
 import process from 'node:process';
 import { createProwlarrDiscovery } from '../src/discover/prowlarr-discovery.ts';
@@ -16,7 +16,9 @@ try {
     apiKey,
     fetch: async (...args) => {
       const response = await globalThis.fetch(...args);
-      if (String(args[0]).includes('/search?') && response.ok) {
+      const [input] = args;
+      const address = input instanceof Request ? input.url : input.toString();
+      if (address.includes('/search?') && response.ok) {
         const rows = await response.clone().json();
         const row = Array.isArray(rows) ? rows[0] : undefined;
         summary = `release-count=${Array.isArray(rows) ? rows.length : -1},hash=${typeof row?.infoHash},imdb=${typeof row?.imdbId},protocol=${row?.protocol === 'torrent'},id=${typeof row?.indexerId},size=${typeof row?.size},categories=${Array.isArray(row?.categories)}`;

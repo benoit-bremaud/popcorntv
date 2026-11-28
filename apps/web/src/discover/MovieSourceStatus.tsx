@@ -43,7 +43,7 @@ export function MovieSourceStatus({ profileId, tmdbId, search }: Props): React.J
 
   return (
     <div>
-      <p role="status">{labels[state]}</p>
+      <output>{labels[state]}</output>
       {['idle', 'searching', 'inconclusive', 'busy', 'stopped', 'failed'].includes(state) && (
         <button type="button" className="chip" onClick={() => setAttempt((value) => value + 1)}>
           Check sources again

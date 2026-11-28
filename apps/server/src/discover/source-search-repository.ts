@@ -70,13 +70,14 @@ export class SourceSearchRepository {
     candidates: readonly SourceCandidate[],
   ): SourceSearchStatus {
     const now = this.now();
+    const retryDelayMs = state === 'inconclusive' ? 60_000 : 300_000;
     const changed = this.db
       .update(searches)
       .set({
         state,
         candidates: [...candidates],
         updatedAtMs: now,
-        retryAtMs: now + (state === 'stopped' ? 0 : state === 'inconclusive' ? 60_000 : 300_000),
+        retryAtMs: now + (state === 'stopped' ? 0 : retryDelayMs),
       })
       .where(
         and(

@@ -10,7 +10,7 @@ export class DiscoveryUpstreamError extends Error {
 /** Accept delta seconds or HTTP date, conservatively bounded between one minute and 30 days. */
 function retryDelay(value: string | null): number {
   if (!value) return 5 * 60_000;
-  const seconds = /^\d+$/.test(value) ? Number(value) : NaN;
+  const seconds = /^\d+$/.test(value) ? Number(value) : Number.NaN;
   const ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(value) - Date.now();
   return Number.isFinite(ms)
     ? Math.min(30 * 24 * 60 * 60_000, Math.max(60_000, Math.ceil(ms)))
@@ -21,8 +21,7 @@ function retryDelay(value: string | null): number {
 export function discoveryOrigin(value: string): string {
   const url = URL.parse(value);
   if (
-    !url ||
-    url.protocol !== 'http:' ||
+    url?.protocol !== 'http:' ||
     url.hostname !== '127.0.0.1' ||
     url.username ||
     url.password ||

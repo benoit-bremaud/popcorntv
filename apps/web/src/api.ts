@@ -64,7 +64,7 @@ export async function searchMovieSources(
     !value ||
     typeof value !== 'object' ||
     !('state' in value) ||
-    !SOURCE_SEARCH_STATES.some((state) => state === value.state) ||
+    !(SOURCE_SEARCH_STATES as readonly unknown[]).includes(value.state) ||
     !('candidateCount' in value) ||
     !Number.isSafeInteger(value.candidateCount) ||
     Number(value.candidateCount) < 0 ||

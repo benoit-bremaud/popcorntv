@@ -190,7 +190,7 @@ const movieDetails = z.object({
   runtime: z.number().int().nullable().optional(),
   imdb_id: z
     .string()
-    .regex(/^tt[0-9]{7,10}$/)
+    .regex(/^tt\d{7,10}$/)
     .nullable()
     // log: n/a — Zod normalizes an unusable optional external ID; movie details remain available
     .catch(null)

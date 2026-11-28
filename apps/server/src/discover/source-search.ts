@@ -125,10 +125,11 @@ export class MovieSourceSearch {
     } catch {
       // log: n/a — the route logs the categorical outcome, never raw private dependency errors
       const stopped = this.abort.signal.aborted;
+      const state = partial.length ? 'sources_found' : 'inconclusive';
       return this.repository.finish(
         tmdbId,
         reservation,
-        stopped ? 'stopped' : partial.length ? 'sources_found' : 'inconclusive',
+        stopped ? 'stopped' : state,
         stopped ? [] : partial,
       );
     }
