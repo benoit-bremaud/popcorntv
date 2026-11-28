@@ -55,10 +55,13 @@ An intermediate Sonar scan overlapped L1 coverage regeneration and reported only
 
 ## Pre-merge gate
 
-- Signed full L2 gate and exact-head attestation: not run; required on the published head before merge.
-- Discovery paths changed: the full gate requires the existing private Six Labors license for its prescribed rebuild. Existing-image contract execution does not replace that rebuild.
-- Container/configuration/source/image scans and SBOM remain required in L2. No waiver is claimed.
-- No hosted pull-request workflows are configured. Owner validation is required before opening the PR.
+- Full L2 on published `e9a57548d0b788d58c20ac978a59a8dcbdc1751e`: all 31 retained steps exited 0. The gate attestation was published and verified on that exact SHA.
+- L1: 2,149 tests passed. Fresh discovery bootstrap/restart/isolation and the production adapter contract passed in 73.26 seconds. Eight Chromium cases passed in 10.2 seconds, with no skipped, unexpected or flaky cases.
+- SonarQube, production build, Docker lint, configuration/source/image scans and the software bill of materials (SBOM) passed. No new waiver or weakened scanner rule was introduced.
+- Discovery images were rebuilt through the prescribed private BuildKit license mechanism. Cached build layers, including ImageSharp regression layers, are not claimed as fresh test executions.
+- Retained run: `20261128T185142Z-e9a57548d0b788d58c20ac978a59a8dcbdc1751e-762838` under this worktree's Git `local-ci-runs` directory. Temporary journal: `/tmp/popcorntv-310-gate-e9a5754.log`.
+- The owner approved publication; PR #467 is open. No hosted pull-request workflows are configured. The configured optional review completed without findings; none was requested manually.
+- This journal/report/specification-status follow-up changes no runtime code. Its published head still requires its own complete signed gate and verification before merge; the earlier signature does not transfer to it.
 
 ## Must have
 

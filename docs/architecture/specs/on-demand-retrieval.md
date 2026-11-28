@@ -4,7 +4,7 @@ Behaviour contract of epic [#306](https://github.com/benoit-bremaud/popcorntv/is
 redefined on 2026-11-23 ([#434](https://github.com/benoit-bremaud/popcorntv/issues/434)): what the
 server does from the sheet opening to the deletion of a retrieved file.
 
-- Status: accepted conception (owner validation pending in the #434 PR), not implemented.
+- Status: accepted conception ([PR #436](https://github.com/benoit-bremaud/popcorntv/pull/436)); runtime implementation in progress.
 - Requirements: [08-on-demand-retrieval.md](../../requirements/08-on-demand-retrieval.md).
 - Decisions: [ADR-0043](../decisions/0043-start-playback-from-a-sheet-prefetch.md),
   [ADR-0044](../decisions/0044-size-the-start-buffer-and-cap-the-cache.md),
