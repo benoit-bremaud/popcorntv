@@ -5,7 +5,8 @@ Issue #312 adds pure startup sizing and verified-contiguous fill progress for ep
 - Date: 2026-11-29.
 - Branch: `feat/312-start-buffer-target`, based on `origin/main` `9b65d74`.
 - Durable worktree: `.claude/worktrees/312-start-buffer-target` under the repository root.
-- Qualified source: `25cd7d14d04bd42995946eaa63e3750f7e57786e`.
+- Initially qualified source: `25cd7d14d04bd42995946eaa63e3750f7e57786e`; post-publication
+  numerical correction below requires fresh qualification.
 - Scope: shared policy, deterministic unit traces, specification and traceability.
 - Review verdict: Must 0, Should 0, Nice 0 after verification. Implementation push gate: open.
 
@@ -108,6 +109,30 @@ submitted reviews; the repository's already-configured optional review started a
 Fetch actual comments and review bodies again before merging, and address any findings.
 The signed note/status and retained Git `local-ci-runs` evidence bind the final result to its
 full SHA; neither the earlier local qualification nor another commit's signature qualifies it.
+
+### Post-publication numerical correction
+
+The actual [inline finding](https://github.com/benoit-bremaud/popcorntv/pull/469#discussion_r4731701660)
+identified accumulated roundoff beyond the first subtraction fix: a 1,000,000,000-byte,
+600-second file at 16,000,000 bits/s returned `90000000.00000007`, leaving exactly 90,000,000
+verified bytes below full. The new complete-result regression failed before the fix. The
+publication attempt for `2b14ff9` was interrupted before upload; its log is retained at
+`/tmp/popcorntv-312-push-final.log` and does not qualify the correction.
+
+Normalize both need and cap estimates before deriving target/full/fill/warning. Only values
+within `8 × Number.EPSILON × estimate` of a positive whole byte, with an absolute difference
+strictly below a quarter byte, are normalized. Zero/sub-byte targets and meaningful fractions
+remain. New cases cover the reported exact threshold and one byte below, a matching absolute
+cap, a rounded relative cap, a real fractional need and a quarter-byte cap at large magnitude.
+Targeted shared tests pass 162/162 with 100% coverage in all metrics; strict types and lint pass.
+The failure evidence is `/tmp/popcorntv-312-rounding-before.log`.
+
+Decision A (470/500): normalize the estimate consistently, over tolerating only comparisons
+(B 340) or exact rational arithmetic (C 380). Weights: API consistency 35, precision 30,
+maintenance 25, execution cost 10. Doubling maintenance gives A 480, B 360, C 286.7.
+This correction requires independent verification, a successful ordinary publication hook,
+an inline response on the finding, and complete signed L2 on its exact published head before
+merge. Earlier source/gate evidence remains historical.
 
 A staging candidate needs a comparison against the actually running revision, an immutable
 qualified ARM64 image, the included/removed capabilities and explicit replacement approval.

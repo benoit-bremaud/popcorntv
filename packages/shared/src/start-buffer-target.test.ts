@@ -65,6 +65,66 @@ describe('startBufferTarget', () => {
     });
   });
 
+  it('normalizes integer needs after non-integral bitrate arithmetic', () => {
+    const input = {
+      ...media,
+      fileSizeBytes: 1_000_000_000,
+      durationSec: 600,
+      measuredBitsPerSec: 16_000_000,
+      verifiedContiguousBytes: 90_000_000,
+    };
+
+    expect(startBufferTarget(input)).toEqual({
+      targetBytes: 90_000_000,
+      full: true,
+      fillRatio: 1,
+      playbackMayPause: false,
+    });
+    expect(startBufferTarget({ ...input, verifiedContiguousBytes: 89_999_999 }).full).toBe(false);
+    expect(startBufferTarget(input, { ...settings, maxBytes: 90_000_000 }).playbackMayPause).toBe(
+      false,
+    );
+  });
+
+  it('keeps a real fractional need above integral verified coverage', () => {
+    const result = startBufferTarget(
+      { ...media, verifiedContiguousBytes: 30_000 },
+      { ...settings, floorSec: 30.00025 },
+    );
+
+    expect(result.targetBytes).toBeCloseTo(30_000.25, 8);
+    expect(result.full).toBe(false);
+    expect(result.fillRatio).toBeLessThan(1);
+  });
+
+  it('normalizes an integral relative cap before comparing the need for a warning', () => {
+    const result = startBufferTarget(
+      { ...media, fileSizeBytes: 100, measuredBitsPerSec: null, verifiedContiguousBytes: 29 },
+      { ...settings, floorSec: 290, maxFileRatio: 0.29 },
+    );
+
+    expect(result).toEqual({ targetBytes: 29, full: true, fillRatio: 1, playbackMayPause: false });
+  });
+
+  it('preserves quarter-byte caps even when relative floating-point error bounds grow large', () => {
+    const fileSizeBytes = 2 ** 51;
+    const maxFileRatio = 0.5000000000000001;
+    const result = startBufferTarget(
+      {
+        ...media,
+        fileSizeBytes,
+        durationSec: 1,
+        measuredBitsPerSec: null,
+        verifiedContiguousBytes: fileSizeBytes / 2,
+      },
+      { ...settings, maxBytes: Number.MAX_SAFE_INTEGER, maxFileRatio },
+    );
+
+    expect(result.targetBytes).toBe(fileSizeBytes * maxFileRatio);
+    expect(result.full).toBe(false);
+    expect(result.fillRatio).toBeLessThan(1);
+  });
+
   it('recomputes unknown, oscillating, collapsed and recovered speed without a full-file latch', () => {
     const results = [null, 20_000, 0, 9_500, 20_000, null].map((measuredBitsPerSec) =>
       startBufferTarget({ ...media, measuredBitsPerSec, verifiedContiguousBytes: 30_000 }),

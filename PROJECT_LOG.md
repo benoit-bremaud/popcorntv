@@ -21,6 +21,10 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
   (95.41%). The intact publication hook repeated L1 on `5df66ba`. The final published head
   retains its complete signed gate and signature-verification requirement before merge.
   Evidence and limits: [review record](docs/architecture/review-local/2026-11-29-feat-312-start-buffer-target.md).
+- Post-publication review found a second integral-target rounding case. Need and cap estimates
+  now normalize near-integral roundoff consistently; four additional tests bring the shared
+  suite to 162 with 100% coverage. Final publication and signed qualification must cover this
+  correction; the earlier 2,304-test result is historical.
 - No deployment, real retrieval or VPN use. Cache, scheduling, progressive reads and #440 UI
   integration remain separate. #311 is next in the accepted backend sequence. A staging candidate
   still needs comparison to the running revision, a qualified immutable ARM64 image and explicit

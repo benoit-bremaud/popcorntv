@@ -35,10 +35,20 @@ export interface StartBufferTarget {
   readonly playbackMayPause: boolean;
 }
 
+/** Remove accumulated roundoff without rounding all fractional targets up or down. */
+function normalizeByteEstimate(bytes: number): number {
+  const integer = Math.round(bytes);
+  const error = Math.abs(bytes - integer);
+  // A few arithmetic operations can straddle a whole byte. Keep zero/sub-byte
+  // targets and meaningful fractions, even where a relative bound grows large.
+  return integer > 0 && error < 0.25 && error <= 8 * Number.EPSILON * bytes ? integer : bytes;
+}
+
 /**
  * Size the startup span using average bitrate (size/duration) and ADR-0044's formula.
  * The remaining media bounds the need at EOF; the two configured caps may override
- * the floor. Byte targets may be fractional; integer coverage must reach them.
+ * the floor. Near-integral estimates are normalized for floating-point roundoff;
+ * other byte targets remain fractional and integer coverage must reach them.
  * Unknown speed uses the floor. Each call recomputes the answer without a latch.
  * Invalid observations/settings or unrepresentable arithmetic throw RangeError.
  */
@@ -89,8 +99,8 @@ export function startBufferTarget(
       ? 0
       : Math.max(0, (safeBitsPerSec - measuredBitsPerSec) / safeBitsPerSec);
   const needSec = Math.min(remainingSec, floorSec + remainingSec * deficit);
-  const needBytes = Math.min(fileSizeBytes, needSec * bytesPerSec);
-  const capBytes = Math.min(maxBytes, fileSizeBytes * maxFileRatio);
+  const needBytes = normalizeByteEstimate(Math.min(fileSizeBytes, needSec * bytesPerSec));
+  const capBytes = normalizeByteEstimate(Math.min(maxBytes, fileSizeBytes * maxFileRatio));
   const targetBytes = Math.min(needBytes, capBytes);
   if (!Number.isFinite(targetBytes) || (targetBytes <= 0 && remainingSec > 0))
     throw new RangeError('Unrepresentable start buffer target');

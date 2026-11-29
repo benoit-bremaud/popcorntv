@@ -80,6 +80,10 @@ near the end, and at the exact end the target is zero, `full` true and `fillRati
 still take precedence over the floor for short files and high bitrates. This physical end bound
 does not add a full-file latch. Byte targets are real numbers rather than rounded reservations;
 whole verified bytes must reach the target. A transport must round a reservation up separately.
+Need and cap estimates within `8 × Number.EPSILON × estimate` of a positive integer are
+normalized to that integer before comparison, only when the difference is strictly less than
+a quarter byte. This removes accumulated arithmetic roundoff without treating zero or small
+sub-byte targets as full, and preserves quarter-byte fractions even at large magnitudes.
 
 The settings argument exposes `floorSec` (30), `margin` (1.25, at least 1), `maxBytes` (1 GiB,
 positive safe integer) and `maxFileRatio` (0.1, greater than zero and at most one). The floor
