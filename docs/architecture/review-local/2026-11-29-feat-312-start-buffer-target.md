@@ -94,6 +94,21 @@ Verify that signature with `scripts/attest.sh verify gate <full-sha>`; literal `
 Only the attested head, with all actual review comments handled, may merge through
 `mise x -- just merge <pr>`.
 
+### Approved publication
+
+The owner approved opening the PR. [PR #469](https://github.com/benoit-bremaud/popcorntv/pull/469)
+targets main and closes #312; assignee, enhancement label and project follow the issue (no
+milestone is set). Initial published head `5df66bac4e3eb74ea41f5a5717bb34af91d7ee59` matches origin.
+Its intact pre-push hook repeated complete L1 successfully in 217.52 seconds (219.52 seconds
+including hook overhead). No test or runtime bytes changed after the qualified source.
+
+This journal/publication follow-up retains its own ordinary pre-push checks and exact clean
+published-head signed L2 requirement. At PR creation there were no inline review threads or
+submitted reviews; the repository's already-configured optional review started automatically.
+Fetch actual comments and review bodies again before merging, and address any findings.
+The signed note/status and retained Git `local-ci-runs` evidence bind the final result to its
+full SHA; neither the earlier local qualification nor another commit's signature qualifies it.
+
 A staging candidate needs a comparison against the actually running revision, an immutable
 qualified ARM64 image, the included/removed capabilities and explicit replacement approval.
 The complete retrieval-to-playback journey remains pending. Continue with #311 only after #312
