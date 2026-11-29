@@ -57,7 +57,7 @@ Issue #437 adds the pure version policy and a confined local-file admission boun
 | Production build | Passed on `0eba70d` |
 | Complete L1 | Passed on `0eba70d`, exit 0, 2,242 tests, clean tree |
 | SonarQube | PASSED on `0eba70d`, exit 0, zero open issues |
-| Exact-head L2 and signature | Pending publication and complete gate; no merge claim |
+| Exact-head L2 and signature | Required on the final clean published head before merge; signed note/status are the authoritative evidence |
 
 The initial L1 attempt was diagnostic: sandbox restrictions denied cache writes, Docker access
 and native child-process fixtures. Retained separately at `/tmp/popcorntv-437-check-diagnostic.log`.
@@ -90,8 +90,22 @@ Final qualification on `0eba70dc55928bbdc1c3dfc22a5ff7a7789eadd7`:
 - Final logs: `/tmp/popcorntv-437-check.log`, `/tmp/popcorntv-437-sonar.log`. Earlier passing L1
   and failed Sonar evidence is preserved with the `-8de9715` suffix. This tracked record carries
   the conclusions; temporary logs supplement it.
-- No branch publication, pull request, L2, signed merge attestation or deployment has run.
-  The final evidence-only commit changes this report alone; it does not change qualified source.
+- At local qualification, publication, L2 and deployment had not run. `30cc550` changed only
+  this report relative to qualified source `0eba70d`; the publication follow-up also adds the
+  project journal entry and updates requirement status without changing runtime or test bytes.
+
+## Publication and pre-merge qualification
+
+- The owner approved opening the pull request. [PR #468](https://github.com/benoit-bremaud/popcorntv/pull/468)
+  targets `main` and closes #437; assignee, enhancement label and project follow its issue.
+- Initial published head: `30cc55040defebf6ff3eb0797cb26b2bffad4d16`, verified against origin.
+  The intact pre-push hook passed all 2,242 tests and scans in 188.53 seconds.
+- This journal/evidence follow-up retains its own pre-push checks and complete published-head
+  L2. Merge is permitted only after `scripts/attest.sh verify gate HEAD` validates that exact
+  head and every actual review comment has been addressed. No earlier signature qualifies a
+  later commit. Gate evidence is retained in the worktree's Git `local-ci-runs` directory;
+  the signed `refs/notes/gate` and the commit's `gate` status bind the final result to its SHA.
+- No hosted reviewer or hosted CI is requested. No real retrieval, VPN use or deployment runs.
 
 ## Documentation presence
 
@@ -107,11 +121,12 @@ Final qualification on `0eba70dc55928bbdc1c3dfc22a5ff7a7789eadd7`:
 ## Resumption and publication
 
 Preserve the root checkout's restored `CLAUDE.md`, four untracked QA PNGs, stash `7d3e4a0`, and all
-existing worktrees, including #310 evidence. Continue in this durable worktree. The next action is
-the owner's separate approval to open the pull request, with title
-`feat(retrieval): validate and rank source versions` and `Closes #437` in its body. Publication
-retains the pre-push hook; the published clean head needs its complete signed L2 and verification
-before any merge. No merge, real-source trial or deployment is authorized by this record.
+existing worktrees, including #310 evidence. Continue in this durable worktree. PR #468 is open
+with the owner's approval. Publish this evidence/log follow-up, run the complete signed L2 on
+its exact clean published head, verify the signature and fetch all actual PR reviews before
+merge through `mise x -- just merge 468`. A fully green attested gate permits merge under the
+standing owner rule; any failed check must be corrected and requalified. A staging deployment
+retains its separate concrete replacement review and explicit authorization.
 
 ## Must have
 

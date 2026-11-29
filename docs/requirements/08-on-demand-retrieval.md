@@ -4,7 +4,8 @@ Epic [#306](https://github.com/benoit-bremaud/popcorntv/issues/306) redefined by
 2026-11-23 ([#434](https://github.com/benoit-bremaud/popcorntv/issues/434)): a title is retrieved
 when someone shows interest in it, starts as fast as possible and leaves the disk soon after.
 
-- Status: accepted conception, not implemented.
+- Status: accepted conception; implementation in progress (#310 source search, #437 local version
+  policy/admission). The complete retrieval/playback journey remains pending.
 - Replaces: the "every wishlisted title is searched daily and prepared in the background" model of
   [adaptive-wishlist-lifecycle.md](../architecture/specs/adaptive-wishlist-lifecycle.md)
   (§ Replaced items below).

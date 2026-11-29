@@ -4,6 +4,29 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-11-29 — #437 version conformity and source admission (PR #468)
+
+- Branch `feat/437-version-verdict`: pure per-video conformity verdict, fastest-conforming
+  selection by measured speed then peers, and degraded alternatives requiring explicit choice.
+  A local admission boundary matches the complete transport inventory to the whole snapshot,
+  rejects unsafe or unsupported files and probes every accepted video/SRT/WebVTT file with
+  confined ffprobe. It does not start retrieval or authorize playback.
+- Independent review corrections: ambiguous UTF-8 names, unknown original-language evidence,
+  directory depth and distinct-file/audio-isolation assertions. Regression tests failed before
+  fixes and passed afterward. The final source is `0eba70d`; verification found no remaining
+  correctness, security or test-quality findings. Two Sonar sequential-await findings were
+  corrected without changing the validation contract or weakening a rule.
+- Local qualification: complete L1 passed 2,242 tests, production build passed and SonarQube
+  passed with zero open issues. New policy coverage is 100%; admission has 100% lines/functions
+  and 97% branches. Documentation presence is 784/822 (95.38%); methods and limits are in the
+  [review record](docs/architecture/review-local/2026-11-29-feat-437-version-verdict.md).
+  The publication hook repeated L1 successfully. The final published head retains its complete
+  signed gate and signature-verification requirement before merge.
+- No deployment, real retrieval or VPN use. #310 search remains provisional; cache, scheduling,
+  progressive playback and the explicit-choice UI remain separate bricks of #306. #312 is next
+  in the accepted backend sequence. A staging replacement needs its own revision/image review
+  and explicit owner approval.
+
 ## 2026-11-28 — #310 on-demand movie source search (PR #467)
 
 - Branch `feat/310-sheet-source-search` adds authenticated source searches when a missing
