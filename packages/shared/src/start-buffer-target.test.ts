@@ -50,6 +50,21 @@ describe('startBufferTarget', () => {
     expect(results.every((r) => r.targetBytes === 100_000 && r.playbackMayPause)).toBe(true);
   });
 
+  it('reaches an integral uncapped target without a floating-point phantom byte', () => {
+    const result = startBufferTarget({
+      ...media,
+      measuredBitsPerSec: 9500,
+      verifiedContiguousBytes: 80_000,
+    });
+
+    expect(result).toEqual({
+      targetBytes: 80_000,
+      full: true,
+      fillRatio: 1,
+      playbackMayPause: false,
+    });
+  });
+
   it('recomputes unknown, oscillating, collapsed and recovered speed without a full-file latch', () => {
     const results = [null, 20_000, 0, 9_500, 20_000, null].map((measuredBitsPerSec) =>
       startBufferTarget({ ...media, measuredBitsPerSec, verifiedContiguousBytes: 30_000 }),

@@ -83,8 +83,11 @@ export function startBufferTarget(
   if (!Number.isFinite(safeBitsPerSec) || safeBitsPerSec <= 0)
     throw new RangeError('Unrepresentable start buffer bitrate');
   const remainingSec = durationSec - startSec;
+  // Subtract rates before dividing to avoid cancellation near the safety threshold.
   const deficit =
-    measuredBitsPerSec === null ? 0 : Math.max(0, 1 - measuredBitsPerSec / safeBitsPerSec);
+    measuredBitsPerSec === null
+      ? 0
+      : Math.max(0, (safeBitsPerSec - measuredBitsPerSec) / safeBitsPerSec);
   const needSec = Math.min(remainingSec, floorSec + remainingSec * deficit);
   const needBytes = Math.min(fileSizeBytes, needSec * bytesPerSec);
   const capBytes = Math.min(maxBytes, fileSizeBytes * maxFileRatio);
