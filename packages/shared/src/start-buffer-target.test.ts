@@ -65,7 +65,7 @@ describe('startBufferTarget', () => {
       false,
     ]);
     const targets = [30_000, 30_000, 100_000, 80_000, 30_000, 30_000];
-    results.forEach((result, index) => expect(result.targetBytes).toBeCloseTo(targets[index], 8));
+    targets.forEach((target, index) => expect(results[index]?.targetBytes).toBeCloseTo(target, 8));
   });
 
   it('uses the remaining duration from a resumed position', () => {

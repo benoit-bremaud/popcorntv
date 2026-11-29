@@ -50,8 +50,9 @@ Inputs: media duration `D` (s), average bitrate `R` (bit/s) from the version's s
 measured sustained speed `S` (bit/s, sliding window), margin `m` (default 1.25), start position `t0`.
 
 ```text
-need(s)  = 30                                   if S ≥ m·R
+rawNeed(s) = 30                                 if S ≥ m·R
          = 30 + (D − t0) · (1 − S / (m·R))      otherwise
+need(s)  = min(D − t0, rawNeed)                 (remaining media bounds the floor)
 cap(B)   = min(1 GiB, 10 % of the file size)
 target   = min(need · R / 8, cap)               (bytes)
 full     = verified contiguous bytes from t0 ≥ target
