@@ -39,9 +39,9 @@ const PROBE_MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
  * Builds a prober that runs `ffprobe -print_format json` on each file. The path is
  * passed as the `-i` argument, so a name starting with `-` cannot become an option.
  */
-export function createFfprobe(ffprobePath: string): Prober {
+export function createFfprobe(ffprobePath: string, kind: 'video' | 'subtitle' = 'video'): Prober {
   return async (filePath) => {
-    const { stdout } = await execFileAsync(ffprobePath, ffprobeArgs(filePath), {
+    const { stdout } = await execFileAsync(ffprobePath, ffprobeArgs(filePath, kind), {
       timeout: PROBE_TIMEOUT_MS,
       killSignal: 'SIGKILL',
       maxBuffer: PROBE_MAX_OUTPUT_BYTES,
@@ -51,7 +51,7 @@ export function createFfprobe(ffprobePath: string): Prober {
 }
 
 /** ffprobe arguments for `filePath`, its input confined to a local container (ADR-0028). */
-export function ffprobeArgs(filePath: string): string[] {
+export function ffprobeArgs(filePath: string, kind: 'video' | 'subtitle' = 'video'): string[] {
   return [
     '-v',
     'error',
@@ -59,7 +59,7 @@ export function ffprobeArgs(filePath: string): string[] {
     'json',
     '-show_format',
     '-show_streams',
-    ...localInputArgs(),
+    ...localInputArgs(kind),
     '-i',
     filePath,
   ];
