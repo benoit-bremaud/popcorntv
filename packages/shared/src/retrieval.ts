@@ -1,5 +1,117 @@
 import type { StreamInfo } from './index.js';
 
+/** Tunable estimates from ADR-0044; callers may qualify different values on staging. */
+export interface StartBufferSettings {
+  readonly floorSec: number;
+  readonly margin: number;
+  readonly maxBytes: number;
+  readonly maxFileRatio: number;
+}
+
+/** Startup defaults, not a guarantee against stalls or variable-bitrate bursts. */
+export const DEFAULT_START_BUFFER_SETTINGS: Readonly<StartBufferSettings> = Object.freeze({
+  floorSec: 30,
+  margin: 1.25,
+  maxBytes: 1024 ** 3,
+  maxFileRatio: 0.1,
+});
+
+/** Caller supplies fresh sustained throughput and verified coverage from the start position. */
+export interface StartBufferObservation {
+  readonly fileSizeBytes: number;
+  readonly durationSec: number;
+  readonly startSec: number;
+  /** Bits/s, not the bytes/s used by version ranking. Null means unknown or stale. */
+  readonly measuredBitsPerSec: number | null;
+  /** Verified contiguous bytes from startSec, never the total downloaded bytes. */
+  readonly verifiedContiguousBytes: number;
+}
+
+/** Buffer sizing only: full never authorizes media admission, verified reads or playback. */
+export interface StartBufferTarget {
+  readonly targetBytes: number;
+  readonly full: boolean;
+  readonly fillRatio: number;
+  readonly playbackMayPause: boolean;
+}
+
+/** Remove accumulated roundoff without rounding all fractional targets up or down. */
+function normalizeByteEstimate(bytes: number): number {
+  const integer = Math.round(bytes);
+  const error = Math.abs(bytes - integer);
+  // A few arithmetic operations can straddle a whole byte. Keep zero/sub-byte
+  // targets and meaningful fractions, even where a relative bound grows large.
+  return integer > 0 && error < 0.25 && error <= 8 * Number.EPSILON * bytes ? integer : bytes;
+}
+
+/**
+ * Size the startup span using average bitrate (size/duration) and ADR-0044's formula.
+ * The remaining media bounds the need at EOF; the two configured caps may override
+ * the floor. Near-integral estimates are normalized for floating-point roundoff;
+ * other byte targets remain fractional and integer coverage must reach them.
+ * Unknown speed uses the floor. Each call recomputes the answer without a latch.
+ * Invalid observations/settings or unrepresentable arithmetic throw RangeError.
+ */
+export function startBufferTarget(
+  observation: StartBufferObservation,
+  settings: Readonly<StartBufferSettings> = DEFAULT_START_BUFFER_SETTINGS,
+): StartBufferTarget {
+  const { floorSec, margin, maxBytes, maxFileRatio } = settings;
+  if (
+    !Number.isFinite(floorSec) ||
+    floorSec <= 0 ||
+    !Number.isFinite(margin) ||
+    margin < 1 ||
+    !Number.isSafeInteger(maxBytes) ||
+    maxBytes <= 0 ||
+    !Number.isFinite(maxFileRatio) ||
+    maxFileRatio <= 0 ||
+    maxFileRatio > 1
+  )
+    throw new RangeError('Invalid start buffer settings');
+
+  const { fileSizeBytes, durationSec, startSec, measuredBitsPerSec, verifiedContiguousBytes } =
+    observation;
+  if (
+    !Number.isSafeInteger(fileSizeBytes) ||
+    fileSizeBytes <= 0 ||
+    !Number.isFinite(durationSec) ||
+    durationSec <= 0 ||
+    !Number.isFinite(startSec) ||
+    startSec < 0 ||
+    startSec > durationSec ||
+    (measuredBitsPerSec !== null &&
+      (!Number.isFinite(measuredBitsPerSec) || measuredBitsPerSec < 0)) ||
+    !Number.isSafeInteger(verifiedContiguousBytes) ||
+    verifiedContiguousBytes < 0 ||
+    verifiedContiguousBytes > fileSizeBytes
+  )
+    throw new RangeError('Invalid start buffer observation');
+
+  const bytesPerSec = fileSizeBytes / durationSec;
+  const safeBitsPerSec = bytesPerSec * 8 * margin;
+  if (!Number.isFinite(safeBitsPerSec) || safeBitsPerSec <= 0)
+    throw new RangeError('Unrepresentable start buffer bitrate');
+  const remainingSec = durationSec - startSec;
+  // Subtract rates before dividing to avoid cancellation near the safety threshold.
+  const deficit =
+    measuredBitsPerSec === null
+      ? 0
+      : Math.max(0, (safeBitsPerSec - measuredBitsPerSec) / safeBitsPerSec);
+  const needSec = Math.min(remainingSec, floorSec + remainingSec * deficit);
+  const needBytes = normalizeByteEstimate(Math.min(fileSizeBytes, needSec * bytesPerSec));
+  const capBytes = normalizeByteEstimate(Math.min(maxBytes, fileSizeBytes * maxFileRatio));
+  const targetBytes = Math.min(needBytes, capBytes);
+  if (!Number.isFinite(targetBytes) || (targetBytes <= 0 && remainingSec > 0))
+    throw new RangeError('Unrepresentable start buffer target');
+  return {
+    targetBytes,
+    full: verifiedContiguousBytes >= targetBytes,
+    fillRatio: targetBytes === 0 ? 1 : Math.min(1, verifiedContiguousBytes / targetBytes),
+    playbackMayPause: needBytes > capBytes,
+  };
+}
+
 /** Search is provisional: a found source is never a playable or admitted version (#437). */
 export const SOURCE_SEARCH_STATES = [
   'idle',

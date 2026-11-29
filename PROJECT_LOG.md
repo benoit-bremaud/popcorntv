@@ -4,6 +4,32 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-11-29 — #312 configurable start buffer target (PR #469)
+
+- Branch `feat/312-start-buffer-target`: pure `startBufferTarget` derives the startup need
+  from average bitrate and sustained speed, bounds it by the remaining media and configurable
+  caps, and returns full state, verified-contiguous fill ratio and a pause-risk warning.
+  Defaults are 30 seconds, margin 1.25 and min(1 GiB, 10% of the file); unknown speed uses the
+  floor. The superseded full-file latch is not ported.
+- Owner-approved focused addition from current main, 480/500 against adapting the old branch
+  (220) or deferring (270). Old worktrees and root recovery notes remain preserved. Independent
+  review and verification have no remaining findings. A threshold regression failed before the
+  numerical correction and passed afterward; strict test typing and the displayed formula were
+  corrected as well.
+- Qualified source `25cd7d1`: complete L1 passed 2,304 tests, production build and SonarQube
+  passed; shared policy coverage is 100% in all metrics. Documentation presence is 789/827
+  (95.41%). The intact publication hook repeated L1 on `5df66ba`. The final published head
+  retains its complete signed gate and signature-verification requirement before merge.
+  Evidence and limits: [review record](docs/architecture/review-local/2026-11-29-feat-312-start-buffer-target.md).
+- Post-publication review found a second integral-target rounding case. Need and cap estimates
+  now normalize near-integral roundoff consistently; four additional tests bring the shared
+  suite to 162 with 100% coverage. Final publication and signed qualification must cover this
+  correction; the earlier 2,304-test result is historical.
+- No deployment, real retrieval or VPN use. Cache, scheduling, progressive reads and #440 UI
+  integration remain separate. #311 is next in the accepted backend sequence. A staging candidate
+  still needs comparison to the running revision, a qualified immutable ARM64 image and explicit
+  replacement approval.
+
 ## 2026-11-29 — #437 version conformity and source admission (PR #468)
 
 - Branch `feat/437-version-verdict`: pure per-video conformity verdict, fastest-conforming

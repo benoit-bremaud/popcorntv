@@ -159,8 +159,8 @@ automated cases use synthetic or local fixtures (NFR-17).
 | Requirement | Use case, diagram | Decision | Test design | Slice | Status |
 |---|---|---|---|---|---|
 | REQ-46 prefetch on sheet, 6 h purge | UC40; SEQ-prefetch-and-play; stm Retrieved file; ACT-deletion | ADR-0043 | T-46: open twice → one retrieval; unplayed 6 h → purged; restart runs the overdue purge | 1 | accepted design |
-| REQ-47 start buffer | UC40; SEQ-prefetch-and-play | ADR-0044 | T-47: traces fast, slow, equal, unknown, VBR; floor 30 s; cap and warning | 1 | accepted design |
-| REQ-48 filling Play button | UC40 | ADR-0043 | T-48: fill follows verified bytes; progress exposed to assistive technologies | 1 | accepted design |
+| REQ-47 start buffer | UC40; SEQ-prefetch-and-play | ADR-0044 | `start-buffer-target.test.ts`: fast, slow, equal, unknown, oscillating, VBR estimates, EOF; configurable floor, margin, caps and warning | 1 | pure policy #312; runtime wiring pending |
+| REQ-48 filling Play button | UC40 | ADR-0043 | #312 tests verified-contiguous fill ratio; T-48 button and assistive-technology integration remains #440 | 1 | pure fill ratio #312; UI pending |
 | REQ-49 early click priority | UC40; SEQ-prefetch-and-play | ADR-0043 | T-49: early Play outranks every prefetch; sheet stays until first frame | 1 | accepted design |
 | REQ-50 progressive playback, stop on close, seek | UC40; SEQ-prefetch-and-play; stm Retrieved file | ADR-0034, ADR-0043 | T-50: only verified pieces served; close stops retrieval and keeps bytes; seek reorders | 1 | accepted design |
 | REQ-51 48 h deletion | UC40; ACT-deletion; stm Retrieved file | ADR-0045 | T-51: finished and abandoned → deleted at 48 h; lease blocks; `MEDIA_ROOT` untouched | 1 | accepted design |

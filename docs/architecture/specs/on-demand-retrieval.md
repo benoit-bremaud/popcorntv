@@ -50,8 +50,9 @@ Inputs: media duration `D` (s), average bitrate `R` (bit/s) from the version's s
 measured sustained speed `S` (bit/s, sliding window), margin `m` (default 1.25), start position `t0`.
 
 ```text
-need(s)  = 30                                   if S ≥ m·R
+rawNeed(s) = 30                                 if S ≥ m·R
          = 30 + (D − t0) · (1 − S / (m·R))      otherwise
+need(s)  = min(D − t0, rawNeed)                 (remaining media bounds the floor)
 cap(B)   = min(1 GiB, 10 % of the file size)
 target   = min(need · R / 8, cap)               (bytes)
 full     = verified contiguous bytes from t0 ≥ target
@@ -63,6 +64,39 @@ warning  = need · R / 8 > cap                    → sheet shows "playback may 
   tested with deterministic traces (fast, slow, equal, oscillating, unknown, VBR) (NFR-17).
 - `m`, 1 GiB and 10 % are estimates to measure on staging by the owner (NFR-16); they are settings,
   not constants buried in code.
+
+### Pure sizing boundary (#312)
+
+`startBufferTarget` in `packages/shared/src/retrieval.ts` implements the calculation. Its caller
+supplies file size (positive safe integer bytes), duration (positive finite seconds), start
+position (finite seconds from zero through duration), sustained speed (finite nonnegative
+bits/s or null) and verified contiguous coverage from that position (nonnegative safe integer
+bytes, at most the file size). Average bitrate is derived from size and duration. The speed
+window and its freshness belong to the caller; stale evidence must be passed as null. Ranking
+in #437 uses bytes/s, so its measurements require an explicit conversion before sizing.
+
+The remaining duration bounds `need` before conversion to bytes: less than the floor remains
+near the end, and at the exact end the target is zero, `full` true and `fillRatio` one. The caps
+still take precedence over the floor for short files and high bitrates. This physical end bound
+does not add a full-file latch. Byte targets are real numbers rather than rounded reservations;
+whole verified bytes must reach the target. A transport must round a reservation up separately.
+Need and cap estimates within `8 × Number.EPSILON × estimate` of a positive integer are
+normalized to that integer before comparison, only when the difference is strictly less than
+a quarter byte. This removes accumulated arithmetic roundoff without treating zero or small
+sub-byte targets as full, and preserves quarter-byte fractions even at large magnitudes.
+
+The settings argument exposes `floorSec` (30), `margin` (1.25, at least 1), `maxBytes` (1 GiB,
+positive safe integer) and `maxFileRatio` (0.1, greater than zero and at most one). The floor
+must be positive and finite. Invalid observations/settings or unrepresentable arithmetic throw
+`RangeError`; a caller must handle that failure without declaring a title ready.
+
+The result exposes `targetBytes`, `full`, `fillRatio` (0–1) and `playbackMayPause` (uncapped need
+exceeds the cap). The warning describes the sizing constraint even if a caller reports more
+coverage than the target. Every telemetry update recomputes the result, so full may become false
+after a speed collapse and true again after recovery. No measurement history, hysteresis,
+admission, container checks or IO enter this function. Variable bitrate remains an average-based
+estimate, not a guarantee against bursts. Cache verification, generation/position association,
+playback authorization and the #440 button/accessibility integration remain separate.
 
 ## 4. Prefetch and playback rules
 
@@ -210,7 +244,7 @@ this file.
 | Player | [`PlayerDialog`](../../../apps/web/src/playback/PlayerDialog.tsx) | failure pause, Retry, closing releases the lease |
 | Bell | [`NotificationBell`](../../../apps/web/src/discover/NotificationBell.tsx), `notificationText` | "source found" and "degraded only" reasons (slice 3) |
 | Playback decision | [`decidePlayback`](../../../packages/shared/src/playback.ts), `audioTracks`, `effectiveAudioIndex` | input becomes a retrieved generation as well as a library file |
-| Start buffer rule | `startBufferTarget` in `packages/shared/src/retrieval.ts` | planned, pure |
+| Start buffer rule | `startBufferTarget` in `packages/shared/src/retrieval.ts` | pure sizing, fill and cap warning (#312); runtime wiring pending |
 | Version conformity | `versionVerdict`, `rankVersions` in `packages/shared/src/retrieval.ts` | pure verdict and selection policy (#437); runtime wiring pending |
 | Playback sessions | [`registerSessionRoutes`](../../../apps/server/src/playback/session-routes.ts), [`SessionManager`](../../../apps/server/src/playback/session-manager.ts) | accept a retrieved generation, hold the playback lease |
 | Transcode | [`createTranscoder`](../../../apps/server/src/playback/transcoder.ts), [`ffmpegArgs`](../../../apps/server/src/playback/ffmpeg-args.ts) | read from the verified-piece pipe (ADR-0034 item 4) |
