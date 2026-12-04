@@ -139,6 +139,30 @@ over quota is queued and the sheet says so; it is never dropped silently.
   planned), confined like the other paths, on the dedicated filesystem of #328 whose controller
   refuses a mount that shares a tree with `MEDIA_ROOT` or an undeclared library.
 
+### Local cache policy boundary (#311)
+
+`retrieval/cache-policy.ts` implements the pure ceiling and pressure decision. Volume values
+are safe integer byte quantities measured on the cache volume; the 15% reserve rounds upward.
+Committed bytes include physical cache allocation and outstanding allocation promises. The
+coordinator must hold its reservation lock while sampling and applying a decision.
+
+A decision reserves, selects one owned generation for eviction, or reports pressure. After
+eviction the coordinator must measure again; moving allocated cache bytes to free space does
+not itself increase the ceiling. Requests larger than that ceiling cannot purge unrelated
+titles. Unplayed prefetches precede idle played titles; timestamps and then identity resolve
+ties. Recent unplayed sheets retain the five-minute protection from ACT-disk-pressure against
+equal/lower-priority prefetches. Active readers, favourite-bearing entries and the requested
+entry cannot be deleted whole. A playback pressure result requests verified sliding-window
+release or pause; it never grants an allocation or performs deletion.
+
+`retrieval/verified-ranges.ts` reuses the bounded single-file piece verifier from the old #311
+branch. It hashes actual descriptor reads, ignores corrupt/short pieces, joins adjacent valid
+pieces and fingerprints the ordered layout. Cancellation and read errors invalidate the whole
+observation. Such ranges are observations for reconciliation, not authorization for later reads
+of a mutable file. Filesystem confinement, ownership, persistent generations, restart fencing,
+leases and backend reconciliation remain the next integration work; these modules alone do
+not establish a working cache or enable retrieval.
+
 ## 7. Version pick (ADR-0046)
 
 1. Keep only sources whose files are all video or subtitle files and pass ffprobe with

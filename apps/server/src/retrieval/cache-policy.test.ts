@@ -1,0 +1,170 @@
+import { describe, expect, it } from 'vitest';
+import { cacheCeiling, decideCacheReservation, DEFAULT_CACHE_LIMIT_BYTES } from './cache-policy.js';
+import type { CacheEntry, CacheReservation, CacheSpace } from './cache-policy.js';
+
+const space: CacheSpace = { volumeBytes: 1000, availableBytes: 500, cacheBytes: 400 };
+const now = 1_000_000;
+const request: CacheReservation = { entryId: 'new', bytes: 400, kind: 'prefetch', priority: 1 };
+const entry = (id: string, values: Partial<CacheEntry> = {}): CacheEntry => ({
+  id,
+  bytes: 10,
+  lastOpenedAt: 0,
+  lastPlayedAt: null,
+  activeReaders: 0,
+  favouriteBytes: 0,
+  priority: 1,
+  ...values,
+});
+const decide = (entries: readonly CacheEntry[], overrides: Partial<CacheReservation> = {}) =>
+  decideCacheReservation(space, 400, entries, { ...request, ...overrides }, now, 1000);
+
+describe('cache ceiling', () => {
+  it('adds existing allocation back to free space and honours the owner ceiling', () => {
+    expect(cacheCeiling({ volumeBytes: 100, cacheBytes: 40, availableBytes: 60 }, 100)).toBe(85);
+    expect(cacheCeiling(space, 600)).toBe(600);
+    expect(cacheCeiling(space, 0)).toBe(0);
+    expect(DEFAULT_CACHE_LIMIT_BYTES).toBe(100 * 1024 ** 3);
+    expect(cacheCeiling({ volumeBytes: 2 ** 50, availableBytes: 2 ** 49, cacheBytes: 0 })).toBe(
+      DEFAULT_CACHE_LIMIT_BYTES,
+    );
+  });
+
+  it('rounds the safety reserve upward and clamps pressure to zero', () => {
+    expect(cacheCeiling({ volumeBytes: 101, availableBytes: 101, cacheBytes: 0 }, 101)).toBe(85);
+    expect(cacheCeiling({ volumeBytes: 100, availableBytes: 10, cacheBytes: 0 }, 100)).toBe(0);
+  });
+
+  it('keeps exact arithmetic at the largest supported integer', () => {
+    const volumeBytes = Number.MAX_SAFE_INTEGER;
+    const expected = Number(BigInt(volumeBytes) - (BigInt(volumeBytes) * 15n + 99n) / 100n);
+    expect(
+      cacheCeiling({ volumeBytes, availableBytes: volumeBytes, cacheBytes: 0 }, volumeBytes),
+    ).toBe(expected);
+  });
+
+  it.each([-1, 0.1, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])(
+    'refuses invalid quantities: %s',
+    (value) => {
+      for (const key of ['volumeBytes', 'availableBytes', 'cacheBytes'] as const)
+        expect(() => cacheCeiling({ ...space, [key]: value })).toThrow(RangeError);
+      expect(() => cacheCeiling(space, value)).toThrow(RangeError);
+    },
+  );
+
+  it('refuses absent or inconsistent volume accounting', () => {
+    expect(() => cacheCeiling({ volumeBytes: 0, availableBytes: 0, cacheBytes: 0 })).toThrow(
+      RangeError,
+    );
+    expect(() => cacheCeiling({ ...space, availableBytes: 601 })).toThrow(RangeError);
+  });
+});
+
+describe('cache pressure actions', () => {
+  it('accepts an exact-boundary reservation and counts outstanding promises', () => {
+    expect(decide([], { bytes: 350 })).toEqual({ state: 'reserve', ceilingBytes: 750 });
+    expect(decideCacheReservation(space, 750, [], { ...request, bytes: 1 }, now, 1000)).toEqual({
+      state: 'pressure',
+      action: 'refuse_preparation',
+    });
+    expect(
+      decideCacheReservation(space, Number.MAX_SAFE_INTEGER, [], request, now, 1000).state,
+    ).toBe('pressure');
+  });
+
+  it('evicts the oldest unplayed prefetch before any played entry, without mutating input', () => {
+    const entries = Object.freeze([
+      Object.freeze(entry('played', { lastPlayedAt: 1 })),
+      Object.freeze(entry('recent', { lastOpenedAt: 100 })),
+      Object.freeze(entry('oldest', { lastOpenedAt: 50 })),
+    ]);
+    expect(decide(entries)).toEqual({
+      state: 'evict',
+      entryId: 'oldest',
+      reason: 'unplayed_prefetch',
+    });
+    expect(entries.map((row) => row.id)).toEqual(['played', 'recent', 'oldest']);
+  });
+
+  it('then chooses the oldest last playback, with a deterministic identity tie break', () => {
+    expect(
+      decide([
+        entry('later', { lastPlayedAt: 20 }),
+        entry('b', { lastPlayedAt: 10 }),
+        entry('a', { lastPlayedAt: 10 }),
+      ]),
+    ).toEqual({ state: 'evict', entryId: 'a', reason: 'idle_playback' });
+  });
+
+  it('never deletes active readers, favourite-bearing entries or the requested entry', () => {
+    const entries = [
+      entry('active', { activeReaders: 2 }),
+      entry('favourite', { favouriteBytes: 1 }),
+      entry('new'),
+    ];
+    expect(decide(entries)).toEqual({ state: 'pressure', action: 'refuse_preparation' });
+    expect(decide(entries, { kind: 'playback' })).toEqual({
+      state: 'pressure',
+      action: 'release_played_or_pause',
+    });
+    expect(decide(entries, { kind: 'favourite' })).toEqual({
+      state: 'pressure',
+      action: 'refuse_preparation',
+    });
+  });
+
+  it('ignores empty entries that cannot free allocation', () => {
+    expect(decide([entry('empty', { bytes: 0 })]).state).toBe('pressure');
+  });
+
+  it.each([1, 2])('protects a recent sheet against prefetch priority %s or lower', (priority) => {
+    expect(decide([entry('recent', { lastOpenedAt: now - 299_999, priority })]).state).toBe(
+      'pressure',
+    );
+  });
+
+  it('expires recent-sheet protection at five minutes and lets more urgent work proceed', () => {
+    expect(decide([entry('boundary', { lastOpenedAt: now - 300_000 })]).state).toBe('evict');
+    const recent = entry('recent', { lastOpenedAt: now });
+    expect(decide([recent], { priority: 2 }).state).toBe('evict');
+    expect(decide([recent], { kind: 'playback' }).state).toBe('evict');
+    expect(decide([recent], { kind: 'favourite' }).state).toBe('evict');
+  });
+
+  it('does not purge unrelated titles for a request that cannot fit alone', () => {
+    expect(decide([entry('owned')], { bytes: 751 }).state).toBe('pressure');
+    expect(decideCacheReservation(space, 400, [entry('owned')], request, now, 0).state).toBe(
+      'pressure',
+    );
+  });
+
+  it('recomputes the ceiling after a pressure action or external volume consumption', () => {
+    const candidate = entry('oldest', { bytes: 100 });
+    expect(decide([candidate], { bytes: 351 }).state).toBe('evict');
+    // Physical deletion moves cache bytes to available bytes. The ceiling stays 750.
+    const freed = { ...space, cacheBytes: 300, availableBytes: 600 };
+    expect(decideCacheReservation(freed, 300, [], { ...request, bytes: 351 }, now, 1000)).toEqual({
+      state: 'reserve',
+      ceilingBytes: 750,
+    });
+    expect(
+      decideCacheReservation({ ...freed, availableBytes: 200 }, 300, [], request, now, 1000).state,
+    ).toBe('pressure');
+  });
+
+  it('refuses corrupt metadata and accounting before any decision', () => {
+    for (const bad of [
+      entry('x', { activeReaders: -1 }),
+      entry('x', { favouriteBytes: 11 }),
+      entry('x', { lastOpenedAt: now + 1 }),
+      entry('x', { lastPlayedAt: now + 1 }),
+      entry('x', { priority: NaN }),
+      entry(''),
+    ])
+      expect(() => decide([bad])).toThrow(RangeError);
+    expect(() => decide([entry('same'), entry('same')])).toThrow(RangeError);
+    expect(() => decide([], { bytes: -1 })).toThrow(RangeError);
+    expect(() => decide([], { entryId: '' })).toThrow(RangeError);
+    expect(() => decideCacheReservation(space, 399, [], request, now, 1000)).toThrow(RangeError);
+    expect(() => decideCacheReservation(space, 400, [], request, -1, 1000)).toThrow(RangeError);
+  });
+});
