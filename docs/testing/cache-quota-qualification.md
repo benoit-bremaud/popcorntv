@@ -1,0 +1,91 @@
+# Disposable cache quota qualification
+
+This operator-run experiment tests a newly created ext4 image; it does not authorize cache activation or modify an existing retrieval installation.
+
+## Scope and bounds
+
+- Design: [ADR-0048](../architecture/decisions/0048-enforce-cache-allocation-with-project-quota.md).
+- Entrypoint: `scripts/cache_quota_qualification.py`; without flags it prints a plan only.
+- Fixture: one exclusive `/var/tmp/pctv-quota-*` directory, a fully allocated 256 MiB image,
+  and a loop mount visible only in a private mount namespace. No target-volume argument exists.
+- Host reserve: at least 2 GiB must remain before reserving the fixture image. Each run retains
+  its image and source copies for diagnosis. Repeated runs consume another 256 MiB each.
+- Synthetic limits: project 42, 16 MiB hard bytes, 128 hard inodes, no soft limits. These scaled
+  limits exercise the kernel; they do not model the application's 2 GiB minimum free reserve.
+- Writer: UID/GID 65534, no supplementary groups, no capabilities, `no_new_privs` enabled.
+  This is a fixture identity, not proof of the actual backend's container identity or binds.
+- Connectivity: the operator command creates an empty network namespace. No source, VPN,
+  application container, library or staging service is used.
+- Cleanup: ordinary unmount is attempted on every mounted exit path. No recursive deletion,
+  forced/lazy unmount, filesystem resize, existing-volume retag or persistent mount occurs.
+
+## Required observations
+
+| Experiment | Passing evidence |
+|---|---|
+| Incremental writes | Positive progress, then `EDQUOT`; measured owned blocks plus the initial outside-writer allowance remain within the hard bytes |
+| Preallocation | A 1 MiB allocation succeeds, then the oversized request returns `EDQUOT`; partial allocation is measured before cleanup |
+| Files and directories | Positive progress, then `EDQUOT`; owned inode count plus the initial outside-writer allowance remains within 128 |
+| Project isolation | File retag denied; clearing inheritance is either denied or still leaves descendants charged to project 42 and directory retag denied |
+| Writable boundaries | Worker cannot write to the unprojected mount root or the private quarantine |
+| Open payload | Rename into the same project's private slot and unlink keep the allocated payload charged while its descriptor remains open |
+| Closed payload | Closing the last descriptor releases at least the measured payload blocks |
+| Changed limits | A fresh read observes the halved hard byte limit; the original limit is then restored |
+| Remount | The image UUID and original hard byte/inode limits persist through unmount/mount |
+
+`ENOSPC`, unsupported operations, permission failures in place of allocation progress,
+oversized allocations before a late `EDQUOT`, malformed evidence and failed cleanup are failures.
+Successful files are sampled before explicit cleanup. Only names created by the current probe
+are removed. Unknown/pre-existing names are preserved and refuse the experiment.
+
+## Operator command — approval required before execution
+
+Run only after the owner has approved this exact disposable experiment on the chosen host.
+The host needs Linux x86-64/AArch64, Python compatible with the project's pinned 3.13 toolchain,
+ext4 project quota support, loop devices and the system tools `unshare`, `mkfs.ext4`, `mount`,
+`umount`, `chattr`, `setquota`, `setpriv` and `blkid`. Missing tools cause refusal; the script
+installs nothing. It refuses root execution in the host mount or network namespace and refuses
+shared/slave propagation or interfaces other than loopback in the new network namespace.
+
+On the local Ubuntu construction host, `setquota` is currently missing. The prerequisite
+installation is a separate operator-approved host change:
+
+```sh
+sudo /usr/bin/apt-get install --no-install-recommends quota
+```
+
+The system Python 3.14.4 can load the script and emit its default plan; the full synthetic
+suite was run with the pinned Python 3.13.18. Neither interpreter has run the privileged
+experiment during construction.
+
+From the reviewed worktree root on that host:
+
+```sh
+/usr/bin/python3 scripts/cache_quota_qualification.py
+sudo /usr/bin/unshare --mount --net --propagation private -- \
+  /usr/bin/python3 -E -s scripts/cache_quota_qualification.py --run-disposable
+```
+
+No privileged execution has been performed during construction. The script logs the new
+fixture path immediately. Success prints JSON and retains `report.json` there, including
+`qualification_only: true`, `runtime_authorized: false`, observations and `unmounted: true`.
+On failure, retain the categorical error and fixture path; absence of a success report is a
+failure, never a partial pass. Namespace teardown withdraws its private mounts after process
+exit, but an explicit unmount failure still refuses the result. Inspect retained state before
+any later manual cleanup; do not recursively remove a path that is still mounted.
+
+## Remaining activation prerequisites
+
+Passing this experiment qualifies only this fixture, kernel and system-tool combination.
+It does not establish support on another host. Before activation, separately qualify the real
+filesystem UUID, project enforcement state, unclamped capacity, fixed outside-project allowance,
+all writable binds, actual backend identity/capabilities and quarantine isolation. A safe
+authoritative quota-read boundary is still required; no host capability is granted to the app.
+The current userspace cache remains inactive and its provisional allowance is not replaced.
+
+## Sources
+
+- [mke2fs project quota initialization](https://man7.org/linux/man-pages/man8/mke2fs.8.html).
+- [setquota project selection and KiB limits](https://man7.org/linux/man-pages/man8/setquota.8.html).
+- [chattr project hierarchy semantics](https://man7.org/linux/man-pages/man1/chattr.1.html).
+- [setpriv identity and capability controls](https://man7.org/linux/man-pages/man1/setpriv.1.html).

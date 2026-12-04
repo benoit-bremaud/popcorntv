@@ -156,3 +156,38 @@ untrusted JSON receipt for authoritative quota enforcement and complete bind ver
 Next: implement the disposable-volume qualification harness and review its exact privileged
 operator command before execution. Runtime enforcement verification, a safe authoritative
 read boundary and the complete bind/capability inventory remain prerequisites for activation.
+
+## Disposable quota harness checkpoint
+
+- Constructed `scripts/cache_quota_qualification.py` and the
+  [operator protocol](../../testing/cache-quota-qualification.md). Default invocation emits
+  a non-mutating plan. The explicit privileged path refuses host/shared mount namespaces
+  and a nonempty network namespace, then creates only a fresh exclusive 256 MiB image.
+  The mount is private, with `nodev,nosuid,noexec`; the fixture is retained after unmount.
+- Project 42 has synthetic 16 MiB/128-inode hard limits. Fixed UID/GID 65534 has no groups
+  or capabilities and cannot gain privileges. Probes cover writes, preallocation, files,
+  directory growth, project retag/inheritance, outside/quarantine writes, open-descriptor
+  accounting, close/release, changed limits and remount persistence. These are fixture
+  identity checks, not verification of the deployed backend or its writable binds.
+- Architecture review exposed late `EDQUOT` acceptance beyond the declared bound and
+  cleanup without successful exclusive creation. Both are fixed and independently verified:
+  measure all owned blocks/inodes before cleanup against a budget deducting other project
+  allocation, require positive bounded preallocation and preserve pre-existing identity data.
+  Added regressions for 20 MiB against 16 MiB, 200 inodes against 128 and partial oversized
+  preallocation. No Must/Should/Nice finding remains after verification.
+- Final focused suite: **66 tests**, no skips; combined statement/branch coverage **96.24%**.
+  Final combined Python suite: **245 tests**, no skips, **95.27%** coverage, exit 0.
+  Strict mypy, Ruff and diff checks pass. Infrastructure runner: **74 tests**, exit 0.
+  Pinned Semgrep 1.181.0 ran 151 Python rules on the new script: zero findings, exit 0;
+  the known worktree Git metadata warning remains. No whole signed gate is claimed.
+- Evidence: ignored `data/build-artifacts/311-cache-quota/python-regression.log`.
+  The default plan also succeeds with `/usr/bin/python3` 3.14.4 on the local Ubuntu 26.04
+  host; tests use pinned Python 3.13.18. Other required system tools are present, but
+  `setquota` is absent (`quota` package candidate 4.09-1build1). No package was installed.
+- No privileged harness execution, real quota setter, mount, Pi SSH, VPN, source retrieval,
+  service restart, production/staging change or runtime activation occurred. The 2 MiB image
+  lifecycle unit fixtures use synthetic external-command replies; none is formatted/mounted.
+
+Next: owner approval for the concrete local prerequisite installation and privileged disposable
+experiment. Retain the report or categorical refusal. A local fixture pass cannot establish Pi
+support, application activation or #311 completion; those remain separate acceptance steps.

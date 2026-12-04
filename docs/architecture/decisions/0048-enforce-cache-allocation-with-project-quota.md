@@ -111,3 +111,7 @@ The next qualification harness must create its own disposable filesystem, demons
 and inode exhaustion under the backend identity, test escape attempts and quarantine rename,
 and retain device/UUID/enforcement/bind evidence. Its concrete privileged command and cleanup
 must be reviewed before operator execution. No existing storage is a test target.
+
+The constructed [disposable qualification harness](../../testing/cache-quota-qualification.md)
+contains the bounded experiments and concrete operator command. Its default mode prints a
+plan only; privileged execution remains unrun and requires the owner's separate approval.
