@@ -163,6 +163,58 @@ of a mutable file. Filesystem confinement, ownership, persistent generations, re
 leases and backend reconciliation remain the next integration work; these modules alone do
 not establish a working cache or enable retrieval.
 
+### Persistent cache ledger (#311)
+
+The cache ledger uses the existing SQLite database. A generation binds one accepted preparation
+attempt to its namespaced backend reference, source identity, expected logical length and layout
+fingerprint. The cache's new tables use the `retrieval_cache_` prefix, separate from historical
+trial tables. Physical allocation budgets and logical file length are distinct: a partial
+prefetch may reserve less than the whole file, while filesystem blocks may exceed its length.
+
+Every reservation holds an immediate SQLite transaction. Its synchronous sampler reads only the
+held cache root, includes directory/orphan allocation and reports each owned generation's directory
+and payload blocks. Committed allocation is physical cache allocation plus each generation's remaining
+promise, `max(reserved allocation − current owned generation allocation, 0)`. This avoids counting
+materialized bytes twice or losing outstanding promises. Missing or changed owned objects close
+admission. An eviction result is a proposal only, never permission to unlink a pathname.
+
+An explicit recovery epoch fences earlier coordinators in SQLite. Recovery clears historical
+coverage and marks every retained generation unconfirmed, preserving its reservation and reader
+pins. New reservations wait until all retained generations are reconciled. The trusted source
+adapter must prove the same accepted attempt, backend reference, source, layout and VPN readiness
+before descriptor bytes are rehashed. The epoch and coverage revision are compared again after
+asynchronous reads, preventing stale observations from committing. Failed, cancelled or partial
+recovery keeps admission closed. No submission or restart of a transfer happens in this module.
+
+Reader pins are durable, explicit and opaque. Recovery never silently drops pins left by another
+coordinator. A pin can be released only by its exact generation/token pair after its reader
+closes. Clearing a pin abandoned by a crash requires an exclusive reader-shutdown proof in the
+future coordinator, not a guessed timeout. Coverage metadata itself never authorizes playback.
+
+The filesystem adapter holds a Linux directory descriptor, rejects symlinked root components,
+and rejects overlap with the declared library root, including ancestor inode aliases. Generations
+use UUID directories and a fixed payload name, exclusive creation and a persisted device/inode/
+birth-time identity. Payloads must be regular, single-link files on the cache device. Replacing
+a pathname never changes an already-open read descriptor. Unknown files are not adopted or
+deleted. The deployment's dedicated-filesystem and mount-option proof remains owned by #328.
+
+Owned generation directories consume their reservation alongside payload blocks. Shared cache-root
+allocation remains charged globally. Provisioning uses the same configured owner limit as every
+reservation, requires an explicit deployment-qualified metadata allowance and checks additional
+shared-directory headroom before creation. An observed overrun retains the object/promise but
+invalidates reconciliation and closes admission. The allowance is an assumption to qualify on the
+supported filesystem, not a bound proved by `statfs.bsize`: sampling cannot prove that a transient
+physical ceiling was never crossed. Production activation still needs an enforceable allocation
+boundary or a qualified preprovisioned inventory. No default allowance or runtime activation is
+introduced here. The 64 KiB used by disposable test fixtures is not an approved deployment value.
+
+Threat boundary: backend metadata is untrusted until the adapter's admission proof. A persisted
+range, logical sparse length, old process token or pathname alone is insufficient evidence.
+Only trusted local coordination calls this ledger; no browser endpoint exposes backend references,
+cache paths or these methods. Tests use disposable files and SQLite databases, without services.
+Recovery ordering: [SEQ-cache-recovery](../diagrams/on-demand-retrieval/02-sequence-cache-recovery.md).
+Record relationships: [cache design classes](../diagrams/on-demand-retrieval/04-class-cache-ledger.md).
+
 ## 7. Version pick (ADR-0046)
 
 1. Keep only sources whose files are all video or subtitle files and pass ffprobe with

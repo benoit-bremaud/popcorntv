@@ -24,7 +24,7 @@ Issue #311 starts with the accepted REQ-53 policy and a bounded verifier reused 
   Added layout-fingerprint, invalid-hint, metadata-bound and pre-cancellation cases.
   No historical migrations, daily-wishlist scheduler or complete-file latch were copied.
 
-## Verification
+## Policy checkpoint verification (`9dbb30d`)
 
 - 28 targeted tests pass: arithmetic boundaries, pressure order, recent-sheet protection,
   active/favourite/current-entry protection, promised bytes, impossible requests, corrupt
@@ -43,12 +43,60 @@ Issue #311 starts with the accepted REQ-53 policy and a bounded verifier reused 
 
 Preserve all old worktrees, staged indexes, root main and #470 deployment evidence. The new
 modules have no filesystem deletion, transport connection or application-startup wiring.
-The caller still needs descriptor-bound confinement outside `MEDIA_ROOT`, persistent and
-fenced reservations/generations, verified-coverage persistence, restart reconciliation and
-active-reader leases. Reuse those parts of the old branch after adapting them to current
-source admission and the on-demand lifecycle; regenerate migrations from current main.
+The persistence checkpoint below adds owned descriptors, fenced generations, coverage recovery
+and durable reader pins. Effective eviction, abandoned-pin clearance after exclusive shutdown,
+transport reconciliation/coordination and a qualified physical provisioning boundary remain open.
 
-Add integration cases for two database connections, crash/restart, stale generations,
-changed inodes, disk pressure and ownership before connecting the scheduler (#438).
-Then complete local qualification and obtain owner approval for the concrete PR. No real
+Connect the scheduler (#438) only after the remaining #311 boundary is complete. Then complete
+local qualification and obtain owner approval for the concrete PR. No real
 retrieval, VPN operation, production change or staging replacement was performed.
+
+## Persistence checkpoint
+
+- Additive Drizzle migration `0013_retrieval-cache-ledger`, regenerated from current main:
+  generations, a singleton fencing epoch and exact reader pins. Historical trial tables and
+  accepted attempts remain intact; no prior migration or history entry was rewritten.
+- Immediate transactions serialize reservations across connections. Absolute growth targets
+  are idempotent. Physical allocation plus outstanding promises includes orphan and directory
+  blocks, with one configured owner limit for reservation, growth and provisioning.
+- Linux-held root/payload descriptors reject library overlap, symlinks, hardlinks, changed
+  ownership and cross-device generation directories. Identity is device/inode/birth time.
+  Replacing a pathname cannot replace an already-open descriptor.
+- Recovery invalidates historical ranges and fences old coordinators. Every retained generation
+  must be rehashed under matching accepted-transfer/VPN/layout evidence before new admission.
+  Epoch and revision checks reject stale asynchronous completions. Pins survive recovery and
+  only their exact generation/token pair can release them.
+- Architecture review found missing directory attribution and mutable verification metadata.
+  Directory allocation is now charged to its generation; bounded hash/hint snapshots are made
+  before asynchronous IO. Independent hash-only and hint-only regressions cover both copies.
+  Verification found no remaining concrete implementation defect within this inactive boundary.
+- Provisioning requires an explicit qualified metadata allowance, sufficient reservation and
+  additional shared-directory headroom before mutation. Actual overruns invalidate reconciliation.
+  This mitigates the identified allocation risk but does not prove a never-cross physical ceiling.
+  Deployment qualification/enforced allocation remains unresolved and blocks runtime activation.
+  The disposable fixture's 64 KiB allowance is not a production recommendation or approval.
+
+Verification on the complete persistence source:
+
+- Full server suite with `FFMPEG_IT=1`, four workers and focused-test protection: **1,126 tests
+  in 59 files, exit 0**, no skipped tests. Whole-server coverage: statements 97.41%, branches
+  94.16%, functions 96.53%, lines 98.68%.
+- Targeted file/ledger/migration run: 39 tests; scoped new production modules have 100% function
+  coverage, 98.01% lines and 94.88% branches. Tests use real disposable files and SQLite,
+  with allocation-boundary doubles only for exact-byte scenarios.
+- Regressions include two overlapping database writers, reopen/recovery, corruption, stale
+  epochs/revisions, retirement during IO, cancellation, mutable metadata, inode replacement,
+  persistent pins, pre-creation pressure refusal and detected provisioning overrun.
+- Server typecheck/build, ESLint, changed-file formatting and `git diff --check` pass.
+- Pinned Semgrep 1.181.0: 74 rules, two new production modules, zero findings, exit 0. Its
+  worktree Git metadata warning is retained; this targeted scan is not the whole signed gate.
+- Recovery sequence and design classes rendered with Mermaid CLI 11.12.0 and were visually
+  inspected. Initial Chromium rendering was sandbox-denied; the permitted rerun succeeded.
+- Evidence stays under ignored `data/build-artifacts/311-cache-ledger/` in this durable worktree:
+  `server-regression.log`, `semgrep.log` and the rendered diagrams. Full L1/L2, SonarQube,
+  physical provisioning qualification and staging acceptance are not claimed.
+
+The next step is to finish the filesystem allocation/eviction boundary against the existing
+deployment contract, then connect authoritative backend recovery. Do not silently drop old
+pins, adopt orphan payloads, unlink by untrusted path, extend expired dependency exceptions or
+turn these local tests into a claim that the on-demand download journey works.

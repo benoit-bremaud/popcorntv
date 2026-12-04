@@ -1,0 +1,649 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { openDatabase } from '../db/index.js';
+import type { AppDatabase } from '../db/index.js';
+import {
+  preparationAttempts as attempts,
+  preparationDemands as demands,
+  preparationTargets as targets,
+  retrievalCachePins as pins,
+} from '../db/schema.js';
+import { openCacheFiles } from './cache-files.js';
+import type { CacheFiles, CacheSample } from './cache-files.js';
+import { CacheRepository } from './cache-repository.js';
+import type {
+  CacheGeneration,
+  CacheGenerationRequest,
+  CacheObservation,
+} from './cache-repository.js';
+import { fingerprintPreparationLayout } from './verified-ranges.js';
+
+const layout = {
+  fileSize: 8,
+  pieceSize: 4,
+  pieceHashes: ['abcd', 'efgh'].map((piece) => createHash('sha1').update(piece).digest('hex')),
+};
+const opened: AppDatabase[] = [];
+const filesOpened: CacheFiles[] = [];
+const folders: string[] = [];
+afterEach(() => {
+  filesOpened.splice(0).forEach((files) => files.close());
+  opened.splice(0).forEach((db) => db.$client.close());
+  folders.splice(0).forEach((folder) => rmSync(folder, { recursive: true, force: true }));
+});
+
+function connection(path: string): AppDatabase {
+  const db = openDatabase(path);
+  db.$client.pragma('busy_timeout = 0');
+  opened.push(db);
+  return db;
+}
+
+function accepted(
+  db: AppDatabase,
+  overrides: Partial<CacheGenerationRequest> = {},
+): CacheGenerationRequest {
+  const demandId = randomUUID();
+  const targetId = randomUUID();
+  const attemptId = randomUUID();
+  const tmdbId = db.select().from(demands).all().length + 1;
+  const reference = overrides.upstreamReference ?? randomUUID();
+  db.insert(demands)
+    .values({ id: demandId, kind: 'movie', tmdbId, createdAt: '2026-12-04T00:00:00Z' })
+    .run();
+  db.insert(targets)
+    .values({
+      id: targetId,
+      demandId,
+      kind: 'movie',
+      tmdbId,
+      season: -1,
+      episode: -1,
+      createdAt: '2026-12-04T00:00:00Z',
+    })
+    .run();
+  db.insert(attempts)
+    .values({
+      id: attemptId,
+      targetId,
+      backend: 'fixture',
+      state: 'accepted',
+      upstreamReference: reference,
+      createdAt: '2026-12-04T00:00:00Z',
+      updatedAt: '2026-12-04T00:00:00Z',
+    })
+    .run();
+  return {
+    attemptId,
+    backend: 'fixture',
+    upstreamReference: reference,
+    sourceId: 'synthetic',
+    expectedBytes: 8,
+    reservedBytes: 262_144,
+    priority: 1,
+    layoutFingerprint: fingerprintPreparationLayout(layout),
+    ...overrides,
+  };
+}
+
+function setup(synthetic = false, ownerLimit = 100 * 1024 ** 3) {
+  const folder = mkdtempSync(join(tmpdir(), 'popcorntv-cache-ledger-'));
+  folders.push(folder);
+  const root = join(folder, 'cache');
+  mkdirSync(root);
+  const path = join(folder, 'ledger.sqlite');
+  const db = connection(path);
+  const real = openCacheFiles(root, null, 65536);
+  filesOpened.push(real);
+  let time = 1_000_000;
+  const now = () => time;
+  // Exact-byte scenarios double filesystem allocation, while keeping SQLite and policy real.
+  let physical = 0;
+  const allocation = new Map<string, number>();
+  const sample = vi.fn<CacheFiles['sample']>((rows) => ({
+    space: { volumeBytes: 1000, availableBytes: 1000 - physical, cacheBytes: physical },
+    allocated: new Map(rows.map((row) => [row.id, allocation.get(row.id) ?? 0])),
+  }));
+  const files: CacheFiles = {
+    ...real,
+    provisioningAllowanceBytes: synthetic ? 0 : real.provisioningAllowanceBytes,
+    create: synthetic ? () => ({ device: '1', inode: '1', birthtimeNs: '1' }) : real.create,
+    sample: synthetic ? sample : real.sample,
+  };
+  const repo = new CacheRepository(db, files, now, ownerLimit);
+  const epoch = repo.beginRecovery();
+  const reserve = (request = accepted(db)): CacheGeneration => {
+    const result = repo.reserve(epoch, request, 'prefetch');
+    if (result.state !== 'reserved' && result.state !== 'already_reserved')
+      throw new Error(`Unexpected ${result.state}`);
+    return result.generation;
+  };
+  const payload = (id: string) => join(root, id, 'payload');
+  const observation = (row: CacheGeneration): CacheObservation => ({
+    generationId: row.id,
+    attemptId: row.attemptId,
+    backend: row.backend,
+    upstreamReference: row.upstreamReference,
+    sourceId: row.sourceId,
+    vpnReady: true,
+    layout,
+    completedPieces: [0, 1],
+  });
+  return {
+    folder,
+    root,
+    path,
+    db,
+    files,
+    real,
+    sample,
+    repo,
+    epoch,
+    now,
+    reserve,
+    payload,
+    observation,
+    allocation,
+    physical: (bytes: number) => {
+      physical = bytes;
+    },
+    advance: (ms: number) => {
+      time += ms;
+    },
+  };
+}
+
+function deferred() {
+  let resolve: () => void = () => {
+    throw new Error('Deferred resolver missing');
+  };
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+describe('durable cache reservations', () => {
+  it('reserves an accepted transfer once and retains identity across database reopen', () => {
+    const h = setup();
+    const request = accepted(h.db);
+    const row = h.reserve(request);
+    expect(
+      h.repo.reserve(h.epoch, { ...request, reservedBytes: request.reservedBytes * 2 }),
+    ).toEqual({ state: 'already_reserved', generation: row });
+    const reopened = new CacheRepository(connection(h.path), h.files, h.now);
+    expect(reopened.list()).toEqual([row]);
+    expect(reopened.reserve(h.epoch, request).state).toBe('already_reserved');
+  });
+
+  it('refuses unknown, uncertain or retired attempts without sampling or booking bytes', () => {
+    const h = setup(true);
+    const request = accepted(h.db);
+    for (const bad of [
+      { ...request, attemptId: 'missing' },
+      { ...request, upstreamReference: 'other' },
+      { ...request, backend: 'other' },
+    ])
+      expect(h.repo.reserve(h.epoch, bad)).toEqual({ state: 'unconfirmed_attempt' });
+    h.db
+      .update(attempts)
+      .set({ state: 'uncertain', upstreamReference: null })
+      .where(eq(attempts.id, request.attemptId))
+      .run();
+    expect(h.repo.reserve(h.epoch, request).state).toBe('unconfirmed_attempt');
+    h.db
+      .update(attempts)
+      .set({ state: 'retired', retirementReason: 'not_accepted' })
+      .where(eq(attempts.id, request.attemptId))
+      .run();
+    expect(h.repo.reserve(h.epoch, request).state).toBe('unconfirmed_attempt');
+    expect(h.repo.list()).toEqual([]);
+    expect(h.sample).not.toHaveBeenCalled();
+  });
+
+  it('refuses source, layout and backend-reference collisions instead of silently adopting a generation', () => {
+    const h = setup();
+    const request = accepted(h.db);
+    h.reserve(request);
+    for (const changed of [
+      { ...request, sourceId: 'different' },
+      { ...request, expectedBytes: 9 },
+      { ...request, layoutFingerprint: 'a'.repeat(64) },
+      accepted(h.db, { upstreamReference: request.upstreamReference }),
+    ])
+      expect(h.repo.reserve(h.epoch, changed).state).toBe('identity_conflict');
+    expect(h.repo.list()).toHaveLength(1);
+  });
+
+  it('counts shared promises across two connections and excludes overlapping SQLite writers', () => {
+    const h = setup(true, 150);
+    const other = new CacheRepository(connection(h.path), h.files, h.now, 150);
+    const first = accepted(h.db, { reservedBytes: 100 });
+    const second = accepted(h.db, { reservedBytes: 100 });
+    h.sample.mockImplementationOnce((rows) => {
+      expect(() => other.reserve(h.epoch, second, 'prefetch')).toThrow(/locked/);
+      return {
+        space: { volumeBytes: 1000, availableBytes: 1000, cacheBytes: 0 },
+        allocated: new Map(rows.map((row) => [row.id, 0])),
+      };
+    });
+    h.reserve(first);
+
+    expect(other.reserve(h.epoch, second, 'prefetch')).toEqual({
+      state: 'pressure',
+      action: 'refuse_preparation',
+    });
+    expect(other.list()).toHaveLength(1);
+  });
+
+  it('does not count materialized bytes twice and includes orphan physical allocation', () => {
+    const h = setup(true, 150);
+    const first = h.reserve(accepted(h.db, { reservedBytes: 100 }));
+    h.physical(70); // 40 materialized in this generation, 30 orphan/metadata bytes.
+    h.allocation.set(first.id, 40);
+
+    h.reserve(accepted(h.db, { reservedBytes: 20 }));
+
+    expect(h.repo.reserve(h.epoch, accepted(h.db, { reservedBytes: 1 }), 'prefetch').state).toBe(
+      'pressure',
+    );
+    expect(h.repo.list().map((row) => row.reservedBytes)).toEqual([100, 20]);
+  });
+
+  it('grows to an absolute target idempotently and refuses shrink or over-budget growth', () => {
+    const h = setup(true, 150);
+    const row = h.reserve(accepted(h.db, { reservedBytes: 100 }));
+
+    expect(h.repo.grow(h.epoch, row.id, 140, 'playback')).toEqual({
+      state: 'reserve',
+      ceilingBytes: 150,
+    });
+    expect(h.repo.grow(h.epoch, row.id, 140, 'playback').state).toBe('reserve');
+    expect(h.repo.grow(h.epoch, row.id, 151, 'playback').state).toBe('pressure');
+    expect(() => h.repo.grow(h.epoch, row.id, 139, 'playback')).toThrow('cannot shrink');
+    expect(h.repo.list()[0]?.reservedBytes).toBe(140);
+    expect(h.repo.grow(h.epoch, 'missing', 1, 'playback').state).toBe('unconfirmed_attempt');
+  });
+
+  it('rolls back admission when the sampler fails or returns inconsistent allocation', () => {
+    const h = setup(true);
+    const row = h.reserve(accepted(h.db, { reservedBytes: 10 }));
+    const next = accepted(h.db, { reservedBytes: 10 });
+    h.sample.mockImplementationOnce(() => {
+      throw new Error('volume unavailable');
+    });
+    expect(() => h.repo.reserve(h.epoch, next)).toThrow('volume unavailable');
+    for (const sample of [
+      {
+        space: { volumeBytes: 1000, availableBytes: 1000, cacheBytes: 0 },
+        allocated: new Map<string, number>(),
+      },
+      {
+        space: { volumeBytes: 1000, availableBytes: 1000, cacheBytes: 0 },
+        allocated: new Map([[row.id, 1]]),
+      },
+      {
+        space: { volumeBytes: 1000, availableBytes: 1000, cacheBytes: 0 },
+        allocated: new Map([[row.id, -1]]),
+      },
+    ] satisfies CacheSample[]) {
+      h.sample.mockReturnValueOnce(sample);
+      expect(() => h.repo.reserve(h.epoch, next)).toThrow();
+    }
+    expect(h.repo.list()).toHaveLength(1);
+  });
+
+  it('refuses invalid persisted-generation requests before any mutation', () => {
+    const h = setup(true);
+    const request = accepted(h.db);
+    for (const bad of [
+      { expectedBytes: 0 },
+      { expectedBytes: NaN },
+      { reservedBytes: -1 },
+      { priority: Infinity },
+      { backend: '../bad' },
+      { layoutFingerprint: '?' },
+      { sourceId: '\n' },
+      { attemptId: '' },
+    ])
+      expect(() => h.repo.reserve(h.epoch, { ...request, ...bad })).toThrow(RangeError);
+    expect(h.repo.list()).toEqual([]);
+  });
+});
+
+describe('cache recovery fencing and coverage', () => {
+  it('invalidates persisted coverage on restart, retains promises and rehashes corrupt bytes', async () => {
+    const h = setup();
+    const row = h.reserve();
+    expect(h.repo.provision(h.epoch, row.id)).toBe(true);
+    writeFileSync(h.payload(row.id), 'abcdefgh');
+    await expect(h.repo.reconcile(h.epoch, h.observation(row))).resolves.toEqual([
+      { start: 0, end: 8 },
+    ]);
+    const reopened = new CacheRepository(connection(h.path), h.files, h.now);
+    const epoch = reopened.beginRecovery();
+    expect(reopened.list()[0]).toMatchObject({
+      reservedBytes: row.reservedBytes,
+      reconciledEpoch: null,
+      verifiedRanges: [],
+    });
+    const next = accepted(h.db);
+    expect(reopened.reserve(epoch, next).state).toBe('reconciliation_required');
+    await expect(
+      reopened.reconcile(epoch, { ...h.observation(row), vpnReady: false }),
+    ).resolves.toBeUndefined();
+    expect(reopened.grow(epoch, row.id, row.reservedBytes + 1, 'playback').state).toBe(
+      'reconciliation_required',
+    );
+    writeFileSync(h.payload(row.id), 'abcdBROKEN');
+
+    await expect(reopened.reconcile(epoch, h.observation(row))).resolves.toEqual([
+      { start: 0, end: 4 },
+    ]);
+    expect(reopened.reserve(epoch, next).state).toBe('reserved');
+    expect(h.repo.reserve(h.epoch, next).state).toBe('stale_epoch');
+  });
+
+  it('requires all retained generations to be reconciled, not just the first one', async () => {
+    const h = setup();
+    const first = h.reserve();
+    const second = h.reserve();
+    h.repo.provision(h.epoch, first.id);
+    h.repo.provision(h.epoch, second.id);
+    const epoch = h.repo.beginRecovery();
+    await h.repo.reconcile(epoch, h.observation(first));
+    expect(h.repo.reserve(epoch, accepted(h.db)).state).toBe('reconciliation_required');
+    await h.repo.reconcile(epoch, h.observation(second));
+    expect(h.repo.reserve(epoch, accepted(h.db)).state).toBe('reserved');
+  });
+
+  it('refuses missing objects or mismatched transfer/source/layout evidence without reading', async () => {
+    const h = setup();
+    const row = h.reserve();
+    await expect(h.repo.reconcile(h.epoch, h.observation(row))).resolves.toBeUndefined();
+    h.repo.provision(h.epoch, row.id);
+    const read = vi.spyOn(h.files, 'read');
+    for (const change of [
+      { generationId: 'missing' },
+      { attemptId: 'different' },
+      { backend: 'different' },
+      { sourceId: 'different' },
+      { upstreamReference: 'different' },
+      { vpnReady: false },
+      { layout: { ...layout, fileSize: 7 } },
+      { layout: { ...layout, pieceHashes: [...layout.pieceHashes].reverse() } },
+    ])
+      await expect(
+        h.repo.reconcile(h.epoch, { ...h.observation(row), ...change }),
+      ).resolves.toBeUndefined();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('rejects a proof that finishes after another connection starts recovery', async () => {
+    const h = setup();
+    const row = h.reserve();
+    h.repo.provision(h.epoch, row.id);
+    writeFileSync(h.payload(row.id), 'abcdefgh');
+    const entered = deferred();
+    const release = deferred();
+    const original = h.files.read;
+    h.files.read = async (id, identity, use) => {
+      const result = await original(id, identity, use);
+      entered.resolve();
+      await release.promise;
+      return result;
+    };
+    const pending = h.repo.reconcile(h.epoch, h.observation(row));
+    await entered.promise;
+    const other = new CacheRepository(connection(h.path), h.real, h.now);
+    const epoch = other.beginRecovery();
+    release.resolve();
+
+    await expect(pending).resolves.toBeUndefined();
+    expect(other.list()[0]).toMatchObject({ verifiedRanges: [], reconciledEpoch: null });
+    expect(h.repo.provision(h.epoch, row.id)).toBe(false);
+    expect(h.repo.pin(h.epoch, row.id)).toBeUndefined();
+    expect(h.repo.touch(h.epoch, row.id, 1, false)).toBe(false);
+    expect(h.repo.grow(h.epoch, row.id, 99_999, 'playback').state).toBe('stale_epoch');
+    expect(other.touch(epoch, row.id, 1, false)).toBe(true);
+  });
+
+  it('does not let an older observation overwrite a newer revision in the same epoch', async () => {
+    const h = setup();
+    const row = h.reserve();
+    h.repo.provision(h.epoch, row.id);
+    writeFileSync(h.payload(row.id), 'abcdefgh');
+    const entered = deferred();
+    const release = deferred();
+    const original = h.files.read;
+    let first = true;
+    h.files.read = async (id, identity, use) => {
+      const result = await original(id, identity, use);
+      if (first) {
+        first = false;
+        entered.resolve();
+        await release.promise;
+      }
+      return result;
+    };
+    const stale = h.repo.reconcile(h.epoch, h.observation(row));
+    await entered.promise;
+    writeFileSync(h.payload(row.id), 'abcdFAIL');
+    await expect(h.repo.reconcile(h.epoch, h.observation(row))).resolves.toEqual([
+      { start: 0, end: 4 },
+    ]);
+    release.resolve();
+    await expect(stale).resolves.toBeUndefined();
+    expect(h.repo.list()[0]?.verifiedRanges).toEqual([{ start: 0, end: 4 }]);
+  });
+
+  it('cancels after file IO without publishing a partial recovery proof', async () => {
+    const h = setup();
+    const row = h.reserve();
+    h.repo.provision(h.epoch, row.id);
+    writeFileSync(h.payload(row.id), 'abcdefgh');
+    const epoch = h.repo.beginRecovery();
+    const controller = new AbortController();
+    const original = h.files.read;
+    h.files.read = async (id, identity, use) => {
+      const result = await original(id, identity, use);
+      controller.abort(new Error('cancelled'));
+      return result;
+    };
+
+    await expect(h.repo.reconcile(epoch, h.observation(row), controller.signal)).rejects.toThrow(
+      'cancelled',
+    );
+    expect(h.repo.list()[0]).toMatchObject({ verifiedRanges: [], reconciledEpoch: null });
+    expect(h.repo.reserve(epoch, accepted(h.db)).state).toBe('reconciliation_required');
+  });
+
+  it('refuses a replaced inode or a retired attempt without publishing coverage', async () => {
+    const h = setup();
+    const row = h.reserve();
+    h.repo.provision(h.epoch, row.id);
+    renameSync(h.payload(row.id), join(h.folder, 'old'));
+    writeFileSync(h.payload(row.id), 'abcdefgh');
+    await expect(h.repo.reconcile(h.epoch, h.observation(row))).rejects.toThrow('identity changed');
+    expect(h.repo.list()[0]?.verifiedRanges).toEqual([]);
+    h.db
+      .update(attempts)
+      .set({ state: 'retired', retirementReason: 'finished' })
+      .where(eq(attempts.id, row.attemptId))
+      .run();
+    await expect(h.repo.reconcile(h.epoch, h.observation(row))).resolves.toBeUndefined();
+    expect(h.repo.provision(h.epoch, row.id)).toBe(false);
+    expect(h.repo.grow(h.epoch, row.id, 20_000, 'playback').state).toBe('unconfirmed_attempt');
+  });
+});
+
+describe('owned provisioning and reader pins', () => {
+  it('refuses real filesystem provisioning near the owner ceiling before creating a directory', () => {
+    const h = setup();
+    const initial = h.real.sample([]).space.cacheBytes;
+    const budget = h.real.provisioningAllowanceBytes;
+    const limited = new CacheRepository(h.db, h.files, h.now, initial + budget);
+    const result = limited.reserve(h.epoch, accepted(h.db, { reservedBytes: budget }));
+    if (result.state !== 'reserved') throw new Error('Expected reservation');
+
+    expect(limited.provision(h.epoch, result.generation.id)).toBe(false);
+    // Creation remains possible afterwards: no directory was allocated by the refusal.
+    expect(() => h.real.create(result.generation.id)).not.toThrow();
+  });
+
+  it('closes admission if actual provisioning exceeds its declared allowance', () => {
+    const h = setup(true, 100);
+    const row = h.reserve(accepted(h.db, { reservedBytes: 50 }));
+    const files: CacheFiles = { ...h.files, provisioningAllowanceBytes: 10 };
+    const repo = new CacheRepository(h.db, files, h.now, 100);
+    h.sample.mockReturnValueOnce({
+      space: { volumeBytes: 1000, availableBytes: 1000, cacheBytes: 0 },
+      allocated: new Map([[row.id, 0]]),
+    });
+    h.sample.mockReturnValueOnce({
+      space: { volumeBytes: 1000, availableBytes: 900, cacheBytes: 100 },
+      allocated: new Map([[row.id, 40]]),
+    });
+
+    expect(repo.provision(h.epoch, row.id)).toBe(false);
+    expect(repo.list()[0]).toMatchObject({ reconciledEpoch: null, verifiedRanges: [] });
+    expect(repo.reserve(h.epoch, accepted(h.db)).state).toBe('reconciliation_required');
+  });
+
+  it('rejects a reservation smaller than the provisioning allowance without allocating', () => {
+    const h = setup();
+    const row = h.reserve(accepted(h.db, { reservedBytes: 1 }));
+    expect(h.repo.provision(h.epoch, row.id)).toBe(false);
+    expect(() => h.real.create(row.id)).not.toThrow();
+  });
+
+  it('never adopts creation debris and keeps its reservation on exclusive-create failure', () => {
+    const h = setup();
+    const row = h.reserve();
+    mkdirSync(join(h.root, row.id));
+    writeFileSync(h.payload(row.id), 'not ours');
+    expect(() => h.repo.provision(h.epoch, row.id)).toThrow();
+    expect(h.repo.list()[0]).toMatchObject({ cacheObject: null, reservedBytes: row.reservedBytes });
+    expect(h.repo.provision(h.epoch, 'missing')).toBe(false);
+    expect(h.repo.pin(h.epoch, row.id)).toBeUndefined();
+  });
+
+  it('persists pins across recovery and requires an exact generation/token pair to release', async () => {
+    const h = setup();
+    const row = h.reserve();
+    h.repo.provision(h.epoch, row.id);
+    expect(h.repo.provision(h.epoch, row.id)).toBe(false);
+    const old = h.repo.pin(h.epoch, row.id);
+    expect(old).toBeTypeOf('string');
+    const other = new CacheRepository(connection(h.path), h.files, h.now);
+    const epoch = other.beginRecovery();
+    expect(other.pin(epoch, row.id)).toBeUndefined();
+    expect(h.db.select().from(pins).all()).toHaveLength(1);
+    await other.reconcile(epoch, h.observation(row));
+    const fresh = other.pin(epoch, row.id);
+    if (!old || !fresh) throw new Error('Expected durable pins');
+    expect(other.unpin('wrong-generation', old)).toBe(false);
+    expect(h.repo.unpin(row.id, old)).toBe(true);
+    expect(h.repo.unpin(row.id, old)).toBe(false);
+    expect(h.db.select().from(pins).all()).toEqual([{ token: fresh, generationId: row.id }]);
+    h.advance(100);
+    expect(other.unpin(row.id, fresh)).toBe(true);
+    expect(other.list()[0]?.lastPlayedAt).toBe(h.now());
+  });
+
+  it('maps durable reader and favourite protection into pressure decisions without deleting anything', () => {
+    const h = setup(true, 20);
+    const first = h.reserve(accepted(h.db, { reservedBytes: 10 }));
+    const second = h.reserve(accepted(h.db, { reservedBytes: 10 }));
+    h.repo.provision(h.epoch, first.id);
+    h.repo.provision(h.epoch, second.id);
+    h.physical(20);
+    h.allocation.set(first.id, 10);
+    h.allocation.set(second.id, 10);
+    const token = h.repo.pin(h.epoch, first.id);
+    h.repo.touch(h.epoch, second.id, 1, true);
+    h.advance(300_000);
+    const request = accepted(h.db, { reservedBytes: 1 });
+    expect(h.repo.reserve(h.epoch, request, 'prefetch').state).toBe('pressure');
+    if (!token) throw new Error('Expected pin');
+    h.repo.unpin(first.id, token);
+    expect(h.repo.reserve(h.epoch, request, 'prefetch')).toEqual({
+      state: 'evict',
+      entryId: first.id,
+      reason: 'idle_playback',
+    });
+    expect(h.repo.list()).toHaveLength(2);
+    expect(h.repo.touch(h.epoch, 'missing', 1, false)).toBe(false);
+    expect(() => h.repo.touch(h.epoch, first.id, -1, false)).toThrow(RangeError);
+  });
+});
+
+it.each(['hashes', 'hints'])(
+  'freezes %s independently before asynchronous cache reads',
+  async (mutation) => {
+    const h = setup();
+    const row = h.reserve();
+    h.repo.provision(h.epoch, row.id);
+    writeFileSync(h.payload(row.id), mutation === 'hashes' ? 'abcdFAIL' : 'abcdefgh');
+    const original = h.files.read;
+    const entered = deferred();
+    const release = deferred();
+    h.files.read = async (id, identity, use) => {
+      entered.resolve();
+      await release.promise;
+      return original(id, identity, use);
+    };
+    const mutable = { ...layout, pieceHashes: [...layout.pieceHashes] };
+    const completedPieces = mutation === 'hashes' ? [0, 1] : [0];
+    const pending = h.repo.reconcile(h.epoch, {
+      ...h.observation(row),
+      layout: mutable,
+      completedPieces,
+    });
+    await entered.promise;
+    if (mutation === 'hashes')
+      mutable.pieceHashes[1] = createHash('sha1').update('FAIL').digest('hex');
+    else completedPieces.push(1);
+    release.resolve();
+
+    await expect(pending).resolves.toEqual([{ start: 0, end: 4 }]);
+    expect(h.repo.list()[0]?.verifiedRanges).toEqual([{ start: 0, end: 4 }]);
+  },
+);
+
+it('rejects excessive completion metadata before copying or opening a payload', async () => {
+  const h = setup();
+  const row = h.reserve();
+  h.repo.provision(h.epoch, row.id);
+  const read = vi.spyOn(h.files, 'read');
+  await expect(
+    h.repo.reconcile(h.epoch, {
+      ...h.observation(row),
+      completedPieces: Array<number>(65_537).fill(0),
+    }),
+  ).rejects.toThrow('Too many cache piece hints');
+  expect(read).not.toHaveBeenCalled();
+});
+
+it('discards a proof when the accepted attempt is retired during file IO', async () => {
+  const h = setup();
+  const row = h.reserve();
+  h.repo.provision(h.epoch, row.id);
+  const epoch = h.repo.beginRecovery();
+  const original = h.files.read;
+  h.files.read = async (id, identity, use) => {
+    const result = await original(id, identity, use);
+    h.db
+      .update(attempts)
+      .set({ state: 'retired', retirementReason: 'finished' })
+      .where(eq(attempts.id, row.attemptId))
+      .run();
+    return result;
+  };
+  await expect(h.repo.reconcile(epoch, h.observation(row))).resolves.toBeUndefined();
+  expect(h.repo.list()[0]).toMatchObject({ verifiedRanges: [], reconciledEpoch: null });
+});

@@ -1,0 +1,467 @@
+import { randomUUID } from 'node:crypto';
+import { and, eq, sql } from 'drizzle-orm';
+import type { AppDatabase } from '../db/index.js';
+import { hasControlChar } from '../library/path-guard.js';
+import {
+  preparationAttempts as attempts,
+  retrievalCacheRuntime as runtime,
+  retrievalCacheGenerations as generations,
+  retrievalCachePins as pins,
+} from '../db/schema.js';
+import type { CacheFiles, CacheSample } from './cache-files.js';
+import { decideCacheReservation, DEFAULT_CACHE_LIMIT_BYTES } from './cache-policy.js';
+import type { CacheDecision, CacheEntry } from './cache-policy.js';
+import {
+  fingerprintPreparationLayout,
+  revalidatePreparationRanges,
+  MAX_PREPARATION_PIECES,
+} from './verified-ranges.js';
+import type { PreparationPieceLayout, VerifiedPreparationRange } from './verified-ranges.js';
+
+/** Durable internal record; never sent directly to a browser. */
+export type CacheGeneration = typeof generations.$inferSelect;
+
+/** Immutable accepted-transfer binding, independent of the selected client implementation. */
+export interface CacheGenerationRequest {
+  readonly attemptId: string;
+  readonly backend: string;
+  readonly upstreamReference: string;
+  readonly sourceId: string;
+  readonly layoutFingerprint: string;
+  readonly expectedBytes: number;
+  /** Physical allocation budget, including filesystem rounding/overhead; not logical length. */
+  readonly reservedBytes: number;
+  readonly priority: number;
+}
+
+/** Trusted adapter evidence for exactly one existing generation; this never submits a job. */
+export interface CacheObservation {
+  readonly generationId: string;
+  readonly attemptId: string;
+  readonly backend: string;
+  readonly upstreamReference: string;
+  readonly sourceId: string;
+  readonly vpnReady: boolean;
+  readonly layout: PreparationPieceLayout;
+  readonly completedPieces: readonly number[];
+}
+
+/** Allocation proposals are distinct from a provisioned payload or a playback permission. */
+export type CacheReservationResult =
+  | { readonly state: 'reserved' | 'already_reserved'; readonly generation: CacheGeneration }
+  | Exclude<CacheDecision, { state: 'reserve' }>
+  | {
+      readonly state:
+        'stale_epoch' | 'unconfirmed_attempt' | 'reconciliation_required' | 'identity_conflict';
+    };
+
+function natural(value: number): void {
+  if (!Number.isSafeInteger(value) || value < 0) throw new RangeError('Invalid cache quantity');
+}
+
+function validate(request: CacheGenerationRequest): void {
+  natural(request.expectedBytes);
+  natural(request.reservedBytes);
+  natural(request.priority);
+  if (
+    request.expectedBytes === 0 ||
+    !/^[a-z][a-z0-9-]{0,63}$/.test(request.backend) ||
+    !/^[\da-f]{64}$/.test(request.layoutFingerprint) ||
+    [request.attemptId, request.upstreamReference, request.sourceId].some(
+      (value) =>
+        typeof value !== 'string' ||
+        value.length < 1 ||
+        value.length > 256 ||
+        hasControlChar(value),
+    )
+  )
+    throw new RangeError('Invalid cache generation');
+}
+
+/**
+ * SQLite fences cache mutation across connections and restarts. Source admission, account
+ * authorization and write-budget enforcement belong to the trusted coordinator. The file
+ * boundary provides real allocation samples while this repository holds the database lock.
+ */
+export class CacheRepository {
+  constructor(
+    private readonly db: AppDatabase,
+    private readonly files: CacheFiles,
+    private readonly now: () => number = Date.now,
+    private readonly ownerLimit = DEFAULT_CACHE_LIMIT_BYTES,
+  ) {}
+
+  /** Retained metadata only: neither these ranges nor a reopened record authorize reads. */
+  list(): CacheGeneration[] {
+    return this.db.select().from(generations).all();
+  }
+
+  /** Fences every previous coordinator, retaining all byte promises and durable reader pins. */
+  beginRecovery(): string {
+    return this.db.transaction(
+      () => {
+        const epoch = randomUUID();
+        this.db
+          .insert(runtime)
+          .values({ id: 1, epoch })
+          .onConflictDoUpdate({ target: runtime.id, set: { epoch } })
+          .run();
+        this.db
+          .update(generations)
+          .set({
+            reconciledEpoch: null,
+            verifiedRanges: [],
+            coverageRevision: sql`${generations.coverageRevision} + 1`,
+          })
+          .run();
+        return epoch;
+      },
+      { behavior: 'immediate' },
+    );
+  }
+
+  /** Reserves once per accepted attempt; uncertain or conflicting submissions cannot book bytes. */
+  reserve(
+    epoch: string,
+    request: CacheGenerationRequest,
+    kind: 'prefetch' | 'playback' | 'favourite' = 'prefetch',
+  ): CacheReservationResult {
+    validate(request);
+    return this.db.transaction(
+      () => {
+        if (!this.current(epoch)) return { state: 'stale_epoch' };
+        if (!this.accepted(request)) return { state: 'unconfirmed_attempt' };
+        const rows = this.list();
+        const existing = rows.find(
+          (row) =>
+            row.attemptId === request.attemptId ||
+            (row.backend === request.backend &&
+              row.upstreamReference === request.upstreamReference),
+        );
+        if (existing) {
+          const same =
+            this.sameBinding(existing, request) &&
+            existing.expectedBytes === request.expectedBytes &&
+            existing.layoutFingerprint === request.layoutFingerprint;
+          return same
+            ? { state: 'already_reserved', generation: existing }
+            : { state: 'identity_conflict' };
+        }
+        if (rows.some((row) => row.reconciledEpoch !== epoch))
+          return { state: 'reconciliation_required' };
+        const id = randomUUID();
+        const now = this.time();
+        const decision = this.decide(
+          rows,
+          id,
+          request.reservedBytes,
+          kind,
+          request.priority,
+          now,
+          this.ownerLimit,
+        );
+        if (decision.state !== 'reserve') return decision;
+        const generation = this.db
+          .insert(generations)
+          .values({ id, ...request, lastOpenedAt: now, reconciledEpoch: epoch })
+          .returning()
+          .get();
+        if (!generation) throw new Error('Cache reservation missing after insertion');
+        return { state: 'reserved', generation };
+      },
+      { behavior: 'immediate' },
+    );
+  }
+
+  /** Absolute target makes retries idempotent. Shrinking promises belongs to verified release. */
+  grow(
+    epoch: string,
+    id: string,
+    targetBytes: number,
+    kind: 'prefetch' | 'playback' | 'favourite',
+  ):
+    | CacheDecision
+    | { readonly state: 'stale_epoch' | 'reconciliation_required' | 'unconfirmed_attempt' } {
+    natural(targetBytes);
+    return this.db.transaction(
+      () => {
+        if (!this.current(epoch)) return { state: 'stale_epoch' };
+        const rows = this.list();
+        const row = rows.find((candidate) => candidate.id === id);
+        if (!row || !this.accepted(row)) return { state: 'unconfirmed_attempt' };
+        if (rows.some((candidate) => candidate.reconciledEpoch !== epoch))
+          return { state: 'reconciliation_required' };
+        if (targetBytes < row.reservedBytes)
+          throw new RangeError('Cache growth cannot shrink a reservation');
+        const decision = this.decide(
+          rows,
+          id,
+          targetBytes - row.reservedBytes,
+          kind,
+          row.priority,
+          this.time(),
+          this.ownerLimit,
+        );
+        if (decision.state === 'reserve')
+          this.db
+            .update(generations)
+            .set({ reservedBytes: targetBytes })
+            .where(eq(generations.id, id))
+            .run();
+        return decision;
+      },
+      { behavior: 'immediate' },
+    );
+  }
+
+  /**
+   * Exclusive durable creation. False grants no write permission and may retain a bound
+   * object after a failed post-check; interrupted orphans are never adopted by name.
+   */
+  provision(epoch: string, id: string): boolean {
+    return this.db.transaction(
+      () => {
+        const row = this.get(id);
+        if (!this.current(epoch) || !row || !this.accepted(row) || row.cacheObject) return false;
+        const allowance = this.files.provisioningAllowanceBytes;
+        natural(allowance);
+        if (row.reservedBytes < allowance) return false;
+        // The deployment-qualified allowance covers shared-root metadata growth.
+        // This is a separate headroom check, not an inference from filesystem block size.
+        if (
+          this.decide(
+            this.list(),
+            id,
+            allowance,
+            'prefetch',
+            row.priority,
+            this.time(),
+            this.ownerLimit,
+          ).state !== 'reserve'
+        )
+          return false;
+        const cacheObject = this.files.create(id);
+        this.db
+          .update(generations)
+          .set({ cacheObject, coverageRevision: row.coverageRevision + 1 })
+          .where(eq(generations.id, id))
+          .run();
+        if (
+          this.decide(this.list(), id, 0, 'prefetch', row.priority, this.time(), this.ownerLimit)
+            .state !== 'reserve'
+        ) {
+          this.db
+            .update(generations)
+            .set({ reconciledEpoch: null, verifiedRanges: [] })
+            .where(eq(generations.id, id))
+            .run();
+          return false;
+        }
+        return true;
+      },
+      { behavior: 'immediate' },
+    );
+  }
+
+  /** Rehashes current descriptor bytes and rejects stale epochs/revisions after asynchronous IO. */
+  async reconcile(
+    epoch: string,
+    observation: CacheObservation,
+    signal?: AbortSignal,
+  ): Promise<VerifiedPreparationRange[] | undefined> {
+    signal?.throwIfAborted();
+    // Both fingerprinting and hashing use this bounded snapshot, never caller-owned arrays.
+    fingerprintPreparationLayout(observation.layout);
+    if (observation.completedPieces.length > MAX_PREPARATION_PIECES)
+      throw new RangeError('Too many cache piece hints');
+    const layout = {
+      fileSize: observation.layout.fileSize,
+      pieceSize: observation.layout.pieceSize,
+      pieceHashes: [...observation.layout.pieceHashes],
+    };
+    const completedPieces = [...observation.completedPieces];
+    const row = this.get(observation.generationId);
+    if (
+      !this.current(epoch) ||
+      !row?.cacheObject ||
+      observation.vpnReady !== true ||
+      !this.sameBinding(row, observation) ||
+      !this.accepted(row) ||
+      row.expectedBytes !== layout.fileSize ||
+      row.layoutFingerprint !== fingerprintPreparationLayout(layout)
+    )
+      return undefined;
+    const ranges = await this.files.read(row.id, row.cacheObject, (file) =>
+      revalidatePreparationRanges(file, layout, completedPieces, signal),
+    );
+    signal?.throwIfAborted();
+    return this.db.transaction(
+      () => {
+        const current = this.get(row.id);
+        if (
+          !this.current(epoch) ||
+          !current ||
+          current.coverageRevision !== row.coverageRevision ||
+          current.expectedBytes !== row.expectedBytes ||
+          current.layoutFingerprint !== row.layoutFingerprint ||
+          !this.sameBinding(current, row) ||
+          !this.accepted(current)
+        )
+          return undefined;
+        this.db
+          .update(generations)
+          .set({
+            verifiedRanges: ranges,
+            reconciledEpoch: epoch,
+            coverageRevision: row.coverageRevision + 1,
+          })
+          .where(eq(generations.id, row.id))
+          .run();
+        return ranges;
+      },
+      { behavior: 'immediate' },
+    );
+  }
+
+  /** Protects a confirmed generation, without claiming that its bytes are playable. */
+  pin(epoch: string, id: string): string | undefined {
+    return this.db.transaction(
+      () => {
+        const row = this.get(id);
+        if (
+          !this.current(epoch) ||
+          !row?.cacheObject ||
+          row.reconciledEpoch !== epoch ||
+          !this.accepted(row)
+        )
+          return undefined;
+        const token = randomUUID();
+        this.db.insert(pins).values({ token, generationId: id }).run();
+        this.db
+          .update(generations)
+          .set({ lastPlayedAt: this.time() })
+          .where(eq(generations.id, id))
+          .run();
+        return token;
+      },
+      { behavior: 'immediate' },
+    );
+  }
+
+  /** Exact old reader tokens may close after fencing, but cannot release a newer reader's pin. */
+  unpin(id: string, token: string): boolean {
+    return this.db.transaction(
+      () => {
+        const changed = this.db
+          .delete(pins)
+          .where(and(eq(pins.generationId, id), eq(pins.token, token)))
+          .run().changes;
+        if (changed)
+          this.db
+            .update(generations)
+            .set({ lastPlayedAt: this.time() })
+            .where(eq(generations.id, id))
+            .run();
+        return changed === 1;
+      },
+      { behavior: 'immediate' },
+    );
+  }
+
+  /** Trusted sheet/favourite coordination only; no profile identifiers enter cache metadata. */
+  touch(epoch: string, id: string, priority: number, favourite: boolean): boolean {
+    natural(priority);
+    if (typeof favourite !== 'boolean') throw new RangeError('Invalid cache protection');
+    return this.db.transaction(
+      () => {
+        if (!this.current(epoch)) return false;
+        return (
+          this.db
+            .update(generations)
+            .set({ priority, favourite, lastOpenedAt: this.time() })
+            .where(eq(generations.id, id))
+            .run().changes === 1
+        );
+      },
+      { behavior: 'immediate' },
+    );
+  }
+
+  private get(id: string): CacheGeneration | undefined {
+    return this.db.select().from(generations).where(eq(generations.id, id)).get();
+  }
+  private current(epoch: string): boolean {
+    return this.db.select().from(runtime).where(eq(runtime.id, 1)).get()?.epoch === epoch;
+  }
+  private time(): number {
+    const now = this.now();
+    natural(now);
+    return now;
+  }
+  private sameBinding(
+    a: Pick<CacheGeneration, 'attemptId' | 'backend' | 'upstreamReference' | 'sourceId'>,
+    b: Pick<CacheGenerationRequest, 'attemptId' | 'backend' | 'upstreamReference' | 'sourceId'>,
+  ): boolean {
+    return (
+      a.attemptId === b.attemptId &&
+      a.backend === b.backend &&
+      a.upstreamReference === b.upstreamReference &&
+      a.sourceId === b.sourceId
+    );
+  }
+  private accepted(
+    request: Pick<CacheGenerationRequest, 'attemptId' | 'backend' | 'upstreamReference'>,
+  ): boolean {
+    const row = this.db.select().from(attempts).where(eq(attempts.id, request.attemptId)).get();
+    return (
+      row?.state === 'accepted' &&
+      row.backend === request.backend &&
+      row.upstreamReference === request.upstreamReference
+    );
+  }
+
+  private decide(
+    rows: readonly CacheGeneration[],
+    entryId: string,
+    bytes: number,
+    kind: 'prefetch' | 'playback' | 'favourite',
+    priority: number,
+    now: number,
+    ownerLimit: number,
+  ): CacheDecision {
+    const sample: CacheSample = this.files.sample(rows);
+    const readers = this.db.select().from(pins).all();
+    let remaining = 0n;
+    let allocated = 0n;
+    const entries: CacheEntry[] = rows.map((row) => {
+      const physical = sample.allocated.get(row.id);
+      if (physical === undefined) throw new Error('Incomplete cache allocation sample');
+      natural(physical);
+      allocated += BigInt(physical);
+      remaining += BigInt(Math.max(0, row.reservedBytes - physical));
+      return {
+        id: row.id,
+        bytes: physical,
+        lastOpenedAt: row.lastOpenedAt,
+        lastPlayedAt: row.lastPlayedAt,
+        favouriteBytes: row.favourite ? physical : 0,
+        activeReaders: readers.filter((pin) => pin.generationId === row.id).length,
+        priority: row.priority,
+      };
+    });
+    natural(sample.space.cacheBytes);
+    if (allocated > BigInt(sample.space.cacheBytes))
+      throw new Error('Inconsistent cache allocation sample');
+    const committed = BigInt(sample.space.cacheBytes) + remaining;
+    if (committed > BigInt(Number.MAX_SAFE_INTEGER))
+      throw new RangeError('Cache allocation exceeds supported quantity');
+    return decideCacheReservation(
+      sample.space,
+      Number(committed),
+      entries,
+      { entryId, bytes, kind, priority },
+      now,
+      ownerLimit,
+    );
+  }
+}

@@ -22,6 +22,8 @@ import {
 } from '@popcorntv/shared';
 import type { CastMember, Genre, ProviderIds } from '@popcorntv/shared';
 import type { SourceCandidate } from '../discover/source-search.js';
+import type { CacheFileIdentity } from '../retrieval/cache-files.js';
+import type { VerifiedPreparationRange } from '../retrieval/verified-ranges.js';
 
 /** Persistence shape of the class diagram (04-class.md); tables derive from the entities. */
 
@@ -403,3 +405,65 @@ export const sourceIndexerBackoff = sqliteTable('source_indexer_backoff', {
   indexerId: integer('indexer_id').primaryKey(),
   untilMs: integer('until_ms').notNull(),
 });
+
+/** One durable fencing token for cache coordination; construction alone never replaces it. */
+export const retrievalCacheRuntime = sqliteTable(
+  'retrieval_cache_runtime',
+  {
+    id: integer('id').primaryKey(),
+    epoch: text('epoch').notNull(),
+  },
+  (t) => [check('retrieval_cache_runtime_singleton', sql`${t.id} = 1`)],
+);
+
+/** Cache ownership and allocation promises, independent of temporary process lifetimes. */
+export const retrievalCacheGenerations = sqliteTable(
+  'retrieval_cache_generations',
+  {
+    id: text('id').primaryKey(),
+    attemptId: text('attempt_id')
+      .notNull()
+      .references(() => preparationAttempts.id),
+    backend: text('backend').notNull(),
+    upstreamReference: text('upstream_reference').notNull(),
+    sourceId: text('source_id').notNull(),
+    layoutFingerprint: text('layout_fingerprint').notNull(),
+    expectedBytes: integer('expected_bytes').notNull(),
+    reservedBytes: integer('reserved_bytes').notNull(),
+    cacheObject: text('cache_object', { mode: 'json' }).$type<CacheFileIdentity>(),
+    reconciledEpoch: text('reconciled_epoch'),
+    coverageRevision: integer('coverage_revision').notNull().default(0),
+    verifiedRanges: text('verified_ranges', { mode: 'json' })
+      .$type<VerifiedPreparationRange[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    lastOpenedAt: integer('last_opened_at').notNull(),
+    lastPlayedAt: integer('last_played_at'),
+    favourite: integer('favourite', { mode: 'boolean' }).notNull().default(false),
+    priority: integer('priority').notNull(),
+  },
+  (t) => [
+    uniqueIndex('retrieval_cache_attempt_idx').on(t.attemptId),
+    uniqueIndex('retrieval_cache_backend_idx').on(t.backend, t.upstreamReference),
+    check(
+      'retrieval_cache_quantities',
+      sql`${t.expectedBytes} > 0 AND ${t.expectedBytes} <= 9007199254740991 AND ${t.reservedBytes} >= 0 AND ${t.reservedBytes} <= 9007199254740991 AND ${t.coverageRevision} >= 0 AND ${t.lastOpenedAt} >= 0 AND (${t.lastPlayedAt} IS NULL OR ${t.lastPlayedAt} >= 0) AND ${t.priority} >= 0 AND ${t.favourite} IN (0, 1)`,
+    ),
+    check(
+      'retrieval_cache_ranges_json',
+      sql`json_valid(${t.verifiedRanges}) AND json_type(${t.verifiedRanges}) = 'array'`,
+    ),
+  ],
+);
+
+/** A durable deletion barrier; an epoch change never silently releases another reader. */
+export const retrievalCachePins = sqliteTable(
+  'retrieval_cache_pins',
+  {
+    token: text('token').primaryKey(),
+    generationId: text('generation_id')
+      .notNull()
+      .references(() => retrievalCacheGenerations.id),
+  },
+  (t) => [index('retrieval_cache_pins_generation_idx').on(t.generationId)],
+);

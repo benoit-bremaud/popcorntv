@@ -1,0 +1,58 @@
+# Class diagram — on-demand retrieval — cache ledger
+
+This design view details the Retrieval cache component's durable generation, fencing and ownership boundaries for UC40 and REQ-53.
+
+```mermaid
+---
+title: cd — Retrieval cache ledger (design)
+---
+classDiagram
+  class CacheRepository {
+    +beginRecovery() string
+    +reserve(epoch, request) CacheReservationResult
+    +grow(epoch, id, target) CacheDecision
+    +provision(epoch, id) boolean
+    +reconcile(epoch, observation)
+    +pin(epoch, id)
+    +unpin(id, token) boolean
+  }
+  class CacheFiles {
+    <<interface>>
+    +provisioningAllowanceBytes number
+    +create(id) CacheFileIdentity
+    +sample(objects) CacheSample
+    +read(id, identity, use) Promise
+    +close() void
+  }
+  class CacheGeneration {
+    +id string
+    +attemptId string
+    +layoutFingerprint string
+    +expectedBytes number
+    +reservedBytes number
+    +coverageRevision number
+    +reconciledEpoch string
+  }
+  class CacheFileIdentity {
+    +device string
+    +inode string
+    +birthtimeNs string
+  }
+  class PreparationAttempt
+  class CachePin {
+    +token string
+  }
+  class CacheRuntime {
+    +epoch string
+  }
+  CacheRepository "1" --> "1" CacheFiles : injected boundary
+  CacheRepository ..> CacheGeneration : immediate transactions
+  CacheRepository ..> CacheRuntime : compares epoch
+  CacheGeneration "0..1" --> "1" PreparationAttempt : accepted binding
+  CacheGeneration "1" *-- "0..1" CacheFileIdentity : persisted ownership
+  CacheGeneration "1" -- "0..*" CachePin : deletion barrier
+```
+
+CachePin and CacheRuntime denote database records, not additional service classes. The
+generation's logical length and physical reservation are independent. Ownership observations
+and coverage metadata do not authorize a later playback read.
