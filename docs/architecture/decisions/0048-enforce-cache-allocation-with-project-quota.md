@@ -82,3 +82,32 @@ keep activation disabled, preserving all data and code without inventing a weake
 This proposal authorizes no live mount, quota change, Pi SSH command, deployment or data
 migration. Operator actions retain their concrete review/approval boundary. No quota support
 or kernel enforcement on the current Pi is claimed by this document.
+
+## Inspection prototype
+
+`scripts/cache_quota_inspection.py` reads project attributes and kernel quota limits through
+one held directory descriptor. It walks every path component without following symlinks,
+requires the expected nonzero project ID and project inheritance, checks the Linux ABI, and
+uses only `FS_IOC_FSGETXATTR` and `Q_GETQUOTA`. It contains no quota setter or mount operation.
+Its pure limit checker rejects unbounded/oversized hard limits, ambiguous lower soft limits,
+and usage already above the hard limit. The ceiling calculation needs the **unclamped**
+volume size and conservative outside-project allowance, preserving the larger of 15% and
+2 GiB. Reading alone does not establish that enforcement is enabled.
+
+Example for a future operator inspection of an already qualified disposable project root:
+
+```sh
+mise x -- uv run --frozen --group ci python scripts/cache_quota_inspection.py \
+  /absolute/disposable-project-root --project-id 42
+```
+
+This example has not been run against the Pi or a mounted quota-enabled volume. Project
+quota reads can require elevated host privileges; permission failure is categorical and
+does not authorize granting `CAP_SYS_ADMIN` to the application or its backend. There is no
+privileged bridge or sudoers change. JSON always includes `inspection_only: true` and is
+not accepted by any runtime admission path. The app remains disconnected from this helper.
+
+The next qualification harness must create its own disposable filesystem, demonstrate byte
+and inode exhaustion under the backend identity, test escape attempts and quarantine rename,
+and retain device/UUID/enforcement/bind evidence. Its concrete privileged command and cleanup
+must be reviewed before operator execution. No existing storage is a test target.

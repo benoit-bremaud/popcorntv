@@ -132,3 +132,27 @@ turn these local tests into a claim that the on-demand download journey works.
 Next: construct the project-quota verifier and its synthetic tests, then prepare a concrete
 operator-run disposable-volume qualification. Never substitute `statfs` arithmetic or an
 untrusted JSON receipt for authoritative quota enforcement and complete bind verification.
+
+## Project quota inspection checkpoint
+
+- Added an inactive Python inspection CLI: descriptor-bound project attributes and quota
+  reads, checked Linux x86-64/AArch64 ABI, inherited project ID and categorical failures.
+  Output always marks `inspection_only: true`. No setter, mount operation, privileged bridge
+  or runtime caller is present. Read permissions may require host privilege; no new runtime
+  capability is granted.
+- Pure checks preserve the larger of the 15% reserve and 2 GiB floor, deduct conservative
+  outside-project bytes and reject unbounded/oversized hard limits, ambiguous soft limits
+  and usage beyond hard limits. Input volume size must be unclamped by project accounting.
+- Final focused suite: **43 tests**, no skips; statement/branch combined coverage **98.66%**.
+  The combined Python gate ran **178 tests**, no skips, at **94.73%** coverage before the
+  final additional ABI-refusal case; that case passed in the final focused suite. Ruff and
+  strict mypy pass. The helper and tests join existing Python CI commands without executing
+  the inspection CLI. Architecture review has no Must/Should/Nice findings.
+- These tests use disposable directories and synthetic ioctl/syscall replies. They establish
+  descriptor ownership, conversion, refusal and CLI behavior; they do not prove any mounted
+  filesystem enforces a quota. No Pi SSH, real quota inspection, source retrieval, VPN,
+  service restart, storage migration or deployment occurred in this checkpoint.
+
+Next: implement the disposable-volume qualification harness and review its exact privileged
+operator command before execution. Runtime enforcement verification, a safe authoritative
+read boundary and the complete bind/capability inventory remain prerequisites for activation.
