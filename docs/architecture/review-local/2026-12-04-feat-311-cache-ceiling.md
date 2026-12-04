@@ -100,3 +100,35 @@ The next step is to finish the filesystem allocation/eviction boundary against t
 deployment contract, then connect authoritative backend recovery. Do not silently drop old
 pins, adopt orphan payloads, unlink by untrusted path, extend expired dependency exceptions or
 turn these local tests into a claim that the on-demand download journey works.
+
+## Effective eviction checkpoint
+
+- Migration 0014 adds a singleton durable eviction intent, preserving the existing ledger.
+  Claims recompute pressure/reader/favourite protections under the write lock. New pins,
+  mutation of the claimed generation and all allocations wait until the intent is resolved.
+- A declared private quarantine must be outside every verified backend-writable root and the
+  library, on the same filesystem. Its precreated empty `pending` slot is reused: rename the
+  owned generation over the slot, validate directory and payload identities, then unlink only
+  the payload. Unknown content is retained. The emptied directory becomes the next slot.
+- File receipts now also bind the directory inode/birth time. Older local receipts without
+  that binding fail closed; this is not permission to adopt or delete historical payloads.
+- Completion requires exact terminal-transfer/closed-descriptor proof. Failed filesystem or
+  ledger work retains the intent and byte promise. The current epoch recovers its token via
+  `resumeEviction`; stale epochs cannot finish. Cancellation is limited to unmoved objects.
+- Architecture review exposed an inaccessible restart token and missing retry durability
+  barriers. Both are fixed and independently verified. Fault tests fail post-unlink fsync
+  barriers twice before allowing an empty-directory retry to complete.
+- Full server regression: **1,143 tests in 60 files, exit 0**, no skips. Whole-server coverage:
+  statements 97.14%, branches 93.76%, functions 96.52%, lines 98.56%. Targeted ownership,
+  ledger, eviction and migration suite: 56 passing cases. Types/build, lint, formatting,
+  changed-source secrets scan and pinned targeted Semgrep pass (74 rules, two modules,
+  zero findings). The Semgrep worktree metadata warning remains visible in its log.
+- New eviction sequence and updated design classes render successfully and were visually
+  inspected. Evidence is retained in ignored `data/build-artifacts/311-cache-eviction/`.
+- The owner accepted ADR-0048 option A for further construction. No real quota change,
+  mounted-volume qualification, backend terminal-proof adapter or runtime activation occurred.
+  Physical allocation remains open until the kernel boundary is implemented and qualified.
+
+Next: construct the project-quota verifier and its synthetic tests, then prepare a concrete
+operator-run disposable-volume qualification. Never substitute `statfs` arithmetic or an
+untrusted JSON receipt for authoritative quota enforcement and complete bind verification.

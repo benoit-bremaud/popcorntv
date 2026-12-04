@@ -10,7 +10,7 @@ const REPROBE_COVER_ART = readFileSync(
   'utf8',
 );
 
-describe('migration 0013 retrieval-cache-ledger', () => {
+describe('cache migrations 0013 and 0014', () => {
   it('preserves accepted attempts and historical trial tables, with constrained new records', () => {
     const client = new Database(':memory:');
     client.pragma('foreign_keys = ON');
@@ -54,6 +54,21 @@ describe('migration 0013 retrieval-cache-ledger', () => {
       ).toThrow(/FOREIGN KEY/);
       expect(() => client.exec("INSERT INTO retrieval_cache_runtime VALUES (2, 'epoch')")).toThrow(
         /CHECK/,
+      );
+      migrate(client, '0013_retrieval-cache-ledger.sql', '0014_retrieval-cache-eviction.sql');
+      client.exec(
+        "INSERT INTO retrieval_cache_eviction VALUES (1, 'synthetic-token', 'g', 'unplayed_prefetch')",
+      );
+      expect(() =>
+        client.exec(
+          "INSERT INTO retrieval_cache_eviction VALUES (2, 'other', 'g', 'idle_playback')",
+        ),
+      ).toThrow(/CHECK/);
+      expect(() => client.exec("UPDATE retrieval_cache_eviction SET reason = 'unknown'")).toThrow(
+        /CHECK/,
+      );
+      expect(() => client.exec("DELETE FROM retrieval_cache_generations WHERE id = 'g'")).toThrow(
+        /FOREIGN KEY/,
       );
       expect(client.pragma('foreign_key_check')).toEqual([]);
       expect(client.pragma('integrity_check')).toEqual([{ integrity_check: 'ok' }]);

@@ -15,12 +15,16 @@ classDiagram
     +reconcile(epoch, observation)
     +pin(epoch, id)
     +unpin(id, token) boolean
+    +claimEviction(epoch, id, demand)
+    +resumeEviction(epoch)
+    +finishEviction(epoch, token, proof)
   }
   class CacheFiles {
     <<interface>>
     +provisioningAllowanceBytes number
     +create(id) CacheFileIdentity
     +sample(objects) CacheSample
+    +removePayload(id, identity) number
     +read(id, identity, use) Promise
     +close() void
   }
@@ -37,6 +41,8 @@ classDiagram
     +device string
     +inode string
     +birthtimeNs string
+    +directoryInode string
+    +directoryBirthtimeNs string
   }
   class PreparationAttempt
   class CachePin {

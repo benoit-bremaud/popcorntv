@@ -467,3 +467,23 @@ export const retrievalCachePins = sqliteTable(
   },
   (t) => [index('retrieval_cache_pins_generation_idx').on(t.generationId)],
 );
+
+/** One crash-recoverable deletion intent for the pre-provisioned private quarantine slot. */
+export const retrievalCacheEviction = sqliteTable(
+  'retrieval_cache_eviction',
+  {
+    id: integer('id').primaryKey(),
+    token: text('token').notNull(),
+    generationId: text('generation_id')
+      .notNull()
+      .references(() => retrievalCacheGenerations.id),
+    reason: text('reason', { enum: ['unplayed_prefetch', 'idle_playback'] }).notNull(),
+  },
+  (t) => [
+    check('retrieval_cache_eviction_singleton', sql`${t.id} = 1`),
+    check(
+      'retrieval_cache_eviction_reason',
+      sql`${t.reason} IN ('unplayed_prefetch', 'idle_playback')`,
+    ),
+  ],
+);

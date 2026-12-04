@@ -4,6 +4,16 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-04 — Cache physical allocation direction
+
+- Owner validated [ADR-0048](docs/architecture/decisions/0048-enforce-cache-allocation-with-project-quota.md)
+  option A and weights: kernel-enforced project quota, 410/500 versus deferred activation
+  360 and a preallocated payload pool 265. This approves code/prototype construction,
+  not a live mount, quota change, deployment or data migration. Current Pi quota support
+  remains unqualified. Existing root checkout and historical worktrees remain preserved.
+- #311's local construction and remaining acceptance limits are recorded in the
+  [cache checkpoint](docs/architecture/review-local/2026-12-04-feat-311-cache-ceiling.md).
+
 ## 2026-11-29 — #312 configurable start buffer target (PR #469)
 
 - Branch `feat/312-start-buffer-target`: pure `startBufferTarget` derives the startup need

@@ -11,6 +11,7 @@ import {
   preparationDemands as demands,
   preparationTargets as targets,
   retrievalCachePins as pins,
+  retrievalCacheEviction as eviction,
 } from '../db/schema.js';
 import { openCacheFiles } from './cache-files.js';
 import type { CacheFiles, CacheSample } from './cache-files.js';
@@ -19,6 +20,7 @@ import type {
   CacheGeneration,
   CacheGenerationRequest,
   CacheObservation,
+  CacheEvictionProof,
 } from './cache-repository.js';
 import { fingerprintPreparationLayout } from './verified-ranges.js';
 
@@ -34,6 +36,201 @@ afterEach(() => {
   filesOpened.splice(0).forEach((files) => files.close());
   opened.splice(0).forEach((db) => db.$client.close());
   folders.splice(0).forEach((folder) => rmSync(folder, { recursive: true, force: true }));
+});
+
+function evictionFixture() {
+  const h = setup();
+  const row = h.reserve();
+  h.repo.provision(h.epoch, row.id);
+  writeFileSync(h.payload(row.id), 'abcdefgh');
+  h.advance(300_000);
+  const sample = h.files.sample(h.repo.list());
+  const physical = sample.allocated.get(row.id) ?? 0;
+  const committed = sample.space.cacheBytes + Math.max(0, row.reservedBytes - physical);
+  const logger = { info: vi.fn(), warn: vi.fn() };
+  const repo = new CacheRepository(h.db, h.files, h.now, committed, logger);
+  const demand = { entryId: 'new-demand', bytes: 1, kind: 'prefetch' as const, priority: 1 };
+  const proof: CacheEvictionProof = {
+    generationId: row.id,
+    attemptId: row.attemptId,
+    backend: row.backend,
+    upstreamReference: row.upstreamReference,
+    sourceId: row.sourceId,
+    transferRemoved: true,
+    descriptorsClosed: true,
+  };
+  const claim = () => {
+    const result = repo.claimEviction(h.epoch, row.id, demand);
+    if (!result) throw new Error('Expected eviction claim');
+    return result;
+  };
+  return { ...h, row, logger, limited: repo, demand, proof, claim };
+}
+
+describe('effective cache eviction', () => {
+  it('claims pressure durably, blocks new users, and releases a stopped owned generation', () => {
+    const h = evictionFixture();
+    const claim = h.claim();
+    expect(h.limited.list()).toHaveLength(1);
+    expect(h.db.select().from(eviction).get()?.token).toBe(claim.token);
+    expect(h.limited.pin(h.epoch, h.row.id)).toBeUndefined();
+    expect(h.limited.touch(h.epoch, h.row.id, 1, true)).toBe(false);
+    expect(h.limited.grow(h.epoch, h.row.id, h.row.reservedBytes + 1, 'playback').state).toBe(
+      'eviction_in_progress',
+    );
+    expect(h.limited.provision(h.epoch, h.row.id)).toBe(false);
+    expect(h.limited.reserve(h.epoch, accepted(h.db)).state).toBe('eviction_in_progress');
+    expect(h.limited.claimEviction(h.epoch, h.row.id, h.demand)).toBeUndefined();
+
+    expect(h.limited.finishEviction(h.epoch, claim.token, h.proof)).toBe('evicted');
+
+    expect(h.limited.list()).toEqual([]);
+    expect(h.db.select().from(eviction).all()).toEqual([]);
+    expect(h.real.sample([]).space.cacheBytes).toBeGreaterThanOrEqual(0);
+    expect(h.logger.info).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'retrieval.evicted',
+        generationId: h.row.id,
+        reason: 'unplayed_prefetch',
+      }),
+      expect.any(String),
+    );
+    expect(h.limited.finishEviction(h.epoch, claim.token, h.proof)).toBe('unconfirmed');
+  });
+
+  it('does not claim a pinned, favourite, wrong or unpressured generation', () => {
+    const h = evictionFixture();
+    const pin = h.limited.pin(h.epoch, h.row.id);
+    expect(h.limited.claimEviction(h.epoch, h.row.id, h.demand)).toBeUndefined();
+    if (!pin) throw new Error('Expected reader pin');
+    h.limited.unpin(h.row.id, pin);
+    h.limited.touch(h.epoch, h.row.id, 1, true);
+    expect(h.limited.claimEviction(h.epoch, h.row.id, h.demand)).toBeUndefined();
+    h.limited.touch(h.epoch, h.row.id, 1, false);
+    expect(h.limited.claimEviction(h.epoch, 'different', h.demand)).toBeUndefined();
+    expect(h.limited.claimEviction(h.epoch, h.row.id, { ...h.demand, bytes: 0 })).toBeUndefined();
+    expect(h.db.select().from(eviction).all()).toEqual([]);
+  });
+
+  it('keeps bytes and promises when the transfer proof or deletion token does not match', () => {
+    const h = evictionFixture();
+    const claim = h.claim();
+    const remove = vi.spyOn(h.files, 'removePayload');
+    for (const change of [
+      { generationId: 'other' },
+      { attemptId: 'other' },
+      { sourceId: 'other' },
+      { backend: 'other' },
+      { upstreamReference: 'other' },
+    ])
+      expect(h.limited.finishEviction(h.epoch, claim.token, { ...h.proof, ...change })).toBe(
+        'unconfirmed',
+      );
+    expect(h.limited.finishEviction(h.epoch, 'wrong-token', h.proof)).toBe('unconfirmed');
+    expect(remove).not.toHaveBeenCalled();
+    expect(h.limited.list()[0]?.reservedBytes).toBe(h.row.reservedBytes);
+  });
+
+  it('rechecks durable protections immediately before physical deletion', () => {
+    const h = evictionFixture();
+    const claim = h.claim();
+    h.db.insert(pins).values({ token: 'late-reader', generationId: h.row.id }).run();
+    expect(h.limited.finishEviction(h.epoch, claim.token, h.proof)).toBe('unconfirmed');
+    h.limited.unpin(h.row.id, 'late-reader');
+    h.db.$client
+      .prepare('UPDATE retrieval_cache_generations SET favourite = 1 WHERE id = ?')
+      .run(h.row.id);
+    expect(h.limited.finishEviction(h.epoch, claim.token, h.proof)).toBe('unconfirmed');
+    expect(h.db.select().from(eviction).all()).toHaveLength(1);
+  });
+
+  it('cancels only an unmoved owned directory and requires new recovery evidence', () => {
+    const h = evictionFixture();
+    const claim = h.claim();
+    expect(h.limited.cancelEviction(h.epoch, 'wrong')).toBe(false);
+    expect(h.limited.cancelEviction(h.epoch, claim.token)).toBe(true);
+    expect(h.limited.list()[0]).toMatchObject({
+      reservedBytes: h.row.reservedBytes,
+      reconciledEpoch: null,
+      verifiedRanges: [],
+    });
+    expect(h.db.select().from(eviction).all()).toEqual([]);
+    expect(h.limited.claimEviction(h.epoch, h.row.id, h.demand)).toBeUndefined();
+  });
+
+  it('retains the claim and budget if a crash interrupts after the directory move', () => {
+    const h = evictionFixture();
+    const claim = h.claim();
+    const original = h.files.removePayload;
+    h.files.removePayload = () => {
+      renameSync(join(h.root, h.row.id), join(h.quarantine, 'pending'));
+      throw new Error('simulated crash');
+    };
+    expect(h.limited.finishEviction(h.epoch, claim.token, h.proof)).toBe('unconfirmed');
+    expect(h.limited.list()[0]?.reservedBytes).toBe(h.row.reservedBytes);
+    expect(h.limited.cancelEviction(h.epoch, claim.token)).toBe(false);
+    const retained = h.limited.list()[0];
+    if (!retained) throw new Error('Expected retained generation');
+    expect(h.files.sample([{ ...retained, evicting: true }]).space.cacheBytes).toBeGreaterThan(0);
+    h.files.removePayload = original;
+    const reopened = new CacheRepository(connection(h.path), h.files, h.now);
+    const epoch = reopened.beginRecovery();
+    expect(h.limited.finishEviction(h.epoch, claim.token, h.proof)).toBe('stale_epoch');
+
+    const recovered = reopened.resumeEviction(epoch);
+    if (!recovered) throw new Error('Expected durable recovery claim');
+    expect(reopened.resumeEviction(h.epoch)).toBeUndefined();
+    const bound = recovered.generation;
+    expect(
+      reopened.finishEviction(epoch, recovered.token, {
+        generationId: bound.id,
+        attemptId: bound.attemptId,
+        backend: bound.backend,
+        upstreamReference: bound.upstreamReference,
+        sourceId: bound.sourceId,
+        transferRemoved: true,
+        descriptorsClosed: true,
+      }),
+    ).toBe('evicted');
+    expect(reopened.list()).toEqual([]);
+  });
+
+  it('recovers after unlink succeeds but the ledger transaction cannot commit', () => {
+    const h = evictionFixture();
+    const claim = h.claim();
+    const original = h.files.removePayload;
+    h.files.removePayload = (id, identity) => {
+      original.call(h.files, id, identity);
+      throw new Error('simulated commit failure');
+    };
+    expect(h.limited.finishEviction(h.epoch, claim.token, h.proof)).toBe('unconfirmed');
+    expect(h.limited.list()).toHaveLength(1);
+    h.files.removePayload = original;
+
+    expect(h.limited.finishEviction(h.epoch, claim.token, h.proof)).toBe('evicted');
+    expect(h.limited.list()).toEqual([]);
+  });
+
+  it('preserves substituted quarantine content instead of recursively deleting it', () => {
+    const h = evictionFixture();
+    const claim = h.claim();
+    renameSync(join(h.root, h.row.id), join(h.quarantine, 'pending'));
+    const payload = join(h.quarantine, 'pending', 'payload');
+    renameSync(payload, join(h.folder, 'original'));
+    writeFileSync(payload, 'foreign content');
+
+    expect(h.limited.finishEviction(h.epoch, claim.token, h.proof)).toBe('unconfirmed');
+    expect(h.limited.list()).toHaveLength(1);
+    expect(h.logger.warn).toHaveBeenCalledWith(
+      { event: 'retrieval.eviction_unconfirmed' },
+      expect.any(String),
+    );
+    expect(() =>
+      h.files.sample([
+        { ...h.row, cacheObject: h.limited.list()[0]?.cacheObject ?? null, evicting: true },
+      ]),
+    ).toThrow('identity changed');
+  });
 });
 
 function connection(path: string): AppDatabase {
@@ -95,9 +292,15 @@ function setup(synthetic = false, ownerLimit = 100 * 1024 ** 3) {
   folders.push(folder);
   const root = join(folder, 'cache');
   mkdirSync(root);
+  const quarantine = join(folder, 'quarantine');
+  mkdirSync(quarantine, { mode: 0o700 });
+  mkdirSync(join(quarantine, 'pending'), { mode: 0o700 });
   const path = join(folder, 'ledger.sqlite');
   const db = connection(path);
-  const real = openCacheFiles(root, null, 65536);
+  const real = openCacheFiles(root, null, 65536, {
+    quarantineRoot: quarantine,
+    writerRoots: [root],
+  });
   filesOpened.push(real);
   let time = 1_000_000;
   const now = () => time;
@@ -111,7 +314,15 @@ function setup(synthetic = false, ownerLimit = 100 * 1024 ** 3) {
   const files: CacheFiles = {
     ...real,
     provisioningAllowanceBytes: synthetic ? 0 : real.provisioningAllowanceBytes,
-    create: synthetic ? () => ({ device: '1', inode: '1', birthtimeNs: '1' }) : real.create,
+    create: synthetic
+      ? () => ({
+          device: '1',
+          inode: '1',
+          birthtimeNs: '1',
+          directoryInode: '2',
+          directoryBirthtimeNs: '2',
+        })
+      : real.create,
     sample: synthetic ? sample : real.sample,
   };
   const repo = new CacheRepository(db, files, now, ownerLimit);
@@ -135,6 +346,7 @@ function setup(synthetic = false, ownerLimit = 100 * 1024 ** 3) {
   });
   return {
     folder,
+    quarantine,
     root,
     path,
     db,

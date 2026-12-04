@@ -215,6 +215,36 @@ cache paths or these methods. Tests use disposable files and SQLite databases, w
 Recovery ordering: [SEQ-cache-recovery](../diagrams/on-demand-retrieval/02-sequence-cache-recovery.md).
 Record relationships: [cache design classes](../diagrams/on-demand-retrieval/04-class-cache-ledger.md).
 
+### Effective eviction (#311)
+
+A single durable eviction intent serializes destructive work. Claiming it recomputes the pressure
+policy inside the SQLite write transaction, then blocks new pins, growth and protection changes
+on that generation. Every allocation waits while an eviction is unresolved. The source adapter
+must prove the same transfer was removed and its descriptors closed before physical deletion.
+
+Deletion requires a pre-provisioned private quarantine, on the same filesystem and outside every
+backend-writable bind and `MEDIA_ROOT`. Its fixed empty `pending` directory is prepared before
+activation. The adapter holds both roots and renames the entire generation over that empty slot.
+It then validates the persisted directory and payload identities in the private namespace before
+unlinking only the fixed payload. Unknown or substituted content is retained, never recursively
+removed. The emptied generation directory becomes the next quarantine slot, so an eviction does
+not create a new directory or insert a new quarantine name under disk pressure.
+
+The intent commits before filesystem mutation. A crash after rename or unlink leaves its exact
+directory identity and intent available for retry. The reservation is released only after owned
+deletion succeeds and the intent/generation rows are deleted in one transaction. If that commit
+fails, the empty bound quarantine directory proves the same authorized deletion on retry. Only
+one intent may occupy the slot. Epoch changes fence old finalizers, and the new coordinator must
+renew the stopped-transfer proof. `resumeEviction(epoch)` returns the retained claim without
+authorizing deletion. Every retry completes the rename/unlink durability barriers even if the
+bound directory is already empty. Cancellation is allowed only before the directory has moved,
+and invalidates recovery evidence without freeing a reservation.
+
+The declared backend-writable roots must come from the #328 verified bind inventory, not from
+a browser. The current module does not establish that connected-service proof. The quarantine
+layout and provisioning margin remain subject to the deployment allocation qualification above.
+Ordering: [SEQ-cache-eviction](../diagrams/on-demand-retrieval/02-sequence-cache-eviction.md).
+
 ## 7. Version pick (ADR-0046)
 
 1. Keep only sources whose files are all video or subtitle files and pass ffprobe with
