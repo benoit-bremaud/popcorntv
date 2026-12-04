@@ -191,3 +191,19 @@ read boundary and the complete bind/capability inventory remain prerequisites fo
 Next: owner approval for the concrete local prerequisite installation and privileged disposable
 experiment. Retain the report or categorical refusal. A local fixture pass cannot establish Pi
 support, application activation or #311 completion; those remain separate acceptance steps.
+
+## Approved experiment execution handoff
+
+- The owner explicitly approved installation of the local `quota` prerequisite and execution
+  of the fixed disposable experiment. No further approval is needed for those exact actions.
+- The prerequisite attempt was refused before installation: the restricted process has
+  `no_new_privs`; the permitted outside-sandbox retry of
+  `sudo -n /usr/bin/apt-get install --no-install-recommends -y quota` returned exit 1,
+  `sudo: interactive authentication is required`. No password was requested or collected.
+- No package installation, fixture creation, quota setter or mount occurred. The existing
+  storage, retained worktrees and running services remain untouched. Kernel qualification
+  remains unrun, not failed and not passed.
+- Next action: the owner runs the already-approved prerequisite and disposable command from
+  the [operator protocol](../../testing/cache-quota-qualification.md) in an authenticated
+  terminal, then supplies the report JSON or categorical refusal and fixture path. Do not
+  repeat the approval question, bypass authentication or infer Pi SSH authorization.
