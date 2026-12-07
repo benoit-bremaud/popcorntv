@@ -248,8 +248,9 @@ def worker_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def test_worker_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     backend = worker_root(tmp_path, monkeypatch)
 
-    def command(name: str, *args: str) -> str:
+    def command(name: str, *args: str, diagnostic_path: Path | None = None) -> str:
         assert name == "setpriv"
+        assert diagnostic_path == tmp_path / "worker-write.stderr"
         assert all(
             flag in args
             for flag in (
@@ -273,7 +274,9 @@ def test_worker_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
 
 def test_wrong_worker_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     backend = worker_root(tmp_path, monkeypatch)
-    monkeypatch.setattr(harness, "command", lambda *args: '{"operation":"identity"}')
+    monkeypatch.setattr(
+        harness, "command", lambda *args, **kwargs: '{"operation":"identity"}'
+    )
     with pytest.raises(QuotaRefusal, match="worker_report"):
         harness.run_worker(tmp_path, backend, "write")
 
@@ -623,9 +626,11 @@ def test_fixture_lifecycle(
     monkeypatch.setattr(Path, "stat", stat)
     monkeypatch.setattr(os.path, "ismount", lambda _: mounted)
 
-    def command(name: str, *args: str) -> str:
+    def command(name: str, *args: str, diagnostic_path: Path | None = None) -> str:
         nonlocal mounted, mounts
         events.append(name)
+        if name == "setpriv":
+            return json.dumps(harness.plan())
         if name == "mkfs.ext4":
             assert args[-1].endswith("/fixture.ext4") and "/owned-" in args[-1]
             if fault == "format":
@@ -671,6 +676,80 @@ def test_fixture_lifecycle(
     if mounts:
         assert "umount" in events
     assert mounted == (fault == "unmount")
+    (fixture / "worker").chmod(0o755)
+
+
+def test_worker_imports_with_traversal_only_parent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace = tmp_path / "owned"
+    workspace.mkdir(mode=0o711)
+
+    def launch(root: Path, phase: str) -> str:
+        assert phase == "launch"
+        root.chmod(0o111)
+        result = subprocess.run(
+            [
+                "/usr/bin/python3",
+                "-E",
+                "-s",
+                str(root / "worker" / "cache_quota_qualification.py"),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+        assert result.returncode == 0, result.stderr
+        return result.stdout
+
+    monkeypatch.setattr(harness, "launch_worker", launch)
+    try:
+        harness.prepare_worker(workspace)
+        assert (workspace / "worker").stat().st_mode & 0o777 == 0o555
+        assert (
+            workspace / "worker" / "cache_quota_inspection.py"
+        ).stat().st_mode & 0o777 == 0o444
+    finally:
+        workspace.chmod(0o755)
+        (workspace / "worker").chmod(0o755)
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_private_worker_stderr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, existing: bool
+) -> None:
+    destination = tmp_path / "worker-write.stderr"
+    if existing:
+        destination.write_text("retained evidence")
+    monkeypatch.setattr(harness, "tool", lambda name: name)
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(args, 1, "", "x" * 100000),
+    )
+    with pytest.raises(FileExistsError if existing else QuotaRefusal):
+        harness.command("setpriv", diagnostic_path=destination)
+    if existing:
+        assert destination.read_text() == "retained evidence"
+    else:
+        assert destination.stat().st_mode & 0o777 == 0o600
+        assert destination.stat().st_size == 65536
+
+
+def test_smoke_refuses_before_image_creation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def failed(*args: object) -> str:
+        raise QuotaRefusal("qualification_command_failed_setpriv")
+
+    monkeypatch.setattr(harness, "launch_worker", failed)
+    try:
+        with pytest.raises(QuotaRefusal, match="launch_smoke"):
+            harness.prepare_worker(tmp_path)
+        assert not (tmp_path / "fixture.ext4").exists()
+    finally:
+        (tmp_path / "worker").chmod(0o755)
 
 
 def test_host_reserve_refuses_before_fixture(

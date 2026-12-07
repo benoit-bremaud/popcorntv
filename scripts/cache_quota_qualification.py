@@ -99,7 +99,7 @@ def tool(name: str) -> str:
     return found
 
 
-def command(name: str, *args: str) -> str:
+def command(name: str, *args: str, diagnostic_path: Path | None = None) -> str:
     """Run one bounded local command with no inherited application environment."""
     result = subprocess.run(
         [tool(name), *args],
@@ -111,6 +111,16 @@ def command(name: str, *args: str) -> str:
         check=False,
     )
     if result.returncode:
+        if diagnostic_path is not None:
+            descriptor = os.open(
+                diagnostic_path,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                0o600,
+            )
+            with os.fdopen(descriptor, "wb") as stream:
+                stream.write(result.stderr.encode("utf-8")[:65536])
+                stream.flush()
+                os.fsync(stream.fileno())
         if name == "setpriv":
             for line in result.stderr.splitlines():
                 reason = line.removeprefix("cache.quota_qualification_refused reason=")
@@ -354,19 +364,9 @@ def run_worker(workspace: Path, backend: Path, operation: str) -> dict[str, obje
 def _run_worker(
     workspace: Path, backend: Path, operation: str, byte_budget: int, inode_budget: int
 ) -> dict[str, object]:
-    raw = command(
-        "setpriv",
-        "--reuid=65534",
-        "--regid=65534",
-        "--clear-groups",
-        "--inh-caps=-all",
-        "--ambient-caps=-all",
-        "--bounding-set=-all",
-        "--no-new-privs",
-        "/usr/bin/python3",
-        "-E",
-        "-s",
-        str(workspace / "cache_quota_qualification.py"),
+    raw = launch_worker(
+        workspace,
+        operation,
         "--probe",
         operation,
         "--probe-root",
@@ -380,6 +380,44 @@ def _run_worker(
     if not isinstance(parsed, dict) or parsed.get("operation") != operation:
         raise QuotaRefusal("qualification_worker_report")
     return {str(key): value for key, value in parsed.items()}
+
+
+def launch_worker(workspace: Path, phase: str, *arguments: str) -> str:
+    """Use readable source copies and retain bounded private stderr for failed launches."""
+    if phase not in (*OPERATIONS, "launch"):
+        raise QuotaRefusal("qualification_unknown_probe")
+    return command(
+        "setpriv",
+        "--reuid=65534",
+        "--regid=65534",
+        "--clear-groups",
+        "--inh-caps=-all",
+        "--ambient-caps=-all",
+        "--bounding-set=-all",
+        "--no-new-privs",
+        "/usr/bin/python3",
+        "-E",
+        "-s",
+        str(workspace / "worker" / "cache_quota_qualification.py"),
+        *arguments,
+        diagnostic_path=workspace / f"worker-{phase}.stderr",
+    )
+
+
+def prepare_worker(workspace: Path) -> None:
+    """Make only the source directory listable, then prove imports before image allocation."""
+    source = workspace / "worker"
+    source.mkdir(mode=0o755)
+    for name in ("cache_quota_qualification.py", "cache_quota_inspection.py"):
+        shutil.copyfile(Path(__file__).with_name(name), source / name)
+        (source / name).chmod(0o444)
+    source.chmod(0o555)
+    try:
+        observed: object = json.loads(launch_worker(workspace, "launch"))
+    except QuotaRefusal as error:
+        raise QuotaRefusal(f"qualification_launch_smoke_{error}") from None
+    if observed != plan():
+        raise QuotaRefusal("qualification_launch_plan_mismatch")
 
 
 def set_limits(mount: Path, hard_bytes: int = HARD_BYTES) -> None:
@@ -455,9 +493,7 @@ def qualify() -> dict[str, object]:
     workspace = Path(tempfile.mkdtemp(prefix="pctv-quota-", dir="/var/tmp"))
     LOGGER.info("cache.quota_fixture path=%s", workspace)
     workspace.chmod(0o711)
-    for name in ("cache_quota_qualification.py", "cache_quota_inspection.py"):
-        shutil.copyfile(Path(__file__).with_name(name), workspace / name)
-        (workspace / name).chmod(0o444)
+    prepare_worker(workspace)
     image = workspace / "fixture.ext4"
     with image.open("xb") as stream:
         os.posix_fallocate(stream.fileno(), 0, IMAGE_BYTES)

@@ -235,3 +235,27 @@ support, application activation or #311 completion; those remain separate accept
   terminal. It creates a new fixture and preserves the previous one. No prerequisite install
   or renewed approval is needed if `setquota` is already available. No Pi SSH, real backend
   activation, VPN or source retrieval is authorized by this rerun.
+
+## Worker import failure correction — 2026-12-07
+
+- The second operator run retained `/var/tmp/pctv-quota-t_s8wssd` and refused with
+  `qualification_probe_write_qualification_command_failed_setpriv`. No success is claimed.
+- Reproduced an import failure by invoking that retained source's default plan without
+  privileges: `ModuleNotFoundError: No module named 'cache_quota_inspection'`. The copied
+  sources were in a root-owned 0711 fixture directory, which the worker could traverse
+  but not list. Python could open the entry file but could not discover its sibling module.
+  A separate disposable-directory reproduction fails with traversal-only source-directory
+  permissions and succeeds after making that directory readable. No retained image was mounted.
+- Source copies now live in a root-owned, listable read-only `worker/` subdirectory (0555,
+  files 0444); the fixture root stays 0711 and image stays 0600. A real unprivileged source
+  import regression preserves a traversal-only parent and verifies default-plan success.
+  A `setpriv` default-plan smoke check now precedes image allocation and formatting.
+- Failed child stderr is retained exclusively as `worker-<phase>.stderr`, mode 0600,
+  capped at 64 KiB and fsynced. Existing evidence is never overwritten; console reporting
+  remains categorical. Tests verify private permissions, size bounds and preservation.
+- Focused harness suite: **75 tests pass**, coverage **96.17%**; strict mypy and Ruff pass.
+  Combined inspection/harness suite: **118 tests pass**, coverage **96.77%**. Architecture
+  verification found no remaining issue. Pinned Semgrep ran 151 Python rules with zero
+  findings, exit 0; its existing worktree Git metadata warning remains visible.
+  No new privileged experiment has run during this correction. The owner can rerun the
+  already-approved fixed command; it preserves both previous fixtures and creates a fresh one.

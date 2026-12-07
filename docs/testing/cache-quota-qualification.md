@@ -14,6 +14,9 @@ This operator-run experiment tests a newly created ext4 image; it does not autho
   limits exercise the kernel; they do not model the application's 2 GiB minimum free reserve.
 - Writer: UID/GID 65534, no supplementary groups, no capabilities, `no_new_privs` enabled.
   This is a fixture identity, not proof of the actual backend's container identity or binds.
+- Source copies: a read-only, listable `worker/` subdirectory allows Python sibling imports
+  while the fixture root remains traversal-only for the worker. A capability-free default-plan
+  launch must succeed before allocating the 256 MiB image.
 - Connectivity: the operator command creates an empty network namespace. No source, VPN,
   application container, library or staging service is used.
 - Cleanup: ordinary unmount is attempted on every mounted exit path. No recursive deletion,
@@ -75,8 +78,10 @@ exit, but an explicit unmount failure still refuses the result. Inspect retained
 any later manual cleanup; do not recursively remove a path that is still mounted.
 
 Worker failures include the probe operation and, when available, a known categorical child
-refusal. Unknown launcher/interpreter diagnostics remain categorical; raw stderr is not
-published. A positive partial write alone is not exhaustion proof: a subsequent `EDQUOT`
+refusal. Unknown launcher/interpreter diagnostics remain categorical. Failed-launch stderr
+is retained privately in `worker-<phase>.stderr` inside the new fixture: exclusive creation,
+mode 0600, at most 64 KiB, no overwrite of old evidence. Raw stderr is not published in the
+console or success report. A positive partial write alone is not exhaustion proof: a subsequent `EDQUOT`
 is required within the fixed attempt bound. Zero progress and other allocation errors fail.
 
 ## Remaining activation prerequisites
