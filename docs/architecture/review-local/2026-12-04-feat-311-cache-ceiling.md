@@ -259,3 +259,29 @@ support, application activation or #311 completion; those remain separate accept
   findings, exit 0; its existing worktree Git metadata warning remains visible.
   No new privileged experiment has run during this correction. The owner can rerun the
   already-approved fixed command; it preserves both previous fixtures and creates a fresh one.
+
+## Project-tag isolation failure — 2026-12-07
+
+- The third operator fixture is `/var/tmp/pctv-quota-hzvvom4o`; it refused with
+  `qualification_probe_identity_qualification_child_project_escape`. No successful
+  qualification or activation is claimed. The preceding four allocation probes returned
+  before the isolation refusal, but no complete observation report was produced.
+- The identity probe treats an accepted project setter as a refusal; its current error does
+  not distinguish file/directory or record project-ID readback. Do not claim a measured
+  out-of-project allocation. The retained private worker stderr is mode 0600 and could not
+  be read by the unprivileged session. Its permissions were preserved; no sudo bypass was used.
+- Upstream Linux 7.0 source corroborates that inode ownership in the initial user namespace
+  can permit project changes without administrative capabilities. The synthetic assumption
+  of unconditional `EPERM` was wrong for this fixture. Keep the existing refusal test and
+  cache inactivity. Do not repeat this unguarded experiment or waive the failure.
+- Recorded a revised [guard proposal and weighted matrix](../decisions/0048-enforce-cache-allocation-with-project-quota.md#guard-extension-proposal)
+  using the previously validated weights: quota plus syscall guard A 390/500, deferred
+  activation C 360, isolated user namespace B 335, preallocated pool D 265. Estimates and
+  sensitivity are explicit; doubling maintenance makes C the winner. The guard proposal
+  needs owner validation before new guard implementation or a changed privileged experiment.
+- Architecture review of this proposal found no remaining issue; it independently checked
+  source corroboration, qualified-state assumptions, point totals, sensitivity and preservation
+  of baseline restrictions. Only documentation changed, so no production tests were rerun.
+- No production code, test assertion, live mount/profile, backend, VPN, daemon or staging
+  deployment was changed while analysing this result. All three operator images remain
+  preserved. No signed gate or completion of #311 is claimed.

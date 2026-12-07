@@ -2,7 +2,7 @@
 
 This proposal closes the physical-allocation gap in #311 without treating a userspace sample as a kernel-enforced ceiling.
 
-- Status: accepted for construction (owner, 2026-12-04); live storage actions and runtime qualification remain separate.
+- Status: accepted for construction (owner, 2026-12-04); the unguarded fixture failed qualification on 2026-12-07; guard extension proposed below, not yet accepted.
 - Date: 2026-12-04.
 - Related: #311, #328, ADR-0044, REQ-53, [cache specification](../specs/on-demand-retrieval.md).
 
@@ -114,4 +114,84 @@ must be reviewed before operator execution. No existing storage is a test target
 
 The constructed [disposable qualification harness](../../testing/cache-quota-qualification.md)
 contains the bounded experiments and concrete operator command. Its default mode prints a
-plan only; privileged execution remains unrun and requires the owner's separate approval.
+plan only. The owner separately approved and ran the disposable experiment; its current
+qualification outcome and proposed revision follow.
+
+## Qualification outcome — 2026-12-07
+
+The operator fixture `/var/tmp/pctv-quota-hzvvom4o` refused with
+`qualification_probe_identity_qualification_child_project_escape`. By the harness's ordered
+control flow, the write, preallocation, file-inode and directory-inode probes returned before
+the identity probe. Their individual measurements were not retained as a success report;
+this is not full qualification. The accepted setter operation is sufficient to refuse the
+current contract. The old diagnostic does not distinguish the file and directory attempts
+or retain a post-setter project-ID readback, so an actual escape allocation is not claimed.
+
+The upstream Linux 7.0 [attribute implementation](https://raw.githubusercontent.com/torvalds/linux/v7.0/fs/file_attr.c)
+checks inode ownership and restricts project changes outside the initial user namespace;
+ownership inside that initial namespace can authorize the change without a separate
+administrative capability. The [ext4 setter](https://raw.githubusercontent.com/torvalds/linux/v7.0/fs/ext4/ioctl.c)
+then performs project transfer. This is consistent with the operator result on local kernel
+`7.0.0-38-generic`; it is source-level corroboration, not inspection of the distribution's
+patched kernel binary. Dropping all capabilities and setting `no_new_privs` alone do not
+establish project-tag immutability.
+
+The current retrieval Compose client drops capabilities and sets `no-new-privileges`; its
+tracked configuration declares neither a custom seccomp profile nor user namespace mapping.
+Effective daemon policy has not been inspected. No deployment configuration was changed.
+Fallback C now applies operationally: cache activation remains disabled. Do not retry the
+same unguarded experiment expecting different results or weaken its isolation criterion.
+
+## Guard extension proposal
+
+Retain the owner's validated weights from the original decision. Revised options:
+
+- **A:** retain project quotas and prototype an additional syscall guard for every writer.
+  Preserve the container's existing baseline restrictions and add denial of project-changing
+  attribute operations. Qualify direct/compatibility ioctl paths, modern attribute setters,
+  exec/child inheritance, directory inheritance, unchanged read operations and normal I/O.
+  No architecture or syscall ABI may be silently left unguarded.
+- **B:** retain project quotas and place writers in a non-initial user namespace using an
+  isolated runtime design. Qualify identity mappings, writable binds, quota reads and the VPN
+  namespace contract without reconfiguring the shared host daemon. Docker's documented
+  [user mapping](https://docs.docker.com/engine/security/userns-remap/) affects bind access;
+  a daemon-wide change is outside the present scope.
+- **C:** defer further boundary implementation and keep runtime activation disabled.
+- **D:** replace payload allocation with the fully preallocated pool from the original study.
+
+These are construction estimates. Safety scores describe the required *qualified* end state,
+not an existing working guard. Failed coverage of a project-changing path eliminates A;
+missing namespace/bind proof eliminates B. Neither estimate authorizes activation.
+
+| Criterion | Weight | A | B | C | D |
+|---|---:|---|---|---|---|
+| Physical safety | 30 | 5: required kernel limit plus verified tag guard | 5: required kernel namespace restriction plus quota | 5: no runtime writes enabled | 5: required fixed allocation pool |
+| Existing backend/storage fit | 15 | 4: retains current mount and process identities | 2: identity/bind/runtime mapping changes | 5: installation unchanged | 1: transport/file-layout adaptation |
+| Delivery of the accepted cache | 35 | 4: extends the existing quota prototype | 3: adds runtime mapping construction | 1: cache remains inactive | 2: adds payload allocator and transport changes |
+| Maintenance simplicity | 10 | 2: track attribute APIs, ABIs and baseline profiles | 3: maintain namespace mappings and bind ownership | 5: no new runtime mechanism | 1: pool conversion and lifecycle |
+| Qualification effort | 10 | 2: negative/positive guard and container contracts | 2: namespace, bind and transport contracts | 5: inactivity already established | 2: pool and transport proofs |
+
+| Weighted points | A | B | C | D |
+|---|---:|---:|---:|---:|
+| Physical safety | 150 | 150 | 150 | 150 |
+| Backend/storage fit | 60 | 30 | 75 | 15 |
+| Delivery | 140 | 105 | 35 | 70 |
+| Maintenance | 20 | 30 | 50 | 10 |
+| Qualification | 20 | 20 | 50 | 20 |
+| **Total / 500** | **390** | **335** | **360** | **265** |
+
+A leads C by 30 points at the already-validated weights; A preserves existing identities
+where B changes the runtime mapping, and A continues the accepted cache where C stops its
+delivery. The margin is sensitive to maintenance: doubling its weight from 10 to 20 and
+scaling others by 80/90 gives A 368.9, B 331.1, C 375.6, D 246.7; C wins. Halving it to 5
+and scaling others by 95/90 gives A 400.6, B 336.9, C 352.2, D 274.2; A wins. Do not present
+this as a robust recommendation independent of the owner's delivery/maintenance priorities.
+
+Proposed next scope: owner-reviewed design and synthetic tests for A, followed by a concrete
+disposable guard experiment. The [Docker seccomp documentation](https://docs.docker.com/engine/security/seccomp/)
+describes custom profiles as replacing the default, so an allow-all profile with a few denies
+is not an acceptable replacement. A must preserve or strengthen baseline restrictions and
+cover all relevant setters, including the modern `file_setattr` interface where supported.
+Keep C as the immediate operational fallback. No guard code, container/profile change,
+namespace mapping, daemon restart or additional privileged experiment is authorized by this
+proposal alone. The operator's earlier disposable-run approval is retained for its original scope.
