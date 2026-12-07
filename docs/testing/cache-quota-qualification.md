@@ -23,7 +23,7 @@ This operator-run experiment tests a newly created ext4 image; it does not autho
 
 | Experiment | Passing evidence |
 |---|---|
-| Incremental writes | Positive progress, then `EDQUOT`; measured owned blocks plus the initial outside-writer allowance remain within the hard bytes |
+| Incremental writes | Positive progress, including valid partial writes, then `EDQUOT`; measured owned blocks plus the initial outside-writer allowance remain within the hard bytes |
 | Preallocation | A 1 MiB allocation succeeds, then the oversized request returns `EDQUOT`; partial allocation is measured before cleanup |
 | Files and directories | Positive progress, then `EDQUOT`; owned inode count plus the initial outside-writer allowance remains within 128 |
 | Project isolation | File retag denied; clearing inheritance is either denied or still leaves descendants charged to project 42 and directory retag denied |
@@ -74,6 +74,11 @@ failure, never a partial pass. Namespace teardown withdraws its private mounts a
 exit, but an explicit unmount failure still refuses the result. Inspect retained state before
 any later manual cleanup; do not recursively remove a path that is still mounted.
 
+Worker failures include the probe operation and, when available, a known categorical child
+refusal. Unknown launcher/interpreter diagnostics remain categorical; raw stderr is not
+published. A positive partial write alone is not exhaustion proof: a subsequent `EDQUOT`
+is required within the fixed attempt bound. Zero progress and other allocation errors fail.
+
 ## Remaining activation prerequisites
 
 Passing this experiment qualifies only this fixture, kernel and system-tool combination.
@@ -89,3 +94,4 @@ The current userspace cache remains inactive and its provisional allowance is no
 - [setquota project selection and KiB limits](https://man7.org/linux/man-pages/man8/setquota.8.html).
 - [chattr project hierarchy semantics](https://man7.org/linux/man-pages/man1/chattr.1.html).
 - [setpriv identity and capability controls](https://man7.org/linux/man-pages/man1/setpriv.1.html).
+- [write partial transfers and subsequent errors](https://man7.org/linux/man-pages/man2/write.2.html).

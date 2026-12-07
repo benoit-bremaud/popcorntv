@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import BinaryIO, Self
 
 import cache_quota_qualification as harness
 import pytest
@@ -119,6 +120,70 @@ def test_command_boundary(monkeypatch: pytest.MonkeyPatch, exit_code: int) -> No
             harness.command("example", "literal;argument")
     else:
         assert harness.command("example", "literal;argument") == "result"
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        "cache.quota_qualification_refused reason=qualification_short_write\n",
+        "cache.quota_qualification_refused reason=private-path-or-secret\n",
+        "setpriv: launch failed: private host details\n",
+    ],
+)
+def test_worker_failure_is_categorical(
+    monkeypatch: pytest.MonkeyPatch, stderr: str
+) -> None:
+    monkeypatch.setattr(harness, "tool", lambda name: "/system/" + name)
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(args, 1, "", stderr),
+    )
+    reason = (
+        "qualification_child_short_write"
+        if "qualification_short_write" in stderr
+        else "qualification_command_failed_setpriv"
+    )
+    with pytest.raises(QuotaRefusal, match=f"^{reason}$"):
+        harness.command("setpriv", "--fixed-child")
+
+
+@pytest.mark.parametrize("count", [4096, 0])
+def test_partial_write_requires_subsequent_edquot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int
+) -> None:
+    original = Path.open
+
+    class Writer:
+        stream: BinaryIO
+        calls = 0
+
+        def __enter__(self) -> Self:
+            self.stream = original(tmp_path / "allocation", "xb", buffering=0)
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            self.stream.close()
+
+        def fileno(self) -> int:
+            return self.stream.fileno()
+
+        def write(self, data: bytes) -> int:
+            self.calls += 1
+            if self.calls > 1:
+                raise OSError(errno.EDQUOT, "synthetic quota exhaustion")
+            return self.stream.write(data[:count])
+
+    monkeypatch.setattr(Path, "open", lambda *args, **kwargs: Writer())
+    if count:
+        result = harness.bounded_allocation(tmp_path, "write")
+        assert result["errno"] == errno.EDQUOT and result["completed_units"] == 1
+        peak = result["peak_owned_bytes"]
+        assert isinstance(peak, int) and peak >= count
+    else:
+        with pytest.raises(QuotaRefusal, match="short_write"):
+            harness.bounded_allocation(tmp_path, "write")
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_non_worker_refused() -> None:

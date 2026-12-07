@@ -207,3 +207,31 @@ support, application activation or #311 completion; those remain separate accept
   the [operator protocol](../../testing/cache-quota-qualification.md) in an authenticated
   terminal, then supplies the report JSON or categorical refusal and fixture path. Do not
   repeat the approval question, bypass authentication or infer Pi SSH authorization.
+
+## First operator experiment and diagnostic correction
+
+- The owner ran the approved disposable command. It created
+  `/var/tmp/pctv-quota-c0_w42z5` and refused with
+  `qualification_command_failed_setpriv`; there is no success report. This demonstrates
+  fixture preparation reached the unprivileged-child boundary, not a successful kernel
+  qualification. The generic old diagnostic did not retain the failing probe or child reason,
+  so the underlying refusal remains unknown. The retained image is preserved.
+- The fixture mountpoint is not mounted from the local observation namespace. No retained
+  image was remounted, deleted, reformatted or adopted for another run.
+- Corrected a separate confirmed harness defect: positive partial writes are valid and may
+  precede `EDQUOT`. The bounded writer now continues after positive partial progress,
+  still requiring the actual quota error, positive progress and pre-cleanup allocation within
+  its byte/inode budgets. Zero progress still refuses. This is a plausible cause of the old
+  failure, not a proven diagnosis of it.
+- Child errors now retain the probe operation and an explicitly allowlisted categorical
+  reason. Unknown stderr remains hidden; no raw host paths or diagnostics are propagated.
+  Focused harness suite: **71 passing tests**, coverage **96.84%**; strict mypy and Ruff pass.
+- Combined inspection/harness suite: **114 tests pass**, coverage **97.30%**. Pinned
+  Semgrep ran 151 Python rules on the corrected harness with zero findings (exit 0;
+  known worktree Git metadata warning retained). Narrow architecture verification found
+  no remaining issue. These checks preceded the 2026-12-07 resumption; no new privileged
+  experiment has run during the resumption.
+- Next: rerun the already-approved fixed disposable experiment in the owner's authenticated
+  terminal. It creates a new fixture and preserves the previous one. No prerequisite install
+  or renewed approval is needed if `setquota` is already available. No Pi SSH, real backend
+  activation, VPN or source retrieval is authorized by this rerun.

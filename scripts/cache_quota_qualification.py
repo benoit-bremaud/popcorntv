@@ -34,6 +34,26 @@ SYSTEM_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
 TOOLS = ("mkfs.ext4", "mount", "umount", "chattr", "setquota", "setpriv", "blkid")
 OPERATIONS = ("write", "preallocate", "inodes", "directories", "identity", "seed")
 LOGGER = logging.getLogger("cache")
+WORKER_REFUSALS = frozenset(
+    {
+        "qualification_worker_identity",
+        "qualification_worker_capabilities",
+        "qualification_worker_privilege_gain",
+        "qualification_short_write",
+        "qualification_not_quota_refusal",
+        "qualification_hard_limit_exceeded",
+        "qualification_limit_not_demonstrated",
+        "qualification_inheritance_lost",
+        "qualification_retag_unexpected_refusal",
+        "qualification_project_escape",
+        "qualification_boundary_unexpected_refusal",
+        "qualification_writable_outside_boundary",
+        "qualification_inheritance_unexpected_refusal",
+        "qualification_descendant_project_escape",
+        "qualification_worker_budget",
+        "qualification_io",
+    }
+)
 
 
 def plan() -> dict[str, object]:
@@ -91,6 +111,13 @@ def command(name: str, *args: str) -> str:
         check=False,
     )
     if result.returncode:
+        if name == "setpriv":
+            for line in result.stderr.splitlines():
+                reason = line.removeprefix("cache.quota_qualification_refused reason=")
+                if reason in WORKER_REFUSALS:
+                    raise QuotaRefusal(
+                        f"qualification_child_{reason.removeprefix('qualification_')}"
+                    )
         raise QuotaRefusal(f"qualification_command_failed_{name.replace('.', '_')}")
     return result.stdout.strip()
 
@@ -137,7 +164,8 @@ def bounded_allocation(
                     os.posix_fallocate(stream.fileno(), 0, 2 * HARD_BYTES)
                 else:
                     for _ in range(2 * HARD_BYTES // MIB):
-                        if stream.write(bytes(MIB)) != MIB:
+                        written = stream.write(bytes(MIB))
+                        if written is None or not 0 < written <= MIB:
                             raise QuotaRefusal("qualification_short_write")
                         os.fsync(stream.fileno())
                         completed += 1
@@ -317,6 +345,15 @@ def run_worker(workspace: Path, backend: Path, operation: str) -> dict[str, obje
     inode_budget = current.hard_inodes - current.used_inodes + 1
     if not 0 < byte_budget <= HARD_BYTES or not 0 < inode_budget <= HARD_INODES:
         raise QuotaRefusal("qualification_worker_budget")
+    try:
+        return _run_worker(workspace, backend, operation, byte_budget, inode_budget)
+    except QuotaRefusal as error:
+        raise QuotaRefusal(f"qualification_probe_{operation}_{error}") from None
+
+
+def _run_worker(
+    workspace: Path, backend: Path, operation: str, byte_budget: int, inode_budget: int
+) -> dict[str, object]:
     raw = command(
         "setpriv",
         "--reuid=65534",
