@@ -15,6 +15,8 @@ import tempfile
 from dataclasses import asdict
 from pathlib import Path
 
+from cache_quota_guard import REFUSALS as GUARD_REFUSALS
+from cache_quota_guard import GuardRefusal, install_guard
 from cache_quota_inspection import (
     ATTRIBUTES,
     GET_FS_ATTRIBUTES,
@@ -34,7 +36,7 @@ SYSTEM_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
 TOOLS = ("mkfs.ext4", "mount", "umount", "chattr", "setquota", "setpriv", "blkid")
 OPERATIONS = ("write", "preallocate", "inodes", "directories", "identity", "seed")
 LOGGER = logging.getLogger("cache")
-WORKER_REFUSALS = frozenset(
+WORKER_REFUSALS = GUARD_REFUSALS | frozenset(
     {
         "qualification_worker_identity",
         "qualification_worker_capabilities",
@@ -56,11 +58,12 @@ WORKER_REFUSALS = frozenset(
 )
 
 
-def plan() -> dict[str, object]:
+def plan(guarded: bool = False) -> dict[str, object]:
     """Describe the fixed experiment without allocating, mounting or reading quotas."""
     return {
         "qualification_only": True,
         "runtime_authorized": False,
+        "guard": "supplemental-seccomp" if guarded else "none",
         "image_bytes": IMAGE_BYTES,
         "hard_bytes": HARD_BYTES,
         "hard_inodes": HARD_INODES,
@@ -329,9 +332,12 @@ def probe(
     operation: str,
     byte_budget: int = HARD_BYTES,
     inode_budget: int = HARD_INODES,
+    guarded: bool = False,
 ) -> dict[str, object]:
     """Run only as the unprivileged child; no formatting or quota setter is reachable here."""
     worker_identity()
+    if guarded:
+        install_guard()
     if operation in {"write", "preallocate", "inodes", "directories"}:
         return bounded_allocation(root, operation, byte_budget, inode_budget)
     if operation == "identity":
@@ -346,7 +352,9 @@ def probe(
     raise QuotaRefusal("qualification_unknown_probe")
 
 
-def run_worker(workspace: Path, backend: Path, operation: str) -> dict[str, object]:
+def run_worker(
+    workspace: Path, backend: Path, operation: str, guarded: bool = False
+) -> dict[str, object]:
     """Launch a fresh, capability-free child from root-owned copied source files."""
     current = inspect_project_quota(backend.parent, PROJECT)
     byte_budget = (
@@ -356,13 +364,20 @@ def run_worker(workspace: Path, backend: Path, operation: str) -> dict[str, obje
     if not 0 < byte_budget <= HARD_BYTES or not 0 < inode_budget <= HARD_INODES:
         raise QuotaRefusal("qualification_worker_budget")
     try:
-        return _run_worker(workspace, backend, operation, byte_budget, inode_budget)
+        return _run_worker(
+            workspace, backend, operation, byte_budget, inode_budget, guarded
+        )
     except QuotaRefusal as error:
         raise QuotaRefusal(f"qualification_probe_{operation}_{error}") from None
 
 
 def _run_worker(
-    workspace: Path, backend: Path, operation: str, byte_budget: int, inode_budget: int
+    workspace: Path,
+    backend: Path,
+    operation: str,
+    byte_budget: int,
+    inode_budget: int,
+    guarded: bool,
 ) -> dict[str, object]:
     raw = launch_worker(
         workspace,
@@ -375,6 +390,7 @@ def _run_worker(
         str(byte_budget),
         "--inode-budget",
         str(inode_budget),
+        guarded=guarded,
     )
     parsed: object = json.loads(raw)
     if not isinstance(parsed, dict) or parsed.get("operation") != operation:
@@ -382,7 +398,9 @@ def _run_worker(
     return {str(key): value for key, value in parsed.items()}
 
 
-def launch_worker(workspace: Path, phase: str, *arguments: str) -> str:
+def launch_worker(
+    workspace: Path, phase: str, *arguments: str, guarded: bool = False
+) -> str:
     """Use readable source copies and retain bounded private stderr for failed launches."""
     if phase not in (*OPERATIONS, "launch"):
         raise QuotaRefusal("qualification_unknown_probe")
@@ -400,23 +418,30 @@ def launch_worker(workspace: Path, phase: str, *arguments: str) -> str:
         "-s",
         str(workspace / "worker" / "cache_quota_qualification.py"),
         *arguments,
+        *(("--guarded",) if guarded else ()),
         diagnostic_path=workspace / f"worker-{phase}.stderr",
     )
 
 
-def prepare_worker(workspace: Path) -> None:
+def prepare_worker(workspace: Path, guarded: bool = False) -> None:
     """Make only the source directory listable, then prove imports before image allocation."""
     source = workspace / "worker"
     source.mkdir(mode=0o755)
-    for name in ("cache_quota_qualification.py", "cache_quota_inspection.py"):
+    for name in (
+        "cache_quota_qualification.py",
+        "cache_quota_inspection.py",
+        "cache_quota_guard.py",
+    ):
         shutil.copyfile(Path(__file__).with_name(name), source / name)
         (source / name).chmod(0o444)
     source.chmod(0o555)
     try:
-        observed: object = json.loads(launch_worker(workspace, "launch"))
+        observed: object = json.loads(
+            launch_worker(workspace, "launch", guarded=guarded)
+        )
     except QuotaRefusal as error:
         raise QuotaRefusal(f"qualification_launch_smoke_{error}") from None
-    if observed != plan():
+    if observed != plan(guarded):
         raise QuotaRefusal("qualification_launch_plan_mismatch")
 
 
@@ -434,7 +459,9 @@ def set_limits(mount: Path, hard_bytes: int = HARD_BYTES) -> None:
     )
 
 
-def mounted_trials(workspace: Path, mount: Path) -> dict[str, object]:
+def mounted_trials(
+    workspace: Path, mount: Path, guarded: bool = False
+) -> dict[str, object]:
     """Exercise the fixed fresh filesystem; no configured application/backend is used."""
     project = mount / "project"
     project.mkdir(mode=0o755)
@@ -451,7 +478,10 @@ def mounted_trials(workspace: Path, mount: Path) -> dict[str, object]:
     before = inspect_project_quota(project, PROJECT)
     if before.hard_bytes != HARD_BYTES or before.hard_inodes != HARD_INODES:
         raise QuotaRefusal("qualification_initial_limits")
-    results = [run_worker(workspace, backend, operation) for operation in OPERATIONS]
+    results = [
+        run_worker(workspace, backend, operation, guarded=guarded)
+        for operation in OPERATIONS
+    ]
     generation = backend / "generation"
     payload = generation / "payload"
     with payload.open("rb") as held:
@@ -483,7 +513,7 @@ def mounted_trials(workspace: Path, mount: Path) -> dict[str, object]:
     }
 
 
-def qualify() -> dict[str, object]:
+def qualify(guarded: bool = False) -> dict[str, object]:
     """Create one private fixture, always attempt unmount, retain owned state for diagnosis."""
     require_isolation()
     for name in TOOLS:
@@ -493,7 +523,7 @@ def qualify() -> dict[str, object]:
     workspace = Path(tempfile.mkdtemp(prefix="pctv-quota-", dir="/var/tmp"))
     LOGGER.info("cache.quota_fixture path=%s", workspace)
     workspace.chmod(0o711)
-    prepare_worker(workspace)
+    prepare_worker(workspace, guarded=guarded)
     image = workspace / "fixture.ext4"
     with image.open("xb") as stream:
         os.posix_fallocate(stream.fileno(), 0, IMAGE_BYTES)
@@ -536,7 +566,7 @@ def qualify() -> dict[str, object]:
         )
         if mount.stat().st_dev == workspace.stat().st_dev:
             raise QuotaRefusal("qualification_mount_missing")
-        results = mounted_trials(workspace, mount)
+        results = mounted_trials(workspace, mount, guarded=guarded)
         command("umount", str(mount))
         command(
             "mount",
@@ -557,7 +587,7 @@ def qualify() -> dict[str, object]:
     if command("blkid", "-p", "-s", "UUID", "-o", "value", str(image)) != uuid:
         raise QuotaRefusal("qualification_uuid_changed")
     report = {
-        **plan(),
+        **plan(guarded),
         "fixture": str(workspace),
         "uuid": uuid,
         "results": results,
@@ -571,6 +601,11 @@ def main() -> int:
     """Default to a non-mutating plan; execution is an explicit operator action."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-disposable", action="store_true")
+    parser.add_argument(
+        "--guarded",
+        action="store_true",
+        help="add the prototype process-local seccomp restriction",
+    )
     parser.add_argument("--probe", choices=OPERATIONS, help=argparse.SUPPRESS)
     parser.add_argument("--probe-root", type=Path, help=argparse.SUPPRESS)
     parser.add_argument(
@@ -591,16 +626,35 @@ def main() -> int:
             ):
                 raise QuotaRefusal("qualification_worker_budget")
             report = probe(
-                args.probe_root, args.probe, args.byte_budget, args.inode_budget
+                args.probe_root,
+                args.probe,
+                args.byte_budget,
+                args.inode_budget,
+                args.guarded,
             )
         elif args.probe_root is not None:
             raise QuotaRefusal("qualification_arguments")
         else:
-            report = qualify() if args.run_disposable else plan()
+            if args.run_disposable:
+                report = qualify(guarded=args.guarded)
+            else:
+                if args.guarded:
+                    install_guard()
+                report = plan(args.guarded)
         sys.stdout.write(json.dumps(report) + "\n")
         return 0
-    except (QuotaRefusal, OSError, subprocess.TimeoutExpired, ValueError) as error:
-        reason = str(error) if isinstance(error, QuotaRefusal) else "qualification_io"
+    except (
+        QuotaRefusal,
+        GuardRefusal,
+        OSError,
+        subprocess.TimeoutExpired,
+        ValueError,
+    ) as error:
+        reason = (
+            str(error)
+            if isinstance(error, (QuotaRefusal, GuardRefusal))
+            else "qualification_io"
+        )
         LOGGER.error("cache.quota_qualification_refused reason=%s", reason)
         return 1
 

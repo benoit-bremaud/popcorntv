@@ -17,6 +17,7 @@ REPORT = None
 PYTHON_SOURCES = ('scripts/local_discovery.py', 'scripts/check_python_tests.py',
                   'scripts/cache_quota_inspection.py', 'scripts/tests/test_cache_quota_inspection.py',
                   'scripts/cache_quota_qualification.py', 'scripts/tests/test_cache_quota_qualification.py',
+                  'scripts/cache_quota_guard.py', 'scripts/tests/test_cache_quota_guard.py',
                   'scripts/tests/test_discovery.py', 'scripts/tests/test_python_completeness.py',
                   'scripts/tests/test_discovery_runtime.py')
 # Everything that builds, scans, runs or tests the discovery images and their controller, including
@@ -103,6 +104,7 @@ def check():
          '-q', 'scripts/tests/test_discovery.py', 'scripts/tests/test_python_completeness.py',
          'scripts/tests/test_cache_quota_inspection.py', '--cov=cache_quota_inspection',
          'scripts/tests/test_cache_quota_qualification.py', '--cov=cache_quota_qualification',
+         'scripts/tests/test_cache_quota_guard.py', '--cov=cache_quota_guard',
          '--cov=local_discovery', '--cov=check_python_tests', '--cov-branch',
          '--cov-fail-under=90', '--cov-report=term', '--cov-report=json:coverage/python.json',
          '--cov-report=xml:coverage/python.xml'],

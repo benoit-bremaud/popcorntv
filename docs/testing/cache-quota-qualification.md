@@ -2,6 +2,14 @@
 
 This operator-run experiment tests a newly created ext4 image; it does not authorize cache activation or modify an existing retrieval installation.
 
+## Current status
+
+The unguarded experiment failed project-tag isolation on 2026-12-07. Construction of the
+supplemental filter was then approved. The guarded command below is prepared for a separate
+operator decision; it has **not** been run with privileges. Do not retry the unguarded command
+as a qualification candidate. The owner-approved construction includes only unprivileged
+process-filter and synthetic fixture tests at this point.
+
 ## Scope and bounds
 
 - Design: [ADR-0048](../architecture/decisions/0048-enforce-cache-allocation-with-project-quota.md).
@@ -50,28 +58,39 @@ ext4 project quota support, loop devices and the system tools `unshare`, `mkfs.e
 installs nothing. It refuses root execution in the host mount or network namespace and refuses
 shared/slave propagation or interfaces other than loopback in the new network namespace.
 
-On the local Ubuntu construction host, `setquota` is currently missing. The prerequisite
-installation is a separate operator-approved host change:
+If `setquota` is missing on the chosen Ubuntu host, prerequisite installation is a separate
+operator-approved host change. Do not reinstall it merely to rerun a fixture:
 
 ```sh
 sudo /usr/bin/apt-get install --no-install-recommends quota
 ```
 
-The system Python 3.14.4 can load the script and emit its default plan; the full synthetic
-suite was run with the pinned Python 3.13.18. Neither interpreter has run the privileged
-experiment during construction.
+The system Python 3.14.4 can load the script and emit its default plan; the synthetic suite
+uses pinned Python 3.13.18. Unguarded operator experiments are recorded in the checkpoint;
+the guarded privileged experiment has not run.
+
+The guarded variant additionally requires the system `libseccomp.so.2`. The local prototype
+uses libseccomp 2.6.0 with a verified native-number fallback for `file_setattr`; unknown
+required syscall mappings and ABI/architecture mismatches refuse startup. The additive filter
+must be loaded inside every writer before writes, preserving any earlier kernel restrictions.
+It does not replace Docker's baseline profile. ARM64 and actual transport compatibility remain
+unqualified. Blocked io_uring may affect a real backend, so this fixture alone cannot approve it.
 
 From the reviewed worktree root on that host:
 
 ```sh
 /usr/bin/python3 scripts/cache_quota_qualification.py
 sudo /usr/bin/unshare --mount --net --propagation private -- \
-  /usr/bin/python3 -E -s scripts/cache_quota_qualification.py --run-disposable
+  /usr/bin/python3 -E -s scripts/cache_quota_qualification.py --run-disposable --guarded
 ```
 
-No privileged execution has been performed during construction. The script logs the new
+No guarded privileged execution has been performed during construction. The script logs the new
 fixture path immediately. Success prints JSON and retains `report.json` there, including
 `qualification_only: true`, `runtime_authorized: false`, observations and `unmounted: true`.
+The guarded report must also identify `guard: supplemental-seccomp`; the unguarded mode
+reports `guard: none`. The root parent sets limits on its new image, while the smoke and probe
+children load the additional process filter. Existing threads synchronize, and children/exec
+retain the restrictions. Failure to load the guard stops startup before payload allocation.
 On failure, retain the categorical error and fixture path; absence of a success report is a
 failure, never a partial pass. Namespace teardown withdraws its private mounts after process
 exit, but an explicit unmount failure still refuses the result. Inspect retained state before

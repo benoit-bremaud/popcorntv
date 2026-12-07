@@ -120,6 +120,11 @@ export class CacheRepository {
     return this.db.select().from(generations).all();
   }
 
+  /** Read-only epoch fence for coordinator readiness, including an empty cache. */
+  isCurrent(epoch: string): boolean {
+    return this.current(epoch);
+  }
+
   /** Fences every previous coordinator, retaining all byte promises and durable reader pins. */
   beginRecovery(): string {
     return this.db.transaction(

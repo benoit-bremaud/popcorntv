@@ -2,7 +2,7 @@
 
 This proposal closes the physical-allocation gap in #311 without treating a userspace sample as a kernel-enforced ceiling.
 
-- Status: accepted for construction (owner, 2026-12-04); the unguarded fixture failed qualification on 2026-12-07; guard extension proposed below, not yet accepted.
+- Status: quota construction accepted 2026-12-04; guard extension construction accepted 2026-12-07 after the unguarded fixture failed. Guarded privileged qualification and runtime activation remain unapproved.
 - Date: 2026-12-04.
 - Related: #311, #328, ADR-0044, REQ-53, [cache specification](../specs/on-demand-retrieval.md).
 
@@ -195,3 +195,59 @@ cover all relevant setters, including the modern `file_setattr` interface where 
 Keep C as the immediate operational fallback. No guard code, container/profile change,
 namespace mapping, daemon restart or additional privileged experiment is authorized by this
 proposal alone. The operator's earlier disposable-run approval is retained for its original scope.
+
+## Accepted supplemental filter prototype
+
+The owner accepted construction of A on 2026-12-07, without deployment or a new privileged
+experiment. `scripts/cache_quota_guard.py` adds a process-local libseccomp filter to the
+kernel's existing filter chain; it does not install a Docker profile or remove an earlier
+restriction. The filter defaults to allowing only what the existing chain already permits,
+then adds `EPERM` for the project-changing ioctl requests (including 32-bit request encoding
+and masked high argument bits), `file_setattr`, quota setters/read entrypoints and io_uring.
+Read attribute requests and ordinary file I/O remain subject to the existing chain.
+
+Native x86-64 and AArch64 ABIs are explicitly checked. Other execution ABIs are excluded
+by the library-generated architecture policy; x32 exclusion is exercised locally. The
+comparison structure layout is checked before use. `no_new_privs` and synchronization of
+existing threads are required; any preparation, rule or load failure refuses startup.
+The filter is inherited across child creation and exec. Context resources are released on
+both success and failure, while the loaded kernel restriction remains irreversible.
+
+Local libseccomp is 2.6.0 and cannot resolve the `file_setattr` name. Its verified native
+number 469 is therefore explicitly denied on both supported ABIs, using the Linux 7.0
+[x86-64 table](https://raw.githubusercontent.com/torvalds/linux/v7.0/arch/x86/entry/syscalls/syscall_64.tbl)
+and [generic UAPI](https://raw.githubusercontent.com/torvalds/linux/v7.0/include/uapi/asm-generic/unistd.h).
+A contradictory mapping or any other unknown required syscall refuses construction.
+Context7 served current library docs rather than 2.6.0; the
+[2.6.0 header](https://raw.githubusercontent.com/seccomp/libseccomp/v2.6.0/include/seccomp.h.in)
+was checked directly for ABI constants and signatures.
+
+The prototype is selected explicitly with `--guarded` in the disposable harness. The root
+parent remains responsible for creating the new mount and setting the synthetic limits;
+only child smoke/probe processes receive the additive restriction. Each probe verifies its
+unprivileged identity before loading the guard and before allocating any payload. Reports
+distinguish `guard: supplemental-seccomp` from `guard: none` and retain
+`runtime_authorized: false`. The three old unguarded images are not reused or modified.
+
+### Trust boundaries and abuse cases
+
+- The operator trusts reviewed source copies and the system libseccomp ABI. The prototype
+  does not accept a library path or syscall policy from source metadata or a backend.
+- A writer owns fixture payloads and may attempt retagging or inheritance changes. The
+  guard denies those attribute setter paths; the quota remains the allocator's hard bound.
+- Decorated ioctl arguments and alternate execution ABIs must not bypass native rules.
+  Unknown platforms, ABI layouts or required syscall mappings refuse installation.
+- Existing threads must receive the restriction before any writer is allowed to proceed.
+  Future children retain it. Every eventual real writer must be covered; a delegated,
+  unfiltered process is outside this prototype's proof and blocks activation.
+- This supplemental filter is not a complete sandbox or a replacement for the container
+  baseline. io_uring denial and other restrictions may affect the real transport; its
+  compatibility and actual container startup integration remain unqualified.
+- Native ARM64 behavior, effective container policy, exact kernel/build, all writable binds,
+  actual project-tag immutability and real quota enforcement still require qualification.
+  No personal data, content source, VPN or credential crosses this test boundary.
+
+The [guarded qualification sequence](../diagrams/on-demand-retrieval/02-sequence-cache-quota-guard.md)
+shows the installation point and refusal path. The revised operator command is documented
+in the [qualification protocol](../../testing/cache-quota-qualification.md); it is prepared,
+not executed or newly authorized by this construction checkpoint.

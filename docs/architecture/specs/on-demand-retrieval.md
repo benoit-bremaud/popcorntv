@@ -215,6 +215,39 @@ cache paths or these methods. Tests use disposable files and SQLite databases, w
 Recovery ordering: [SEQ-cache-recovery](../diagrams/on-demand-retrieval/02-sequence-cache-recovery.md).
 Record relationships: [cache design classes](../diagrams/on-demand-retrieval/04-class-cache-ledger.md).
 
+### Cache coordination (#311)
+
+`retrieval/cache.ts` composes the ledger and a trusted adapter for **existing** transfers.
+It submits no job and exposes no HTTP endpoint. Construction fences the previous epoch.
+Recovery resumes a retained eviction with fresh terminal proof, then rehashes each owned
+generation. An empty cache still checks the epoch before reporting reconciliation; a fenced
+coordinator cannot infer readiness from an empty list. Unprovisioned retained reservations
+remain explicitly unresolved until their accepted request resumes provisioning.
+
+Admission and growth re-run the pressure policy after each completed physical eviction.
+The exact transfer must be terminal and its descriptors closed before ledger completion can
+unlink the owned payload. An unknown proof preserves the durable intent and reservation.
+Work is bounded per request (16 evictions by default); exhausting that budget is an explicit
+retryable state. Larger retries require explicit promise growth instead of silently granting
+more bytes than the existing reservation. Admission allocates storage, not playback permission.
+
+Observations must match the requested generation, attempt, backend, source and upstream
+reference before entering reconciliation. Provider hints remain inputs to descriptor-based
+hashing, never usable-byte evidence by themselves. Pins and favourite metadata continue to
+use the repository's transactional protections.
+
+One asynchronous coordination operation occupies a slot; additional work receives `busy`.
+The default 10 s deadline and caller/shutdown cancellation bound the response. A timed-out
+adapter retains its slot until its promise settles, so repeated requests cannot accumulate
+detached work. Late completion checks cancellation before reconciliation or unlink. Shutdown
+returns false when work has not drained; its owned file handles must then remain open.
+
+This composes existing boundaries without registering an application runtime. The guarded
+physical boundary, actual transfer adapter, startup configuration and playback/scheduler
+integration still require their respective qualification and wiring. The fixture tests are
+written against real SQLite/files with a fake transfer adapter; execution is deferred to the
+owner-requested consolidated final validation.
+
 ### Effective eviction (#311)
 
 A single durable eviction intent serializes destructive work. Claiming it recomputes the pressure

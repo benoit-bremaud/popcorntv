@@ -415,7 +415,9 @@ def test_mounted_trial_contract(
     monkeypatch.setattr(harness, "command", lambda *args: "")
     monkeypatch.setattr(harness, "worker_identity", lambda: None)
 
-    def worker(workspace: Path, root: Path, operation: str) -> dict[str, object]:
+    def worker(
+        workspace: Path, root: Path, operation: str, guarded: bool = False
+    ) -> dict[str, object]:
         return (
             harness.probe(root, "seed")
             if operation == "seed"
@@ -650,7 +652,9 @@ def test_fixture_lifecycle(
 
     monkeypatch.setattr(harness, "command", command)
 
-    def trials(workspace: Path, mount: Path) -> dict[str, object]:
+    def trials(
+        workspace: Path, mount: Path, guarded: bool = False
+    ) -> dict[str, object]:
         assert mounted
         if fault == "trials":
             raise QuotaRefusal("synthetic_trials")
@@ -679,13 +683,14 @@ def test_fixture_lifecycle(
     (fixture / "worker").chmod(0o755)
 
 
+@pytest.mark.parametrize("guarded", [False, True])
 def test_worker_imports_with_traversal_only_parent(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, guarded: bool
 ) -> None:
     workspace = tmp_path / "owned"
     workspace.mkdir(mode=0o711)
 
-    def launch(root: Path, phase: str) -> str:
+    def launch(root: Path, phase: str, guarded: bool = False) -> str:
         assert phase == "launch"
         root.chmod(0o111)
         result = subprocess.run(
@@ -694,6 +699,7 @@ def test_worker_imports_with_traversal_only_parent(
                 "-E",
                 "-s",
                 str(root / "worker" / "cache_quota_qualification.py"),
+                *(("--guarded",) if guarded else ()),
             ],
             capture_output=True,
             text=True,
@@ -705,7 +711,7 @@ def test_worker_imports_with_traversal_only_parent(
 
     monkeypatch.setattr(harness, "launch_worker", launch)
     try:
-        harness.prepare_worker(workspace)
+        harness.prepare_worker(workspace, guarded=guarded)
         assert (workspace / "worker").stat().st_mode & 0o777 == 0o555
         assert (
             workspace / "worker" / "cache_quota_inspection.py"
@@ -713,6 +719,23 @@ def test_worker_imports_with_traversal_only_parent(
     finally:
         workspace.chmod(0o755)
         (workspace / "worker").chmod(0o755)
+
+
+@pytest.mark.parametrize("guarded", [False, True])
+def test_guard_precedes_payload_writes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, guarded: bool
+) -> None:
+    events: list[str] = []
+    monkeypatch.setattr(harness, "worker_identity", lambda: events.append("identity"))
+    monkeypatch.setattr(harness, "install_guard", lambda: events.append("guard"))
+    allocate = os.posix_fallocate
+
+    def checked(fd: int, offset: int, length: int) -> None:
+        assert events == (["identity", "guard"] if guarded else ["identity"])
+        allocate(fd, offset, length)
+
+    monkeypatch.setattr(os, "posix_fallocate", checked)
+    assert harness.probe(tmp_path, "seed", guarded=guarded)["bytes"] == 4 * harness.MIB
 
 
 @pytest.mark.parametrize("existing", [False, True])
@@ -740,7 +763,7 @@ def test_private_worker_stderr(
 def test_smoke_refuses_before_image_creation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def failed(*args: object) -> str:
+    def failed(*args: object, **kwargs: object) -> str:
         raise QuotaRefusal("qualification_command_failed_setpriv")
 
     monkeypatch.setattr(harness, "launch_worker", failed)
@@ -786,7 +809,9 @@ def test_cli_dispatch(
     if mode == "bad_budget":
         args += ["--byte-budget", "0"]
     monkeypatch.setattr(sys, "argv", args)
-    monkeypatch.setattr(harness, "qualify", lambda: {"qualification_only": True})
+    monkeypatch.setattr(
+        harness, "qualify", lambda **kwargs: {"qualification_only": True}
+    )
     monkeypatch.setattr(harness, "probe", lambda *args: {"operation": "write"})
     assert harness.main() == (1 if mode == "bad_budget" else 0)
     output = capsys.readouterr().out

@@ -285,3 +285,54 @@ support, application activation or #311 completion; those remain separate accept
 - No production code, test assertion, live mount/profile, backend, VPN, daemon or staging
   deployment was changed while analysing this result. All three operator images remain
   preserved. No signed gate or completion of #311 is claimed.
+
+## Accepted guard construction and deferred final validation — 2026-12-07
+
+- The owner accepted prototype A, without deployment or a new privileged experiment.
+  Added `cache_quota_guard.py` as a supplemental process filter, not a Docker profile
+  replacement. Existing kernel restrictions remain active. Native ABIs, comparison layout,
+  syscall identities, thread synchronization and no-new-privs are checked; failure refuses
+  startup. Rules, ABI sources, guarded mode and trust boundaries are in
+  [ADR-0048](../decisions/0048-enforce-cache-allocation-with-project-quota.md#accepted-supplemental-filter-prototype).
+- Checks launched before final-validation steering completed: **275 Python tests pass**,
+  combined coverage **95.35%**; the focused guard/harness suite passed **96 cases**, coverage
+  **96.23%**. Real filters were installed only in unprivileged disposable children. Tests
+  cover ordinary I/O, read-ioctl preservation, decorated setter denial, modern setter denial,
+  earlier-filter preservation, existing-thread synchronization, child/exec inheritance and
+  x32 rejection. ARM mapping tests are synthetic, not ARM qualification.
+- Infrastructure runner: **74 passing tests**. Pinned Semgrep: 151 Python rules, two modules,
+  zero findings, exit 0; its existing worktree Git metadata warning remains. Strict mypy and
+  Ruff passed the four guard/harness modules. Evidence: ignored
+  `data/build-artifacts/311-cache-quota/guard-python-regression.log`,
+  `guard-infrastructure.log` and `guard-semgrep.log`.
+- The [guard sequence](../diagrams/on-demand-retrieval/02-sequence-cache-quota-guard.md)
+  is linked from REQ-53. Its render was attempted, then blocked by Chromium sandbox/AppArmor
+  restrictions even outside the restricted tool sandbox. Render/visual verification remains
+  pending final validation; no render pass is claimed.
+- The owner then requested implementation first and tests together at the end. No new test
+  or privileged experiment was launched after that steering. Final signed qualification,
+  dependency audit repair, diagram render and product QA remain pending. The separate
+  adversarial-review waiver remains in force. No push, PR, merge or deployment occurred.
+
+## Cache coordinator implementation — final validation pending
+
+- Added `RetrievalCache` in `retrieval/cache.ts`: serialized admission/growth, bounded
+  eviction with exact terminal proof, post-eviction remeasurement, restart recovery,
+  observation hashing, reader pins and favourite touches. Its adapter only observes/retires
+  existing accepted transfers; it does not submit jobs or expose paths.
+- Recovery checks the durable epoch even on an empty ledger. A review found the initial
+  empty-ledger inference could falsely report reconciliation after fencing; an explicit
+  read-only repository epoch check fixes that contract. A deferred regression covers it.
+- Timeouts return promptly while an outstanding adapter retains the occupied slot. New
+  operations receive `busy`, preventing detached work accumulation. Late completion checks
+  cancellation before effects. Stop returns false until work drains, preserving live handles.
+- Admission requires explicit growth for a larger retried reservation. An observation must
+  match the requested generation and complete binding before reconciliation, so another
+  generation's verified bytes cannot be returned for the caller.
+- Added scenarios with real SQLite/files and a fake transfer boundary: idempotent admission,
+  unknown attempts, growth, restart/pins, mismatched observations, terminal-proof failure,
+  pressure eviction, reader/favourite protection, eviction budgets, timeout and cancellation.
+  **These new TypeScript tests have not run**, per the owner's instruction.
+- No application registration, actual transfer adapter, playback route, UI wiring or working
+  on-demand download is claimed. Continue implementation under the accepted backlog and
+  consolidate checks at the agreed final validation.
