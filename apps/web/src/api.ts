@@ -1,6 +1,7 @@
 import { SOURCE_SEARCH_STATES } from '@popcorntv/shared';
 import type {
   SourceSearchStatus,
+  RetrievedMovieStart,
   Account,
   ApiError,
   ApiErrorCode,
@@ -150,6 +151,124 @@ export function subtitleUrl(mediaId: string, index: number, offsetSec: number): 
 
 /** Why a playback could not start: another title holds the transcoder, or anything else. */
 export type PlaybackStartError = 'busy' | 'failed';
+
+function record(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** Starts admitted retrieved media; only exact owned-session URLs may reach the player. */
+export async function startRetrievedMovie(
+  profileId: string,
+  tmdbId: number,
+  audioIndex = 0,
+  fetchFn: Fetch = fetch,
+  signal?: AbortSignal,
+): Promise<RetrievedMovieStart> {
+  const path = `/profiles/${encodeURIComponent(profileId)}/retrieval/movies/${tmdbId}/playback`;
+  if (
+    !Number.isInteger(tmdbId) ||
+    tmdbId < 1 ||
+    tmdbId > 2_147_483_647 ||
+    !Number.isInteger(audioIndex) ||
+    audioIndex < 0 ||
+    audioIndex > 99
+  )
+    throw new ApiRequestError(path, null);
+  let status: number | null = null;
+  try {
+    const response = watched(
+      await fetchFn(`${API}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ audioIndex }),
+        ...(signal ? { signal } : {}),
+      }),
+    );
+    status = response.status;
+    const value: unknown = await response.json();
+    if (!record(value)) throw new ApiRequestError(path, status);
+    if (value.state === 'ready') {
+      const start = value.playback;
+      const caption = value.subtitle;
+      if (
+        status !== 201 ||
+        !record(start) ||
+        !record(caption) ||
+        start.mode !== 'hls' ||
+        typeof start.sessionId !== 'string' ||
+        !/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/u.test(
+          start.sessionId,
+        ) ||
+        start.startSec !== 0 ||
+        start.offsetSec !== 0 ||
+        typeof value.durationSec !== 'number' ||
+        !Number.isFinite(value.durationSec) ||
+        value.durationSec <= 0 ||
+        typeof value.playbackMayPause !== 'boolean'
+      )
+        throw new ApiRequestError(path, status);
+      const base = `/playback/sessions/${start.sessionId}`;
+      if (
+        start.url !== `${base}/index.m3u8` ||
+        caption.language !== 'fr' ||
+        caption.url !== `${base}/captions-fr.vtt`
+      )
+        throw new ApiRequestError(path, status);
+      return {
+        state: 'ready',
+        playback: {
+          mode: 'hls',
+          sessionId: start.sessionId,
+          url: `${API}${start.url}`,
+          startSec: 0,
+          offsetSec: 0,
+        },
+        durationSec: value.durationSec,
+        playbackMayPause: value.playbackMayPause,
+        subtitle: { language: 'fr', url: `${API}${caption.url}` },
+      };
+    }
+    if (
+      typeof value.fillRatio !== 'number' ||
+      !Number.isFinite(value.fillRatio) ||
+      value.fillRatio < 0 ||
+      value.fillRatio > 1 ||
+      (value.retryAtMs !== null &&
+        (typeof value.retryAtMs !== 'number' ||
+          !Number.isSafeInteger(value.retryAtMs) ||
+          value.retryAtMs < 0))
+    )
+      throw new ApiRequestError(path, status);
+    switch (value.state) {
+      case 'not_configured':
+      case 'waiting':
+      case 'unsupported':
+      case 'not_allowed':
+      case 'busy':
+      case 'unavailable':
+      case 'source_unavailable':
+      case 'vpn_unavailable': {
+        const expected =
+          value.state === 'not_configured'
+            ? 200
+            : value.state === 'waiting'
+              ? 202
+              : value.state === 'unsupported'
+                ? 422
+                : value.state === 'not_allowed'
+                  ? 403
+                  : 503;
+        if (status !== expected) throw new ApiRequestError(path, status);
+        return { state: value.state, fillRatio: value.fillRatio, retryAtMs: value.retryAtMs };
+      }
+      default:
+        throw new ApiRequestError(path, status);
+    }
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new ApiRequestError(path, status);
+  }
+}
 
 /**
  * `POST /playback/sessions` (spec hls-transcode §2.1): the server confirms direct play or

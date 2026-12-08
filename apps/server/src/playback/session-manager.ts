@@ -1,13 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import type { Dirent } from 'node:fs';
-import { access, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { FastifyBaseLogger } from 'fastify';
 import { effectiveAudioIndex } from '@popcorntv/shared';
 import type { Role, StreamInfo } from '@popcorntv/shared';
 import type { Caller } from '../http.js';
-import { PLAYLIST_NAME, SEGMENT_PATTERN, copiesVideo, ffmpegArgs } from './ffmpeg-args.js';
+import {
+  PLAYLIST_NAME,
+  RETRIEVED_SUBTITLE_NAME,
+  SEGMENT_PATTERN,
+  copiesVideo,
+  ffmpegArgs,
+} from './ffmpeg-args.js';
 import type { KeyframeProbe } from './keyframe-probe.js';
 import type { TranscodeHandle, Transcoder, TranscodeInput } from './transcoder.js';
 
@@ -47,6 +53,9 @@ export type OpenResult =
 
 interface Session {
   readonly release?: () => void | Promise<void>;
+  readonly withdraw?: () => Promise<void>;
+  readonly authorized?: () => boolean;
+  readonly hasCaptions: boolean;
   /**
    * The user who opened it: nobody else may read or close it through the routes (spec auth
    * R10); an owner's Play may still take its slot (spec hls-transcode R5b).
@@ -71,6 +80,10 @@ const POLL_MS = 200;
 export interface VerifiedSessionSource {
   readonly feed: TranscodeInput;
   readonly release: () => void | Promise<void>;
+  readonly withdraw?: () => Promise<void>;
+  readonly authorized?: () => boolean;
+  /** Complete normalized French WebVTT produced by trusted admission, never an HTTP body. */
+  readonly captions?: string;
 }
 
 async function exists(path: string): Promise<boolean> {
@@ -94,6 +107,7 @@ export class SessionManager {
   private readonly sessions = new Map<string, Session>();
   /** Closing verified sources retain a capacity slot until descriptor/child drain. */
   private readonly closing = new Set<Promise<boolean>>();
+  private shuttingDown = false;
   /** Opens past the limit check but not yet in `sessions` (between their awaits). */
   private starting = 0;
   private readonly idleMs: number;
@@ -130,6 +144,7 @@ export class SessionManager {
     let transferred = false;
     const input = source?.feed;
     try {
+      if (this.shuttingDown) return { kind: 'failed' };
       // Supplied only by admitted-media composition, never by browser request fields.
       if (
         input &&
@@ -171,6 +186,21 @@ export class SessionManager {
         if (preempted && !(await preempted)) return { kind: 'busy' };
         await mkdir(this.options.dir, { recursive: true });
         dir = await mkdtemp(join(this.options.dir, SESSION_PREFIX));
+        if (source?.captions !== undefined) {
+          try {
+            await writeFile(join(dir, RETRIEVED_SUBTITLE_NAME), source.captions, {
+              flag: 'wx',
+              mode: 0o600,
+            });
+          } catch {
+            this.options.logger.warn(
+              { event: 'playback.caption_unavailable' },
+              'Playback captions could not be prepared',
+            );
+            await this.remove(dir);
+            return { kind: 'failed' };
+          }
+        }
       } finally {
         this.starting -= 1;
       }
@@ -185,6 +215,10 @@ export class SessionManager {
       if (args === null) {
         await this.remove(dir);
         return { kind: 'not_playable' };
+      }
+      if (this.shuttingDown) {
+        await this.remove(dir);
+        return { kind: 'failed' };
       }
       const id = randomUUID();
       let exited = false;
@@ -225,7 +259,10 @@ export class SessionManager {
         dir,
         handle,
         timer,
+        hasCaptions: source?.captions !== undefined,
         ...(source ? { release: source.release } : {}),
+        ...(source?.withdraw ? { withdraw: source.withdraw } : {}),
+        ...(source?.authorized ? { authorized: source.authorized } : {}),
       });
       transferred = true;
 
@@ -309,7 +346,22 @@ export class SessionManager {
 
   /** True when the session is live and was opened by `userId`; another user's reads as unknown. */
   ownedBy(id: string, userId: string): boolean {
-    return this.sessions.get(id)?.owner === userId;
+    const session = this.sessions.get(id);
+    if (session?.owner !== userId) return false;
+    try {
+      if (session.authorized?.() === false) {
+        void this.close(id, 'stopped');
+        return false;
+      }
+      return true;
+    } catch {
+      this.options.logger.warn(
+        { event: 'playback.policy_unavailable' },
+        'Playback policy unavailable',
+      );
+      void this.close(id, 'stopped');
+      return false;
+    }
   }
 
   /** Resets the idle timer; false for an unknown or closed session. */
@@ -326,7 +378,12 @@ export class SessionManager {
   filePath(id: string, name: string): string | null {
     const session = this.sessions.get(id);
     if (session === undefined) return null;
-    if (name !== PLAYLIST_NAME && !SEGMENT_PATTERN.test(name)) return null;
+    if (
+      name !== PLAYLIST_NAME &&
+      !SEGMENT_PATTERN.test(name) &&
+      !(session.hasCaptions && name === RETRIEVED_SUBTITLE_NAME)
+    )
+      return null;
     return join(session.dir, name);
   }
 
@@ -343,7 +400,7 @@ export class SessionManager {
     const draining = (async () => {
       try {
         session.handle.kill();
-        await session.handle.settled;
+        await Promise.all([session.handle.settled, session.withdraw?.()]);
         await this.remove(session.dir);
         await session.release?.();
         return true;
@@ -418,6 +475,7 @@ export class SessionManager {
 
   /** Withdraw all sessions; bounded waiting reports any resource drain still unconfirmed. */
   async closeAll(): Promise<void> {
+    this.shuttingDown = true;
     await Promise.all([...this.sessions.keys()].map((id) => this.close(id, 'shutdown')));
     if (
       !(await this.waitForDrain(
@@ -437,7 +495,9 @@ async function holdsOnlyFfmpegOutput(dir: string): Promise<boolean> {
     const names = await readdir(dir);
     return names.every((name) => {
       const final = name.endsWith('.tmp') ? name.slice(0, -'.tmp'.length) : name;
-      return final === PLAYLIST_NAME || SEGMENT_PATTERN.test(final);
+      return (
+        final === PLAYLIST_NAME || final === RETRIEVED_SUBTITLE_NAME || SEGMENT_PATTERN.test(final)
+      );
     });
   } catch {
     // log: n/a — an unreadable directory is not ours to remove

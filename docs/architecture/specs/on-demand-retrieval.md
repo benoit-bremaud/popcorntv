@@ -155,10 +155,61 @@ This is an internal decoder/session implementation. Before calling it, admitted-
 composition must authorize the account/profile, establish the accepted progressive media
 profile (front-indexed unencrypted MP4, required usable audio and complete French captions),
 derive the current startup target and acquire the matching accepted generation. These facts
-cannot be supplied by a browser. Public retrieved-media session routes, the concrete admission
-service, scheduler/session linkage, player retry/seek UI and complete retrieved-file handoff
-remain to be integrated. Existing library complete-file playback retains its current path.
+cannot be supplied by a browser. The concrete inspector, player retry/seek UI and complete
+retrieved-file handoff remain to be integrated. The authenticated admission/session linkage
+is described below. Existing library complete-file playback retains its current path.
 No real retrieval is enabled by these internal additions.
+
+### Authenticated movie admission (#313)
+
+`POST /profiles/:profileId/retrieval/movies/:tmdbId/playback` accepts only an optional
+`audioIndex` (0–99). The server verifies profile ownership and explicit adult eligibility,
+then resolves the movie through its one accepted preparation attempt and matching cache
+generation. The browser never supplies a source, generation, path, layout, readiness flag,
+bandwidth grant or partial seek offset. Missing configuration returns `not_configured`
+without starting an inspector, transfer or decoder.
+
+`RetrievedMoviePlayback` coordinates a fresh trusted inspector, cache reconciliation,
+`startBufferTarget`, version conformity, scheduler priority and session ownership. The
+inspector must qualify container indexing/encryption, original/French audio and the entire
+French caption set against the exact generation. Its observations must be at most five
+seconds old and match the accepted backend/reference/source/layout/size binding. Driver
+responses must retain the existing bounded response contract; admission additionally caps
+stream evidence at 128 entries, piece metadata at the verifier's limit and captions at 1 MiB.
+Caption syntax checks do not prove language or completeness: these remain explicit inspector
+responsibilities. Plain valid cues are normalized and timed against the movie duration.
+
+Fresh locally rehashed contiguous coverage determines filling/readiness. Pending coverage
+returns 202 with a bounded `fillRatio`, never a sparse media URL. A ready response is 201
+with the existing HLS playback contract, duration, the cap warning (`playbackMayPause`) and
+an authenticated French subtitle URL. Unsupported/unqualified media returns 422; busy,
+VPN or admission failures return 503; disallowed accounts return 403. No source identity,
+generation ID, transfer reference or filesystem path appears in these responses.
+
+The service admits one start at a time with a 35-second response deadline. HTTP disconnection
+cancels admission; an ignored cancellation keeps the admission slot occupied until the
+underlying operation settles. Late successful opens are closed rather than orphaned. Durable
+acceptance and policy are rechecked after asynchronous work. The scheduler consumer is
+server-generated, receives playback priority only through this service and is withdrawn on
+failed admission or player close. Closing withdraws retrieval before descriptor drainage;
+its playback pin remains until drain completes. Shared consumers still retain shared work.
+
+Captions use the fixed private session file `captions-fr.vtt`, served as WebVTT with `no-store`
+through the existing session routes. Every session request checks account ownership and the
+retrieved profile/adult policy; revoked access withdraws the session and answers 404. DELETE
+returns 204 for confirmed cleanup or 202 for withdrawn sessions whose resources still drain.
+Closing resources remain charged against capacity. Shutdown prevents an in-flight directory
+or caption preparation from spawning a new decoder afterward.
+
+`AppOptions.retrieval.playback` must explicitly supply the owned cache and qualified inspector;
+it is never inferred from Prowlarr configuration. The normal executable still supplies neither
+the retrieval engine nor this inspector. Actual source submission/probe composition and web
+player integration remain necessary before an owner can retrieve and watch a real title.
+
+The web API helper `startRetrievedMovie` sends only identity/audio choice, propagates
+cancellation and validates response state/status pairs. It accepts ready URLs only when
+the HLS playlist and caption paths match the same server-issued session UUID, then prefixes
+the API origin. The visible sheet/player connection remains a separate integration step.
 
 ## 5. Priorities and quotas (REQ-57)
 
@@ -478,7 +529,7 @@ this file.
 | Playback decision | [`decidePlayback`](../../../packages/shared/src/playback.ts), `audioTracks`, `effectiveAudioIndex` | input becomes a retrieved generation as well as a library file |
 | Start buffer rule | `startBufferTarget` in `packages/shared/src/retrieval.ts` | pure sizing, fill and cap warning (#312); runtime wiring pending |
 | Version conformity | `versionVerdict`, `rankVersions` in `packages/shared/src/retrieval.ts` | pure verdict and selection policy (#437); runtime wiring pending |
-| Playback sessions | [`registerSessionRoutes`](../../../apps/server/src/playback/session-routes.ts), [`SessionManager`](../../../apps/server/src/playback/session-manager.ts) | accept a retrieved generation, hold the playback lease |
+| Playback sessions | [`registerSessionRoutes`](../../../apps/server/src/playback/session-routes.ts), [`SessionManager`](../../../apps/server/src/playback/session-manager.ts), `RetrievedMoviePlayback`, `registerRetrievedMovieRoutes` | authenticated movie admission, verified HLS, session-owned captions and playback lease; actual inspector/engine and UI pending |
 | Transcode | [`createTranscoder`](../../../apps/server/src/playback/transcoder.ts), [`ffmpegArgs`](../../../apps/server/src/playback/ffmpeg-args.ts), `createVerifiedGenerationSource` | local verified-piece pipe and separate descriptor/playback ownership; admission/routes and execution validation pending |
 | Complete-file serving | [`confinedPath`](../../../apps/server/src/playback/routes.ts), `registerPlaybackRoutes` | confine `RETRIEVAL_DIR` beside `MEDIA_ROOT` |
 | Probe | [`createFfprobe`](../../../apps/server/src/library/ffprobe.ts), [`localInputArgs`](../../../apps/server/src/ffmpeg-input.ts), `createSourceAdmission` | complete local-source inventory and per-file confined probes (#437); video/subtitle demuxers separated |

@@ -1,4 +1,28 @@
 import type { StreamInfo } from './index.js';
+import type { PlaybackStart } from './playback.js';
+
+/** Retrieved-film start result; readiness observations never expose source or generation IDs. */
+export type RetrievedMovieStart =
+  | {
+      readonly state: 'ready';
+      readonly playback: Extract<PlaybackStart, { readonly mode: 'hls' }>;
+      readonly durationSec: number;
+      readonly playbackMayPause: boolean;
+      readonly subtitle: { readonly language: 'fr'; readonly url: string };
+    }
+  | {
+      readonly state:
+        | 'not_configured'
+        | 'not_allowed'
+        | 'waiting'
+        | 'unsupported'
+        | 'busy'
+        | 'unavailable'
+        | 'source_unavailable'
+        | 'vpn_unavailable';
+      readonly fillRatio: number;
+      readonly retryAtMs: number | null;
+    };
 
 /** Tunable estimates from ADR-0044; callers may qualify different values on staging. */
 export interface StartBufferSettings {

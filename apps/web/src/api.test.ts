@@ -27,6 +27,7 @@ import {
   onUnauthenticated,
   sendHeartbeat,
   startPlayback,
+  startRetrievedMovie,
   stopPlayback,
 } from './api.js';
 import { media } from './test-fixtures.js';
@@ -34,6 +35,83 @@ import { media } from './test-fixtures.js';
 function respond(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status });
 }
+
+describe('startRetrievedMovie', () => {
+  const id = '00000000-0000-4000-8000-000000000001';
+  const base = `/playback/sessions/${id}`;
+  const ready = {
+    state: 'ready',
+    playback: { mode: 'hls', sessionId: id, url: `${base}/index.m3u8`, startSec: 0, offsetSec: 0 },
+    durationSec: 60,
+    playbackMayPause: true,
+    subtitle: { language: 'fr', url: `${base}/captions-fr.vtt` },
+  };
+  it('sends only movie identity/audio choice, propagates cancellation and prefixes verified session URLs', async () => {
+    const signal = new AbortController().signal;
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => respond(ready, 201));
+    expect(await startRetrievedMovie('profile /1', 603, 1, fetch, signal)).toEqual({
+      ...ready,
+      playback: { ...ready.playback, url: `/api${ready.playback.url}` },
+      subtitle: { ...ready.subtitle, url: `/api${ready.subtitle.url}` },
+    });
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      '/api/profiles/profile%20%2F1/retrieval/movies/603/playback',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{"audioIndex":1}',
+        signal,
+      },
+    );
+  });
+  it.each([
+    ['waiting', 202],
+    ['not_configured', 200],
+    ['unsupported', 422],
+    ['vpn_unavailable', 503],
+    ['busy', 503],
+  ] as const)('preserves explicit %s status', async (state, status) => {
+    const result = { state, fillRatio: 0.5, retryAtMs: 1000 };
+    expect(await startRetrievedMovie('p', 603, 0, async () => respond(result, status))).toEqual(
+      result,
+    );
+  });
+  it.each([
+    { ...ready, playback: { ...ready.playback, url: 'https://other.invalid/private.m3u8' } },
+    { ...ready, subtitle: { language: 'fr', url: '/media/other/file' } },
+    { ...ready, playback: { ...ready.playback, sessionId: '../other' } },
+    { ...ready, durationSec: -1 },
+    { ...ready, playbackMayPause: 'yes' },
+    { state: 'waiting', fillRatio: 2, retryAtMs: null },
+    { state: 'waiting', fillRatio: 0, retryAtMs: 'soon' },
+    {},
+    null,
+  ])('refuses malformed or foreign playback data (case %#)', async (body) => {
+    await expect(
+      startRetrievedMovie('p', 603, 0, async () => respond(body, 201)),
+    ).rejects.toBeInstanceOf(ApiRequestError);
+  });
+  it('reports authentication expiry and transport failure without accepting a fake ready status', async () => {
+    const expired = vi.fn();
+    onUnauthenticated(expired);
+    try {
+      await expect(
+        startRetrievedMovie('p', 603, 0, async () => respond({}, 401)),
+      ).rejects.toMatchObject({ status: 401 });
+    } finally {
+      onUnauthenticated(() => undefined);
+    }
+    expect(expired).toHaveBeenCalledTimes(1);
+    await expect(
+      startRetrievedMovie('p', 603, 0, async () => respond(ready, 503)),
+    ).rejects.toMatchObject({ status: 503 });
+    await expect(
+      startRetrievedMovie('p', 603, 0, async () => {
+        throw new Error('offline');
+      }),
+    ).rejects.toMatchObject({ status: null });
+  });
+});
 
 describe('searchMovieSources', () => {
   it('posts only the encoded profile and movie identity, without title or source fields', async () => {

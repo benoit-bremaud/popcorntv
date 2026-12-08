@@ -5,6 +5,8 @@ import { localInputArgs } from '../ffmpeg-input.js';
 
 /** Playlist and segment names FFmpeg writes in a session directory (spec hls-transcode §2.3). */
 export const PLAYLIST_NAME = 'index.m3u8';
+/** Fixed session-owned complete caption set; never a source filename. */
+export const RETRIEVED_SUBTITLE_NAME = 'captions-fr.vtt';
 /** The only segment names ever joined to a session directory. */
 export const SEGMENT_PATTERN = /^segment-\d{5}\.ts$/;
 const SEGMENT_TEMPLATE = 'segment-%05d.ts';

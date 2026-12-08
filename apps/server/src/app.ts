@@ -60,6 +60,10 @@ import type {
 } from './retrieval/scheduler.js';
 import { registerRetrievalSchedulerRoutes } from './retrieval/scheduler-routes.js';
 import { MovieRetrievalTargetRepository } from './retrieval/target-repository.js';
+import { RetrievedMoviePlayback } from './playback/retrieved-movie-playback.js';
+import type { RetrievedMoviePlaybackOptions } from './playback/retrieved-movie-playback.js';
+import { RetrievedMovieRepository } from './playback/retrieved-movie-repository.js';
+import { registerRetrievedMovieRoutes } from './playback/retrieved-movie-routes.js';
 import { registerMetadataRoutes } from './metadata/routes.js';
 import { MetadataService } from './metadata/service.js';
 import { ProgressRepository } from './progress/repository.js';
@@ -89,6 +93,7 @@ const SECURITY_HEADERS = {
 export interface AppOptions {
   /** Enabled only with an owned, qualified engine and an explicit adult/profile policy. */
   readonly retrieval?: {
+    readonly playback?: RetrievedMoviePlaybackOptions;
     readonly engine: SchedulerEngine;
     readonly authorize: (principal: SchedulerPrincipal) => RetrievalAccountPolicy | undefined;
     readonly settings?: SchedulerSettings;
@@ -344,6 +349,22 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     scheduler: retrievalScheduler,
     targets: new MovieRetrievalTargetRepository(options.db),
   });
+  const retrievedPlayback =
+    retrieval?.playback && retrievalScheduler
+      ? new RetrievedMoviePlayback(
+          retrieval.playback,
+          new RetrievedMovieRepository(options.db),
+          sessions,
+          retrievalScheduler,
+          (principal) =>
+            profiles.exists(principal.accountId, principal.profileId)
+              ? retrieval.authorize(principal)
+              : undefined,
+          app.log,
+          retrieval.now,
+        )
+      : null;
+  registerRetrievedMovieRoutes(app, { profiles, playback: retrievedPlayback });
   let stopRetrieval: (() => Promise<boolean>) | undefined;
   const notifications = new NotificationRepository(options.db);
   const myProviders = new MyProviderRepository(options.db);
@@ -399,6 +420,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     extractor.closeAll();
     const [retrievalStopped] = await Promise.all([
       stopRetrieval?.(),
+      retrievedPlayback?.stop(),
       sessions.closeAll(),
       stopSchedule?.(),
       stopCheck?.(),
