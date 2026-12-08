@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyBaseLogger } from 'fastify';
 import type { RetrievalQueueStatus } from '@popcorntv/shared';
+import { RETRIEVAL_CONSUMER_LEASE_MS } from '@popcorntv/shared';
 import { startSerialTimer } from '../timer.js';
 import type { TimerFns } from '../timer.js';
 import {
@@ -91,6 +92,7 @@ export const DEFAULT_SCHEDULER_SETTINGS: SchedulerSettings = {
 export type RetrievalScheduleStatus = RetrievalQueueStatus;
 
 interface Interest extends SchedulerPrincipal {
+  expiresAtMs: number | null;
   readonly key: string;
   readonly consumerId: string;
   readonly targetId: string;
@@ -114,6 +116,8 @@ interface Job {
 
 type TickState = 'applied' | 'busy' | 'unavailable' | 'stopped';
 const MAX_JOBS = 512;
+/** Browser demand requires renewal; playback demand remains owned by the server session. */
+export const BROWSER_RETRIEVAL_LEASE_MS = RETRIEVAL_CONSUMER_LEASE_MS;
 const MAX_CONSUMERS = 4096;
 const MAX_ACCOUNT_CONSUMERS = 64;
 const MAX_TARGET_CONSUMERS = 64;
@@ -239,6 +243,7 @@ export class RetrievalScheduler {
     consumerId: string,
     target: { readonly existingId: string | undefined; readonly create: () => string },
     intent: RetrievalIntent = 'prefetch',
+    browserLease = false,
   ): Promise<RetrievalScheduleStatus> {
     if (this.closed) return this.status('stopped');
     const id = key(principal, consumerId);
@@ -247,7 +252,10 @@ export class RetrievalScheduler {
     if (!Object.hasOwn(RETRIEVAL_PRIORITIES, intent))
       throw new RangeError('Invalid retrieval intent');
     if (!this.policy(principal)) return this.status('not_allowed');
+    this.expire();
     const existing = this.interests.get(id);
+    if (existing && (existing.expiresAtMs !== null) !== browserLease)
+      throw new RangeError('Consumer ownership cannot change');
     if (existing && existing.targetId !== targetId)
       throw new RangeError('Consumer target cannot change');
     const at = this.time();
@@ -275,9 +283,11 @@ export class RetrievalScheduler {
         intent,
         sequence: this.sequence++,
         seekOffset: null,
+        expiresAtMs: browserLease ? at + BROWSER_RETRIEVAL_LEASE_MS : null,
       });
     } else if (RETRIEVAL_PRIORITIES[intent] > RETRIEVAL_PRIORITIES[existing.intent])
       existing.intent = intent;
+    if (existing && browserLease) existing.expiresAtMs = at + BROWSER_RETRIEVAL_LEASE_MS;
     // Existing consumers necessarily matched a defined identity above.
     if (targetId === undefined) throw new Error('Missing admitted target');
     const job = this.job(targetId);
@@ -292,6 +302,16 @@ export class RetrievalScheduler {
     const removed = this.interests.delete(key(principal, consumerId));
     if (removed && !this.closed) await this.tick();
     return removed;
+  }
+
+  /** Renews only an unexpired owned browser lease, without touching sheet age or granting work. */
+  renew(principal: SchedulerPrincipal, consumerId: string): boolean {
+    this.expire();
+    const interest = this.interests.get(key(principal, consumerId));
+    if (this.closed || !this.policy(principal) || !interest || interest.expiresAtMs === null)
+      return false;
+    interest.expiresAtMs = this.time() + BROWSER_RETRIEVAL_LEASE_MS;
+    return true;
   }
 
   /** A missing seek window joins the transfer's priority list; it never grants byte access. */
@@ -326,6 +346,7 @@ export class RetrievalScheduler {
 
   /** Consumer-local observations reveal neither queue positions nor another account's work. */
   observe(principal: SchedulerPrincipal, consumerId: string): RetrievalScheduleStatus | undefined {
+    this.expire();
     if (this.closed) return this.status('stopped');
     const interest = this.interests.get(key(principal, consumerId));
     if (!interest) return undefined;
@@ -463,6 +484,7 @@ export class RetrievalScheduler {
   }
 
   private plan(stopping: boolean): SchedulingPlan {
+    this.expire();
     const candidates: SchedulingCandidate[] = [];
     if (!stopping)
       for (const interest of this.interests.values()) {
@@ -640,6 +662,12 @@ export class RetrievalScheduler {
         if (interest.targetId === job.targetId) this.interests.delete(id);
       this.jobs.delete(job.targetId);
     }
+  }
+
+  private expire(): void {
+    const at = this.time();
+    for (const [id, interest] of this.interests)
+      if (interest.expiresAtMs !== null && interest.expiresAtMs <= at) this.interests.delete(id);
   }
 
   private time(): number {

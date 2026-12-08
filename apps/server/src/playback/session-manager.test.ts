@@ -109,6 +109,31 @@ describe('SessionManager', () => {
     expect(release).toHaveBeenCalledTimes(1);
   });
 
+  it('retains retrieved output and the viewer lease after decoder failure until explicit close', async () => {
+    const release = vi.fn();
+    let fail: ExitListener = () => undefined;
+    const streams: StreamInfo[] = [
+      ...H264,
+      { type: 'audio', codec: 'aac', width: null, height: null, language: 'fra' },
+    ];
+    const sessions = manager((args, onExit) => {
+      fail = onExit;
+      writeFileSync(args.at(-1) ?? '', '#EXTM3U\n');
+      return { kill: vi.fn(), settled: Promise.resolve() };
+    });
+    const result = await sessions.open(USER, 'pipe:0', streams, 0, 0, {
+      feed: async () => {},
+      release,
+    });
+    if (result.kind !== 'ready') throw new Error('Expected HLS session');
+    fail(1, 'interrupted');
+    expect(sessions.ownedBy(result.id, USER.userId)).toBe(true);
+    expect(sessions.filePath(result.id, 'index.m3u8')).not.toBeNull();
+    expect(release).not.toHaveBeenCalled();
+    await sessions.close(result.id);
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
   it('bounds a takeover response while retaining the closing slot and original lease', async () => {
     let drained: () => void = () => undefined;
     let released: () => void = () => undefined;

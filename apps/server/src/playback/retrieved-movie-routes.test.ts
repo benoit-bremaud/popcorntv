@@ -269,6 +269,22 @@ it('opens an authenticated HLS session from real verified cache and serves owned
   expect([...h.jobs.values()].every((job) => !job.running)).toBe(true);
 });
 
+it('observes verified readiness without opening a decoder, playback pin or scheduler consumer', async () => {
+  const h = await fixture();
+  const url = h.url.replace('/playback', '/readiness');
+  const response = await h.app.inject({ url, headers: h.headers });
+  expect(response.statusCode).toBe(200);
+  expect(response.json()).toMatchObject({ state: 'buffered', fillRatio: 1 });
+  expect(response.body).not.toContain(h.binding.generationId);
+  expect(h.transcoder).not.toHaveBeenCalled();
+  expect(h.jobs.size).toBe(0);
+  expect(h.db.select().from(retrievalCachePins).all()).toEqual([]);
+  writeFileSync(h.payload, Buffer.alloc(reference.length));
+  const pending = await h.app.inject({ url, headers: h.headers });
+  expect(pending.statusCode).toBe(202);
+  expect(pending.json()).toMatchObject({ state: 'waiting', fillRatio: 0 });
+});
+
 it('denies authentication, CSRF, foreign profiles and non-adult accounts before inspecting media', async () => {
   const h = await fixture();
   expect((await h.app.inject({ method: 'POST', url: h.url })).statusCode).toBe(401);

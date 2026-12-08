@@ -86,6 +86,73 @@ function fixture(maxConcurrent = 3) {
 }
 
 describe('retrieval scheduling control', () => {
+  it('expires a late browser POST after a lost DELETE, pausing retrieval while retaining bytes', async () => {
+    const h = fixture();
+    const actor = h.principal('a');
+    expect(await h.scheduler.close(actor, 'late')).toBe(false);
+    await h.scheduler.requestTarget(
+      actor,
+      'late',
+      { existingId: 'movie', create: () => 'movie' },
+      'prefetch',
+      true,
+    );
+    expect(h.jobs.get('movie')?.running).toBe(true);
+    h.advance(60_000);
+    await h.scheduler.tick();
+    expect(h.scheduler.observe(actor, 'late')).toBeUndefined();
+    expect(h.jobs.get('movie')?.running).toBe(false);
+    expect(h.jobs.has('movie')).toBe(true);
+  });
+
+  it('renews live browser demand without refreshing the sheet age or reviving an expired lease', async () => {
+    const h = fixture();
+    const actor = h.principal('a');
+    await h.scheduler.requestTarget(
+      actor,
+      'sheet',
+      { existingId: 'movie', create: () => 'movie' },
+      'prefetch',
+      true,
+    );
+    const opened = h.trace.flat().at(-1)?.lastSheetOpenedAt;
+    h.advance(59_000);
+    expect(h.scheduler.renew(actor, 'sheet')).toBe(true);
+    await h.scheduler.tick();
+    expect(h.jobs.get('movie')?.running).toBe(true);
+    expect(h.trace.flat().at(-1)?.lastSheetOpenedAt).toBe(opened);
+    h.advance(60_000);
+    expect(h.scheduler.renew(actor, 'sheet')).toBe(false);
+    await h.scheduler.tick();
+    expect(h.jobs.get('movie')?.running).toBe(false);
+  });
+
+  it('keeps session-owned playback after browser lease expiry and refuses ownership conversion', async () => {
+    const h = fixture();
+    const actor = h.principal('a');
+    await h.scheduler.requestTarget(
+      actor,
+      'sheet',
+      { existingId: 'movie', create: () => 'movie' },
+      'prefetch',
+      true,
+    );
+    await h.scheduler.request(actor, 'session', 'movie', 'playback');
+    h.advance(60_000);
+    await h.scheduler.tick();
+    expect(h.jobs.get('movie')?.running).toBe(true);
+    expect(h.scheduler.observe(actor, 'session')?.state).toBe('retrieving');
+    expect(h.scheduler.renew(actor, 'session')).toBe(false);
+    await expect(
+      h.scheduler.requestTarget(
+        actor,
+        'session',
+        { existingId: 'movie', create: () => 'movie' },
+        'prefetch',
+        true,
+      ),
+    ).rejects.toThrow('ownership');
+  });
   it('starts on sheet open, refreshes the same job and never demotes active playback on another open', async () => {
     const h = fixture();
     const actor = h.principal('a');

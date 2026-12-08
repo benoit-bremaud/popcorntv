@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { startBufferTarget, versionVerdict } from '@popcorntv/shared';
-import type { RetrievedMovieStart, VersionEvidence } from '@popcorntv/shared';
+import type {
+  RetrievedMovieStart,
+  RetrievedMovieReadiness,
+  VersionEvidence,
+  StreamInfo,
+  StartBufferTarget,
+} from '@popcorntv/shared';
 import type { FastifyBaseLogger } from 'fastify';
 import type { RetrievalCache } from '../retrieval/cache.js';
 import type { CacheFiles } from '../retrieval/cache-files.js';
@@ -55,14 +61,26 @@ function pending(
   state: PendingState,
   fillRatio = 0,
   retryAtMs: number | null = null,
-): RetrievedMovieStart {
+): Exclude<RetrievedMovieStart, { readonly state: 'ready' }> {
   return { state, fillRatio, retryAtMs };
 }
+
+type Admission =
+  | Exclude<RetrievedMovieStart, { readonly state: 'ready' }>
+  | {
+      readonly state: 'admitted';
+      readonly binding: RetrievedMovieBinding;
+      readonly layout: PreparationPieceLayout;
+      readonly streams: readonly StreamInfo[];
+      readonly durationSec: number;
+      readonly buffer: StartBufferTarget;
+      readonly captions: string;
+    };
 
 /** One bounded admission at a time; a timed-out underlying operation retains its occupied slot. */
 export class RetrievedMoviePlayback {
   private readonly abort = new AbortController();
-  private active: Promise<RetrievedMovieStart> | undefined;
+  private active: Promise<unknown> | undefined;
 
   constructor(
     private readonly options: RetrievedMoviePlaybackOptions,
@@ -134,13 +152,52 @@ export class RetrievedMoviePlayback {
     }
   }
 
-  private async start(
-    opener: Opener,
+  /** Reuses admission checks without opening a session or adding playback-priority demand. */
+  async readiness(
+    principal: SchedulerPrincipal,
+    tmdbId: number,
+    caller?: AbortSignal,
+  ): Promise<RetrievedMovieReadiness> {
+    if (!this.allowed(principal)) return pending('not_allowed');
+    if (this.abort.signal.aborted) return pending('unavailable');
+    if (this.active) return pending('busy', 0, this.now() + 1000);
+    const signal = AbortSignal.any([
+      this.abort.signal,
+      AbortSignal.timeout(15_000),
+      ...(caller ? [caller] : []),
+    ]);
+    const operation = (async (): Promise<RetrievedMovieReadiness> => {
+      const admission = await this.admit(principal, tmdbId, 0, signal);
+      signal.throwIfAborted();
+      return admission.state === 'admitted'
+        ? {
+            state: 'buffered',
+            fillRatio: 1,
+            retryAtMs: null,
+            playbackMayPause: admission.buffer.playbackMayPause,
+          }
+        : admission;
+    })().finally(() => {
+      this.active = undefined;
+    });
+    this.active = operation;
+    try {
+      return await this.wait(operation, signal);
+    } catch {
+      this.logger.warn(
+        { event: 'playback.retrieved.readiness_unavailable' },
+        'Retrieved readiness unavailable',
+      );
+      return pending('unavailable', 0, this.now() + 1000);
+    }
+  }
+
+  private async admit(
     principal: SchedulerPrincipal,
     tmdbId: number,
     audioIndex: number,
     signal: AbortSignal,
-  ): Promise<RetrievedMovieStart> {
+  ): Promise<Admission> {
     signal.throwIfAborted();
     const binding = this.movies.find(tmdbId);
     if (!binding) return pending('waiting', 0, this.now() + 1000);
@@ -220,6 +277,19 @@ export class RetrievedMoviePlayback {
     const current = this.movies.find(tmdbId);
     if (!current || !this.matches(binding, current) || !this.allowed(principal))
       return pending('unavailable');
+    return { state: 'admitted', binding, layout, streams, durationSec, buffer, captions };
+  }
+
+  private async start(
+    opener: Opener,
+    principal: SchedulerPrincipal,
+    tmdbId: number,
+    audioIndex: number,
+    signal: AbortSignal,
+  ): Promise<RetrievedMovieStart> {
+    const admission = await this.admit(principal, tmdbId, audioIndex, signal);
+    if (admission.state !== 'admitted') return admission;
+    const { binding, layout, streams, durationSec, buffer, captions } = admission;
     const consumerId = `playback_${randomUUID()}`;
     let withdrawn: Promise<void> | undefined;
     const withdraw = (): Promise<void> => {

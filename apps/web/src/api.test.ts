@@ -28,6 +28,10 @@ import {
   sendHeartbeat,
   startPlayback,
   startRetrievedMovie,
+  prepareRetrievedMovie,
+  loadRetrievedMovieReadiness,
+  renewRetrievedPreparation,
+  releaseRetrievedPreparation,
   stopPlayback,
 } from './api.js';
 import { media } from './test-fixtures.js';
@@ -35,6 +39,62 @@ import { media } from './test-fixtures.js';
 function respond(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status });
 }
+
+describe('retrieved sheet preparation', () => {
+  it('registers only its opaque consumer and validates readiness without opening a session', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+      respond({ state: 'retrieving', reason: null, retryAtMs: null }, 202),
+    );
+    expect(await prepareRetrievedMovie('p1', 603, 'sheet', 'early_play', fetch)).toMatchObject({
+      state: 'retrieving',
+    });
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      '/api/profiles/p1/retrieval/movies/603/play-intent',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{"consumerId":"sheet"}',
+      },
+    );
+    expect(
+      await loadRetrievedMovieReadiness('p1', 603, async () =>
+        respond({ state: 'buffered', fillRatio: 1, retryAtMs: null, playbackMayPause: true }),
+      ),
+    ).toEqual({ state: 'buffered', fillRatio: 1, retryAtMs: null, playbackMayPause: true });
+    await expect(
+      loadRetrievedMovieReadiness('p1', 603, async () =>
+        respond({ state: 'buffered', fillRatio: 0.4, retryAtMs: null, playbackMayPause: false }),
+      ),
+    ).rejects.toBeInstanceOf(ApiRequestError);
+    await expect(
+      prepareRetrievedMovie('p1', 603, 'sheet', 'prefetch', async () =>
+        respond({ state: 'retrieving', reason: 'PRIVATE', retryAtMs: null }, 202),
+      ),
+    ).rejects.toBeInstanceOf(ApiRequestError);
+  });
+  it('distinguishes a renewed lease from an expired one and withdraws with keepalive', async () => {
+    expect(
+      await renewRetrievedPreparation(
+        'p1',
+        'sheet',
+        async () => new Response(null, { status: 204 }),
+      ),
+    ).toBe(true);
+    expect(
+      await renewRetrievedPreparation(
+        'p1',
+        'sheet',
+        async () => new Response(null, { status: 404 }),
+      ),
+    ).toBe(false);
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(null, { status: 204 }));
+    await releaseRetrievedPreparation('profile /1', 'sheet /1', fetch);
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      '/api/profiles/profile%20%2F1/retrieval/consumers/sheet%20%2F1',
+      { method: 'DELETE', keepalive: true },
+    );
+  });
+});
 
 describe('startRetrievedMovie', () => {
   const id = '00000000-0000-4000-8000-000000000001';

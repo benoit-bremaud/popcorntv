@@ -6,6 +6,7 @@ import { useHistoryLayer } from '../history-layer.js';
 import { TitleLink } from './TitleLink.js';
 import { WhereToWatch } from './WhereToWatch.js';
 import { MovieSourceStatus } from './MovieSourceStatus.js';
+import { MoviePlaybackControl } from './MoviePlaybackControl.js';
 
 type Props = {
   readonly title: DiscoverTitle;
@@ -96,6 +97,15 @@ export function TitleSheet({
               </p>
             )}
             <div className="detail__actions">
+              {title.kind === 'movie' && shown.mediaId === null && api.playback !== undefined && (
+                <MoviePlaybackControl
+                  key={`${profileId}:${title.tmdbId}`}
+                  profileId={profileId}
+                  tmdbId={title.tmdbId}
+                  title={shown.title}
+                  api={api.playback}
+                />
+              )}
               {shown.mediaId !== null && (
                 <button
                   type="button"

@@ -238,6 +238,9 @@ export class SessionManager {
             { event: 'playback.ffmpeg.failed', session: id, code, stderrTail },
             'ffmpeg failed',
           );
+          // A retrieved viewer may still be playing verified buffered segments. Keep its
+          // lease/output until explicit close or idle; do not turn a decoder failure into EOF.
+          if (input) return;
           // A crashed transcode must not hold the slot until the viewer gives up.
           void this.close(id, 'crash');
         };

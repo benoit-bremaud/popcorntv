@@ -209,7 +209,45 @@ player integration remain necessary before an owner can retrieve and watch a rea
 The web API helper `startRetrievedMovie` sends only identity/audio choice, propagates
 cancellation and validates response state/status pairs. It accepts ready URLs only when
 the HLS playlist and caption paths match the same server-issued session UUID, then prefixes
-the API origin. The visible sheet/player connection remains a separate integration step.
+the API origin.
+
+### Sheet and retrieved player wiring (#313)
+
+`MoviePlaybackControl` opens one profile/movie-owned prefetch when a non-library movie sheet
+opens. Its button shows verified buffer progress and becomes Play after a readiness check.
+An early click opens the preparation dialog and raises the same browser consumer to early-click
+priority. `GET /profiles/:profileId/retrieval/movies/:tmdbId/readiness` reuses the bounded
+admission checks without opening a decoder, acquiring a playback pin or creating playback
+priority. It returns `buffered` only for freshly admitted verified coverage. Inspection and
+opening share the same finite admission slot.
+
+One serial client controller owns preparation, readiness polling and at most one session.
+Polls wait two to five seconds and never overlap. Strict Mode effect replay retains the same
+consumer; stale or cancelled responses cannot replace another profile/movie's state. Browser
+consumers have a server-controlled 60-second lease and renew every 20 seconds through
+`POST /profiles/:profileId/retrieval/consumers/:consumerId/heartbeat`. Renewal cannot revive
+an expired consumer or alter the sheet-open timestamp. A lost DELETE or late accepted POST
+therefore leaves bounded demand. Expiry withdraws scheduling interest and keeps cached bytes;
+actual pause still requires the scheduler's normal acknowledged control cycle. Live queued
+requests renew and keep their place. Private session-owned playback demand has no browser
+lease and is released through the server session lifecycle instead.
+
+`RetrievedPlayerDialog` reuses the native modal/video controls, history layering and HLS helper.
+It plays only the returned session URL and complete French caption track, defaults captions
+on and allows one heartbeat in flight. No library Media object or library progress ID is
+fabricated. Successful handoff withdraws the browser consumer, leaving only the private
+playback consumer. Closing, unmounting and page hiding withdraw preparation and stop known or
+late-created sessions. A persisted browser-page restoration creates a fresh controller.
+Restart continuations are fenced so closing during an acknowledgement cannot start hidden
+playback afterward.
+While the sheet remains open after player close, only readiness observation continues;
+preparation is not registered again until another explicit Play/Retry action.
+
+On a retrieved decoder failure, the server retains verified output and its viewer lease until
+close or idle, allowing already-buffered frames to finish. The UI keeps the video and exposes
+an explicit **Play from beginning** action. Accurate partial seek/resume and automatic recovery
+from the previous time remain unimplemented; this UI never silently restarts from zero.
+Tests and visual/browser acceptance remain deferred to the consolidated validation stage.
 
 ## 5. Priorities and quotas (REQ-57)
 
@@ -265,8 +303,13 @@ and 64 consumers per target. Full queues explicitly refuse additional demands. O
 fulfilled targets can be forgotten under pressure; unfinished queued work is retained.
 Demand lifecycle is in memory; after restart consumers must re-register, and owned running
 orphans are paused. Persistent target retention remains part of the later lifecycle work.
-The source engine, web sheet/player wiring and persistent owner policy/settings remain
+The source engine and persistent owner policy/settings remain
 integration work; writing the HTTP boundary does not activate film retrieval.
+
+The retrieved sheet/player integration now uses these routes. Browser HTTP consumers expire
+after `RETRIEVAL_CONSUMER_LEASE_MS` (60 seconds) without renewal; internal playback consumers
+remain session-owned. Ownership mode cannot be changed by reusing a consumer ID. Heartbeat
+renewal checks profile/account eligibility and never creates a durable target or a new transfer.
 
 ## 6. Cache ceiling and deletion (ADR-0044, ADR-0045)
 
@@ -523,14 +566,15 @@ this file.
 | Area | File and symbol | Change |
 |---|---|---|
 | Sheet (library) | [`DetailDialog`](../../../apps/web/src/catalog/DetailDialog.tsx) | starts the prefetch on open, renders the filling Play button, "Other versions" menu |
-| Sheet (Discover) | [`TitleSheet`](../../../apps/web/src/discover/TitleSheet.tsx) | same for titles not in the library |
-| Player | [`PlayerDialog`](../../../apps/web/src/playback/PlayerDialog.tsx) | failure pause, Retry, closing releases the lease |
+| Sheet (Discover) | [`TitleSheet`](../../../apps/web/src/discover/TitleSheet.tsx), `MoviePlaybackControl` | local movie prefetch, verified filling/Play state and retrieved-player action; version menu remains planned |
+| Player (library) | [`PlayerDialog`](../../../apps/web/src/playback/PlayerDialog.tsx) | existing library resume/progress remains unchanged |
+| Player (retrieved) | `apps/web/src/playback/RetrievedPlayerDialog.tsx`, `movie-playback.ts` | local owned HLS/captions, preparation states, bounded heartbeats, explicit restart and close; previous-time automatic resume pending |
 | Bell | [`NotificationBell`](../../../apps/web/src/discover/NotificationBell.tsx), `notificationText` | "source found" and "degraded only" reasons (slice 3) |
 | Playback decision | [`decidePlayback`](../../../packages/shared/src/playback.ts), `audioTracks`, `effectiveAudioIndex` | input becomes a retrieved generation as well as a library file |
-| Start buffer rule | `startBufferTarget` in `packages/shared/src/retrieval.ts` | pure sizing, fill and cap warning (#312); runtime wiring pending |
-| Version conformity | `versionVerdict`, `rankVersions` in `packages/shared/src/retrieval.ts` | pure verdict and selection policy (#437); runtime wiring pending |
-| Playback sessions | [`registerSessionRoutes`](../../../apps/server/src/playback/session-routes.ts), [`SessionManager`](../../../apps/server/src/playback/session-manager.ts), `RetrievedMoviePlayback`, `registerRetrievedMovieRoutes` | authenticated movie admission, verified HLS, session-owned captions and playback lease; actual inspector/engine and UI pending |
-| Transcode | [`createTranscoder`](../../../apps/server/src/playback/transcoder.ts), [`ffmpegArgs`](../../../apps/server/src/playback/ffmpeg-args.ts), `createVerifiedGenerationSource` | local verified-piece pipe and separate descriptor/playback ownership; admission/routes and execution validation pending |
+| Start buffer rule | `startBufferTarget` in `packages/shared/src/retrieval.ts` | pure sizing, fill and cap warning (#312); used by local admission and UI; real-engine validation pending |
+| Version conformity | `versionVerdict`, `rankVersions` in `packages/shared/src/retrieval.ts` | pure policy (#437), checked by local admission; actual qualified inspector pending |
+| Playback sessions | [`registerSessionRoutes`](../../../apps/server/src/playback/session-routes.ts), [`SessionManager`](../../../apps/server/src/playback/session-manager.ts), `RetrievedMoviePlayback`, `registerRetrievedMovieRoutes` | local authenticated movie admission, verified HLS, session-owned captions, UI and lease; actual inspector/engine pending |
+| Transcode | [`createTranscoder`](../../../apps/server/src/playback/transcoder.ts), [`ffmpegArgs`](../../../apps/server/src/playback/ffmpeg-args.ts), `createVerifiedGenerationSource` | local verified-piece pipe, admitted routes and separate descriptor/playback ownership; execution validation pending |
 | Complete-file serving | [`confinedPath`](../../../apps/server/src/playback/routes.ts), `registerPlaybackRoutes` | confine `RETRIEVAL_DIR` beside `MEDIA_ROOT` |
 | Probe | [`createFfprobe`](../../../apps/server/src/library/ffprobe.ts), [`localInputArgs`](../../../apps/server/src/ffmpeg-input.ts), `createSourceAdmission` | complete local-source inventory and per-file confined probes (#437); video/subtitle demuxers separated |
 | Wishlist | [`WishlistRepository`](../../../apps/server/src/discover/wishlist-repository.ts) | becomes « À venir » (slice 3) |
@@ -538,7 +582,7 @@ this file.
 | Notifications | [`NotificationRepository`](../../../apps/server/src/discover/notification-repository.ts), [`registerNotificationRoutes`](../../../apps/server/src/discover/notification-routes.ts) | new reasons; channels (slice 3) |
 | Notice timer | [`availabilityEvents`](../../../apps/server/src/discover/availability-check.ts), `startAvailabilityCheck` | « À venir » search cadence (slice 3) |
 | Timers | [`startSerialTimer`](../../../apps/server/src/timer.ts) | deletion and purge sweep |
-| Retrieval scheduler | `apps/server/src/retrieval/scheduler.ts`, `scheduling-policy.ts`, `scheduler-routes.ts` | local implementation: priorities, quotas, bandwidth acknowledgements and authenticated demands; execution validation and engine/UI integration pending |
+| Retrieval scheduler | `apps/server/src/retrieval/scheduler.ts`, `scheduling-policy.ts`, `scheduler-routes.ts` | local priorities, quotas, acknowledged bandwidth and expiring browser demands; real engine and execution validation pending |
 | Retrieval cache | `apps/server/src/retrieval/cache.ts` | planned: generations, verified ranges, ceiling, eviction (reuses #311 after review) |
 | Retrieval source | `apps/server/src/discover/prowlarr-discovery.ts`, `MovieSourceSearch` | #310 [read-only sheet search](on-demand-source-search.md); version admission (#437), actual retrieval and reviewed VPN wiring remain separate |
 | Deletion sweep | `apps/server/src/retrieval/sweep.ts` | planned: 6 h purge, 48 h deletion, favourite trim |

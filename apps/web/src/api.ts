@@ -2,6 +2,8 @@ import { SOURCE_SEARCH_STATES } from '@popcorntv/shared';
 import type {
   SourceSearchStatus,
   RetrievedMovieStart,
+  RetrievedMovieReadiness,
+  RetrievalQueueStatus,
   Account,
   ApiError,
   ApiErrorCode,
@@ -156,6 +158,186 @@ function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+/** Registers an owned sheet/early-click consumer; repeated calls refresh the same demand. */
+export async function prepareRetrievedMovie(
+  profileId: string,
+  tmdbId: number,
+  consumerId: string,
+  intent: 'prefetch' | 'early_play' = 'prefetch',
+  fetchFn: Fetch = fetch,
+  signal?: AbortSignal,
+): Promise<RetrievalQueueStatus> {
+  const path = `/profiles/${encodeURIComponent(profileId)}/retrieval/movies/${tmdbId}${intent === 'early_play' ? '/play-intent' : ''}`;
+  let status: number | null = null;
+  try {
+    const response = watched(
+      await fetchFn(`${API}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ consumerId }),
+        ...(signal ? { signal } : {}),
+      }),
+    );
+    status = response.status;
+    const value: unknown = await response.json();
+    const states: readonly unknown[] = [
+      'not_configured',
+      'queued',
+      'retrieving',
+      'buffered',
+      'source_unavailable',
+      'vpn_unavailable',
+      'not_allowed',
+      'stopped',
+      'busy',
+      'unavailable',
+    ];
+    const reasons: readonly unknown[] = [
+      null,
+      'account_quota',
+      'global_quota',
+      'bandwidth_unavailable',
+      'retrying',
+    ];
+    if (
+      !record(value) ||
+      !states.includes(value.state) ||
+      !reasons.includes(value.reason) ||
+      (value.retryAtMs !== null &&
+        (typeof value.retryAtMs !== 'number' ||
+          !Number.isSafeInteger(value.retryAtMs) ||
+          value.retryAtMs < 0))
+    )
+      throw new ApiRequestError(path, status);
+    const expected =
+      value.state === 'not_configured'
+        ? 200
+        : value.state === 'busy'
+          ? 429
+          : value.state === 'unavailable'
+            ? 503
+            : value.state === 'not_allowed'
+              ? 403
+              : 202;
+    if (status !== expected) throw new ApiRequestError(path, status);
+    return value as RetrievalQueueStatus;
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new ApiRequestError(path, status);
+  }
+}
+
+/** Observes validated readiness without opening a playback session. */
+export async function loadRetrievedMovieReadiness(
+  profileId: string,
+  tmdbId: number,
+  fetchFn: Fetch = fetch,
+  signal?: AbortSignal,
+): Promise<RetrievedMovieReadiness> {
+  const path = `/profiles/${encodeURIComponent(profileId)}/retrieval/movies/${tmdbId}/readiness`;
+  let status: number | null = null;
+  try {
+    const response = watched(await fetchFn(`${API}${path}`, { ...(signal ? { signal } : {}) }));
+    status = response.status;
+    const value: unknown = await response.json();
+    if (!record(value)) throw new ApiRequestError(path, status);
+    if (value.state === 'buffered') {
+      if (
+        status !== 200 ||
+        value.fillRatio !== 1 ||
+        value.retryAtMs !== null ||
+        typeof value.playbackMayPause !== 'boolean'
+      )
+        throw new ApiRequestError(path, status);
+      return {
+        state: 'buffered',
+        fillRatio: 1,
+        retryAtMs: null,
+        playbackMayPause: value.playbackMayPause,
+      };
+    }
+    return parseRetrievedPending(value, path, status);
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new ApiRequestError(path, status);
+  }
+}
+
+/** Releases this sheet only; keepalive allows the withdrawal to outlive a closed tab. */
+export async function releaseRetrievedPreparation(
+  profileId: string,
+  consumerId: string,
+  fetchFn: Fetch = fetch,
+): Promise<void> {
+  try {
+    await fetchFn(
+      `${API}/profiles/${encodeURIComponent(profileId)}/retrieval/consumers/${encodeURIComponent(consumerId)}`,
+      { method: 'DELETE', keepalive: true },
+    );
+  } catch {
+    /* log: n/a — best-effort cleanup; scheduler/owner reconciliation remains authoritative. */
+  }
+}
+
+/** Renews only this live sheet; an expired/missing lease must be registered again. */
+export async function renewRetrievedPreparation(
+  profileId: string,
+  consumerId: string,
+  fetchFn: Fetch = fetch,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const path = `/profiles/${encodeURIComponent(profileId)}/retrieval/consumers/${encodeURIComponent(consumerId)}/heartbeat`;
+  const response = watched(
+    await fetchFn(`${API}${path}`, { method: 'POST', ...(signal ? { signal } : {}) }),
+  );
+  if (response.status === 204) return true;
+  if (response.status === 404) return false;
+  throw new ApiRequestError(path, response.status);
+}
+
+function parseRetrievedPending(
+  value: Record<string, unknown>,
+  path: string,
+  status: number,
+): Exclude<RetrievedMovieStart, { readonly state: 'ready' }> {
+  if (
+    typeof value.fillRatio !== 'number' ||
+    !Number.isFinite(value.fillRatio) ||
+    value.fillRatio < 0 ||
+    value.fillRatio > 1 ||
+    (value.retryAtMs !== null &&
+      (typeof value.retryAtMs !== 'number' ||
+        !Number.isSafeInteger(value.retryAtMs) ||
+        value.retryAtMs < 0))
+  )
+    throw new ApiRequestError(path, status);
+  switch (value.state) {
+    case 'not_configured':
+    case 'waiting':
+    case 'unsupported':
+    case 'not_allowed':
+    case 'busy':
+    case 'unavailable':
+    case 'source_unavailable':
+    case 'vpn_unavailable': {
+      const expected =
+        value.state === 'not_configured'
+          ? 200
+          : value.state === 'waiting'
+            ? 202
+            : value.state === 'unsupported'
+              ? 422
+              : value.state === 'not_allowed'
+                ? 403
+                : 503;
+      if (status !== expected) throw new ApiRequestError(path, status);
+      return { state: value.state, fillRatio: value.fillRatio, retryAtMs: value.retryAtMs };
+    }
+    default:
+      throw new ApiRequestError(path, status);
+  }
+}
+
 /** Starts admitted retrieved media; only exact owned-session URLs may reach the player. */
 export async function startRetrievedMovie(
   profileId: string,
@@ -228,42 +410,7 @@ export async function startRetrievedMovie(
         subtitle: { language: 'fr', url: `${API}${caption.url}` },
       };
     }
-    if (
-      typeof value.fillRatio !== 'number' ||
-      !Number.isFinite(value.fillRatio) ||
-      value.fillRatio < 0 ||
-      value.fillRatio > 1 ||
-      (value.retryAtMs !== null &&
-        (typeof value.retryAtMs !== 'number' ||
-          !Number.isSafeInteger(value.retryAtMs) ||
-          value.retryAtMs < 0))
-    )
-      throw new ApiRequestError(path, status);
-    switch (value.state) {
-      case 'not_configured':
-      case 'waiting':
-      case 'unsupported':
-      case 'not_allowed':
-      case 'busy':
-      case 'unavailable':
-      case 'source_unavailable':
-      case 'vpn_unavailable': {
-        const expected =
-          value.state === 'not_configured'
-            ? 200
-            : value.state === 'waiting'
-              ? 202
-              : value.state === 'unsupported'
-                ? 422
-                : value.state === 'not_allowed'
-                  ? 403
-                  : 503;
-        if (status !== expected) throw new ApiRequestError(path, status);
-        return { state: value.state, fillRatio: value.fillRatio, retryAtMs: value.retryAtMs };
-      }
-      default:
-        throw new ApiRequestError(path, status);
-    }
+    return parseRetrievedPending(value, path, status);
   } catch (error) {
     if (signal?.aborted) throw error;
     throw new ApiRequestError(path, status);

@@ -1,6 +1,19 @@
 import type { StreamInfo } from './index.js';
 import type { PlaybackStart } from './playback.js';
 
+/** Live browser preparations renew within this deadline; private playback demand is session-owned. */
+export const RETRIEVAL_CONSUMER_LEASE_MS = 60_000;
+
+/** Safe sheet observation; a full buffer does not itself open a decoder or playback lease. */
+export type RetrievedMovieReadiness =
+  | Exclude<RetrievedMovieStart, { readonly state: 'ready' }>
+  | {
+      readonly state: 'buffered';
+      readonly fillRatio: 1;
+      readonly retryAtMs: null;
+      readonly playbackMayPause: boolean;
+    };
+
 /** Retrieved-film start result; readiness observations never expose source or generation IDs. */
 export type RetrievedMovieStart =
   | {
