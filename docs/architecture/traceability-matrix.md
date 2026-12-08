@@ -168,7 +168,7 @@ automated cases use synthetic or local fixtures (NFR-17).
 | REQ-54 version pick and degraded choice | UC43 | ADR-0046 | T-54: `packages/shared/src/retrieval.test.ts`; per-video and sidecar association in `source-admission.test.ts` | 1 | #437 pure policy/local boundary; runtime integration and explicit-choice UI pending |
 | REQ-55 source acceptance | UC40; DFD | ADR-0046, ADR-0028 | T-55: `source-admission.test.ts`, `source-admission.integration.test.ts`, `ffmpeg-input.test.ts`; entire-source refusal and confined real probes | 1 | #437 local boundary; transport/cache wiring pending |
 | REQ-56 failure pause and resume | UC40; SEQ-prefetch-and-play | ADR-0043 | T-56: source loss → buffer plays, pause, auto-resume, Retry; no egress without VPN | 1 | accepted design |
-| REQ-57 priorities and quotas | UC40 | ADR-0043 | T-57: playback before prefetch; account limits; queued not dropped | 1 | accepted design |
+| REQ-57 priorities and quotas | UC40; [scheduler boundary](specs/on-demand-retrieval.md#scheduler-implementation-boundary-438) | ADR-0043 | T-57: all priorities; shared targets; account limits; bounded rate; acknowledged preemption; queued not dropped; owned HTTP demands | 1 | #438 local implementation and deterministic tests written; execution validation and real engine/UI integration pending |
 | REQ-58 adults only, Tailscale same rules | UC40 | — | T-58: child account refused until #316 | 1 | accepted design |
 | REQ-64 series | UC40 | ADR-0043 | T-64: next episode prefetch, per-episode deletion, countdown switch | 2 | accepted design |
 | REQ-43–45 « À venir » and source notices | UC41 | ADR-0047 | T-43: only no-source titles; T-44: 6 h / daily / weekly cadence; T-45: one notice per profile, degraded said | 3 | accepted design |
