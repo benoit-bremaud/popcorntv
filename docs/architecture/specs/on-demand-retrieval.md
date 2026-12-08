@@ -279,6 +279,28 @@ and profile ownership are required; role names never establish age or household 
 `buildApp` accepts this boundary by injection and otherwise returns `not_configured`. The
 normal executable does not yet configure a real engine or account policy.
 
+`retrieval/qbittorrent-control.ts` implements private control of an already registered,
+single-file v1 transfer. Each observation checks the installation/client/namespace/storage
+identity, a fresh local authority proof, the exact generation path, attempt tag, size and
+accepted piece-layout fingerprint. Upstream piece completion remains a hint; it never
+replaces the cache's local byte hashes. Hybrid/multifile, moving, unknown or mismatched
+jobs are refused without writes.
+
+Running requires VPN and rate-policy proofs plus sequential mode. An unsafe running cap
+is stopped and confirmed before installing a positive per-transfer byte/second limit.
+Rate changes require exact readback, followed by confirmed start and bounded effective
+rate. HTTP success alone grants nothing. One IO operation occupies the client; cancellation
+cannot free its slot before the underlying operation settles. Uncertain writes fence later
+control until externally fenced recovery. Draining this control channel does not attest
+transfer removal or release cache allocation.
+
+The authenticated transport remains an injected boundary: it must bound responses and IO,
+revalidate ownership immediately before each POST and independently withdraw an unqualified
+owned client. The ADR-0035 empty-installation controller is not yet this implementation.
+No listener, Docker socket or new ingress is added. Source submission, validated metainfo,
+qualified nonempty-client transport and executable composition remain pending. Synthetic
+control tests are written; execution is deferred to consolidated validation.
+
 Authenticated HTTP routes are:
 
 | Method | Path under `/profiles/:profileId/retrieval` | Contract |

@@ -61,6 +61,7 @@ Sensitivity: orphan-bound weight 60, consistency 20, tolerance 10, simplicity 10
 - Sheet prefetch, verified filling/Play state, early-click priority and the retrieved HLS/caption dialog are wired using current tokens and native controls.
 - Browser-only renewable leases bound orphan demand after uncertain HTTP cancellation; private playback demand remains session-owned.
 - Decoder failure retains verified output/lease for buffered playback; explicit retry starts at zero rather than pretending partial resume exists.
+- Private qBittorrent observation and confirmed pause/rate/start control check exact owned job and client authority; no executable transport or source submission is activated.
 
 ## Validation status
 
@@ -75,6 +76,34 @@ Sensitivity: orphan-bound weight 60, consistency 20, tolerance 10, simplicity 10
 - UI/controller tests cover serial polling, Strict Mode, late responses, heartbeat bounds, browser-page restoration, restart/close races and caption/HLS attachment. Scheduler tests cover expiry, renewal and private-demand isolation. All remain unrun.
 - Static inspection identified uncertain browser ownership, a stale restart continuation and a persisted-page restoration race. Leases, version fencing and owner recreation resolve these; final static verification found no remaining findings in the reviewed tranche.
 - Visual/browser checks were not run at the owner's request; no responsive/layout or real-browser playback claim is made from source inspection.
+- Synthetic qBittorrent cases cover ownership/layout rejection, exact rate readback, pause before reduction, VPN/policy withdrawal, uncertain writes and cancellation retaining the occupied slot. They remain unrun.
+- Static inspection found a write-rejection race before slot release. The recovery latch now precedes release; a deferred microtask regression is written. Known unsafe running readbacks trigger bounded compensating pause. Final static verification identified no remaining concrete findings in this adapter; runtime proof remains pending.
+
+## Private qBittorrent control construction
+
+Continue the existing private transport boundary from ADR-0035. The current installation
+has no host port and verifies an empty queue; this work must not silently activate a new
+ingress or reinterpret its empty-installation proof as an acquisition qualification.
+
+| Criterion | Weight | A: bounded adapter over private control | B: expose another HTTP ingress | C: give the application Docker access |
+|---|---:|---|---|---|
+| Isolation | 40 | 5 — preserves reviewed private boundary | 3 — new ingress needs qualification | 0 — excessive control; excluded |
+| Exact cache/source binding | 25 | 5 — generation/tag/layout checks | 4 — possible with more exposed surface | 2 — raw daemon privilege is unrelated proof |
+| Reuse | 20 | 4 — adapts the retained snapshot protocol | 3 — new deployment route | 3 — uses CLI but widens authority |
+| Effort | 15 | 4 — focused control adapter | 3 — network/auth/deployment changes | 5 — short but unsafe |
+| Total /500 | 100 | **465** | 325 | 185 — excluded |
+
+A is recommended. Sensitivity with isolation 20, binding 35, reuse 25 and effort 20:
+A 455, B 335, C 245 (excluded). Implement observation and stopped/rate/start control for
+already registered owned transfers first. The transport must authenticate privately,
+bound responses/timeouts and revalidate client/namespace/storage authority before writes.
+No browser-supplied URL/hash/path, `all` selector, Docker socket or new listener is introduced.
+
+Sequence: validate binding → fresh owned snapshot → stop unsafe running limits → confirm
+pause → install bounded positive rate → confirm actual limit → start → confirm resulting
+state/rate. HTTP 200 is never an acknowledgement. Missing metadata or ambiguous state leaves
+control unconfirmed; no new grant follows. New submission, metainfo admission, qualified
+nonempty-client transport and executable composition remain distinct required steps.
 
 ## Required continuation
 
