@@ -64,19 +64,27 @@ export function ffmpegArgs(
   outputDir: string,
   startSec = 0,
   audioIndex = 0,
+  inputKind: 'file' | 'verified' = 'file',
 ): string[] | null {
+  if (inputKind === 'verified' && (inputPath !== 'pipe:0' || startSec !== 0))
+    throw new RangeError('Verified input requires sequential stdin from the start');
   const video = first(streams, 'video');
   if (video === null) return null;
   const audios = streams.filter((stream) => stream.type === 'audio');
   const track = effectiveAudioIndex(streams, audioIndex);
   const audio = audios[track] ?? null;
+  if (
+    inputKind === 'verified' &&
+    (video.codec.toLowerCase() !== 'h264' || audio?.codec.toLowerCase() !== 'aac')
+  )
+    return null;
   return [
     '-hide_banner',
     '-nostdin',
     '-loglevel',
     'error',
     ...(startSec > 0 ? ['-ss', String(startSec)] : []),
-    ...localInputArgs(),
+    ...localInputArgs(inputKind === 'verified' ? 'verified' : 'video'),
     '-i',
     inputPath,
     // Capital V skips attached pictures (cover art stored as a video stream).

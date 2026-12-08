@@ -211,6 +211,11 @@ export class RetrievalCache {
     }, signal);
   }
 
+  /** Read-only fence for held readers; stopping/recovery invalidates future emitted bytes. */
+  isCurrent(): boolean {
+    return !this.abort.signal.aborted && this.repository.isCurrent(this.epoch);
+  }
+
   /** A pin protects allocation only; the verified reader still decides what may be read. */
   pin(generationId: string): string | undefined {
     return this.abort.signal.aborted ? undefined : this.repository.pin(this.epoch, generationId);

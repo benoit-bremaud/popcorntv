@@ -9,10 +9,12 @@ import type { Role, StreamInfo } from '@popcorntv/shared';
 import type { Caller } from '../http.js';
 import { PLAYLIST_NAME, SEGMENT_PATTERN, copiesVideo, ffmpegArgs } from './ffmpeg-args.js';
 import type { KeyframeProbe } from './keyframe-probe.js';
-import type { TranscodeHandle, Transcoder } from './transcoder.js';
+import type { TranscodeHandle, Transcoder, TranscodeInput } from './transcoder.js';
 
 /** Tunables of the session lifecycle (state diagram 05); tests shorten them. */
 export interface SessionManagerOptions {
+  /** Response deadline only; overdue resource drain remains tracked and charged. */
+  readonly drainTimeoutMs?: number;
   readonly transcoder: Transcoder;
   /**
    * Finds the keyframe a copied resume really starts at (ADR-0023); without it the
@@ -44,6 +46,7 @@ export type OpenResult =
   | { readonly kind: 'not_playable' | 'busy' | 'failed' };
 
 interface Session {
+  readonly release?: () => void | Promise<void>;
   /**
    * The user who opened it: nobody else may read or close it through the routes (spec auth
    * R10); an owner's Play may still take its slot (spec hls-transcode R5b).
@@ -64,6 +67,12 @@ const IDLE_MS = 60_000;
 const READY_TIMEOUT_MS = 20_000;
 const POLL_MS = 200;
 
+/** Trusted admitted-media input; ownership transfers to open(), including failure cleanup. */
+export interface VerifiedSessionSource {
+  readonly feed: TranscodeInput;
+  readonly release: () => void | Promise<void>;
+}
+
 async function exists(path: string): Promise<boolean> {
   try {
     await access(path);
@@ -83,6 +92,8 @@ export type CloseReason = 'stopped' | 'idle' | 'crash' | 'takeover' | 'not_ready
  */
 export class SessionManager {
   private readonly sessions = new Map<string, Session>();
+  /** Closing verified sources retain a capacity slot until descriptor/child drain. */
+  private readonly closing = new Set<Promise<boolean>>();
   /** Opens past the limit check but not yet in `sessions` (between their awaits). */
   private starting = 0;
   private readonly idleMs: number;
@@ -90,6 +101,12 @@ export class SessionManager {
   private readonly pollMs: number;
 
   constructor(private readonly options: SessionManagerOptions) {
+    if (
+      !Number.isSafeInteger(options.drainTimeoutMs ?? 2000) ||
+      (options.drainTimeoutMs ?? 2000) < 1 ||
+      (options.drainTimeoutMs ?? 2000) > 60_000
+    )
+      throw new RangeError('Invalid playback drain response timeout');
     this.idleMs = options.idleMs ?? IDLE_MS;
     this.readyTimeoutMs = options.readyTimeoutMs ?? READY_TIMEOUT_MS;
     this.pollMs = options.pollMs ?? POLL_MS;
@@ -108,112 +125,146 @@ export class SessionManager {
     streams: readonly StreamInfo[],
     startSec = 0,
     audioIndex = 0,
+    source?: VerifiedSessionSource,
   ): Promise<OpenResult> {
-    // Known before any take-over: a title without video must not end someone's stream.
-    if (!streams.some((stream) => stream.type === 'video')) return { kind: 'not_playable' };
-    // A caller bound to be refused costs no probe.
-    if (this.atLimit() && this.victimFor(opener) === undefined) return { kind: 'busy' };
-    // Probed before the limit check: nothing may be awaited between it and the reservation.
-    const offsetSec = await this.realStart(inputPath, streams, startSec, audioIndex);
-    let preempted: Promise<boolean> | undefined;
-    if (this.atLimit()) {
-      const victim = this.victimFor(opener);
-      if (victim === undefined) return { kind: 'busy' };
-      const { owner, role } = this.sessions.get(victim) ?? {};
-      this.options.logger.info(
-        {
-          event: 'playback.session.takeover',
-          session: victim,
-          victimOwner: owner,
-          victimRole: role,
-          by: opener.userId,
-        },
-        'session taken over',
-      );
-      // `close` forgets the session synchronously: the slot is free before any await.
-      preempted = this.close(victim, 'takeover');
-    }
-    // Reserved before the first await (nothing is awaited since the check), so concurrent
-    // opens cannot both pass the limit.
-    this.starting += 1;
-    let dir: string;
+    let transferred = false;
+    const input = source?.feed;
     try {
-      await preempted;
-      await mkdir(this.options.dir, { recursive: true });
-      dir = await mkdtemp(join(this.options.dir, SESSION_PREFIX));
-    } finally {
-      this.starting -= 1;
-    }
-    const args = ffmpegArgs(inputPath, streams, dir, startSec, audioIndex);
-    if (args === null) {
-      await this.remove(dir);
-      return { kind: 'not_playable' };
-    }
-    const id = randomUUID();
-    let exited = false;
-    let handle: TranscodeHandle;
-    try {
-      handle = this.options.transcoder(args, (code, stderrTail) => {
-        exited = true;
-        // `close` forgets the session before killing it: only a crash is still in the map.
-        if (code === 0 || !this.sessions.has(id)) {
-          this.options.logger.debug(
-            { event: 'playback.ffmpeg.exit', session: id, code },
-            'ffmpeg exited',
-          );
-          return;
-        }
-        this.options.logger.warn(
-          { event: 'playback.ffmpeg.failed', session: id, code, stderrTail },
-          'ffmpeg failed',
+      // Supplied only by admitted-media composition, never by browser request fields.
+      if (
+        input &&
+        (inputPath !== 'pipe:0' ||
+          startSec !== 0 ||
+          ffmpegArgs(inputPath, streams, this.options.dir, startSec, audioIndex, 'verified') ===
+            null)
+      )
+        return { kind: 'not_playable' };
+      // Known before any take-over: a title without video must not end someone's stream.
+      if (!streams.some((stream) => stream.type === 'video')) return { kind: 'not_playable' };
+      // A caller bound to be refused costs no probe.
+      if (this.atLimit() && this.victimFor(opener) === undefined) return { kind: 'busy' };
+      // Probed before the limit check: nothing may be awaited between it and the reservation.
+      const offsetSec = await this.realStart(inputPath, streams, startSec, audioIndex);
+      let preempted: Promise<boolean> | undefined;
+      if (this.atLimit()) {
+        const victim = this.victimFor(opener);
+        if (victim === undefined) return { kind: 'busy' };
+        const { owner, role } = this.sessions.get(victim) ?? {};
+        this.options.logger.info(
+          {
+            event: 'playback.session.takeover',
+            session: victim,
+            victimOwner: owner,
+            victimRole: role,
+            by: opener.userId,
+          },
+          'session taken over',
         );
-        // A crashed transcode must not hold the slot until the viewer gives up.
-        void this.close(id, 'crash');
+        // `close` forgets the session synchronously: the slot is free before any await.
+        preempted = this.close(victim, 'takeover');
+      }
+      // Reserved before the first await (nothing is awaited since the check), so concurrent
+      // opens cannot both pass the limit.
+      this.starting += 1;
+      let dir: string;
+      try {
+        if (preempted && !(await preempted)) return { kind: 'busy' };
+        await mkdir(this.options.dir, { recursive: true });
+        dir = await mkdtemp(join(this.options.dir, SESSION_PREFIX));
+      } finally {
+        this.starting -= 1;
+      }
+      const args = ffmpegArgs(
+        inputPath,
+        streams,
+        dir,
+        startSec,
+        audioIndex,
+        input ? 'verified' : 'file',
+      );
+      if (args === null) {
+        await this.remove(dir);
+        return { kind: 'not_playable' };
+      }
+      const id = randomUUID();
+      let exited = false;
+      let handle: TranscodeHandle;
+      try {
+        const onExit = (code: number | null, stderrTail: string) => {
+          exited = true;
+          // `close` forgets the session before killing it: only a crash is still in the map.
+          if (code === 0 || !this.sessions.has(id)) {
+            this.options.logger.debug(
+              { event: 'playback.ffmpeg.exit', session: id, code },
+              'ffmpeg exited',
+            );
+            return;
+          }
+          this.options.logger.warn(
+            { event: 'playback.ffmpeg.failed', session: id, code, stderrTail },
+            'ffmpeg failed',
+          );
+          // A crashed transcode must not hold the slot until the viewer gives up.
+          void this.close(id, 'crash');
+        };
+        handle = input
+          ? this.options.transcoder(args, onExit, input)
+          : this.options.transcoder(args, onExit);
+      } catch (error) {
+        this.options.logger.error(
+          { event: 'playback.ffmpeg.spawn_failed', err: error },
+          'ffmpeg could not start',
+        );
+        await this.remove(dir);
+        return { kind: 'failed' };
+      }
+      const timer = setTimeout(() => void this.close(id, 'idle'), this.idleMs);
+      this.sessions.set(id, {
+        owner: opener.userId,
+        role: opener.role,
+        dir,
+        handle,
+        timer,
+        ...(source ? { release: source.release } : {}),
       });
-    } catch (error) {
-      this.options.logger.error(
-        { event: 'playback.ffmpeg.spawn_failed', err: error },
-        'ffmpeg could not start',
-      );
-      await this.remove(dir);
-      return { kind: 'failed' };
-    }
-    const timer = setTimeout(() => void this.close(id, 'idle'), this.idleMs);
-    this.sessions.set(id, { owner: opener.userId, role: opener.role, dir, handle, timer });
+      transferred = true;
 
-    const deadline = Date.now() + this.readyTimeoutMs;
-    const playlist = join(dir, PLAYLIST_NAME);
-    const waitForPlaylist = async (): Promise<boolean> => {
-      // A take-over may land while `exists` is in flight: only a live session is ready.
-      if (await exists(playlist)) return this.sessions.has(id);
-      if (exited || Date.now() >= deadline || !this.sessions.has(id)) return false;
-      await delay(this.pollMs);
-      return waitForPlaylist();
-    };
-    if (await waitForPlaylist()) {
-      this.options.logger.info(
-        {
-          event: 'playback.session.opened',
-          session: id,
-          userId: opener.userId,
-          startSec,
-          offsetSec,
-          audioIndex,
-        },
-        'transcode session opened',
+      const deadline = Date.now() + this.readyTimeoutMs;
+      const playlist = join(dir, PLAYLIST_NAME);
+      const waitForPlaylist = async (): Promise<boolean> => {
+        // A take-over may land while `exists` is in flight: only a live session is ready.
+        if (await exists(playlist)) return this.sessions.has(id);
+        if (exited || Date.now() >= deadline || !this.sessions.has(id)) return false;
+        await delay(this.pollMs);
+        return waitForPlaylist();
+      };
+      if (await waitForPlaylist()) {
+        this.options.logger.info(
+          {
+            event: 'playback.session.opened',
+            session: id,
+            userId: opener.userId,
+            startSec,
+            offsetSec,
+            audioIndex,
+          },
+          'transcode session opened',
+        );
+        return { kind: 'ready', id, offsetSec };
+      }
+      this.options.logger.warn(
+        { event: 'playback.session.not_ready', session: id, exited },
+        'transcode produced no playlist',
       );
-      return { kind: 'ready', id, offsetSec };
+      await this.close(id, 'not_ready');
+      return { kind: 'failed' };
+    } finally {
+      if (!transferred) await source?.release();
     }
-    this.options.logger.warn(
-      { event: 'playback.session.not_ready', session: id, exited },
-      'transcode produced no playlist',
-    );
-    await this.close(id, 'not_ready');
-    return { kind: 'failed' };
   }
 
   private atLimit(): boolean {
-    return this.sessions.size + this.starting >= this.options.maxSessions;
+    return this.sessions.size + this.starting + this.closing.size >= this.options.maxSessions;
   }
 
   /**
@@ -279,7 +330,7 @@ export class SessionManager {
     return join(session.dir, name);
   }
 
-  /** Kills FFmpeg and removes the directory; false when the session was already gone. */
+  /** Withdraws the session; false means unknown or drain unconfirmed, with capacity retained. */
   async close(id: string, reason: CloseReason = 'stopped'): Promise<boolean> {
     const session = this.sessions.get(id);
     if (session === undefined) return false;
@@ -289,9 +340,40 @@ export class SessionManager {
       'transcode session closed',
     );
     clearTimeout(session.timer);
-    session.handle.kill();
-    await this.remove(session.dir);
-    return true;
+    const draining = (async () => {
+      try {
+        session.handle.kill();
+        await session.handle.settled;
+        await this.remove(session.dir);
+        await session.release?.();
+        return true;
+      } catch {
+        this.options.logger.warn(
+          { event: 'playback.session.drain_unconfirmed' },
+          'Playback resources remain unconfirmed',
+        );
+        return false;
+      }
+    })();
+    this.closing.add(draining);
+    void draining.then((confirmed) => {
+      if (confirmed) this.closing.delete(draining);
+    });
+    return this.waitForDrain(draining);
+  }
+
+  private async waitForDrain(drain: Promise<boolean>): Promise<boolean> {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        drain,
+        new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(false), this.options.drainTimeoutMs ?? 2000);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /**
@@ -334,9 +416,18 @@ export class SessionManager {
     }
   }
 
-  /** Server shutdown: every session is closed (`close` never rejects). */
+  /** Withdraw all sessions; bounded waiting reports any resource drain still unconfirmed. */
   async closeAll(): Promise<void> {
     await Promise.all([...this.sessions.keys()].map((id) => this.close(id, 'shutdown')));
+    if (
+      !(await this.waitForDrain(
+        Promise.all([...this.closing]).then((results) => results.every(Boolean)),
+      ))
+    )
+      this.options.logger.warn(
+        { event: 'playback.shutdown_unconfirmed' },
+        'Playback shutdown remains unconfirmed',
+      );
   }
 }
 

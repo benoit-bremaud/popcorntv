@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Writable } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openDatabase } from '../db/index.js';
 import { preparationAttempts, preparationDemands, preparationTargets } from '../db/schema.js';
@@ -11,6 +12,7 @@ import type { CacheGenerationRequest } from './cache-repository.js';
 import { RetrievalCache } from './cache.js';
 import type { CacheTransfer, CacheTransport } from './cache.js';
 import { fingerprintPreparationLayout } from './verified-ranges.js';
+import { createVerifiedGenerationSource } from '../playback/verified-generation-input.js';
 
 const layout = {
   fileSize: 8,
@@ -138,6 +140,45 @@ function fixture() {
 }
 
 describe('retrieval cache coordination', () => {
+  it('connects real generation descriptors and durable playback pins to verified decoder input', async () => {
+    const h = fixture();
+    const cache = h.cache();
+    const { request, generation } = await h.allocate(cache);
+    expect(await cache.refresh(generation.id)).toMatchObject({ state: 'reconciled' });
+    const source = createVerifiedGenerationSource(
+      { cache, repository: h.repository, files: h.files },
+      {
+        generationId: generation.id,
+        attemptId: request.attemptId,
+        layout,
+        startBufferBytes: 4,
+      },
+    );
+    const chunks: Buffer[] = [];
+    await source.feed(
+      new Writable({
+        write(chunk: Buffer, _encoding, done) {
+          chunks.push(Buffer.from(chunk));
+          done();
+        },
+      }),
+      new AbortController().signal,
+    );
+    expect(Buffer.concat(chunks).toString()).toBe('abcdefgh');
+    expect(h.db.$client.prepare('SELECT count(*) AS n FROM retrieval_cache_pins').get()).toEqual({
+      n: 1,
+    });
+    await source.release();
+    expect(h.db.$client.prepare('SELECT count(*) AS n FROM retrieval_cache_pins').get()).toEqual({
+      n: 0,
+    });
+    expect(cache.isCurrent()).toBe(true);
+    const fresh = h.cache();
+    expect(cache.isCurrent()).toBe(false);
+    expect(fresh.isCurrent()).toBe(true);
+    await fresh.stop();
+    expect(fresh.isCurrent()).toBe(false);
+  });
   it('does not report an empty cache reconciled after another coordinator fences its epoch', async () => {
     const h = fixture();
     const old = h.cache();

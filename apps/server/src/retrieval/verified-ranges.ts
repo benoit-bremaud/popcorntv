@@ -50,6 +50,34 @@ function normalizePieceHashes(layout: PreparationPieceLayout): string[] {
   return hashes;
 }
 
+/** Freeze validated metadata once and return the exact private buffer which passed its digest. */
+export function createVerifiedPreparationReader(layout: PreparationPieceLayout) {
+  const hashes = normalizePieceHashes(layout);
+  const { fileSize, pieceSize } = layout;
+  return Object.freeze({
+    fileSize,
+    pieceSize,
+    pieceCount: hashes.length,
+    async read(
+      file: PreparationPieceReader,
+      index: number,
+      signal?: AbortSignal,
+    ): Promise<Buffer | undefined> {
+      signal?.throwIfAborted();
+      if (!Number.isSafeInteger(index) || index < 0 || index >= hashes.length)
+        throw new RangeError('Invalid preparation piece index');
+      const start = index * pieceSize;
+      const bytes = Buffer.alloc(Math.min(pieceSize, fileSize - start));
+      const { bytesRead } = await file.read(bytes, 0, bytes.length, start);
+      signal?.throwIfAborted();
+      return bytesRead === bytes.length &&
+        createHash('sha1').update(bytes).digest('hex') === hashes[index]
+        ? bytes
+        : undefined;
+    },
+  });
+}
+
 /** Binds a generation to the exact ordered single-file layout, independent of hash casing. */
 export function fingerprintPreparationLayout(layout: PreparationPieceLayout): string {
   const hashes = normalizePieceHashes(layout);
@@ -71,14 +99,14 @@ export async function revalidatePreparationRanges(
   signal?: AbortSignal,
 ): Promise<VerifiedPreparationRange[]> {
   signal?.throwIfAborted();
-  const { fileSize, pieceSize } = layout;
-  const hashes = normalizePieceHashes(layout);
+  const reader = createVerifiedPreparationReader(layout);
+  const { pieceSize } = reader;
   if (completedPieces.length > MAX_PREPARATION_PIECES) {
     throw new RangeError('Too many preparation piece hints');
   }
   const candidates = new Set<number>();
   for (const index of completedPieces) {
-    if (!Number.isInteger(index) || index < 0 || index >= hashes.length) {
+    if (!Number.isInteger(index) || index < 0 || index >= reader.pieceCount) {
       throw new RangeError('Invalid preparation piece hint');
     }
     candidates.add(index);
@@ -88,16 +116,9 @@ export async function revalidatePreparationRanges(
   for (const index of [...candidates].sort((a, b) => a - b)) {
     signal?.throwIfAborted();
     const start = index * pieceSize;
-    const end = Math.min(start + pieceSize, fileSize);
-    const bytes = Buffer.alloc(end - start);
-    const { bytesRead } = await file.read(bytes, 0, bytes.length, start);
-    signal?.throwIfAborted();
-    if (
-      bytesRead !== bytes.length ||
-      createHash('sha1').update(bytes).digest('hex') !== hashes[index]
-    ) {
-      continue;
-    }
+    const bytes = await reader.read(file, index, signal);
+    if (bytes === undefined) continue;
+    const end = start + bytes.length;
     const previous = ranges.at(-1);
     if (previous?.end === start) {
       previous.end = end;

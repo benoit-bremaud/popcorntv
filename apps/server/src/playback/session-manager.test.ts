@@ -87,6 +87,113 @@ describe('SessionManager', () => {
     await sessions.closeAll();
   });
 
+  it('holds the verified playback lease after decoder EOF and releases it on session close', async () => {
+    const release = vi.fn();
+    const feed = vi.fn(async () => {});
+    const streams: StreamInfo[] = [
+      ...H264,
+      { type: 'audio', codec: 'aac', width: null, height: null, language: 'fra' },
+    ];
+    const transcoder: Transcoder = (args, onExit, input) => {
+      expect(input).toBe(feed);
+      writeFileSync(args.at(-1) ?? '', '#EXTM3U\n');
+      queueMicrotask(() => onExit(0, ''));
+      return { kill: vi.fn(), settled: Promise.resolve() };
+    };
+    const sessions = manager(transcoder);
+    const result = await sessions.open(USER, 'pipe:0', streams, 0, 0, { feed, release });
+    expect(result.kind).toBe('ready');
+    expect(release).not.toHaveBeenCalled();
+    if (result.kind !== 'ready') throw new Error('Expected HLS session');
+    expect(await sessions.close(result.id)).toBe(true);
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('bounds a takeover response while retaining the closing slot and original lease', async () => {
+    let drained: () => void = () => undefined;
+    let released: () => void = () => undefined;
+    const settled = new Promise<void>((resolve) => {
+      drained = resolve;
+    });
+    const releasedLease = new Promise<void>((resolve) => {
+      released = resolve;
+    });
+    const oldRelease = vi.fn(() => {
+      released();
+    });
+    const newRelease = vi.fn();
+    const streams: StreamInfo[] = [
+      ...H264,
+      { type: 'audio', codec: 'aac', width: null, height: null, language: 'fra' },
+    ];
+    const transcoder = vi.fn<Transcoder>((args) => {
+      writeFileSync(args.at(-1) ?? '', '#EXTM3U\n');
+      return { kill: vi.fn(), settled };
+    });
+    const sessions = manager(transcoder, { drainTimeoutMs: 1 });
+    const first = await sessions.open(USER, 'pipe:0', streams, 0, 0, {
+      feed: async () => {},
+      release: oldRelease,
+    });
+    expect(first.kind).toBe('ready');
+    expect(
+      await sessions.open(USER, 'pipe:0', streams, 0, 0, {
+        feed: async () => {},
+        release: newRelease,
+      }),
+    ).toEqual({ kind: 'busy' });
+    expect(transcoder).toHaveBeenCalledTimes(1);
+    expect(oldRelease).not.toHaveBeenCalled();
+    expect(newRelease).toHaveBeenCalledTimes(1);
+    expect(await sessions.open(OTHER_OWNER, '/m/a.mkv', H264)).toEqual({ kind: 'busy' });
+    drained();
+    await releasedLease;
+    await sessions.closeAll();
+    expect(oldRelease).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns failed startup while pending reader drainage still retains its lease', async () => {
+    let drained: () => void = () => undefined;
+    let released: () => void = () => undefined;
+    const settled = new Promise<void>((resolve) => {
+      drained = resolve;
+    });
+    const releasedLease = new Promise<void>((resolve) => {
+      released = resolve;
+    });
+    const release = vi.fn(() => {
+      released();
+    });
+    const streams: StreamInfo[] = [
+      ...H264,
+      { type: 'audio', codec: 'aac', width: null, height: null, language: 'fra' },
+    ];
+    const sessions = manager(() => ({ kill: vi.fn(), settled }), {
+      readyTimeoutMs: 1,
+      pollMs: 1,
+      drainTimeoutMs: 1,
+    });
+    expect(
+      await sessions.open(USER, 'pipe:0', streams, 0, 0, { feed: async () => {}, release }),
+    ).toEqual({ kind: 'failed' });
+    expect(release).not.toHaveBeenCalled();
+    expect(await sessions.open(USER, '/m/a.mkv', H264)).toEqual({ kind: 'busy' });
+    drained();
+    await releasedLease;
+    await sessions.closeAll();
+  });
+
+  it('releases rejected verified admissions without spawning a decoder', async () => {
+    const transcoder = vi.fn<Transcoder>();
+    const release = vi.fn();
+    const sessions = manager(transcoder);
+    expect(
+      await sessions.open(USER, 'pipe:0', HEVC, 0, 0, { feed: async () => {}, release }),
+    ).toEqual({ kind: 'not_playable' });
+    expect(transcoder).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
   it('answers busy to a viewer at the limit, and frees the slot on close', async () => {
     const sessions = manager(fakeTranscoder('writes').transcoder);
     const first = await sessions.open(VIEWER, '/m/a.mkv', HEVC);

@@ -117,6 +117,49 @@ playback authorization and the #440 button/accessibility integration remain sepa
   [VPN retrieval spec](nordvpn-retrieval.md), #328) forbids any egress outside the VPN; a missing
   VPN is a failure, never a fallback.
 
+### Verified decoder implementation boundary (#313)
+
+`createVerifiedPreparationReader` in `retrieval/verified-ranges.ts` is shared by cache
+reconciliation and decoder input. It validates and snapshots the single-file v1 piece layout,
+reads an entire piece into a private buffer and returns that exact buffer only when its hash
+matches. A short read, sparse hole or corrupt piece remains pending. Earlier coverage records
+are observations, never read permission.
+
+`verifiedPreparationStream` supplies sequential verified pieces with backpressure, a finite
+per-piece wait and explicit timeout errors. Only complete verified coverage produces normal
+EOF. A stalled local filesystem read cannot be forcibly cancelled: it retains its descriptor,
+pin and capacity slot until it settles. Deadline/cancellation prevents its late bytes from
+being emitted as successful input.
+
+`createVerifiedGenerationSource` supplies a trusted internal `VerifiedSessionSource` to
+`SessionManager.open`. It owns a playback pin until player close/idle, independently of the
+descriptor pin held by its feeder. The feeder checks the attempt, layout fingerprint, size,
+owned cache identity and current epoch; rechecks the startup window; then rehashes each
+delivered piece. Epoch/cancellation is checked immediately before forwarding a destination
+write. Already written private buffers are not retractable. Generator unwind completes
+before descriptor closure and exact decoder-pin release.
+
+The optional feeder extends the existing transcoder/HLS path. Its arguments still use
+`localInputArgs`: verified input allows only `pipe` and the `mov` demuxer; library/subtitle
+inputs retain their file-only allowlists. The candidate path accepts H.264/AAC from byte zero,
+without partial seek/resume. A feeder failure kills decoding and cannot report clean EOF.
+Its drain acknowledgement waits for both child stdio closure and source settlement.
+
+Session ownership transfers on `open`, including release on rejected admission. Successful
+decoding does not release the playback pin. Closing withdraws the session immediately, then
+waits up to two seconds by default for actual drain. Unconfirmed drain remains charged against
+the session limit and retains the lease; takeover returns busy instead of starting another
+decoder. Shutdown reports unconfirmed resources rather than assuming release.
+
+This is an internal decoder/session implementation. Before calling it, admitted-media
+composition must authorize the account/profile, establish the accepted progressive media
+profile (front-indexed unencrypted MP4, required usable audio and complete French captions),
+derive the current startup target and acquire the matching accepted generation. These facts
+cannot be supplied by a browser. Public retrieved-media session routes, the concrete admission
+service, scheduler/session linkage, player retry/seek UI and complete retrieved-file handoff
+remain to be integrated. Existing library complete-file playback retains its current path.
+No real retrieval is enabled by these internal additions.
+
 ## 5. Priorities and quotas (REQ-57)
 
 One scheduler orders the work: playback > early click > favourite third > prefetch > « À venir »
@@ -436,7 +479,7 @@ this file.
 | Start buffer rule | `startBufferTarget` in `packages/shared/src/retrieval.ts` | pure sizing, fill and cap warning (#312); runtime wiring pending |
 | Version conformity | `versionVerdict`, `rankVersions` in `packages/shared/src/retrieval.ts` | pure verdict and selection policy (#437); runtime wiring pending |
 | Playback sessions | [`registerSessionRoutes`](../../../apps/server/src/playback/session-routes.ts), [`SessionManager`](../../../apps/server/src/playback/session-manager.ts) | accept a retrieved generation, hold the playback lease |
-| Transcode | [`createTranscoder`](../../../apps/server/src/playback/transcoder.ts), [`ffmpegArgs`](../../../apps/server/src/playback/ffmpeg-args.ts) | read from the verified-piece pipe (ADR-0034 item 4) |
+| Transcode | [`createTranscoder`](../../../apps/server/src/playback/transcoder.ts), [`ffmpegArgs`](../../../apps/server/src/playback/ffmpeg-args.ts), `createVerifiedGenerationSource` | local verified-piece pipe and separate descriptor/playback ownership; admission/routes and execution validation pending |
 | Complete-file serving | [`confinedPath`](../../../apps/server/src/playback/routes.ts), `registerPlaybackRoutes` | confine `RETRIEVAL_DIR` beside `MEDIA_ROOT` |
 | Probe | [`createFfprobe`](../../../apps/server/src/library/ffprobe.ts), [`localInputArgs`](../../../apps/server/src/ffmpeg-input.ts), `createSourceAdmission` | complete local-source inventory and per-file confined probes (#437); video/subtitle demuxers separated |
 | Wishlist | [`WishlistRepository`](../../../apps/server/src/discover/wishlist-repository.ts) | becomes « À venir » (slice 3) |
