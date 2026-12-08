@@ -297,9 +297,37 @@ transfer removal or release cache allocation.
 The authenticated transport remains an injected boundary: it must bound responses and IO,
 revalidate ownership immediately before each POST and independently withdraw an unqualified
 owned client. The ADR-0035 empty-installation controller is not yet this implementation.
-No listener, Docker socket or new ingress is added. Source submission, validated metainfo,
+No listener, Docker socket or new ingress is added. Source submission, provider metainfo fetching,
 qualified nonempty-client transport and executable composition remain pending. Synthetic
 control tests are written; execution is deferred to consolidated validation.
+
+#### Metainfo admission before registration
+
+The initial single-file v1 profile validates a private copy of at most 2 MiB of torrent
+metainfo before registration. A bounded canonical bencode decoder checks depth, node count,
+integer ranges, dictionary ordering and unique keys. SHA-1 over the original encoded `info`
+span must equal the selected server-side reference; logical size and piece count must match
+the selected size and the cache verifier's limits. This protocol digest identifies a source;
+it is not an authenticity signature or media-conformity proof.
+
+Only ordinary single-file info fields are admitted. Multifile, v2/hybrid, symlink/attribute,
+external-file and unknown info extensions are refused. The original source basename is
+validated as one bounded UTF-8 name; it is never used as a host path. Registration still
+needs its write barrier and confirmed mapping to the cache's fixed `payload` path.
+
+The outbound metainfo envelope is rebuilt around the unchanged raw `info` bytes and exact
+operator-allowlisted tracker URLs only. Other outer fields, including web seeds and DHT
+bootstrap nodes, are discarded. No approved tracker means refusal. The URL allowlist does
+not prove DNS/route safety: the private VPN transport must independently enforce destination
+and namespace policy. Peer discovery remains disabled by the installation policy.
+
+Threat boundary: providers control every metainfo byte, basename, endpoint and claimed hash.
+Admission bounds parsing work, rejects ambiguous identity/path semantics and prevents outer
+extensions from introducing extra endpoints. Neither parsing nor copying the admitted artifact
+performs IO, reserves storage, creates an attempt or submits a transfer. Each outbound copy is
+independent, preventing later caller mutation from changing the retained admitted bytes.
+An artifact is not a lasting network authorization: registration must check the current
+tracker policy and media/source admission again before dispatch.
 
 Authenticated HTTP routes are:
 

@@ -62,6 +62,7 @@ Sensitivity: orphan-bound weight 60, consistency 20, tolerance 10, simplicity 10
 - Browser-only renewable leases bound orphan demand after uncertain HTTP cancellation; private playback demand remains session-owned.
 - Decoder failure retains verified output/lease for buffered playback; explicit retry starts at zero rather than pretending partial resume exists.
 - Private qBittorrent observation and confirmed pause/rate/start control check exact owned job and client authority; no executable transport or source submission is activated.
+- Single-file v1 metainfo admission checks original info identity, selected length and piece geometry, then builds an independent artifact containing only approved tracker endpoints. Registration and media conformity remain separate requirements.
 
 ## Validation status
 
@@ -78,6 +79,8 @@ Sensitivity: orphan-bound weight 60, consistency 20, tolerance 10, simplicity 10
 - Visual/browser checks were not run at the owner's request; no responsive/layout or real-browser playback claim is made from source inspection.
 - Synthetic qBittorrent cases cover ownership/layout rejection, exact rate readback, pause before reduction, VPN/policy withdrawal, uncertain writes and cancellation retaining the occupied slot. They remain unrun.
 - Static inspection found a write-rejection race before slot release. The recovery latch now precedes release; a deferred microtask regression is written. Known unsafe running readbacks trigger bounded compensating pause. Final static verification identified no remaining concrete findings in this adapter; runtime proof remains pending.
+- Metainfo tests cover malformed canonical encoding, exact identity/size, unsupported path/extensions, tracker filtering and immutable retained bytes. Byte/depth/node/shared-buffer cases use otherwise admissible envelopes so each tested guard determines refusal. These cases remain unrun.
+- Final static verification identified no remaining concrete findings in metainfo admission. This does not qualify provider fetching, media conformity, registration or connected operation.
 
 ## Private qBittorrent control construction
 
@@ -102,11 +105,33 @@ No browser-supplied URL/hash/path, `all` selector, Docker socket or new listener
 Sequence: validate binding → fresh owned snapshot → stop unsafe running limits → confirm
 pause → install bounded positive rate → confirm actual limit → start → confirm resulting
 state/rate. HTTP 200 is never an acknowledgement. Missing metadata or ambiguous state leaves
-control unconfirmed; no new grant follows. New submission, metainfo admission, qualified
+control unconfirmed; no new grant follows. New submission, provider metainfo fetching, qualified
 nonempty-client transport and executable composition remain distinct required steps.
+
+## Metainfo admission construction
+
+Implement the accepted single-file v1 profile before source registration. The bounded decoder
+is specific to this profile; no generic torrent library or additional runtime dependency is
+introduced. Scores below are design estimates, not measured outcomes.
+
+| Criterion | Weight | A: bounded v1 decoder | B: general bencode dependency plus guards | C: forward opaque metainfo |
+|---|---:|---|---|---|
+| Exact identity | 30 | 5 — raw info span and canonical validation | 4 — requires raw-span support | 0 — no admission proof; excluded |
+| Accepted profile | 25 | 5 — explicit single-file fields | 3 — additional extension filtering | 1 — client decides after dispatch |
+| Bounded work | 20 | 4 — explicit byte/depth/node limits | 2 — generic parse needs external qualification | 1 — no local parse bound |
+| Maintenance | 15 | 3 — small protocol-specific decoder to maintain | 4 — parser maintained upstream | 5 — minimal local code |
+| Reuse | 10 | 2 — deliberately narrow profile | 4 — general parser | 5 — immediate forwarding |
+| Total /500 | 100 | **420** | 335 | 170 — excluded |
+
+A is recommended under the current narrow profile. Sensitivity: identity 20, profile 20,
+bounded work 20, maintenance 25, reuse 15 gives A 385, B 340, C 240 (excluded). B is the
+fallback if broader formats justify a qualified general parser; it must still expose the
+original raw info span and enforce parsing budgets. Protocol reference:
+[BEP 3](https://www.bittorrent.org/beps/bep_0003.html).
 
 ## Required continuation
 
+- Fetch bounded metainfo through the qualified private provider boundary, register stopped under a proved write barrier and confirm the fixed payload mapping. A validated artifact alone grants no dispatch or cache allocation authority.
 - Supply the actual qualified inspector/source engine and owned cache composition in the executable. The admission service consumes explicit trusted media/track/caption evidence; it does not manufacture these facts from a publication match.
 - Complete retrieved-file handoff, bounded missing-range seek and automatic recovery/resume at the previous time remain unfinished. Current retry is explicit from byte zero for the accepted MP4/H.264/AAC progressive profile.
 - Require a qualified transcoder adapter that acknowledges verified source/child drainage; custom adapters must honor the optional-input contract.
