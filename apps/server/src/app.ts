@@ -51,6 +51,15 @@ import { SourceSearchRepository } from './discover/source-search-repository.js';
 import { MovieSourceSearch } from './discover/source-search.js';
 import { createProwlarrDiscovery } from './discover/prowlarr-discovery.js';
 import { registerSourceSearchRoutes } from './discover/source-search-routes.js';
+import { RetrievalScheduler, startRetrievalScheduler } from './retrieval/scheduler.js';
+import type {
+  SchedulerEngine,
+  SchedulerPrincipal,
+  RetrievalAccountPolicy,
+  SchedulerSettings,
+} from './retrieval/scheduler.js';
+import { registerRetrievalSchedulerRoutes } from './retrieval/scheduler-routes.js';
+import { MovieRetrievalTargetRepository } from './retrieval/target-repository.js';
 import { registerMetadataRoutes } from './metadata/routes.js';
 import { MetadataService } from './metadata/service.js';
 import { ProgressRepository } from './progress/repository.js';
@@ -78,6 +87,13 @@ const SECURITY_HEADERS = {
 
 /** Everything `buildApp` needs; `index.ts` fills it from the config, tests from fakes. */
 export interface AppOptions {
+  /** Enabled only with an owned, qualified engine and an explicit adult/profile policy. */
+  readonly retrieval?: {
+    readonly engine: SchedulerEngine;
+    readonly authorize: (principal: SchedulerPrincipal) => RetrievalAccountPolicy | undefined;
+    readonly settings?: SchedulerSettings;
+    readonly now?: () => number;
+  } | null;
   readonly version: string;
   readonly db: AppDatabase;
   /** Process boundary, injected so tests never spawn ffprobe. */
@@ -313,6 +329,22 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         )
       : null;
   registerSourceSearchRoutes(app, { profiles, search: sourceSearch });
+  const retrieval = options.retrieval;
+  const retrievalScheduler = retrieval
+    ? new RetrievalScheduler(
+        retrieval.engine,
+        retrieval.authorize,
+        app.log,
+        retrieval.settings,
+        retrieval.now,
+      )
+    : null;
+  registerRetrievalSchedulerRoutes(app, {
+    profiles,
+    scheduler: retrievalScheduler,
+    targets: new MovieRetrievalTargetRepository(options.db),
+  });
+  let stopRetrieval: (() => Promise<boolean>) | undefined;
   const notifications = new NotificationRepository(options.db);
   const myProviders = new MyProviderRepository(options.db);
   registerNotificationRoutes(app, { notifications, myProviders, profiles });
@@ -321,6 +353,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   // Sessions live in memory: directories left by a previous run belong to no one.
   app.addHook('onReady', async () => {
     await sessions.clean();
+    if (retrievalScheduler)
+      stopRetrieval = startRetrievalScheduler(retrievalScheduler, app.log, options.scheduleTimer);
     if ((options.scanIntervalMin ?? 0) > 0) {
       stopSchedule = startScanSchedule({
         intervalMin: options.scanIntervalMin ?? 0,
@@ -363,7 +397,18 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.addHook('preClose', async () => {
     // Kill FFmpeg first: a scan in flight may outlast the shutdown deadline.
     extractor.closeAll();
-    await Promise.all([sessions.closeAll(), stopSchedule?.(), stopCheck?.(), sourceSearch?.stop()]);
+    const [retrievalStopped] = await Promise.all([
+      stopRetrieval?.(),
+      sessions.closeAll(),
+      stopSchedule?.(),
+      stopCheck?.(),
+      sourceSearch?.stop(),
+    ]);
+    if (retrievalStopped === false)
+      app.log.warn(
+        { event: 'retrieval.scheduler.shutdown_unconfirmed' },
+        'Retrieval shutdown remains unconfirmed',
+      );
   });
 
   return app;

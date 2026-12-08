@@ -124,6 +124,56 @@ search. Bandwidth is shared under the owner cap (default 70 %); about 3 retrieva
 active preparations are limited per account (3 household, 2 guest, owner-adjustable). A request
 over quota is queued and the sheet says so; it is never dropped silently.
 
+### Scheduler implementation boundary (#438)
+
+`retrieval/scheduling-policy.ts` is the pure priority/quota policy. A shared target occupies
+one global slot and one slot per participating account. Household membership breaks equal
+priority ties, then original queue order. Defaults are three global jobs, three jobs per
+household account, two per guest account and 70% of an operator-supplied link rate. Unknown
+link capacity grants no bandwidth; every running grant is positive because source clients
+can interpret zero as unlimited. Equal integer shares never exceed the total budget.
+
+`RetrievalScheduler` serializes complete owned-transfer snapshots and acknowledged controls.
+It confirms pauses and rate reductions before new/increased grants, retries failures with
+bounded exponential backoff and preserves unresolved operations after a timeout. It pauses
+orphan running jobs and retains bytes on consumer close. A returned `buffered` state is a
+display observation; it grants no access to sparse files. Verified playback reads, buffer
+exhaustion/pause/resume and session-owned playback/seek requests remain #313 work.
+
+The engine boundary must enforce actual rates before starting, own source admission, cache
+reservations and VPN-only transport, and attest locally verified progress. The scheduler
+does not convert upstream completion hints into verified byte ranges. Explicit adult policy
+and profile ownership are required; role names never establish age or household membership.
+`buildApp` accepts this boundary by injection and otherwise returns `not_configured`. The
+normal executable does not yet configure a real engine or account policy.
+
+Authenticated HTTP routes are:
+
+| Method | Path under `/profiles/:profileId/retrieval` | Contract |
+|---|---|---|
+| POST | `/movies/:tmdbId` | Open/refresh sheet prefetch with `{ consumerId }` |
+| POST | `/movies/:tmdbId/play-intent` | Raise this consumer to early-click priority |
+| GET | `/consumers/:consumerId` | Observe only this account/profile's demand |
+| POST | `/consumers/:consumerId/retry` | Retry this demand without a body |
+| DELETE | `/consumers/:consumerId` | Remove demand; retain shared transfers and cached bytes |
+
+Open requests return 202 when registered, including queued work; capacity refusal returns
+429 with `Retry-After: 1`; unconfirmed control returns 503. Missing configuration returns
+200 with `not_configured`. Consumer IDs are opaque ASCII identities, fixed to one target
+until close. Browsers cannot supply sources, transfer IDs, bandwidth settings or playback
+priority. Playback and seek are server session operations, not public priority parameters.
+Durable target creation follows authorization, identity and capacity checks synchronously;
+rejected retargets/capacity refusals do not create rows. It reuses existing movie targets
+without adding wishes, favourites, interests or retrieval attempts.
+
+In-memory limits are 512 tracked targets, 4096 consumers, 64 pending consumers per account
+and 64 consumers per target. Full queues explicitly refuse additional demands. Only stopped,
+fulfilled targets can be forgotten under pressure; unfinished queued work is retained.
+Demand lifecycle is in memory; after restart consumers must re-register, and owned running
+orphans are paused. Persistent target retention remains part of the later lifecycle work.
+The source engine, web sheet/player wiring and persistent owner policy/settings remain
+integration work; writing the HTTP boundary does not activate film retrieval.
+
 ## 6. Cache ceiling and deletion (ADR-0044, ADR-0045)
 
 - Ceiling = min(owner value, cache usage + free space of the cache volume − max(15 % of the
@@ -399,7 +449,7 @@ this file.
 | Notifications | [`NotificationRepository`](../../../apps/server/src/discover/notification-repository.ts), [`registerNotificationRoutes`](../../../apps/server/src/discover/notification-routes.ts) | new reasons; channels (slice 3) |
 | Notice timer | [`availabilityEvents`](../../../apps/server/src/discover/availability-check.ts), `startAvailabilityCheck` | « À venir » search cadence (slice 3) |
 | Timers | [`startSerialTimer`](../../../apps/server/src/timer.ts) | deletion and purge sweep |
-| Retrieval scheduler | `apps/server/src/retrieval/scheduler.ts` | planned: priorities, quotas, bandwidth cap |
+| Retrieval scheduler | `apps/server/src/retrieval/scheduler.ts`, `scheduling-policy.ts`, `scheduler-routes.ts` | local implementation: priorities, quotas, bandwidth acknowledgements and authenticated demands; execution validation and engine/UI integration pending |
 | Retrieval cache | `apps/server/src/retrieval/cache.ts`, `cache-repository.ts`, `cache-files.ts`, `cache-policy.ts` | built (#311): generations, verified ranges, ceiling, eviction; no runtime registration yet |
 | Retrieval source | `apps/server/src/discover/prowlarr-discovery.ts`, `MovieSourceSearch` | #310 [read-only sheet search](on-demand-source-search.md); version admission (#437), actual retrieval and reviewed VPN wiring remain separate |
 | Deletion sweep | `apps/server/src/retrieval/sweep.ts` | planned: 6 h purge, 48 h deletion, favourite trim |
