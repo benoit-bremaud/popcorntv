@@ -133,6 +133,36 @@ def test_source_already_named_payload_requires_only_the_add_receipt(
     assert len(h.calls) == 2
 
 
+def test_receipt_requires_positive_readback_and_rechecks_authority(
+    tmp_path: Path,
+) -> None:
+    h = Fixture(tmp_path)
+    h.initialize()
+    h.run()
+    assert h.journal.receipt(h.binding, lambda: False) is None
+    assert h.journal.receipt(h.binding, lambda: True) is not None
+
+    def revoke() -> bool:
+        h.authorized = False
+        return True
+
+    with pytest.raises(Refusal, match="authority"):
+        h.journal.receipt(h.binding, revoke)
+
+
+def test_pending_dispatch_never_invokes_receipt_readback(tmp_path: Path) -> None:
+    h = Fixture(tmp_path)
+    h.initialize()
+    h.fail_add = True
+    with pytest.raises(Refusal):
+        h.run()
+
+    def forbidden() -> bool:
+        pytest.fail("Unresolved dispatch must not contact the client for a receipt")
+
+    assert h.journal.receipt(h.binding, forbidden) is None
+
+
 @pytest.mark.parametrize(
     "kind", ["empty-return", "missing-rename", "swallowed-failure"]
 )
@@ -290,7 +320,7 @@ except Refusal:
     raise SystemExit(73)
 """
 
-    def exclusive(lease: dispatch.RegistrationDispatch) -> None:
+    def excluded() -> bool:
         result = subprocess.run(
             [
                 sys.executable,
@@ -306,6 +336,10 @@ except Refusal:
             check=False,
         )
         assert result.returncode == 73
+        return True
+
+    def exclusive(lease: dispatch.RegistrationDispatch) -> None:
+        excluded()
         h.write(lease)
 
     assert (
@@ -314,6 +348,7 @@ except Refusal:
         ).binding
         == h.binding
     )
+    assert h.journal.receipt(h.binding, excluded) is not None
 
 
 def test_inherited_capability_cannot_dispatch_under_another_pid(

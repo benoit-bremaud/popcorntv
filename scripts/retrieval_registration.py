@@ -1,0 +1,572 @@
+"""Compose stopped registration with exact readback; local authority remains independently measured."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from uuid import UUID
+
+from retrieval_client import (
+    MAX_METAINFO,
+    Executor,
+    PrivateClientSession,
+    ReadOperation,
+    bounded_exchange,
+)
+from retrieval_config import Refusal
+from retrieval_dispatch import (
+    DispatchBinding,
+    DispatchJournal,
+    DispatchReceipt,
+    RegistrationDispatch,
+)
+
+MAX_PIECES = 65_536
+MAX_PIECE_BYTES = 4 * 1024 * 1024
+MAX_PACKET_BYTES = 4 * 1024 * 1024
+MAX_OTHER_JOBS = 128
+SAFE_INTEGER = 9007199254740991
+
+
+@dataclass(frozen=True, repr=False)
+class KnownRegistrationJob:
+    """An independently reconciled other job; directory may be its allocated generation."""
+
+    reference: str
+    attempt_id: str
+    directory_id: str
+
+
+@dataclass(frozen=True, repr=False)
+class RegistrationAuthority:
+    """Measured local facts; none of these attestations are supplied by the client API."""
+
+    binding: DispatchBinding
+    observed_at_ms: int
+    vpn_ready: bool
+    rate_policy_enforced: bool
+    payload_writes_blocked: bool
+    source_policy_enforced: bool
+    credentials_current: bool
+    other_jobs: tuple[KnownRegistrationJob, ...]
+
+
+@dataclass(frozen=True, repr=False)
+class StoppedRegistrationObservation:
+    """Private immutable client bytes; no observed piece hint grants access to file bytes."""
+
+    binding: DispatchBinding
+    observed_at_ms: int
+    client_json: bytes
+
+    def transport_packet(self, receipt: DispatchReceipt, now: int) -> bytes:
+        """Encode a fresh internal transport envelope, never a browser response."""
+        _fresh(self.observed_at_ms, now)
+        _fresh(receipt.observed_at_ms, now)
+        if receipt.binding != self.binding:
+            raise Refusal("registration_receipt_mismatch")
+        proof = {
+            "installationId": self.binding.installation_id,
+            "clientId": self.binding.client_id,
+            "namespaceId": self.binding.namespace_id,
+            "storageId": self.binding.storage_id,
+            "attemptId": self.binding.attempt_id,
+            "observedAtMs": min(self.observed_at_ms, receipt.observed_at_ms),
+            "payloadWritesBlocked": True,
+            "dispatcherFinal": True,
+            "sourcePolicyEnforced": True,
+        }
+        value: object = json.loads(self.client_json)
+        return _encode({"client": value, "proof": proof})
+
+
+def _encode(value: object) -> bytes:
+    result = json.dumps(value, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    if len(result) > MAX_PACKET_BYTES:
+        raise Refusal("registration_snapshot_budget")
+    return result
+
+
+def _fresh(observed: int, now: int) -> None:
+    if (
+        type(observed) is not int
+        or type(now) is not int
+        or not 0 <= observed <= now <= SAFE_INTEGER
+        or now - observed > 5000
+    ):
+        raise Refusal("registration_authority_stale")
+
+
+def _record(value: object) -> dict[str, object]:
+    if not isinstance(value, dict) or any(not isinstance(key, str) for key in value):
+        raise Refusal("registration_snapshot_invalid")
+    return value
+
+
+def _integer(value: object, minimum: int, maximum: int = SAFE_INTEGER) -> int:
+    if type(value) is not int or not minimum <= value <= maximum:
+        raise Refusal("registration_snapshot_invalid")
+    return value
+
+
+def _uuid(value: str) -> None:
+    if not isinstance(value, str):
+        raise Refusal("registration_inventory_invalid")
+    try:
+        parsed = UUID(value)
+    except (ValueError, AttributeError):
+        raise Refusal("registration_inventory_invalid") from None
+    if str(parsed) != value or parsed.version != 4:
+        raise Refusal("registration_inventory_invalid")
+
+
+def _hash(value: object) -> str:
+    if (
+        not isinstance(value, str)
+        or len(value) != 40
+        or any(char not in "0123456789abcdef" for char in value)
+    ):
+        raise Refusal("registration_snapshot_invalid")
+    return value
+
+
+def _preferences(value: object) -> None:
+    prefs = _record(value)
+    if (
+        any(
+            prefs.get(key) is not False
+            for key in ("dht", "pex", "lsd", "upnp", "bypass_local_auth")
+        )
+        or prefs.get("current_network_interface") != "tun0"
+    ):
+        raise Refusal("registration_client_policy")
+
+
+def _headers(
+    info: dict[str, object], reference: str, attempt: str, directory: str, filename: str
+) -> None:
+    root = "/data/" + directory
+    tags = info.get("tags")
+    if not isinstance(tags, str) or len(tags) > 4096:
+        raise Refusal("registration_snapshot_invalid")
+    owned = [
+        tag.strip()
+        for tag in tags.split(",")
+        if tag.strip().startswith("pctv-attempt-")
+    ]
+    if (
+        info.get("hash") != reference
+        or info.get("infohash_v1") != reference
+        or info.get("infohash_v2") != ""
+        or owned != ["pctv-attempt-" + attempt]
+        or info.get("save_path") not in (root, root + "/")
+        or info.get("content_path") != root + "/" + filename
+        or info.get("auto_tmm") is not False
+        or info.get("force_start") is not False
+    ):
+        raise Refusal("registration_inventory_invalid")
+
+
+def _inventory(
+    binding: DispatchBinding,
+    authority: RegistrationAuthority,
+    raw: object,
+    filename: str,
+    require_absent: bool,
+) -> dict[str, object] | None:
+    if not isinstance(raw, list) or len(raw) > MAX_OTHER_JOBS + 1:
+        raise Refusal("registration_inventory_invalid")
+    expected = {job.reference: job for job in authority.other_jobs}
+    seen: set[str] = set()
+    current: dict[str, object] | None = None
+    for item in raw:
+        info = _record(item)
+        reference = _hash(info.get("hash"))
+        if reference in seen:
+            raise Refusal("registration_inventory_invalid")
+        seen.add(reference)
+        if reference == binding.reference:
+            if require_absent:
+                raise Refusal("registration_slot_occupied")
+            # Metadata may still be arriving; no positive result can escape until complete.
+            observed_name = filename
+            if (
+                filename == "payload"
+                and info.get("content_path")
+                == "/data/" + binding.attempt_id + "/" + binding.source_name
+            ):
+                observed_name = binding.source_name
+            _headers(
+                info, reference, binding.attempt_id, binding.attempt_id, observed_name
+            )
+            current = info
+        else:
+            known = expected.get(reference)
+            if known is None:
+                raise Refusal("registration_foreign_job")
+            _headers(info, reference, known.attempt_id, known.directory_id, "payload")
+            if info.get("has_metadata") is not True:
+                raise Refusal("registration_inventory_invalid")
+    if seen - {binding.reference} != set(expected):
+        raise Refusal("registration_inventory_changed")
+    return current
+
+
+def _client_bytes(
+    binding: DispatchBinding,
+    authority: RegistrationAuthority,
+    info: dict[str, object],
+    properties: object,
+    files: object,
+    hashes: object,
+    states: object,
+    filename: str,
+    observed: int,
+) -> bytes:
+    props = _record(properties)
+    root = "/data/" + binding.attempt_id
+    if (
+        info.get("has_metadata") is not True
+        or info.get("state") not in ("stoppedDL", "stoppedUP")
+        or info.get("seq_dl") is not True
+    ):
+        raise Refusal("registration_not_stopped")
+    if (
+        props.get("save_path") not in (root, root + "/")
+        or _integer(props.get("total_size"), 1) != binding.expected_bytes
+        or _integer(info.get("total_size"), 1) != binding.expected_bytes
+    ):
+        raise Refusal("registration_size_mismatch")
+    for value in (
+        info.get("downloaded"),
+        info.get("completed"),
+        info.get("progress"),
+        props.get("total_downloaded"),
+    ):
+        if type(value) not in (int, float) or value != 0:
+            raise Refusal("registration_payload_progress")
+    if _integer(info.get("dl_limit"), -1) != _integer(props.get("dl_limit"), -1):
+        raise Refusal("registration_rate_mismatch")
+    if not isinstance(files, list) or len(files) != 1:
+        raise Refusal("registration_files_invalid")
+    file = _record(files[0])
+    if (
+        _integer(file.get("index"), 0) != 0
+        or file.get("name") != filename
+        or _integer(file.get("size"), 1) != binding.expected_bytes
+    ):
+        raise Refusal("registration_files_invalid")
+    piece_size = _integer(props.get("piece_size"), 1, MAX_PIECE_BYTES)
+    if (
+        not isinstance(hashes, list)
+        or not 1 <= len(hashes) <= MAX_PIECES
+        or len(hashes) != (binding.expected_bytes + piece_size - 1) // piece_size
+    ):
+        raise Refusal("registration_layout_invalid")
+    piece_hashes = [_hash(value) for value in hashes]
+    fingerprint = hashlib.sha256(
+        json.dumps(
+            [binding.expected_bytes, piece_size, piece_hashes], separators=(",", ":")
+        ).encode()
+    ).hexdigest()
+    if fingerprint != binding.layout_fingerprint:
+        raise Refusal("registration_layout_mismatch")
+    if (
+        not isinstance(states, list)
+        or len(states) != len(hashes)
+        or any(type(value) is not int or value != 0 for value in states)
+    ):
+        raise Refusal("registration_payload_progress")
+    keys = (
+        "hash",
+        "infohash_v1",
+        "infohash_v2",
+        "has_metadata",
+        "content_path",
+        "save_path",
+        "auto_tmm",
+        "force_start",
+        "seq_dl",
+        "total_size",
+        "state",
+        "dl_limit",
+        "tags",
+        "downloaded",
+        "completed",
+        "progress",
+    )
+    clean_info = {key: info[key] for key in keys}
+    clean_properties = {
+        key: props[key]
+        for key in (
+            "save_path",
+            "total_size",
+            "piece_size",
+            "dl_limit",
+            "total_downloaded",
+        )
+    }
+    return _encode(
+        {
+            "authority": {
+                "installationId": binding.installation_id,
+                "clientId": binding.client_id,
+                "namespaceId": binding.namespace_id,
+                "storageId": binding.storage_id,
+                "observedAtMs": observed,
+                "vpnReady": authority.vpn_ready,
+                "ratePolicyEnforced": authority.rate_policy_enforced,
+            },
+            "info": [clean_info],
+            "properties": clean_properties,
+            "files": [{"index": 0, "name": filename, "size": binding.expected_bytes}],
+            "pieceHashes": piece_hashes,
+            "pieceStates": list(states),
+        }
+    )
+
+
+class StoppedRegistrationController:
+    """Compose existing operator primitives; no listener, automatic startup or proof defaults."""
+
+    def __init__(
+        self,
+        root: Path,
+        authority: Callable[[DispatchBinding], RegistrationAuthority],
+        password: Callable[[], str],
+        *,
+        execute: Executor = bounded_exchange,
+        now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
+        monotonic: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._authority_provider = authority
+        self._password = password
+        self._execute = execute
+        self._now = now
+        self._monotonic = monotonic
+        self._sleep = sleep
+        self._journal = DispatchJournal(
+            root, lambda binding: self._authority(binding) is not None, now
+        )
+
+    def _authority(self, binding: DispatchBinding) -> RegistrationAuthority:
+        binding.validate()
+        proof = self._authority_provider(binding)
+        if not isinstance(proof, RegistrationAuthority) or proof.binding != binding:
+            raise Refusal("registration_authority_invalid")
+        _fresh(proof.observed_at_ms, self._now())
+        if any(
+            value is not True
+            for value in (
+                proof.vpn_ready,
+                proof.rate_policy_enforced,
+                proof.payload_writes_blocked,
+                proof.source_policy_enforced,
+                proof.credentials_current,
+            )
+        ):
+            raise Refusal("registration_authority_unqualified")
+        if (
+            type(proof.other_jobs) is not tuple
+            or len(proof.other_jobs) > MAX_OTHER_JOBS
+        ):
+            raise Refusal("registration_inventory_invalid")
+        references: set[str] = {binding.reference}
+        attempts: set[str] = {binding.attempt_id}
+        directories: set[str] = {binding.attempt_id}
+        for job in proof.other_jobs:
+            if not isinstance(job, KnownRegistrationJob):
+                raise Refusal("registration_inventory_invalid")
+            _hash(job.reference)
+            _uuid(job.attempt_id)
+            _uuid(job.directory_id)
+            if (
+                job.reference in references
+                or job.attempt_id in attempts
+                or job.directory_id in directories
+            ):
+                raise Refusal("registration_inventory_invalid")
+            references.add(job.reference)
+            attempts.add(job.attempt_id)
+            directories.add(job.directory_id)
+        return proof
+
+    def _client(self, binding: DispatchBinding) -> PrivateClientSession:
+        return PrivateClientSession(
+            binding.client_id,
+            lambda: self._authority(binding) is not None,
+            execute=self._execute,
+        )
+
+    def _budget(self, deadline: float) -> None:
+        if self._monotonic() >= deadline:
+            raise Refusal("registration_operation_timeout")
+
+    def _read(
+        self, client: PrivateClientSession, operation: ReadOperation, deadline: float
+    ) -> object:
+        self._budget(deadline)
+        result = client.read(operation)
+        self._budget(deadline)
+        return result
+
+    def _collect(
+        self,
+        binding: DispatchBinding,
+        client: PrivateClientSession,
+        filename: str,
+        deadline: float,
+    ) -> StoppedRegistrationObservation | None:
+        started = self._monotonic()
+        first = self._authority(binding)
+        _preferences(self._read(client, "preferences", deadline))
+        current = _inventory(
+            binding, first, self._read(client, "torrents", deadline), filename, False
+        )
+        if current is None:
+            return None
+        if current.get("has_metadata") is not True or current.get("state") in (
+            "checkingResumeData",
+            "checkingDL",
+            "checkingUP",
+        ):
+            return None
+        if current.get("state") not in ("stoppedDL", "stoppedUP"):
+            raise Refusal("registration_not_stopped")
+        if (
+            current.get("content_path")
+            != "/data/" + binding.attempt_id + "/" + filename
+        ):
+            return None
+        values: list[object] = []
+        operations: tuple[ReadOperation, ...] = (
+            "properties",
+            "files",
+            "piece_hashes",
+            "piece_states",
+        )
+        for operation in operations:
+            self._budget(deadline)
+            values.append(client.read(operation, binding.reference))
+            self._budget(deadline)
+        current = _inventory(
+            binding, first, self._read(client, "torrents", deadline), filename, False
+        )
+        if (
+            current is None
+            or current.get("has_metadata") is not True
+            or current.get("state")
+            in ("checkingResumeData", "checkingDL", "checkingUP")
+        ):
+            return None
+        if current.get("state") not in ("stoppedDL", "stoppedUP"):
+            raise Refusal("registration_not_stopped")
+        if (
+            current.get("content_path")
+            != "/data/" + binding.attempt_id + "/" + filename
+        ):
+            return None
+        last = self._authority(binding)
+        if last.other_jobs != first.other_jobs or self._monotonic() - started > 5:
+            raise Refusal("registration_snapshot_changed")
+        observed = min(first.observed_at_ms, last.observed_at_ms)
+        _fresh(observed, self._now())
+        payload = _client_bytes(
+            binding,
+            last,
+            current,
+            values[0],
+            values[1],
+            values[2],
+            values[3],
+            filename,
+            observed,
+        )
+        return StoppedRegistrationObservation(binding, observed, payload)
+
+    def _wait(
+        self,
+        binding: DispatchBinding,
+        client: PrivateClientSession,
+        filename: str,
+        deadline: float,
+    ) -> StoppedRegistrationObservation:
+        for attempt in range(5):
+            result = self._collect(binding, client, filename, deadline)
+            if result is not None:
+                return result
+            if attempt < 4:
+                self._budget(deadline)
+                self._sleep(0.1)
+        raise Refusal("registration_readback_unconfirmed")
+
+    def register(
+        self, binding: DispatchBinding, metainfo: bytes, permit: Callable[[], bool]
+    ) -> bytes | None:
+        """Register once and return only newly observed private proof; no cache/start grant."""
+        binding.validate()
+        if (
+            type(metainfo) is not bytes
+            or not 1 <= len(metainfo) <= MAX_METAINFO
+            or hashlib.sha256(metainfo).hexdigest() != binding.metainfo_digest
+        ):
+            raise Refusal("registration_metainfo_mismatch")
+        client = self._client(binding)
+        deadline = self._monotonic() + 20
+
+        def write(lease: RegistrationDispatch) -> None:
+            self._budget(deadline)
+            client.login(self._password())
+            self._budget(deadline)
+            proof = self._authority(binding)
+            _preferences(self._read(client, "preferences", deadline))
+            _inventory(
+                binding,
+                proof,
+                self._read(client, "torrents", deadline),
+                binding.source_name,
+                True,
+            )
+            lease.add(client, metainfo)
+            if binding.source_name != "payload":
+                self._wait(binding, client, binding.source_name, deadline)
+                lease.rename(client)
+
+        try:
+            self._journal.dispatch(
+                binding,
+                write,
+                lambda: self._wait(binding, client, "payload", deadline) is not None,
+                permit=permit,
+            )
+        finally:
+            client.close()
+        return self.observe(binding)
+
+    def observe(self, binding: DispatchBinding) -> bytes | None:
+        """Observe an existing complete dispatch under its lock; never add or rename on lookup."""
+        client = self._client(binding)
+        deadline = self._monotonic() + 20
+        found: list[StoppedRegistrationObservation] = []
+
+        def readback() -> bool:
+            self._budget(deadline)
+            client.login(self._password())
+            self._budget(deadline)
+            found.append(self._wait(binding, client, "payload", deadline))
+            return True
+
+        try:
+            receipt = self._journal.receipt(binding, readback)
+            if receipt is None:
+                return None
+            if len(found) != 1:
+                raise Refusal("registration_readback_unconfirmed")
+            return found[0].transport_packet(receipt, self._now())
+        finally:
+            client.close()

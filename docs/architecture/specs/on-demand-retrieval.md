@@ -445,6 +445,28 @@ client. The scoped write capability supplies a distinct one-use permit per wire 
 its consumption precedes external policy evaluation and activity is checked again afterward.
 Sequence: [SEQ-dispatch-journal](../diagrams/on-demand-retrieval/02-sequence-dispatch-journal.md).
 
+#### Stopped controller composition
+
+The operator controller composes the wire, scoped dispatch journal and strict client readback.
+Its local authority provider must measure the exact binding, fresh VPN/rate/source policy and
+the read-only registration view. It also supplies the complete other-job bindings from the
+private ledger; the controller rejects foreign, duplicate, missing or remapped inventory.
+These local proofs cannot be read from qBittorrent, a browser or publication metadata.
+
+One bounded operation logs in under the lifecycle lock, checks peer-discovery/authentication
+preferences and absence of the new slot, uploads once, waits for stopped metadata, optionally
+maps the exact admitted basename to `payload`, and obtains fixed-payload/zero-progress readback.
+Only genuine scoped wire receipts plus this readback let the journal complete. Existing journal
+records never cause another add. Observation obtains a journal receipt and fresh client data
+under the same lifecycle lock; current uncertainty suppresses publication.
+
+The exported private transport envelope contains only validated client fields and independent
+local proofs. Size, piece count, hashes and the exact layout fingerprint must agree; completion
+hints are not file-byte evidence. Collection work, polling and response encoding are bounded,
+and the oldest contributing authority observation must still be fresh at publication. Passwords
+and raw exceptions are never included. No controller entry point or listener is enabled here;
+real local-proof acquisition, abnormal-dispatch recovery and application bridge remain required.
+
 Authenticated HTTP routes are:
 
 | Method | Path under `/profiles/:profileId/retrieval` | Contract |

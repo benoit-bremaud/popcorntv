@@ -67,6 +67,7 @@ Sensitivity: orphan-bound weight 60, consistency 20, tolerance 10, simplicity 10
 - The operator-owned API channel implements stdin-only login/cookies, fixed reads and individually permitted stop/start/rate commands through an immutable container ID. Nonblocking pipes bound request/response/diagnostics and deadline; this adds no application ingress and does not change the empty-installation lifecycle.
 - Binary stopped-add upload forwards at most 2 MiB of already-admitted immutable bytes through stdin. A fixed helper separates cookie configuration and binary data with anonymous descriptors; explicit stopped/manual/sequential/no-download-path settings and positive fallback caps are fixed. Separately permitted basename-to-payload rename is implemented; neither response grants acceptance.
 - The operator dispatch journal commits an exact `started` binding before IO under the existing lifecycle lock. Genuine foreground wire receipts and qualified readback are required before `complete`; missing/partial history never initializes implicitly, and an unresolved record blocks replacement clients. Recovery discovery retains the old binding without adopting it.
+- The stopped controller now composes that journal, private wire and strict readback. A mandatory independent authority provider supplies local policy/barrier facts and the complete known-job bindings. Unknown, duplicate, missing or remapped inventory refuses; fixed-payload layout and zero progress are checked before completion. Fresh observation runs under the same lifecycle lock and exports only validated fields to the private transport.
 
 ## Validation status
 
@@ -205,10 +206,16 @@ remain prerequisites to activation.
 
 ## Required continuation
 
-- Complete the private provider/controller transport around the upload wire and dispatch journal: bounded metainfo fetch, qualified read-only view/readback, explicit fencing and reconciliation of abnormal dispatch, stopped relocation and application/controller bridge. Normal foreground completion is journaled; abnormal-outcome recovery and actual pinned-image/filesystem qualification remain pending.
+- Complete the private provider/controller transport around the composed stopped controller: bounded metainfo fetch, actual independent local-proof acquisition, explicit fencing and reconciliation of abnormal dispatch, stopped relocation and application/controller bridge. Normal foreground completion and strict client readback are implemented; abnormal-outcome recovery and actual pinned-image/filesystem qualification remain pending.
 - Supply the actual qualified inspector/source engine and owned cache composition in the executable. The admission service consumes explicit trusted media/track/caption evidence; it does not manufacture these facts from a publication match.
 - Complete retrieved-file handoff, bounded missing-range seek and automatic recovery/resume at the previous time remain unfinished. Current retry is explicit from byte zero for the accepted MP4/H.264/AAC progressive profile.
 - Require a qualified transcoder adapter that acknowledges verified source/child drainage; custom adapters must honor the optional-input contract.
 - Run consolidated tests/typecheck/build and repair failures before delivery. Revalidate inherited #311/#438 code as part of that stage.
 - #311 physical quota/container qualification and real source-engine wiring remain pending. No claim is made that an actual film is downloadable/playable through this checkpoint.
 - No push, pull request, merge or deployment was performed.
+
+## Stopped controller checkpoint — 2026-12-09
+
+- Composed tests use the actual wire/session parser, scoped receipts, lifecycle lock and private SQLite journal, with only process I/O doubled. Cases cover positive completion, lookup without replay, unknown outcome, delayed rename, inventory ownership, stale/withdrawn authority, metadata/layout/progress/rate checks and changes during collection. Receipt tests also cover refusal to read during uncertainty and authority rechecking after readback. All are written and unrun.
+- The component recipe and staged Python source inventory include the controller and its tests. Ruff lint/format and whitespace checks passed. Static production/test inspection found no concrete remaining findings in this tranche; it does not qualify the actual runtime or replace deferred execution validation.
+- Owner steering: continue local implementation and flag a worthwhile staging candidate once the connected retrieval-to-playback journey is ready for consolidated validation. No staging deployment is requested or performed by this checkpoint. The real local-proof provider, bounded provider fetch, application bridge, physical storage qualification and abnormal-dispatch recovery still prevent that claim.

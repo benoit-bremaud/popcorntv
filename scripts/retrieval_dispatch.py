@@ -464,7 +464,9 @@ class DispatchJournal:
         except (OSError, sqlite3.Error):
             raise Refusal("dispatch_journal_unavailable") from None
 
-    def receipt(self, binding: DispatchBinding) -> DispatchReceipt | None:
+    def receipt(
+        self, binding: DispatchBinding, readback: Callable[[], bool] | None = None
+    ) -> DispatchReceipt | None:
         """Reobserve completion without dispatching, guessing remote state or adopting new authority."""
         self._process()
         encoded = binding.encode()
@@ -482,7 +484,12 @@ class DispatchJournal:
                     "SELECT binding,state FROM dispatches WHERE attempt=?",
                     (binding.attempt_id,),
                 ).fetchone()
-                return self._receipt(binding) if row == (encoded, "complete") else None
+                if row != (encoded, "complete") or (
+                    readback is not None and readback() is not True
+                ):
+                    return None
+                self._authority(db, binding)
+                return self._receipt(binding)
         except (OSError, sqlite3.Error):
             raise Refusal("dispatch_journal_unavailable") from None
 

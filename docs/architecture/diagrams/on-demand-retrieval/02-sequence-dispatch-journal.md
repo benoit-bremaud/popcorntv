@@ -42,6 +42,25 @@ sequenceDiagram
   end
   J->>L: release on scope exit
   J-->>T: operator receipt or categorical refusal
+  T->>J: receipt(exact binding, fresh readback callback)
+  J->>L: acquire exclusive existing lock
+  J->>D: require exact complete and no global unresolved dispatch
+  alt [qualified completed dispatch]
+    J->>T: run readback under lock
+    T->>W: authenticate and inspect preferences and complete inventory
+    W-->>T: exact owned current slot and known other jobs
+    T->>W: inspect properties, files, hashes and piece states
+    W-->>T: bounded responses
+    T->>W: recheck complete inventory and stopped current slot
+    W-->>T: final state
+    T->>T: recheck local authority, zero progress, layout and freshness
+    T-->>J: qualified readback or refusal
+    J->>J: recheck current authority before receipt
+  else [unknown or unresolved dispatch]
+    Note over J: No client readback; no receipt
+  end
+  J->>L: release on scope exit
+  J-->>T: fresh completion receipt or no proof
 ```
 
 A receipt concerns settled operator writes, not current client state, cache allocation or
