@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -11,6 +12,7 @@ import subprocess
 import time
 import urllib.parse
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
@@ -41,6 +43,17 @@ CONTROL_PATHS: dict[str, str] = {
     "start": "/api/v2/torrents/start",
     "set_rate": "/api/v2/torrents/setDownloadLimit",
 }
+
+
+@dataclass(frozen=True, repr=False)
+class RegistrationWireReceipt:
+    """In-process foreground success only; never client-state or dispatcher-finality proof."""
+
+    container_id: str
+    operation: Literal["add", "rename"]
+    selector: str
+    binding_value: str
+    permit: Callable[[], bool] = field(repr=False, compare=False)
 
 
 def bounded_exchange(arguments: list[str], data: bytes, limit: int) -> bytes:
@@ -171,6 +184,11 @@ class PrivateClientSession:
         self._execute = execute
         self._cookie: str | None = None
 
+    @property
+    def container_id(self) -> str:
+        """The immutable Docker identifier selected when constructing this channel."""
+        return self._container
+
     def login(self, password: str) -> None:
         """Authenticate with stdin-only credentials; failure invalidates the old session."""
         self._cookie = None
@@ -254,7 +272,7 @@ class PrivateClientSession:
 
     def add_stopped(
         self, attempt_id: str, metainfo: bytes, permit: Callable[[], bool]
-    ) -> None:
+    ) -> RegistrationWireReceipt:
         """Upload already-admitted bytes under a proved read-only view; never acknowledge a job.
 
         The binding permit must also attest current metainfo/source policy and the sole
@@ -303,10 +321,17 @@ class PrivateClientSession:
         if body.strip() not in (b"", b"Ok."):
             self._cookie = None
             raise Refusal("client_registration_unconfirmed")
+        return RegistrationWireReceipt(
+            self._container,
+            "add",
+            attempt_id,
+            hashlib.sha256(private_bytes).hexdigest(),
+            permit,
+        )
 
     def rename_registration_file(
         self, reference: str, source_name: str, permit: Callable[[], bool]
-    ) -> None:
+    ) -> RegistrationWireReceipt:
         """Map only one admitted basename to payload while stopped behind the write barrier."""
         if self._cookie is None:
             raise Refusal("client_session_unavailable")
@@ -331,6 +356,9 @@ class PrivateClientSession:
             ),
             MAX_HEADER * 2,
             permit=permit,
+        )
+        return RegistrationWireReceipt(
+            self._container, "rename", reference, source_name, permit
         )
 
     def _exchange(

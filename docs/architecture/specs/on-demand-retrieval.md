@@ -382,7 +382,7 @@ Threat boundary: the caller must already prove the owned container, namespace, s
 credential lifetime, VPN policy and actual job binding. This low-level channel does not
 manufacture those proofs. A killed Docker CLI does not prove that the remote command or
 server operation settled; timeout/overflow leaves writes uncertain and requires independent
-controller fencing. Multipart registration upload, cross-process finality, allocation/relocation
+controller fencing. Uncertain-dispatch recovery, allocation/relocation
 proofs and the application/controller bridge remain separate implementation work. The existing
 empty-installation controller is unchanged and does not adopt this channel automatically.
 
@@ -408,6 +408,42 @@ read-only view and final dispatcher before acceptance. The Bash/proc-descriptor 
 fixed executable paths and qBittorrent behavior must be qualified on each pinned image and
 architecture before activation. Upload is not a cache generation, relocation or start grant;
 the existing empty-controller lifecycle remains unchanged.
+
+#### Operator dispatch journal
+
+The operator journal is initialized once in a new private `dispatch` directory under the
+owned installation. Initialization shares its existing `.lock` and requires a qualified
+preflight proving that acquisition was never enabled or that all prior dispatchers are
+fenced, with no retained uncertain work. An existing or partial directory is never reused
+by initialization. Runtime operations require the existing database; absence never creates
+a fresh history.
+
+Each registration binds the installation, immutable client, namespace, storage, attempt,
+source, logical size, layout, source basename and exact admitted-metainfo digest. Under the
+same lifecycle lock, the journal durably commits `started` before any wire action. A retained
+`started` row blocks further dispatch globally, including a replacement client. Each attempt
+is one-shot; existing records are lookup-only. The SQLite database is private, uses DELETE
+journaling and EXTRA synchronization, and is capped at 10 MiB without automatic pruning.
+
+The action receives a process-bound scoped permit. It must return actual successful
+foreground wire receipts for the expected add and optional fixed rename; a swallowed failure,
+old receipt or normally returning callback is insufficient. The permit is revoked before
+the read-only exact stopped/zero-progress qualification callback. Only then may `complete`
+be committed. Current-authority receipt lookup rechecks this immutable completion under the
+installation lock; it does not repeat the action or infer state from process absence.
+
+This establishes settled operator dispatch only. The client-state, read-only view, VPN and
+source-policy proofs remain separate and fresh. Abnormal foreground exit, callback error,
+failed readback, storage failure or process death leaves uncertainty. No automatic clear,
+negative provider proof, client replacement, restart or writable fallback is provided. Recovery
+of `started` requires separately qualified old-client/writer fencing and provider reconciliation;
+a free lock, expired timer, missing PID or empty client lookup is never that proof.
+Any unresolved dispatch also suppresses fresh completion receipts for historical attempts;
+their completed records remain intact.
+`pending()` exposes the retained old binding for recovery without contacting or adopting its
+client. The scoped write capability supplies a distinct one-use permit per wire operation;
+its consumption precedes external policy evaluation and activity is checked again afterward.
+Sequence: [SEQ-dispatch-journal](../diagrams/on-demand-retrieval/02-sequence-dispatch-journal.md).
 
 Authenticated HTTP routes are:
 

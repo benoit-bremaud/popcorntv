@@ -16,6 +16,7 @@ SEMGREP = 'semgrep/semgrep:1.181.0@sha256:81474464c1f07483ba0682a44787fd93c91397
 REPORT = None
 PYTHON_SOURCES = ('scripts/local_discovery.py', 'scripts/check_python_tests.py',
                   'scripts/retrieval_client.py', 'scripts/tests/test_retrieval_client.py',
+                  'scripts/retrieval_dispatch.py', 'scripts/tests/test_retrieval_dispatch.py',
                   'scripts/cache_quota_inspection.py', 'scripts/tests/test_cache_quota_inspection.py',
                   'scripts/cache_quota_qualification.py', 'scripts/tests/test_cache_quota_qualification.py',
                   'scripts/cache_quota_guard.py', 'scripts/tests/test_cache_quota_guard.py',
