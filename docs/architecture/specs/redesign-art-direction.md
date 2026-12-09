@@ -1,10 +1,11 @@
-# Redesign — art direction: moodboard and three style tiles
+# Redesign — art direction: moodboard and four style tiles
 
-Three candidate looks for the redesigned front end, drawn as style tiles in Penpot, compared by a
-household preference test and an MCDA, so one direction can be recorded in ADR-0042.
+Four candidate looks for the redesigned front end, drawn as style tiles, compared by an MCDA, so
+one direction can be recorded in ADR-0042.
 
 - Status: **directions validated** by the owner on 2026-11-23 (#397); tiles and boards drawn
-  2026-11-26 (§ 5); preference test and MCDA pending.
+  2026-11-26 (§ 5); direction D added by the owner on 2026-12-09 and rendered from three.js;
+  household preference test dropped by the owner on 2026-12-09, the MCDA alone decides (§ 4).
 - Date: 2026-11-23.
 - Scope: epic #401, phase 3. Feeds the wireframes (#398) and the design system (#399).
 - Inputs: the [brief](../../requirements/04-redesign-brief.md) (D1 TV-ready responsive, D2 dark
@@ -31,7 +32,7 @@ household preference test and an MCDA, so one direction can be recorded in ADR-0
   at phone 390, the player controls (style only, D5 stays with #399) and *Who's watching?* with
   the child badge.
 
-## 2. The three directions
+## 2. The four directions
 
 ### A — Velvet house, refined
 
@@ -81,6 +82,33 @@ household preference test and an MCDA, so one direction can be recorded in ADR-0
 - **Boldness spent on**: the size of the focused poster and its thick ring.
 - **Watch**: the competitor test is weakest here (other family apps look alike).
 
+### D — Spatial gallery
+
+- **Idea**: a gallery in the dark — posters are glass slabs on a reflective floor, an aurora
+  lights the room, the chosen title steps out towards the viewer. Asked by the owner on 2026-12-09
+  ("une version ultra design inspirée de three.js").
+- **Colour**: ground `#05060b` deep black; surface `#0f1220` (glass panels); raised `#191d30`
+  (menus, cards); ink `#eef1ff` (18.0:1 on ground, 14.8:1 on raised); muted ink `#97a0c3` (7.8:1
+  on ground, 6.5:1 on raised); cyan `#5ce1ff` for the one primary action and the focus (ground
+  text on cyan 13.2:1, cyan on raised 10.9:1); aurora violet `#8b7bff` for light only, never text.
+- **Type**: Space Grotesk 700 (OFL) for display and titles, Inter for body; TV display 80 / title
+  52 / body 28 / meta 24 px, phone 34 / 24 / 16 / 13 px.
+- **Icons**: Iconoir (MIT), 1.5 px stroke.
+- **Image**: posters as rounded glass slabs (clearcoat, faint iridescence) with their reflection
+  on the floor; unfocused posters at 62 % light; depth fog fades the far ones into the ground,
+  every title stays sharp; backdrop parallax 2 % at most; slow dust particles.
+- **Focus and motion**: the focused poster moves forward, turns to face the viewer and grows
+  1.06, with a cyan emissive rim under bloom, 240 ms ease-out. Reduced motion, or no WebGL: the
+  same layout flat in 2D, cyan ring only.
+- **Rules**: text stays HTML over the canvas (screen readers, zoom, subtitles); the 3D never
+  carries information; the player has no 3D (glass controls only).
+- **Performance budget**: pixel ratio 1 on TV; about 110 draw calls and 10 000 triangles per board
+  (measured on the WebGL 2 backend, § 5); the scene renders only while it changes.
+- **Boldness spent on**: the depth — the focused poster leaves the row.
+- **Watch**: the 3D must not compete with the artwork; frame rate on a TV GPU is unmeasured (the
+  boards are rendered by a software GPU); two layouts to build and keep in step (3D and the 2D
+  fallback).
+
 ## 3. Moodboard (references, links only)
 
 | Direction | References |
@@ -88,40 +116,70 @@ household preference test and an MCDA, so one direction can be recorded in ADR-0
 | A | A single-screen cinema hall: red velvet seats, gold trim, dark walls; [Inter](https://rsms.me/inter/) |
 | B | A projection booth and the visible beam through the dark; title cards of condensed lettering; [Barlow](https://github.com/jpt/barlow) |
 | C | A living room at night, soft lamps, a sofa facing the TV; [Nunito](https://github.com/googlefonts/nunito) |
+| D | A dark gallery with glass display cases and a polished floor; the [three.js examples](https://threejs.org/examples/); [Space Grotesk](https://github.com/floriankarsten/space-grotesk) |
 
 Icon sets: [Lucide](https://lucide.dev), [Tabler](https://tabler.io/icons),
-[Phosphor](https://phosphoricons.com). Contrast checked with the WCAG 2.2 relative-luminance
+[Phosphor](https://phosphoricons.com), [Iconoir](https://iconoir.com). Contrast checked with the WCAG 2.2 relative-luminance
 formula.
 
-## 4. Preliminary MCDA (to guide the review, not the decision)
+## 4. MCDA
 
-Weights proposed for the owner's validation in step 4; the household preference test becomes one
-more criterion then.
+Six criteria: the five of the first review plus *performance on TV hardware and build cost*,
+added with direction D. Weights pending the owner's validation; the top score is the direction.
 
-| Criterion | Weight | A | B | C |
+| Criterion | Weight | A | B | C | D |
+|---|---:|---:|---:|---:|---:|
+| Strong identity (the owner's "en mettre plein la vue") | 25 | 4 | 5 | 3 | 5 |
+| TV legibility at 3 m | 20 | 4 | 4 | 5 | 4 |
+| Use by a child | 15 | 3 | 3 | 5 | 4 |
+| Accessibility AA | 15 | 5 | 4 | 4 | 4 |
+| Long French titles | 10 | 3 | 5 | 4 | 3 |
+| Performance on TV hardware and build cost | 15 | 5 | 4 | 5 | 2 |
+| **Total /500** | 100 | **405** | **420** | **425** | **385** |
+
+Scores, one line each:
+
+- **Identity**: B and D are unlike any competitor (beam, depth); A is a polished classic; C looks
+  like other family apps.
+- **TV at 3 m**: C has the biggest type and ring; the others hold body 28 px.
+- **Child**: C is round and big; D's focused poster leaves the row, hard to miss; A and B rely on
+  a thin ring or a light change.
+- **AA**: A has the highest contrasts; B dims posters, C's butter ring and D's glow need care
+  around reduced motion.
+- **French titles**: B's condensed face keeps them on one line; Space Grotesk and Inter wrap.
+- **Performance and cost**: A and C are flat CSS; B cross-fades a backdrop; D needs WebGL on the
+  TV, an unmeasured frame rate and a second 2D layout.
+
+Sensitivity (recomputed for each weight set):
+
+| Weight set (identity / TV / child / AA / French / performance) | A | B | C | D |
 |---|---:|---:|---:|---:|
-| Strong identity (the owner's "en mettre plein la vue") | 25 | 4 | 5 | 3 |
-| TV legibility at 3 m | 25 | 4 | 4 | 5 |
-| Use by a child | 20 | 3 | 3 | 5 |
-| Accessibility AA | 15 | 5 | 4 | 4 |
-| Long French titles | 15 | 3 | 5 | 4 |
-| **Total /500** | 100 | **380** | **420** | **420** |
+| Balanced, proposed: 25 / 20 / 15 / 15 / 10 / 15 | 405 | 420 | **425** | 385 |
+| Identity first: 35 / 20 / 10 / 10 / 10 / 15 | 405 | **435** | 410 | 395 |
+| Family first: 20 / 20 / 25 / 15 / 10 / 10 | 390 | 405 | **435** | 390 |
+| Identity, no performance: 40 / 20 / 10 / 15 / 15 / 0 | 390 | **445** | 390 | 425 |
 
-Sensitivity: B and C tie; more weight on identity favours B, more on the child favours C.
+- **B against C**: B − C = 2·w(identity) + w(French) − w(TV) − 2·w(child) − w(performance); B leads
+  when that is positive.
+- **D against B**: D − B = w(child) − 2·w(French) − 2·w(performance); D overtakes B only when the
+  child weighs more than twice French titles and performance together.
 
 ## 5. The drawn tiles
 
-Drawn in Penpot, file *02 · Art direction*, one page per direction; 15 boards exported to
-[`docs/design/style-tiles/`](../../design/style-tiles/) (256-colour PNG). Content is fictional:
-invented French titles, persona names only, no artwork.
+A, B and C are drawn in Penpot, file *02 · Art direction*, one page per direction; 15 boards
+exported to [`docs/design/style-tiles/`](../../design/style-tiles/) (256-colour PNG). D is a live
+three.js scene, [`d-spatial-gallery/index.html`](../../design/style-tiles/d-spatial-gallery/index.html)
+(three r187, WebGPU renderer, WebGL 2 fallback), rendered to its 5 boards by
+[`render.mjs`](../../design/style-tiles/d-spatial-gallery/render.mjs); it is a design prototype,
+not product code. Content is fictional: invented French titles, persona names only, no artwork.
 
-| Board | A — Velvet house | B — Projection booth | C — Evening living room |
-|---|---|---|---|
-| Style tile | [tile](../../design/style-tiles/a-velvet-house-tile.png) | [tile](../../design/style-tiles/b-projection-booth-tile.png) | [tile](../../design/style-tiles/c-evening-living-room-tile.png) |
-| Home hero, TV 1920 | [home](../../design/style-tiles/a-velvet-house-home-tv.png) | [home](../../design/style-tiles/b-projection-booth-home-tv.png) | [home](../../design/style-tiles/c-evening-living-room-home-tv.png) |
-| Player controls, TV 1920 | [player](../../design/style-tiles/a-velvet-house-player-tv.png) | [player](../../design/style-tiles/b-projection-booth-player-tv.png) | [player](../../design/style-tiles/c-evening-living-room-player-tv.png) |
-| *Qui regarde ?*, TV 1920 | [profiles](../../design/style-tiles/a-velvet-house-profiles-tv.png) | [profiles](../../design/style-tiles/b-projection-booth-profiles-tv.png) | [profiles](../../design/style-tiles/c-evening-living-room-profiles-tv.png) |
-| Home row, phone 390 | [phone](../../design/style-tiles/a-velvet-house-home-phone.png) | [phone](../../design/style-tiles/b-projection-booth-home-phone.png) | [phone](../../design/style-tiles/c-evening-living-room-home-phone.png) |
+| Board | A — Velvet house | B — Projection booth | C — Evening living room | D — Spatial gallery |
+|---|---|---|---|---|
+| Style tile | [tile](../../design/style-tiles/a-velvet-house-tile.png) | [tile](../../design/style-tiles/b-projection-booth-tile.png) | [tile](../../design/style-tiles/c-evening-living-room-tile.png) | [tile](../../design/style-tiles/d-spatial-gallery-tile.png) |
+| Home hero, TV 1920 | [home](../../design/style-tiles/a-velvet-house-home-tv.png) | [home](../../design/style-tiles/b-projection-booth-home-tv.png) | [home](../../design/style-tiles/c-evening-living-room-home-tv.png) | [home](../../design/style-tiles/d-spatial-gallery-home-tv.png) |
+| Player controls, TV 1920 | [player](../../design/style-tiles/a-velvet-house-player-tv.png) | [player](../../design/style-tiles/b-projection-booth-player-tv.png) | [player](../../design/style-tiles/c-evening-living-room-player-tv.png) | [player](../../design/style-tiles/d-spatial-gallery-player-tv.png) |
+| *Qui regarde ?*, TV 1920 | [profiles](../../design/style-tiles/a-velvet-house-profiles-tv.png) | [profiles](../../design/style-tiles/b-projection-booth-profiles-tv.png) | [profiles](../../design/style-tiles/c-evening-living-room-profiles-tv.png) | [profiles](../../design/style-tiles/d-spatial-gallery-profiles-tv.png) |
+| Home row, phone 390 | [phone](../../design/style-tiles/a-velvet-house-home-phone.png) | [phone](../../design/style-tiles/b-projection-booth-home-phone.png) | [phone](../../design/style-tiles/c-evening-living-room-home-phone.png) | [phone](../../design/style-tiles/d-spatial-gallery-home-phone.png) |
 
 Every TV board shows the 5 % safe area as a dashed guide. Observations from drawing:
 
@@ -129,10 +187,13 @@ Every TV board shows the 5 % safe area as a dashed guide. Observations from draw
   button width than Inter.
 - **C** Nunito is the widest face: the subtitle cue and the nav needed more room.
 - **A** is the quietest; its gold focus ring reads well on the red button but is thin at 3 m.
+- **D** draw calls and triangles on the WebGL 2 backend: tile 106 / 10 073, home 108 / 9 977,
+  profiles 94 / 4 755, phone 96 / 4 709; the player has no 3D. Frame rate not measured: the boards
+  are rendered by a software GPU (SwiftShader); a reading on the target TV is due before #399.
 
 ## 6. Next steps
 
-1. Household preference test at the card-sort session (#429): each person picks one tile and
-   gives three words why; results recorded by age band only.
-2. Owner validates the MCDA weights; score; ADR-0042 records the direction and supersedes
-   ADR-0004's look. Tokens move to `tokens.css` in #399.
+1. Owner validates the MCDA weights (§ 4); the top score is the direction. No household
+   preference test: dropped by the owner on 2026-12-09, logged in `PROJECT_LOG.md`.
+2. ADR-0042 records the direction and supersedes ADR-0004's look. Tokens move to `tokens.css` in
+   #399.
