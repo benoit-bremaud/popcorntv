@@ -400,3 +400,44 @@ never authenticates its source.
 - Added bounded canonical versioned retirement encoding to the actual provider receipt and a TypeScript decoder/adapter for a separately qualified private reader. Every original plan field and dispatch timestamp is reconstructed and compared. The codec rejects ambiguous JSON, unsupported versions, malformed UTF-8, unknown fields, oversized bytes and stale observations. No packet syntax authenticates its source; endpoint/process framing and authentication remain required.
 - Both languages consume one exact Unicode byte fixture. Additional cases cover context/writer mismatch, every plan field, freshness boundaries, duplicate/extra fields, alternate numeric representations, unsupported kinds/versions, undispatched/accepted refusal, plan capture across caller mutation and cancellation. The composed provider also encodes its actual receipt. Tests/typechecks/builds remain unrun by owner instruction.
 - Static inspection found a combined mutation/cancellation test that could pass by freezing the caller object and throwing before cancellation. It is split into successful uncancelled capture verification and a separate late-reply cancellation case. Formatting/lint and staged checks apply to this checkpoint. The candidate goal remains active; next work is bounded VPN-only metainfo acquisition and actual first-generation source/cache composition. Qualified host actions remain operator-owned.
+
+
+## First-candidate scope and metainfo transport design — 2026-12-09
+
+The first connected staging candidate uses the existing MP4/H.264/AAC progressive profile and
+a fresh isolated installation. Existing abandoned-client recovery stays fail-closed and operator-
+owned; automatic rotation and wider formats are later work, not prerequisites for a first clean
+happy-path rehearsal. No requirement or production guarantee is waived by this candidate scope.
+
+A is this constrained connected candidate; B completes all automatic recovery/formats first;
+C is a playback-only fixture without actual acquisition. Scores estimate construction readiness.
+
+| Criterion | Weight | A | B | C |
+|---|---:|---|---|---|
+| Actual acquisition-to-playback | 40 | 5 — complete supported path | 5 — same path plus extensions | 0 — acquisition absent; excluded |
+| Implementation effort | 25 | 4 — existing profile and clean start | 1 — all recovery and wider formats | 5 — existing playback fixture |
+| Controlled failure | 15 | 5 — uncertainty blocks and requires operator | 4 — larger recovery surface | 5 — no acquisition mutations |
+| Validation surface | 10 | 4 — one codec/profile | 2 — all transitions and profiles | 5 — playback only |
+| Feature breadth | 10 | 3 — initial supported profile | 5 — full scope | 1 — fixture only |
+| Total /500 | 100 | **445** | 355 | 260 — excluded |
+
+Sensitivity with effort 15, actual journey 50 and others unchanged gives A 455, B 395 and C 210
+(excluded). A keeps physical storage/VPN/namespace and media-evidence qualification mandatory.
+
+Metainfo is fetched only through a fixed confined client's already qualified VPN namespace,
+not the server host or a Prowlarr download-client action. A mandatory independent permit binds
+the exact source/reference/size and HTTPS destination to a public IPv4 pin and fresh native
+network/endpoint policy. Curl uses stdin config, TLS verification, a fixed tun0 interface,
+no proxy, no redirect, no host resolver fallback and bounded stdout/time. Typed network/view
+observations bracket the fetch; changed identities/profile or expired grants discard bytes.
+The result remains unadmitted until the existing bencode/hash/layout/tracker admission succeeds.
+The [curl manual](https://curl.se/docs/manpage.html) documents destination pinning with resolve,
+proxy exclusion and transfer limits; actual image/tool/namespace semantics require qualification.
+
+
+## Bounded VPN metainfo fetch checkpoint — 2026-12-09
+
+- Added inactive `MetainfoFetcher`: one fixed-client HTTPS GET inside its qualified VPN namespace, stdin-only exact URL/public IPv4 pin, no proxy/redirect/host resolver fallback, tun0 bind and explicit positive metadata-rate limit. The separate mandatory permit must qualify exact source/destination, current native endpoint/routing/exec/TLS policy and aggregate bandwidth. Network exported-state matching is only one input. No default permits or executable activation were added.
+- Actual stdout is bounded separately from HTTP claims. Strict response parsing rejects wrong status/content type, compression, ambiguous headers/lengths and oversized bodies. Two real typed network/view observations bracket the fetch under the lifecycle lock; identity/profile changes, grant/handshake expiry and policy withdrawal discard bytes. The immutable result remains unadmitted until the existing bencode/hash/layout/tracker admission succeeds. No registration or cache mutation is performed by this API.
+- Added cases retaining actual launch/view/network validation, substituting only Docker/kernel/time/policy and raw fetch IO. They cover command construction and private URL placement, URL/numeric-host and public-pin bounds, missing permit, post-fetch expiry/process/profile/time/policy drift, response ambiguity/budgets, failed IO without fallback and literal glob syntax. Tests/typechecks/builds remain unrun by owner instruction.
+- Static inspection found curl URL globbing could turn one approved literal path into several requests. `--globoff` now follows `--disable`; a brace/bracket regression verifies literal stdin URL and sole exchange. Final static verification found no remaining findings in that fix. Ruff/format and whitespace checks passed; intact staged checks and secret scanning remain enabled. Source locator, private IPC and actual first-generation source/cache composition still prevent claiming a connected staging candidate.

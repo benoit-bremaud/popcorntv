@@ -329,6 +329,33 @@ independent, preventing later caller mutation from changing the retained admitte
 An artifact is not a lasting network authorization: registration must check the current
 tracker policy and media/source admission again before dispatch.
 
+#### Bounded VPN metainfo fetch
+
+The inactive `MetainfoFetcher` performs one fixed HTTPS GET through the exact confined client
+sharing the already qualified VPN namespace. A mandatory independent permit binds the server-side
+source/indexer/reference/size, exact URL, canonical public IPv4 pin, short expiry and positive
+metadata-rate grant to current native network/endpoint and exec/TLS policy. Exported network
+comparison alone is insufficient. Only ASCII DNS names with alphabetic top-level domains and
+port 443 are initially supported; numeric host forms, private/link-local/multicast pins,
+credentials, fragments and config-injection characters refuse before fetch IO.
+
+The URL and exact DNS pin are stdin configuration, never process arguments. Curl configuration
+loading and URL globbing are disabled. The request keeps TLS verification, binds tun0, excludes
+proxies, permits HTTPS only, follows no redirects and applies byte/time/rate limits. The private
+executor bounds actual stdout independently of claimed HTTP size. The parser accepts one HTTP
+200 response, a permitted binary content type, identity content encoding, unambiguous length/
+transfer encoding and at most 2 MiB. No payload file or registration/cache row is created.
+
+Typed process/view and network-profile evidence bracket the fetch under the lifecycle lock.
+The installation manifest is rechecked after the permit; changed process/profile, expired
+destination/handshake or withdrawn policy discards the response. The permit must include the
+aggregate bandwidth allocation: curl's average-rate limit is not a standalone kernel-rate proof
+([curl manual](https://curl.se/docs/manpage.html)). The returned immutable `FetchedMetainfo`
+contains explicitly unadmitted bytes and must pass bencode/hash/layout/tracker admission before
+registration. No host fetch, proxy, alternate resolver or failed-fetch fallback exists.
+Source-locator acquisition, private IPC, actual destination/native policy qualification and
+runtime wiring remain pending. See [SEQ-metainfo-fetch](../diagrams/on-demand-retrieval/02-sequence-metainfo-fetch.md).
+
 #### Durable stopped registration
 
 `QbittorrentRegistration` writes an uncertain preparation attempt and its exact registration
@@ -986,6 +1013,7 @@ this file.
 | Retrieval source | `apps/server/src/discover/prowlarr-discovery.ts`, `MovieSourceSearch` | #310 [read-only sheet search](on-demand-source-search.md); version admission (#437), actual retrieval and reviewed VPN wiring remain separate |
 | Registration view observation | `scripts/retrieval_view.py` | inactive kernel/container/storage observation; no complete runtime authority or activation |
 | Registration network observation | `scripts/retrieval_network.py`, `scripts/retrieval-network-read.sh` | inactive public tunnel/exported-policy comparison against a required independently reviewed profile; no profile-safety or complete authority grant |
+| VPN metainfo acquisition | `scripts/retrieval_metainfo.py` | inactive fixed-client HTTPS/public-IP-pin fetch with mandatory independent source/native-policy/rate permit and bracketing observations; bytes remain unadmitted |
 | Preserved provider retirement | `scripts/retrieval_retirement.py`, `scripts/retrieval_archive.py` | inactive exact-birth config archive with durable intent, atomic operator retirement and permanent rotation barrier; qualified permits and application transport pending |
 | Application registration retirement | `QbittorrentRegistration.reconcileRetirement`, `RegistrationRepository.retireUnaccepted` | inactive exact-plan/fresh-finality recovery, atomic uncertain-only retirement and local-resolution reset, durable success lookup; provider composition pending |
 | Tracked writer retirement | `scripts/retrieval_writer.py`, private operator writer history | inactive pre-start anchor, write-ahead stop intent and positive subtree-exit observation; no dispatch retirement or storage-release grant |
