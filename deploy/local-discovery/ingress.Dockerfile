@@ -12,6 +12,9 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     -o /out/caddy ./cmd/caddy
 
 FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+# Correct only the vulnerable native OS packages of the pinned base (#472).
+RUN apk add --no-cache --upgrade busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 \
+    ssl_client=1.37.0-r32 libcrypto3=3.5.10-r0 libssl3=3.5.10-r0
 COPY --from=build /out/caddy /usr/bin/caddy
 LABEL org.opencontainers.image.source="https://github.com/caddyserver/caddy" \
     org.opencontainers.image.revision="7ce9f0823762109fc67911f95f6af1a697345ab7"

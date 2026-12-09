@@ -22,8 +22,8 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
   `@testing-library/dom`, test-only. OSV exit 0 on both lockfiles.
 - The test change touches `DISCOVERY_PATHS`, so the gate rebuilt Radarr: its Trivy scan refused
   seven HIGH Alpine findings (busybox CVE-2026-140044; OpenSSL CVE-2026-107494, CVE-2026-124709).
-  Owner chose to fix them here (MCDA 460 / 500 against a separate PR 420 and a waiver 215): both
-  discovery images pin `busybox` / `busybox-binsh` / `ssl_client` 1.37.0-r32 and `libcrypto3` /
+  Owner chose to fix them here (MCDA 460 / 500 against a separate PR 420 and a waiver 215): the
+  three discovery images (Radarr, Prowlarr, ingress) pin `busybox` / `busybox-binsh` / `ssl_client` 1.37.0-r32 and `libcrypto3` /
   `libssl3` 3.5.10-r0, no waiver.
 
 ## 2026-11-29 — #312 configurable start buffer target (PR #469)
