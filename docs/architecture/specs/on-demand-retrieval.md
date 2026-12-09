@@ -363,6 +363,29 @@ leaves the attempt uncertain. Bounded public cancellation retains the occupied o
 actual IO settles. No RPC listener, real source call, VPN operation or runtime activation is
 introduced by this implementation. Sequence: [SEQ-stopped-registration](../diagrams/on-demand-retrieval/02-sequence-stopped-registration.md).
 
+#### Operator-owned API channel
+
+`scripts/retrieval_client.py` implements the authenticated Docker-exec loopback wire for the
+private operator process, never the application container. It accepts only an immutable
+container ID and requires a fresh authority callback before login and every exchange. Read
+endpoints are fixed; stop/start/rate commands require one exact v1 reference and a separate
+binding-specific permit immediately before execution. This channel creates no listener and
+never connects to a provider or the VPN itself.
+
+The subprocess boundary uses nonblocking pipes with bounded request/stdout/stderr sizes and
+a finite deadline. Secrets are carried only in stdin configuration and private memory; no
+password/cookie is placed in argv, environment, temporary files or diagnostics. Curl startup
+configuration, proxy routing and redirects are disabled. HTTP status, cookie and bounded JSON
+are checked; a successful command receipt is not a transfer-state acknowledgement.
+
+Threat boundary: the caller must already prove the owned container, namespace, storage,
+credential lifetime, VPN policy and actual job binding. This low-level channel does not
+manufacture those proofs. A killed Docker CLI does not prove that the remote command or
+server operation settled; timeout/overflow leaves writes uncertain and requires independent
+controller fencing. Multipart registration upload, cross-process finality, allocation/relocation
+proofs and the application/controller bridge remain separate implementation work. The existing
+empty-installation controller is unchanged and does not adopt this channel automatically.
+
 Authenticated HTTP routes are:
 
 | Method | Path under `/profiles/:profileId/retrieval` | Contract |

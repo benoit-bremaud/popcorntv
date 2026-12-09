@@ -1,0 +1,305 @@
+"""Bound the operator's private qBittorrent wire without exposing an application ingress."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import selectors
+import signal
+import subprocess
+import time
+import urllib.parse
+from collections.abc import Callable
+from typing import Literal
+
+from retrieval_config import Refusal
+
+BASE_URL = "http://127.0.0.1:8080"
+MAX_RESPONSE = 3 * 1024 * 1024
+MAX_STDERR = 16 * 1024
+MAX_REQUEST = 128 * 1024
+MAX_HEADER = 16 * 1024
+ReadOperation = Literal[
+    "preferences", "torrents", "properties", "files", "piece_hashes", "piece_states"
+]
+ControlOperation = Literal["stop", "start", "set_rate"]
+Executor = Callable[[list[str], bytes, int], bytes]
+READ_PATHS: dict[str, str] = {
+    "preferences": "/api/v2/app/preferences",
+    "torrents": "/api/v2/torrents/info",
+    "properties": "/api/v2/torrents/properties",
+    "files": "/api/v2/torrents/files",
+    "piece_hashes": "/api/v2/torrents/pieceHashes",
+    "piece_states": "/api/v2/torrents/pieceStates",
+}
+CONTROL_PATHS: dict[str, str] = {
+    "stop": "/api/v2/torrents/stop",
+    "start": "/api/v2/torrents/start",
+    "set_rate": "/api/v2/torrents/setDownloadLimit",
+}
+
+
+def bounded_exchange(arguments: list[str], data: bytes, limit: int) -> bytes:
+    """Drain bounded local pipes; failure never attests remote command finality."""
+    if len(data) > MAX_REQUEST or not 1 <= limit <= MAX_RESPONSE:
+        raise Refusal("client_io_budget")
+    try:
+        child = subprocess.Popen(
+            arguments,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+            bufsize=0,
+        )
+    except OSError:
+        raise Refusal("client_io_unavailable") from None
+    output = bytearray()
+    sent = 0
+    errors = 0
+    deadline = time.monotonic() + 12
+    try:
+        with selectors.DefaultSelector() as selector:
+            if child.stdin is None or child.stdout is None or child.stderr is None:
+                raise Refusal("client_io_unavailable")
+            streams = (child.stdin, child.stdout, child.stderr)
+            for stream in streams:
+                os.set_blocking(stream.fileno(), False)
+            selector.register(child.stdin, selectors.EVENT_WRITE, "input")
+            selector.register(child.stdout, selectors.EVENT_READ, "output")
+            selector.register(child.stderr, selectors.EVENT_READ, "error")
+            while selector.get_map():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise Refusal("client_io_unconfirmed")
+                for key, _event in selector.select(remaining):
+                    if key.data == "input":
+                        if sent < len(data):
+                            sent += os.write(key.fd, data[sent : sent + 65536])
+                        if sent == len(data):
+                            selector.unregister(key.fd)
+                            child.stdin.close()
+                        continue
+                    chunk = os.read(key.fd, 65536)
+                    if not chunk:
+                        selector.unregister(key.fd)
+                        continue
+                    if key.data == "output":
+                        if len(output) + len(chunk) > limit:
+                            raise Refusal("client_response_too_large")
+                        output.extend(chunk)
+                    else:
+                        errors += len(chunk)
+                        if errors > MAX_STDERR:
+                            raise Refusal("client_diagnostics_too_large")
+            if child.wait(timeout=max(0.001, deadline - time.monotonic())) != 0:
+                raise Refusal("client_io_unconfirmed")
+            return bytes(output)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        raise Refusal("client_io_unconfirmed") from None
+    finally:
+        # A local group kill is cleanup only; remote curl has its own eight-second limit.
+        if child.poll() is None:
+            try:
+                os.killpg(child.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass  # The owned child exited concurrently; wait still confirms reaping.
+        try:
+            child.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            raise Refusal("client_local_cleanup_unconfirmed") from None
+        finally:
+            for stream in (child.stdin, child.stdout, child.stderr):
+                if stream is not None:
+                    stream.close()
+
+
+def _response(raw: bytes) -> tuple[list[bytes], bytes]:
+    header, separator, body = raw.partition(b"\r\n\r\n")
+    if not separator or len(header) > MAX_HEADER:
+        raise Refusal("client_http_response")
+    lines = header.split(b"\r\n")
+    if (
+        not lines
+        or re.fullmatch(rb"HTTP/1\.[01] 200(?: [\x20-\x7e]*)?", lines[0]) is None
+    ):
+        raise Refusal("client_http_status")
+    if any(
+        re.fullmatch(rb"[A-Za-z0-9-]+:[\t\x20-\x7e]*", line) is None
+        for line in lines[1:]
+    ):
+        raise Refusal("client_http_response")
+    return lines[1:], body
+
+
+def _object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    value: dict[str, object] = {}
+    for key, item in pairs:
+        if key in value:
+            raise Refusal("client_json_duplicate_key")
+        value[key] = item
+    return value
+
+
+def _reference(reference: str) -> None:
+    if re.fullmatch(r"[0-9a-f]{40}", reference) is None:
+        raise Refusal("client_reference_invalid")
+
+
+def _constant(_value: str) -> object:
+    raise Refusal("client_json_invalid")
+
+
+class PrivateClientSession:
+    """Caller holds the installation lock throughout login/use; this grants no cache authority."""
+
+    def __init__(
+        self,
+        container_id: str,
+        authority: Callable[[], bool],
+        *,
+        execute: Executor = bounded_exchange,
+    ) -> None:
+        if re.fullmatch(r"[0-9a-f]{64}", container_id) is None:
+            raise Refusal("client_identity_invalid")
+        self._container = container_id
+        self._authority = authority
+        self._execute = execute
+        self._cookie: str | None = None
+
+    def login(self, password: str) -> None:
+        """Authenticate with stdin-only credentials; failure invalidates the old session."""
+        self._cookie = None
+        if (
+            not password
+            or len(password.encode()) > 16384
+            or any(ord(char) < 32 or ord(char) == 127 for char in password)
+        ):
+            raise Refusal("client_credential_invalid")
+        body = urllib.parse.urlencode({"username": "operator", "password": password})
+        headers, response = self._exchange("/api/v2/auth/login", body, MAX_HEADER * 2)
+        cookies: list[str] = []
+        for line in headers:
+            name, _, value = line.partition(b":")
+            if name.lower() != b"set-cookie":
+                continue
+            match = re.fullmatch(
+                rb"\s*((?:SID|QBT_SID_\d{1,5})=[a-zA-Z0-9_~.+/=-]{1,512});[^\r\n]*",
+                value,
+            )
+            if match is None:
+                raise Refusal("client_authentication")
+            cookies.append(match[1].decode("ascii"))
+        if len(cookies) != 1 or response.strip() not in (b"", b"Ok."):
+            raise Refusal("client_authentication")
+        self._cookie = cookies[0]
+
+    def read(self, operation: ReadOperation, reference: str | None = None) -> object:
+        """Read only fixed bounded endpoints; no caller URL or arbitrary query is accepted."""
+        if self._cookie is None or operation not in READ_PATHS:
+            raise Refusal("client_session_unavailable")
+        path = READ_PATHS[operation]
+        if reference is not None:
+            _reference(reference)
+            if operation == "preferences":
+                raise Refusal("client_read_selector")
+            key = "hashes" if operation == "torrents" else "hash"
+            path += "?" + urllib.parse.urlencode({key: reference})
+        elif operation not in ("preferences", "torrents"):
+            raise Refusal("client_read_selector")
+        _, body = self._exchange(path, None, MAX_RESPONSE)
+        try:
+            value: object = json.loads(
+                body.decode("utf-8"),
+                object_pairs_hook=_object,
+                parse_constant=_constant,
+            )
+            return value
+        except (ValueError, UnicodeError, RecursionError):
+            raise Refusal("client_json_invalid") from None
+
+    def control(
+        self,
+        operation: ControlOperation,
+        reference: str,
+        permit: Callable[[], bool],
+        *,
+        rate: int | None = None,
+    ) -> None:
+        """Send one permitted command; callers must separately confirm actual client state."""
+        if self._cookie is None or operation not in CONTROL_PATHS:
+            raise Refusal("client_session_unavailable")
+        _reference(reference)
+        fields = {"hashes": reference}
+        if operation == "set_rate":
+            if type(rate) is not int or not 1 <= rate <= 2147483647:
+                raise Refusal("client_rate_invalid")
+            fields["limit"] = str(rate)
+        elif rate is not None:
+            raise Refusal("client_rate_invalid")
+        self._exchange(
+            CONTROL_PATHS[operation],
+            urllib.parse.urlencode(fields),
+            MAX_HEADER * 2,
+            permit=permit,
+        )
+
+    def close(self) -> None:
+        """Forget the local cookie; this is not remote logout, transfer stop or writer finality."""
+        self._cookie = None
+
+    def _exchange(
+        self,
+        path: str,
+        body: str | None,
+        limit: int,
+        *,
+        permit: Callable[[], bool] | None = None,
+    ) -> tuple[list[bytes], bytes]:
+        config = f'url = "{BASE_URL}{path}"\nheader = "Referer: {BASE_URL}/"\n'
+        if self._cookie is not None:
+            config += f'cookie = "{self._cookie}"\n'
+        if body is not None:
+            config += f'data = "{body}"\n'
+        arguments = [
+            "docker",
+            "exec",
+            "-i",
+            self._container,
+            "curl",
+            "--disable",
+            "--silent",
+            "--show-error",
+            "--fail",
+            "--http1.1",
+            "--noproxy",
+            "*",
+            "--proxy",
+            "",
+            "--proto",
+            "=http",
+            "--max-redirs",
+            "0",
+            "--connect-timeout",
+            "3",
+            "--max-time",
+            "8",
+            "--dump-header",
+            "-",
+            "--config",
+            "-",
+        ]
+        if self._authority() is not True:
+            self._cookie = None
+            raise Refusal("client_authority_unavailable")
+        if permit is not None and permit() is not True:
+            raise Refusal("client_permit_unavailable")
+        try:
+            raw = self._execute(arguments, config.encode("utf-8"), limit)
+            if len(raw) > limit:
+                raise Refusal("client_response_too_large")
+            return _response(raw)
+        except (Refusal, OSError):
+            self._cookie = None
+            raise Refusal("client_exchange_unconfirmed") from None
