@@ -632,6 +632,37 @@ cannot start or adopt the old client. Original uncertain registration attempts r
 Provider/application retirement, configuration archival, filesystem writeback and cache release
 remain separate. Actual daemon-version semantics and host compatibility require qualification.
 
+#### Preserved provider configuration and dispatch retirement
+
+The inactive `RegistrationRetirement.reconcile` composes positive object retirement with
+configuration non-reuse. Writer birth records the private same-device config directory's device
+and inode; later inspection rejects replacement before launch. The mandatory independent archive
+permit must qualify exclusive provisioning, no other config aliases/writers, supported local
+filesystem/durability semantics and no accepted application/cache owners. An absent configuration
+or a removed container alone is insufficient. No default permit is supplied.
+
+Under the existing lifecycle lock, the provider requires the sole exact unresolved dispatch and
+no other nonretired dispatch or active writer in the shared installation. It commits archive
+intent before moving only `config` to `retired-config-<immutableClientId>` using same-root
+`RENAME_NOREPLACE`, then fsyncs the containing directory. This operation neither overwrites an
+archive nor reads/deletes its contents, creates new configuration or touches payload files.
+Interrupted movement can resume only with the birth directory identity at the archive and
+absence at the original location, followed by another successful directory sync. Missing both
+endpoints, replacements, symlinks, permission drift or a recreated source refuse completion.
+The [rename](https://man7.org/linux/man-pages/man2/rename.2.html) and
+[fsync](https://man7.org/linux/man-pages/man2/fsync.2.html) contracts require actual host qualification.
+
+Operator dispatch retirement and provider completion commit atomically. The original binding,
+writer evidence, archive intent and archive directory remain intact. Fresh retired-writer and
+archive observations are required again after commit before a receipt is returned. A lost final
+reply can recover through durable history and fresh observation without repeating archive IO.
+A terminal installation rotation barrier blocks every new writer preparation; a separate retired-
+client barrier blocks dispatch/receipt reuse, and all new dispatches require separate configuration
+rotation. There is no automatic new client/configuration,
+history reset or schema migration. Qualified configuration rotation and the application transport
+are unfinished. This receipt grants no application acceptance, cache release, filesystem writeback
+or payload access. See [SEQ-provider-retirement](../diagrams/on-demand-retrieval/02-sequence-provider-retirement.md).
+
 Authenticated HTTP routes are:
 
 | Method | Path under `/profiles/:profileId/retrieval` | Contract |
@@ -940,6 +971,7 @@ this file.
 | Retrieval source | `apps/server/src/discover/prowlarr-discovery.ts`, `MovieSourceSearch` | #310 [read-only sheet search](on-demand-source-search.md); version admission (#437), actual retrieval and reviewed VPN wiring remain separate |
 | Registration view observation | `scripts/retrieval_view.py` | inactive kernel/container/storage observation; no complete runtime authority or activation |
 | Registration network observation | `scripts/retrieval_network.py`, `scripts/retrieval-network-read.sh` | inactive public tunnel/exported-policy comparison against a required independently reviewed profile; no profile-safety or complete authority grant |
+| Preserved provider retirement | `scripts/retrieval_retirement.py`, `scripts/retrieval_archive.py` | inactive exact-birth config archive with durable intent, atomic operator retirement and permanent rotation barrier; qualified permits and application transport pending |
 | Application registration retirement | `QbittorrentRegistration.reconcileRetirement`, `RegistrationRepository.retireUnaccepted` | inactive exact-plan/fresh-finality recovery, atomic uncertain-only retirement and local-resolution reset, durable success lookup; provider composition pending |
 | Tracked writer retirement | `scripts/retrieval_writer.py`, private operator writer history | inactive pre-start anchor, write-ahead stop intent and positive subtree-exit observation; no dispatch retirement or storage-release grant |
 | Uncertain launch object retirement | `WriterLifecycle.retire_object`, `scripts/retrieval_removal.py` | inactive exact-ID removal with durable intent, positive foreground/event completion and fresh empty-parent proof; pending registration and cache ownership stay unchanged |

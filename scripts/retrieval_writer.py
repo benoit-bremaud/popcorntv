@@ -18,6 +18,7 @@ from typing import Literal
 from uuid import UUID
 
 import local_retrieval as runtime
+from retrieval_archive import configuration_identity
 from retrieval_client import Executor, bounded_exchange
 from retrieval_config import Refusal, client_settings, private_file
 from retrieval_dispatch import DispatchBinding, operator_database
@@ -90,6 +91,8 @@ class WriterAnchor:
     client_image: str
     device: int
     inode: int
+    config_device: int
+    config_inode: int
 
     def encode(self) -> str:
         """Validate exact private identity before persistence or a stop request."""
@@ -122,7 +125,12 @@ class WriterAnchor:
         _parent_names(self.installation_id, self.cgroup_parent, self.cgroup_path)
         if any(
             type(value) is not int or not 0 < value < 2**64
-            for value in (self.device, self.inode)
+            for value in (
+                self.device,
+                self.inode,
+                self.config_device,
+                self.config_inode,
+            )
         ):
             raise Refusal("writer_anchor_invalid")
         encoded = json.dumps(asdict(self), sort_keys=True, separators=(",", ":"))
@@ -138,10 +146,13 @@ def _decode(raw: object) -> WriterAnchor:
         value: object = json.loads(raw)
         if (
             not isinstance(value, dict)
-            or set(value) != {*TEXT_FIELDS, "device", "inode"}
+            or set(value)
+            != {*TEXT_FIELDS, "device", "inode", "config_device", "config_inode"}
             or any(not isinstance(value[field], str) for field in TEXT_FIELDS)
             or type(value["device"]) is not int
             or type(value["inode"]) is not int
+            or type(value["config_device"]) is not int
+            or type(value["config_inode"]) is not int
         ):
             raise Refusal("writer_anchor_invalid")
         result = WriterAnchor(
@@ -155,6 +166,8 @@ def _decode(raw: object) -> WriterAnchor:
             value["client_image"],
             value["device"],
             value["inode"],
+            value["config_device"],
+            value["config_inode"],
         )
         if result.encode() != raw:
             raise Refusal("writer_anchor_invalid")
@@ -226,6 +239,11 @@ class WriterLifecycle:
         self._proc, self._cgroups, self._stat = proc, cgroups, descriptor_stat
         self._now, self._clock, self._sleep = now, monotonic, sleep
         self._pid = os.getpid()
+
+    @property
+    def installation_root(self) -> Path:
+        """Expose the exact private root so composed lifecycle observers cannot cross roots."""
+        return self._root.absolute()
 
     def _permit(self, client: str) -> dict[str, object]:
         if (
@@ -395,6 +413,11 @@ class WriterLifecycle:
         phase: str,
         expected: tuple[int, int] | None = None,
     ) -> bool:
+        if configuration_identity(self._root) != (
+            anchor.config_device,
+            anchor.config_inode,
+        ):
+            raise Refusal("writer_config_changed")
         raw = json.loads(
             self._command(["docker", "inspect", anchor.client_id], deadline)
         )
@@ -459,7 +482,9 @@ class WriterLifecycle:
         with self._scope(client) as (db, manifest):
             _parent_names(str(manifest["identity"]), parent, path)
             if (
-                db.execute(
+                db.execute("SELECT 1 FROM provider_retirements LIMIT 1").fetchone()
+                is not None
+                or db.execute(
                     "SELECT 1 FROM dispatches WHERE state='started' LIMIT 1"
                 ).fetchone()
                 is not None
@@ -473,6 +498,7 @@ class WriterLifecycle:
             target = self._cgroups / path.removeprefix("/")
             info = target.lstat()
             deadline = self._clock() + 5
+            config_device, config_inode = configuration_identity(self._root)
             anchor = WriterAnchor(
                 str(manifest["identity"]),
                 client,
@@ -484,6 +510,8 @@ class WriterLifecycle:
                 self._client_image(),
                 info.st_dev,
                 info.st_ino,
+                config_device,
+                config_inode,
             )
             encoded = anchor.encode()
             row = db.execute(

@@ -42,3 +42,7 @@ fresh daemon and kernel observations; it performs no container mutation or event
 Birth image identity survives a later reviewed image-pin change. Bind data, images, the
 persistent parent, original launch uncertainty and pending registration history are retained.
 Actual daemon semantics, local context and parent lifetime still require operator qualification.
+
+The separate [provider retirement protocol](02-sequence-provider-retirement.md) can preserve the
+birth configuration and retire the sole unresolved operator dispatch. It requires its own
+independent archive qualification; an object-retirement receipt alone does not grant that step.

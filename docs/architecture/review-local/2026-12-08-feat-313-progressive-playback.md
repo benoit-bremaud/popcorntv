@@ -206,7 +206,7 @@ remain prerequisites to activation.
 
 ## Required continuation
 
-- Complete the private provider/controller transport around the composed stopped controller: bounded metainfo fetch, complete independent local-proof acquisition, provider reconciliation of abnormal dispatch, stopped relocation and application/controller bridge. Normal foreground completion, strict client readback, kernel view observation, exported network-policy comparison, tracked writer retirement, one-way confined-launch and uncertain-launch object-retirement protocols are implemented. Qualified parent/view provisioning, actual start-policy/lifetime/network-profile semantics/native nftables/fault qualification, complete authority composition, actual daemon removal/start-exclusion qualification, actual provider finality/configuration non-reuse composition and actual pinned-image/filesystem qualification remain pending. The application now consumes explicit exact-plan finality in its existing serialized registration channel; it cannot manufacture that proof from a stopped or removed container.
+- Complete the private provider/controller transport around the composed stopped controller: bounded metainfo fetch, complete independent local-proof acquisition, provider reconciliation of abnormal dispatch, stopped relocation and application/controller bridge. Normal foreground completion, strict client readback, kernel view observation, exported network-policy comparison, tracked writer retirement, one-way confined-launch and uncertain-launch object-retirement protocols are implemented. Qualified parent/view provisioning, actual start-policy/lifetime/network-profile semantics/native nftables/fault qualification, complete authority composition, actual daemon removal/start-exclusion qualification, qualified provider archive/ownership policy, qualified configuration rotation, application transport mapping and actual pinned-image/filesystem qualification remain pending. The inactive provider now composes exact object retirement with birth-inode configuration archival and atomic operator dispatch retirement. The application now consumes explicit exact-plan finality in its existing serialized registration channel; it cannot manufacture that proof from a stopped or removed container.
 - Supply the actual qualified inspector/source engine and owned cache composition in the executable. The admission service consumes explicit trusted media/track/caption evidence; it does not manufacture these facts from a publication match.
 - Complete retrieved-file handoff, bounded missing-range seek and automatic recovery/resume at the previous time remain unfinished. Current retry is explicit from byte zero for the accepted MP4/H.264/AAC progressive profile.
 - Require a qualified transcoder adapter that acknowledges verified source/child drainage; custom adapters must honor the optional-input contract.
@@ -318,3 +318,49 @@ accepted generation or storage-release permission follows from this transition.
 - `RegistrationRepository.retireUnaccepted` compares all selection/client/target/attempt fields and the dispatch timestamp against current durable history, validates a positive observation within five seconds and commits uncertain-only retirement with local-resolution reset in one immediate transaction. Original registration rows remain intact. Durable success lookup permits acknowledgement after a lost application reply without provider IO. A new attempt requires fresh local resolution and current authorized demand.
 - Added real SQLite/repository/controller cases for successful retirement without cache allocation, preserved bindings, fresh retry eligibility, durable lookup through another connection, every plan-field mismatch, observation-time boundaries, missing finality, provider absence/failure, concurrent acceptance through a second connection, undispatched reservations, unknown/foreign/accepted refusal, cancellation with occupied-channel retention and transactional rollback on local-resolution reset failure. Only provider observation/time are substituted. Tests/typechecks/builds remain unrun by owner instruction.
 - Static production inspection found no concrete findings. Test inspection identified an assertion changing both caller plan and proof, which could conceal missing caller-plan checks. The direct repository assertion now changes only the caller plan while retaining a valid original proof. ESLint, formatting and whitespace checks passed. Actual operator journal/configuration archival and provider-finality composition remain pending. No new runtime route, provider call, Docker operation, storage experiment, Pi operation or deployment is enabled or executed by this tranche.
+
+
+## Provider finality construction — 2026-12-09
+
+Continue the authorized local implementation with a qualified inactive provider-retirement
+composition. Record the private config directory identity at writer birth. After positive
+object retirement, durably journal archive intent, atomically rename only that directory to a
+client-specific private archive and synchronize its parent. Recover an interrupted rename only
+from the exact birth inode at the archive and absence at the original path. Never create a new
+config directory, delete files or traverse archived contents. Retain a permanent installation
+rotation barrier and retire only the sole unresolved operator dispatch, preserving its binding.
+
+The mandatory independent archive permit must qualify exclusive provisioning, no other
+configuration aliases/writers, supported local filesystem semantics and absence of accepted
+application/cache owners. These facts cannot be manufactured from path observations. Rotation,
+application transport wiring and actual host qualification remain separate work.
+
+Scores are construction estimates. A is atomic no-replace rename on the same filesystem;
+B is recursive copy then removal; C is deletion of saved state.
+
+| Criterion | Weight | A: inode-preserving archive | B: recursive copy | C: delete saved state |
+|---|---:|---|---|---|
+| Interrupted-operation recovery | 40 | 5 — exact inode at one endpoint | 3 — partial copies need a manifest | 0 — partial destruction cannot restore history; excluded |
+| Preservation | 25 | 5 — no overwrite or content traversal | 4 — copy fidelity requires qualification | 0 — contents lost; excluded |
+| Construction effort | 15 | 4 — one syscall and journal | 2 — recursive walker and rollback | 5 — short deletion |
+| Bounded IO | 10 | 5 — fixed path operations | 2 — proportional to tree size | 2 — proportional to tree size |
+| Private history retained | 10 | 5 — original directory retained | 5 — separate original/copy lifecycle | 0 — removed |
+| Total /500 | 100 | **485** | 320 | 95 — excluded |
+
+A is used within the already authorized implementation. Sensitivity with recovery 30,
+preservation 35 and other weights unchanged gives A 485, B 330 and C 95 (excluded).
+Linux `RENAME_NOREPLACE` refuses an existing target rather than overwriting it
+([rename manual](https://man7.org/linux/man-pages/man2/rename.2.html)); parent-directory
+synchronization is separate from file synchronization
+([fsync manual](https://man7.org/linux/man-pages/man2/fsync.2.html)). Actual filesystem and
+power-loss durability still require qualification; no storage or runtime operation is run now.
+
+
+## Preserved provider retirement checkpoint — 2026-12-09
+
+- Added inactive `RegistrationRetirement` with mandatory independent retirement/archive policy and same-root `WriterLifecycle` composition. The archive permit must independently qualify aliases/writers, exclusive provisioning, storage semantics and absence of accepted application/cache owners. Local path observations never manufacture those facts. The normal executable and application transport remain unwired.
+- Writer birth now pins the original config directory device/inode; changed directories cannot launch. The provider requires the sole unresolved exact operator dispatch, no other nonretired dispatch and no other active writer. It journals archive intent, preserves the config directory with atomic no-replace same-root rename and parent fsync, then atomically commits operator retirement and provider completion. Interrupted archives require the exact birth inode at the archive, absent source and successful repeat sync. Archived contents and payload files are not traversed or deleted.
+- Fresh writer/daemon/parent observations run after the final commit, before publishing a receipt. A permanent rotation barrier blocks every new writer preparation, including independently authorized different clients. Retired-client history blocks dispatch/receipt reuse, and the installation barrier also refuses dispatch to independently authorized new client IDs. No fresh configuration, history reset or old-schema migration is introduced. Physical writeback, cache release, qualified configuration rotation and application transport mapping remain pending.
+- Added real private-file/SQLite/lifecycle cases for preserved inode/content, no-overwrite races, ambiguous/missing/replaced/symlink endpoints, lost archive replies, repeated directory-sync failure, final transaction rollback, changed history, other active registrations/writers, archive permission loss, descendants after commit, durable reobservation and changed birth config before launch. Only OS/daemon/kernel/time/policy boundaries are substituted. Tests/typechecks/builds remain unrun by owner instruction.
+- Static production inspection found no concrete findings. Test inspection requested explicit directory-sync failure recovery; the case now preserves uncertainty through repeated sync failure, verifies the birth inode/archive contents and completes only after restored sync. Self-verification also corrected a new-client barrier fixture to independently grant that client's permission, ensuring it exercises the history guard. The separate final inspection could not complete because of a tool usage limit; these last additions received local static self-inspection only. Ruff/format and whitespace checks passed; intact staged hooks retain formatting/lint and secret checks.
+- Component recipes and the Python source inventory include both new modules and tests. No real Docker, VPN, provider, storage experiment or Pi operation ran. No push, pull request, merge or deployment occurred.

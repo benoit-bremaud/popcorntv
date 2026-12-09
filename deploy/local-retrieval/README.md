@@ -53,8 +53,14 @@ The inactive `retire_object` API now records exact-ID removal intent and require
 foreground completion or a matching positive destroy event, plus fresh empty-parent evidence.
 It retains mounted files and pending registration history. Its separate removal permit must
 qualify the actual daemon/version and start-exclusion semantics; no default permit is supplied.
-Provider/application reconciliation, physical writeback/cache release and connected operation
-remain separate work.
+The inactive `RegistrationRetirement.reconcile` composes this receipt with preservation of the
+original private config directory. It records archive intent, performs a no-overwrite rename,
+synchronizes the parent and atomically retires the sole unresolved operator dispatch. Its separate
+archive permit must qualify exclusive provisioning, no aliases/writers and no accepted application/
+cache owners. Payload files are retained. The permanent rotation barrier blocks all new tracked
+writer preparation; the old client cannot dispatch again. No configuration is recreated.
+Qualified configuration rotation, the application transport, physical writeback/cache release
+and connected operation remain separate work.
 Keep tracked history intact and use the qualified controller lifecycle when it becomes available.
 
 ## Prepare tooling and image

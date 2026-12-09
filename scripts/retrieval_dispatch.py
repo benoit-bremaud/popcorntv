@@ -375,10 +375,13 @@ def initialize_dispatch_journal(
                     "CREATE TABLE runtime (id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL CHECK(version=1), installation TEXT NOT NULL, storage TEXT NOT NULL)"
                 )
                 db.execute(
-                    "CREATE TABLE dispatches (attempt TEXT PRIMARY KEY, binding TEXT NOT NULL CHECK(length(binding)<=4096), state TEXT NOT NULL CHECK(state IN ('started','complete')), slot INTEGER NOT NULL DEFAULT 1 CHECK(slot=1))"
+                    "CREATE TABLE dispatches (attempt TEXT PRIMARY KEY, binding TEXT NOT NULL CHECK(length(binding)<=4096), state TEXT NOT NULL CHECK(state IN ('started','complete','retired')), slot INTEGER NOT NULL DEFAULT 1 CHECK(slot=1))"
                 )
                 db.execute(
                     "CREATE TABLE writer_fences (client TEXT PRIMARY KEY, parent TEXT NOT NULL UNIQUE, anchor TEXT NOT NULL CHECK(length(anchor)<=4096), state TEXT NOT NULL CHECK(state IN ('prepared','starting','running','fencing','fenced','retiring','retired')), launch_state TEXT NOT NULL DEFAULT 'unissued' CHECK(launch_state IN ('unissued','uncertain','settled')), launch_pid INTEGER, launch_ticks INTEGER, removal_requested_ns INTEGER, removal_daemon_id TEXT, removal_daemon_version TEXT, removal_event_ns INTEGER, removal_fingerprint TEXT, removal_evidence TEXT CHECK(removal_evidence IN ('foreground','event')), CHECK(state NOT IN ('retiring','retired') OR (removal_requested_ns IS NOT NULL AND removal_requested_ns>0 AND removal_daemon_id IS NOT NULL AND removal_daemon_version IS NOT NULL)), CHECK(state<>'retired' OR (removal_evidence IS NOT NULL AND removal_fingerprint IS NOT NULL AND length(removal_fingerprint)=64 AND ((removal_evidence='foreground' AND removal_event_ns IS NULL) OR (removal_evidence='event' AND removal_event_ns IS NOT NULL AND removal_event_ns>=removal_requested_ns)))), CHECK((launch_pid IS NULL AND launch_ticks IS NULL) OR (launch_pid IS NOT NULL AND launch_ticks IS NOT NULL AND launch_pid>0 AND launch_ticks>0)), CHECK(state<>'running' OR (launch_state='settled' AND launch_pid IS NOT NULL AND launch_ticks IS NOT NULL)), CHECK(state<>'fenced' OR launch_state<>'uncertain'))"
+                )
+                db.execute(
+                    "CREATE TABLE provider_retirements (client TEXT PRIMARY KEY, anchor TEXT NOT NULL CHECK(length(anchor)<=4096), binding TEXT NOT NULL CHECK(length(binding)<=4096), state TEXT NOT NULL CHECK(state IN ('archiving','complete')))"
                 )
                 db.execute(
                     "CREATE UNIQUE INDEX one_pending_dispatch ON dispatches(slot) WHERE state='started'"
@@ -535,6 +538,19 @@ class DispatchJournal:
 
     def _authority(self, db: sqlite3.Connection, binding: DispatchBinding) -> None:
         self._binding_authority(binding)
+        if (
+            db.execute(
+                "SELECT 1 FROM provider_retirements WHERE client=?",
+                (binding.client_id,),
+            ).fetchone()
+            is not None
+        ):
+            raise Refusal("dispatch_client_retired")
+        if (
+            db.execute("SELECT 1 FROM provider_retirements LIMIT 1").fetchone()
+            is not None
+        ):
+            raise Refusal("dispatch_configuration_rotation_required")
         expected = (1, binding.installation_id, binding.storage_id)
         if (
             db.execute(

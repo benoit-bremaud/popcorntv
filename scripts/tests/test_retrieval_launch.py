@@ -420,3 +420,15 @@ def test_old_writer_schema_is_not_adopted_or_upgraded_for_launch(
         assert "launch_state" not in {
             row[1] for row in db.execute("PRAGMA table_info(writer_fences)")
         }
+
+
+def test_changed_birth_config_is_not_launched(tmp_path: Path) -> None:
+    h = Fixture(tmp_path)
+    (h.root / "config").rename(h.root / "untracked-config")
+    (h.root / "config").mkdir(mode=0o700)
+    with pytest.raises(Refusal, match="writer_config_changed"):
+        h.launch()
+    assert h.record()[0:2] == ("prepared", "unissued")
+    assert not any(
+        call[:2] in (["docker", "start"], ["docker", "stop"]) for call in h.calls
+    )
