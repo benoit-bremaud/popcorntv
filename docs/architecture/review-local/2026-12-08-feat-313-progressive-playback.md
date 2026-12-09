@@ -206,7 +206,7 @@ remain prerequisites to activation.
 
 ## Required continuation
 
-- Complete the private provider/controller transport around the composed stopped controller: bounded metainfo fetch, complete independent local-proof acquisition, provider reconciliation of abnormal dispatch, stopped relocation and application/controller bridge. Normal foreground completion, strict client readback, kernel view observation, exported network-policy comparison, tracked writer retirement, one-way confined-launch and uncertain-launch object-retirement protocols are implemented. Qualified parent/view provisioning, actual start-policy/lifetime/network-profile semantics/native nftables/fault qualification, complete authority composition, actual daemon removal/start-exclusion qualification, abnormal-outcome provider reconciliation and actual pinned-image/filesystem qualification remain pending.
+- Complete the private provider/controller transport around the composed stopped controller: bounded metainfo fetch, complete independent local-proof acquisition, provider reconciliation of abnormal dispatch, stopped relocation and application/controller bridge. Normal foreground completion, strict client readback, kernel view observation, exported network-policy comparison, tracked writer retirement, one-way confined-launch and uncertain-launch object-retirement protocols are implemented. Qualified parent/view provisioning, actual start-policy/lifetime/network-profile semantics/native nftables/fault qualification, complete authority composition, actual daemon removal/start-exclusion qualification, actual provider finality/configuration non-reuse composition and actual pinned-image/filesystem qualification remain pending. The application now consumes explicit exact-plan finality in its existing serialized registration channel; it cannot manufacture that proof from a stopped or removed container.
 - Supply the actual qualified inspector/source engine and owned cache composition in the executable. The admission service consumes explicit trusted media/track/caption evidence; it does not manufacture these facts from a publication match.
 - Complete retrieved-file handoff, bounded missing-range seek and automatic recovery/resume at the previous time remain unfinished. Current retry is explicit from byte zero for the accepted MP4/H.264/AAC progressive profile.
 - Require a qualified transcoder adapter that acknowledges verified source/child drainage; custom adapters must honor the optional-input contract.
@@ -283,3 +283,38 @@ still require a concrete operator plan and qualification.
 - Added synthetic parser and composed lifecycle cases for positive completion, lost replies before/after effect, same-ID retry, absence without evidence, late start, exact ownership/time bounds, changed daemon/boot/parent, live descendants, separate permission, birth-image retention and stored-evidence corruption. Actual SQLite/files and production lifecycle/parsers are retained; only Docker/kernel/time boundaries are substituted. Tests/typechecks/builds remain unrun by owner instruction.
 - Static inspection found a timestamp-boundary fixture whose inconsistent seconds/nanoseconds could mask a missing lower-bound check. Both affected cases now keep those fields consistent. A misplaced descendant-drain recovery assertion was moved to its intended case. Final static verification found no remaining concrete findings in the reviewed scope. Ruff lint/format and whitespace checks passed; intact commit hooks retain staged checks and secret scanning.
 - Consolidated validation includes the new modules/tests through the retrieval recipe and Python source inventory. Actual daemon context/version semantics, persistent parent lifetime and physical storage qualification remain pending. No real Docker, VPN, source, privileged storage or Pi operation ran; no push, pull request, merge or deployment occurred.
+
+
+## Application retirement reconciliation design — 2026-12-09
+
+Continue the authorized local implementation by reconciling an uncertain registration only from
+fresh independent provider/dispatcher finality. The application preserves the immutable plan,
+serializes recovery with registration and resets local availability after positive retirement.
+The provider implementation remains pending; this tranche adds no runtime activation.
+
+Scores below estimate construction fit, using the existing single-flight controller and
+immediate transactional preparation retirement. A extends that controller; B adds a separate
+recovery controller; C deletes/recreates uncertain application rows from an absent lookup.
+
+| Criterion | Weight | A: existing controller | B: separate controller | C: reset from absence |
+|---|---:|---|---|---|
+| Positive finality | 35 | 5 — explicit independent proof | 5 — same required proof | 0 — absence cannot exclude late IO; excluded |
+| Registration serialization | 25 | 5 — existing occupied channel | 2 — cross-controller lock required | 0 — late acceptance can race reset; excluded |
+| Durable binding/history | 20 | 5 — existing immutable plan and CAS | 5 — same repository required | 0 — removes original binding; excluded |
+| Construction effort | 10 | 4 — one operation and repository transition | 2 — duplicate cancellation/channel wiring | 5 — short deletion |
+| Restart recovery | 10 | 5 — durable retired-state lookup | 5 — same lookup required | 1 — original outcome lost |
+| Total /500 | 100 | **490** | 395 | 60 — excluded |
+
+A is used within the already authorized implementation. Sensitivity with serialization 15,
+finality 45 and the other weights unchanged gives A 490, B 425 and C 60 (excluded).
+The separate provider proof must cover saved-state/configuration non-reuse and permanently
+exclude late dispatch, not infer finality from container removal alone. No cache reservation,
+accepted generation or storage-release permission follows from this transition.
+
+
+## Application retirement reconciliation checkpoint — 2026-12-09
+
+- Added inactive `QbittorrentRegistration.reconcileRetirement` in the existing occupied channel. Its mandatory independent local observer supplies exact-plan dispatcher/provider finality covering delayed IO and saved-state non-reuse. Ordinary torrent lookup, container absence and expired demand never substitute for this evidence. Accepted attempts use their separate lifecycle and cannot be retired as unaccepted.
+- `RegistrationRepository.retireUnaccepted` compares all selection/client/target/attempt fields and the dispatch timestamp against current durable history, validates a positive observation within five seconds and commits uncertain-only retirement with local-resolution reset in one immediate transaction. Original registration rows remain intact. Durable success lookup permits acknowledgement after a lost application reply without provider IO. A new attempt requires fresh local resolution and current authorized demand.
+- Added real SQLite/repository/controller cases for successful retirement without cache allocation, preserved bindings, fresh retry eligibility, durable lookup through another connection, every plan-field mismatch, observation-time boundaries, missing finality, provider absence/failure, concurrent acceptance through a second connection, undispatched reservations, unknown/foreign/accepted refusal, cancellation with occupied-channel retention and transactional rollback on local-resolution reset failure. Only provider observation/time are substituted. Tests/typechecks/builds remain unrun by owner instruction.
+- Static production inspection found no concrete findings. Test inspection identified an assertion changing both caller plan and proof, which could conceal missing caller-plan checks. The direct repository assertion now changes only the caller plan while retaining a valid original proof. ESLint, formatting and whitespace checks passed. Actual operator journal/configuration archival and provider-finality composition remain pending. No new runtime route, provider call, Docker operation, storage experiment, Pi operation or deployment is enabled or executed by this tranche.

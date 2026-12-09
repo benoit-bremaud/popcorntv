@@ -348,6 +348,20 @@ installation/client/namespace/storage, attempt tag, reference, size and layout; 
 snapshot; zero payload progress; and independent write-barrier and dispatcher-finality proofs.
 Acceptance records a registered source only. It grants no cache reservation, playback or run.
 
+`reconcileRetirement` provides a separate inactive application recovery path for uncertain
+registrations. Its mandatory local observer must independently prove permanently fenced dispatch
+and provider finality, including saved-state/configuration non-reuse. An absent torrent, stopped
+client, removed container or expired demand alone never proves this. The fresh proof must match
+the entire original plan and dispatch timestamp. The application rereads that plan in an immediate
+transaction and can retire only still-uncertain work, atomically resetting local availability.
+A concurrently accepted attempt remains accepted. Both registration and recovery occupy the same
+channel; cancellation retains the slot until the underlying observer settles and suppresses late
+publication. Durable `not_accepted` lookup acknowledges a lost application reply without repeating
+provider IO. History is retained; another claim needs fresh local resolution and authorized demand.
+This path grants no cache reservation, playback or accepted-generation completion. Actual
+provider/controller proof composition remains pending. See
+[SEQ-registration-retirement](../diagrams/on-demand-retrieval/02-sequence-registration-retirement.md).
+
 The read-only registration slot uses `/data/<attemptId>/payload` inside the qualified private
 registration view. The transport must prove this view cannot write payload bytes, reject any
 foreign/preexisting job or path, preserve the current tracker/source policy and confirm the
@@ -926,6 +940,7 @@ this file.
 | Retrieval source | `apps/server/src/discover/prowlarr-discovery.ts`, `MovieSourceSearch` | #310 [read-only sheet search](on-demand-source-search.md); version admission (#437), actual retrieval and reviewed VPN wiring remain separate |
 | Registration view observation | `scripts/retrieval_view.py` | inactive kernel/container/storage observation; no complete runtime authority or activation |
 | Registration network observation | `scripts/retrieval_network.py`, `scripts/retrieval-network-read.sh` | inactive public tunnel/exported-policy comparison against a required independently reviewed profile; no profile-safety or complete authority grant |
+| Application registration retirement | `QbittorrentRegistration.reconcileRetirement`, `RegistrationRepository.retireUnaccepted` | inactive exact-plan/fresh-finality recovery, atomic uncertain-only retirement and local-resolution reset, durable success lookup; provider composition pending |
 | Tracked writer retirement | `scripts/retrieval_writer.py`, private operator writer history | inactive pre-start anchor, write-ahead stop intent and positive subtree-exit observation; no dispatch retirement or storage-release grant |
 | Uncertain launch object retirement | `WriterLifecycle.retire_object`, `scripts/retrieval_removal.py` | inactive exact-ID removal with durable intent, positive foreground/event completion and fresh empty-parent proof; pending registration and cache ownership stay unchanged |
 | Tracked registration launch | `WriterLifecycle.launch`, `running_anchor_locked` | inactive one-way start, genuine foreground settlement and fresh tracked process/network evidence; uncertain starts remain blocked |

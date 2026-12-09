@@ -6,7 +6,13 @@ import { eq, sql } from 'drizzle-orm';
 import { afterEach, expect, it, vi } from 'vitest';
 import { openDatabase } from '../db/index.js';
 import type { AppDatabase } from '../db/index.js';
-import { preparationAttempts, retrievalRegistrations, wishlist } from '../db/schema.js';
+import {
+  preparationAttempts,
+  preparationTargets,
+  retrievalCacheGenerations,
+  retrievalRegistrations,
+  wishlist,
+} from '../db/schema.js';
 import { PreparationRequestRepository } from '../discover/preparation-request-repository.js';
 import { createAccount } from '../test-fixtures.js';
 import { MovieRetrievalTargetRepository } from './target-repository.js';
@@ -14,9 +20,12 @@ import {
   QbittorrentRegistration,
   confirmsStoppedRegistration,
 } from './qbittorrent-registration.js';
-import type { StoppedRegistrationTransport } from './qbittorrent-registration.js';
+import type {
+  RegistrationRetirementTransport,
+  StoppedRegistrationTransport,
+} from './qbittorrent-registration.js';
 import { RegistrationRepository } from './registration-repository.js';
-import type { RegistrationPlan } from './registration-repository.js';
+import type { RegistrationPlan, RegistrationRetirementProof } from './registration-repository.js';
 import { fingerprintPreparationLayout } from './verified-ranges.js';
 
 const tracker = 'https://tracker.example/announce';
@@ -493,4 +502,267 @@ it('freezes persisted plan fields and refuses alteration before dispatch or acce
       .where(eq(retrievalRegistrations.attemptId, plan.attemptId))
       .get()?.reference,
   ).toBe(reference);
+});
+
+function retirement(plan: RegistrationPlan, now: number): RegistrationRetirementProof {
+  return { plan, observedAtMs: now, dispatcherFenced: true, providerFinal: true };
+}
+
+it('retires only with independent finality and requires a new local resolution before another claim', async () => {
+  const h = setup();
+  const plan = dispatched(h);
+  h.authorize(false);
+  h.source(false);
+  h.advance(10_000);
+  const readRetirement = vi.fn<RegistrationRetirementTransport['readRetirement']>(async (stored) =>
+    retirement(stored, h.time()),
+  );
+  expect(await h.control.reconcileRetirement(plan.attemptId, { readRetirement })).toEqual({
+    state: 'retired',
+    attemptId: plan.attemptId,
+  });
+  expect(h.db.select().from(preparationAttempts).get()).toMatchObject({
+    id: plan.attemptId,
+    state: 'retired',
+    retirementReason: 'not_accepted',
+    upstreamReference: null,
+  });
+  expect(h.db.select().from(retrievalRegistrations).get()).toMatchObject(selection);
+  expect(h.db.select().from(preparationTargets).get()).toMatchObject({
+    resolution: 'unresolved',
+    observedAtMs: null,
+    validUntilMs: null,
+  });
+  expect(h.db.select().from(retrievalCacheGenerations).all()).toEqual([]);
+  expect(h.repository.pending(client)).toBeUndefined();
+  h.authorize(true);
+  expect(h.repository.claim(h.targetId, selection).state).toBe('refused');
+  h.preparation.resolveLocal(h.targetId, 'needs_preparation', new Date(h.time() + 1000));
+  const next = h.repository.claim(h.targetId, selection);
+  expect(next.state).toBe('created');
+  if (next.state !== 'created') throw new Error('Expected fresh attempt after re-resolution');
+  expect(next.plan.attemptId).not.toBe(plan.attemptId);
+  expect(h.repository.beginDispatch(plan)).toBe(false);
+  expect(h.repository.accept(plan)).toBe(false);
+  expect(h.registerStopped).not.toHaveBeenCalled();
+  expect(h.read).not.toHaveBeenCalled();
+});
+
+it('recovers durable retirement through another connection without asking the provider again', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'pctv-retirement-'));
+  folders.push(folder);
+  const path = join(folder, 'database.sqlite');
+  const h = setup(path);
+  const plan = dispatched(h);
+  expect(h.repository.retireUnaccepted(plan, retirement(plan, h.time()))).toBe(true);
+  const db = openDatabase(path);
+  opened.push(db);
+  const repository = new RegistrationRepository(db, () => false, h.time);
+  const readRetirement = vi.fn<RegistrationRetirementTransport['readRetirement']>();
+  expect(await h.make(repository).reconcileRetirement(plan.attemptId, { readRetirement })).toEqual({
+    state: 'retired',
+    attemptId: plan.attemptId,
+  });
+  expect(readRetirement).not.toHaveBeenCalled();
+  expect(repository.isRetiredUnaccepted(plan.attemptId, { ...client, clientId: 'other' })).toBe(
+    false,
+  );
+  expect((await h.control.reconcile(plan.attemptId)).state).toBe('refused');
+});
+
+const retirementPlanMismatches: readonly Partial<RegistrationPlan>[] = [
+  { attemptId: 'other' },
+  { targetId: 'other' },
+  { state: 'accepted' },
+  { installationId: 'other' },
+  { clientId: 'other' },
+  { namespaceId: 'other' },
+  { storageId: 'other' },
+  { reference: 'b'.repeat(40) },
+  { sourceId: 'other' },
+  { sourceName: 'other.mp4' },
+  { expectedBytes: 5 },
+  { layoutFingerprint: 'b'.repeat(64) },
+  { dispatchedAtMs: null },
+];
+it.each(retirementPlanMismatches)(
+  'retains uncertainty for changed retirement binding %j',
+  async (changes) => {
+    const h = setup();
+    const plan = dispatched(h);
+    const proof = retirement({ ...plan, ...changes }, h.time());
+    expect(
+      (
+        await h.control.reconcileRetirement(plan.attemptId, {
+          readRetirement: async () => proof,
+        })
+      ).state,
+    ).toBe('uncertain');
+    expect(h.repository.find(plan.attemptId)?.state).toBe('uncertain');
+    expect(h.repository.pending(client)?.attemptId).toBe(plan.attemptId);
+    expect(h.repository.retireUnaccepted({ ...plan, ...changes }, retirement(plan, h.time()))).toBe(
+      false,
+    );
+  },
+);
+
+it.each([-1, 5000, 5001, Number.NaN])(
+  'checks retirement observation age %s at the write transaction',
+  async (age) => {
+    const h = setup();
+    const plan = dispatched(h);
+    h.advance(6000);
+    const proof = retirement(plan, h.time() - age);
+    expect(
+      (
+        await h.control.reconcileRetirement(plan.attemptId, {
+          readRetirement: async () => proof,
+        })
+      ).state,
+    ).toBe(age === 5000 ? 'retired' : 'uncertain');
+  },
+);
+
+it('refuses pre-dispatch retirement evidence with internally consistent time', () => {
+  const h = setup();
+  const plan = dispatched(h);
+  expect(h.repository.retireUnaccepted(plan, retirement(plan, h.time() - 1))).toBe(false);
+});
+
+it.each(['dispatcherFenced', 'providerFinal'] as const)(
+  'requires independent %s evidence',
+  async (key) => {
+    const h = setup();
+    const plan = dispatched(h);
+    expect(
+      (
+        await h.control.reconcileRetirement(plan.attemptId, {
+          readRetirement: async () => ({ ...retirement(plan, h.time()), [key]: false }),
+        })
+      ).state,
+    ).toBe('uncertain');
+  },
+);
+
+it('keeps absent or failed provider observation uncertain without ordinary client lookup', async () => {
+  const h = setup();
+  const plan = dispatched(h);
+  expect(
+    (
+      await h.control.reconcileRetirement(plan.attemptId, {
+        readRetirement: async () => undefined,
+      })
+    ).state,
+  ).toBe('uncertain');
+  expect(
+    (
+      await h.control.reconcileRetirement(plan.attemptId, {
+        readRetirement: async () => {
+          throw new Error('Boundary unavailable');
+        },
+      })
+    ).state,
+  ).toBe('uncertain');
+  expect(h.repository.find(plan.attemptId)?.state).toBe('uncertain');
+  expect(h.read).not.toHaveBeenCalled();
+  expect(h.registerStopped).not.toHaveBeenCalled();
+});
+
+it('does not retire work accepted by another connection while finality was being observed', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'pctv-retirement-race-'));
+  folders.push(folder);
+  const path = join(folder, 'database.sqlite');
+  const h = setup(path);
+  const otherDb = openDatabase(path);
+  opened.push(otherDb);
+  const otherRepository = new RegistrationRepository(otherDb, () => true, h.time);
+  const plan = dispatched(h);
+  expect(
+    (
+      await h.control.reconcileRetirement(plan.attemptId, {
+        readRetirement: async () => {
+          expect(otherRepository.accept(plan)).toBe(true);
+          return retirement(plan, h.time());
+        },
+      })
+    ).state,
+  ).toBe('uncertain');
+  expect(h.repository.find(plan.attemptId)?.state).toBe('accepted');
+  expect(h.repository.isRetiredUnaccepted(plan.attemptId, client)).toBe(false);
+});
+
+it('can retire an undispatched crash reservation only with independent finality', async () => {
+  const h = setup();
+  const claim = h.repository.claim(h.targetId, selection);
+  if (claim.state !== 'created') throw new Error('Expected fresh reservation');
+  const plan = claim.plan;
+  expect(
+    (
+      await h.control.reconcileRetirement(plan.attemptId, {
+        readRetirement: async () => retirement(plan, h.time()),
+      })
+    ).state,
+  ).toBe('retired');
+  expect(h.registerStopped).not.toHaveBeenCalled();
+});
+
+it('refuses unknown, accepted or foreign-client attempts before provider observation', async () => {
+  const h = setup();
+  const plan = dispatched(h);
+  const readRetirement = vi.fn<RegistrationRetirementTransport['readRetirement']>();
+  expect((await h.control.reconcileRetirement('unknown', { readRetirement })).state).toBe(
+    'refused',
+  );
+  h.db.update(retrievalRegistrations).set({ clientId: 'foreign' }).run();
+  expect((await h.control.reconcileRetirement(plan.attemptId, { readRetirement })).state).toBe(
+    'refused',
+  );
+  h.db.update(retrievalRegistrations).set({ clientId: client.clientId }).run();
+  expect(h.repository.accept(plan)).toBe(true);
+  expect((await h.control.reconcileRetirement(plan.attemptId, { readRetirement })).state).toBe(
+    'refused',
+  );
+  expect(readRetirement).not.toHaveBeenCalled();
+});
+
+it('retains the occupied channel after cancelled retirement until its provider settles', async () => {
+  const h = setup();
+  const plan = dispatched(h);
+  let finish: (value: RegistrationRetirementProof) => void = () => undefined;
+  const abort = new AbortController();
+  const first = h.control.reconcileRetirement(
+    plan.attemptId,
+    {
+      readRetirement: async () =>
+        new Promise<RegistrationRetirementProof>((resolve) => {
+          finish = resolve;
+        }),
+    },
+    abort.signal,
+  );
+  abort.abort();
+  expect((await first).state).toBe('uncertain');
+  expect((await h.control.submit(h.request)).state).toBe('busy');
+  expect((await h.control.reconcile(plan.attemptId)).state).toBe('busy');
+  finish(retirement(plan, h.time()));
+  expect(await h.control.drain()).toBe(true);
+  expect(h.repository.find(plan.attemptId)?.state).toBe('uncertain');
+});
+
+it('rolls back attempt retirement when resetting local availability fails', async () => {
+  const h = setup();
+  const plan = dispatched(h);
+  h.db.$client
+    .exec(`CREATE TRIGGER refuse_retirement_resolution BEFORE UPDATE ON preparation_targets
+    BEGIN SELECT RAISE(ABORT, 'synthetic availability reset failure'); END`);
+  expect(
+    (
+      await h.control.reconcileRetirement(plan.attemptId, {
+        readRetirement: async () => retirement(plan, h.time()),
+      })
+    ).state,
+  ).toBe('uncertain');
+  expect(h.repository.find(plan.attemptId)?.state).toBe('uncertain');
+  expect(h.db.select().from(preparationTargets).get()?.resolution).toBe('needs_preparation');
+  expect(h.repository.pending(client)?.attemptId).toBe(plan.attemptId);
 });

@@ -25,6 +25,17 @@ export interface RegistrationPlan extends RegistrationSelection {
   readonly dispatchedAtMs: number | null;
 }
 
+/** Trusted local provider evidence; never a browser or qBittorrent response attestation.
+ * providerFinal covers saved-state non-reuse and permanently excludes later acceptance.
+ * A removed container or an absent torrent alone proves neither of these conditions.
+ */
+export interface RegistrationRetirementProof {
+  readonly plan: RegistrationPlan;
+  readonly observedAtMs: number;
+  readonly dispatcherFenced: boolean;
+  readonly providerFinal: boolean;
+}
+
 export type RegistrationClaim =
   | { readonly state: 'created' | 'existing'; readonly plan: RegistrationPlan }
   | { readonly state: 'refused' | 'conflict' };
@@ -239,6 +250,71 @@ export class RegistrationRepository {
         );
       },
       { behavior: 'immediate' },
+    );
+  }
+
+  /** Preserve the original registration binding; retire only uncertain, unaccepted work. */
+  retireUnaccepted(plan: RegistrationPlan, proof: RegistrationRetirementProof): boolean {
+    return this.db.transaction(
+      () => {
+        const current = this.find(plan.attemptId);
+        if (
+          !current ||
+          current.state !== 'uncertain' ||
+          plan.state !== 'uncertain' ||
+          current.targetId !== plan.targetId ||
+          current.dispatchedAtMs !== plan.dispatchedAtMs ||
+          !same(current, plan) ||
+          !proof?.plan ||
+          proof.plan.state !== 'uncertain' ||
+          proof.plan.attemptId !== current.attemptId ||
+          proof.plan.targetId !== current.targetId ||
+          proof.plan.dispatchedAtMs !== current.dispatchedAtMs ||
+          !same(current, proof.plan) ||
+          proof.dispatcherFenced !== true ||
+          proof.providerFinal !== true
+        )
+          return false;
+        const now = this.time();
+        if (
+          !Number.isSafeInteger(proof.observedAtMs) ||
+          proof.observedAtMs < (current.dispatchedAtMs ?? 0) ||
+          proof.observedAtMs > now ||
+          now - proof.observedAtMs > 5000
+        )
+          return false;
+        return this.preparation.retire(current.attemptId, {
+          reason: 'not_accepted',
+          dispatcherFenced: true,
+          providerFinal: true,
+        });
+      },
+      { behavior: 'immediate' },
+    );
+  }
+
+  /** Durable success lookup after a lost application reply; never repeats provider IO. */
+  isRetiredUnaccepted(attemptId: string, client: QbittorrentClientIdentity): boolean {
+    const row = this.db
+      .select({ registration: registrations, targetId: attempts.targetId })
+      .from(registrations)
+      .innerJoin(attempts, eq(attempts.id, registrations.attemptId))
+      .where(
+        and(
+          eq(attempts.id, attemptId),
+          eq(attempts.backend, 'qbittorrent'),
+          eq(attempts.state, 'retired'),
+          eq(attempts.retirementReason, 'not_accepted'),
+          isNull(attempts.upstreamReference),
+        ),
+      )
+      .get();
+    if (!row) return false;
+    validate(row.registration);
+    return (
+      UUID.test(row.registration.attemptId) &&
+      UUID.test(row.targetId) &&
+      CLIENT_KEYS.every((key) => row.registration[key] === client[key])
     );
   }
 

@@ -2,7 +2,11 @@ import type { FastifyBaseLogger } from 'fastify';
 import { observeQbittorrentTransfer } from './qbittorrent-control.js';
 import type { QbittorrentClientIdentity, QbittorrentSnapshot } from './qbittorrent-control.js';
 import type { RegistrationRepository } from './registration-repository.js';
-import type { RegistrationPlan, RegistrationSelection } from './registration-repository.js';
+import type {
+  RegistrationPlan,
+  RegistrationRetirementProof,
+  RegistrationSelection,
+} from './registration-repository.js';
 import { admitTorrentMetainfo } from './torrent-metainfo.js';
 import type { AdmittedTorrentMetainfo } from './torrent-metainfo.js';
 
@@ -40,9 +44,20 @@ export interface StoppedRegistrationTransport {
   ): Promise<StoppedRegistrationSnapshot | undefined>;
 }
 
+/** Separately qualified local finality observer; no source mutation is performed by this API.
+ * The provider must fence delayed dispatch and prevent saved-state adoption before issuing proof.
+ * Actual controller/provider composition is intentionally not enabled by this interface.
+ */
+export interface RegistrationRetirementTransport {
+  readRetirement(
+    plan: RegistrationPlan,
+    signal: AbortSignal,
+  ): Promise<RegistrationRetirementProof | undefined>;
+}
+
 export type StoppedRegistrationResult =
   | { readonly state: 'accepted'; readonly plan: RegistrationPlan }
-  | { readonly state: 'uncertain'; readonly attemptId: string }
+  | { readonly state: 'uncertain' | 'retired'; readonly attemptId: string }
   | { readonly state: 'busy' | 'stopped' | 'refused' | 'conflict' };
 
 export interface RegistrationRequest {
@@ -208,6 +223,32 @@ export class QbittorrentRegistration {
   /** Existing plans are lookup-only even if no live demand survives a server restart. */
   reconcile(attemptId: string, caller?: AbortSignal): Promise<StoppedRegistrationResult> {
     return this.run((signal, remember) => this.lookup(attemptId, signal, remember), caller);
+  }
+
+  /** Observe independent retirement in the same occupied channel; never replay registration. */
+  reconcileRetirement(
+    attemptId: string,
+    transport: RegistrationRetirementTransport,
+    caller?: AbortSignal,
+  ): Promise<StoppedRegistrationResult> {
+    return this.run(async (signal, remember) => {
+      signal.throwIfAborted();
+      if (this.repository.isRetiredUnaccepted(attemptId, this.client))
+        return { state: 'retired', attemptId };
+      const plan = this.repository.find(attemptId);
+      if (
+        !plan ||
+        plan.state !== 'uncertain' ||
+        !CLIENT_KEYS.every((key) => plan[key] === this.client[key])
+      )
+        return { state: 'refused' };
+      remember(attemptId);
+      const proof = await transport.readRetirement(plan, signal);
+      signal.throwIfAborted();
+      return proof && this.repository.retireUnaccepted(plan, proof)
+        ? { state: 'retired', attemptId }
+        : { state: 'uncertain', attemptId };
+    }, caller);
   }
 
   /** Drains this channel only; it is not writer finality, retirement or cache-release proof. */
