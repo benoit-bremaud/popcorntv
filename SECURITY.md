@@ -47,20 +47,17 @@ Dependabot bumps).
   `matroska,mov,avi,mpegts` demuxers, so a crafted file cannot open URLs, sibling files or
   a rarely used parser (ADR-0028).
 
-## Temporary dependency correction
+## Dependency hardening
 
-GHSA-fc5q-39xc-vjpf (CVE-2026-112366) is locally mitigated in `picomatch` 4.0.7 by
-refusing all repeated extglobs. This deliberately removes that matching capability.
-The owner authorized the patch and a conditional advisory classification on 2026-11-17,
-expiring exclusively on 2026-12-01. The unmodified scanner report remains available.
-No other vulnerability is accepted by this classification.
+`picomatch` 4.0.7 carries a local patch that refuses every repeated extglob, added on
+2026-11-17 against GHSA-fc5q-39xc-vjpf. That advisory was withdrawn on 2026-11-18; on
+2026-12-09 the owner retired its classification and expiry and kept the patch as hardening
+(#472). No advisory is classified or ignored: any OSV finding fails the gate.
 
 `node scripts/check-dependencies.mjs` verifies the exact patch and installed parser
-fingerprints, package identity, installation paths and matcher behavior before classifying
-that one finding. The signed gate executes this check after a frozen installation;
-any proof failure or expiration blocks it. See the operational contract in
-`docs/architecture/specs/local-gate-operation.md`. Replace the patch and classification
-together when an official corrected package is validated.
+fingerprints, package identity, installation paths and matcher behavior, then refuses every
+scanner finding. The signed gate executes this check after a frozen installation. See the
+operational contract in `docs/architecture/specs/local-gate-operation.md`.
 
 ## Local discovery review boundaries
 

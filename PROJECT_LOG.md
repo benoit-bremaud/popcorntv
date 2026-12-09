@@ -4,6 +4,28 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-09 — #472 picomatch classification retired, vulnerable dependencies bumped
+
+- The classification of GHSA-fc5q-39xc-vjpf on the patched `picomatch@4.0.7` expired on
+  2026-12-01; every `just check` and `just gate` failed at `scripts/check-dependencies.mjs:44`.
+- The advisory was withdrawn on 2026-11-18. The owner first chose a renewal; the adversarial
+  review found the withdrawal and 8 new advisories published 2026-12-01 to 2026-12-04: on
+  `cross-spawn` (dev only, eslint) and on `glob` / `minimatch` (production, via
+  `@fastify/static` in the server image; staging images built before this fix carry them).
+- **Decision** (owner, 2026-12-09, MCDA 455 / 500 against removing the patch 400 and renewing
+  345): retire the classification and the expiry, keep the patch and its proof as hardening;
+  the check now refuses every OSV finding.
+- Lockfile: `cross-spawn` 7.0.6 → 7.1.2, `glob` 14.0.3 → 14.0.8, `minimatch` 11.0.4 → 11.0.10
+  (override under `@typescript-eslint/typescript-estree` raised), `@isaacs/nonrecursive-glob-match`
+  1.0.3 → 1.1.0 with glob. Changing the override re-resolved `@babel/code-frame` 7.29.7 →
+  7.29.17 (plus its `@babel/runtime` and `@babel/helper-validator-identifier`) under
+  `@testing-library/dom`, test-only. OSV exit 0 on both lockfiles.
+- The test change touches `DISCOVERY_PATHS`, so the gate rebuilt Radarr: its Trivy scan refused
+  seven HIGH Alpine findings (busybox CVE-2026-140044; OpenSSL CVE-2026-107494, CVE-2026-124709).
+  Owner chose to fix them here (MCDA 460 / 500 against a separate PR 420 and a waiver 215): the
+  three discovery images (Radarr, Prowlarr, ingress) pin `busybox` / `busybox-binsh` / `ssl_client` 1.37.0-r32 and `libcrypto3` /
+  `libssl3` 3.5.10-r0, no waiver.
+
 ## 2026-11-29 — #312 configurable start buffer target (PR #469)
 
 - Branch `feat/312-start-buffer-target`: pure `startBufferTarget` derives the startup need
