@@ -46,8 +46,15 @@ local start permit, exact initial settings, an empty saved queue and fresh netwo
 It starts an immutable client ID once. A lost start reply remains uncertain after withdrawal;
 stopped/empty observations alone cannot exclude a late daemon start.
 Retirement requires positive recursive kernel exit evidence and preserves pending registration
-history. Parent provisioning, start-policy/lifetime qualification, existing-history migration,
-uncertain-launch object retirement and connected operation remain separate work.
+history. Parent provisioning, start-policy/lifetime qualification and existing-history migration
+remain prerequisites.
+
+The inactive `retire_object` API now records exact-ID removal intent and requires genuine
+foreground completion or a matching positive destroy event, plus fresh empty-parent evidence.
+It retains mounted files and pending registration history. Its separate removal permit must
+qualify the actual daemon/version and start-exclusion semantics; no default permit is supplied.
+Provider/application reconciliation, physical writeback/cache release and connected operation
+remain separate work.
 Keep tracked history intact and use the qualified controller lifecycle when it becomes available.
 
 ## Prepare tooling and image

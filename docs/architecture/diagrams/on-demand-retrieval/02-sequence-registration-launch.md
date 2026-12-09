@@ -47,5 +47,5 @@ sequenceDiagram
 Existing `starting/settled` history can complete through fresh observation without another
 start. Existing `running` history must match the persisted PID/start ticks. An uncertain
 launch cannot be adopted even from a running snapshot: a late daemon operation requires a
-separate qualified retirement procedure. Failed final publication also withdraws and returns
+separate [object retirement protocol](02-sequence-object-retirement.md) with qualified daemon semantics. Failed final publication also withdraws and returns
 no running receipt. The normal executable and operator provisioning remain unconfigured.

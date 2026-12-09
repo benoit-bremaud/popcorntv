@@ -57,4 +57,5 @@ acquires it. The original uncertain registration remains unchanged. This establi
 tracked process-subtree exit under the qualified lifetime contract, not media/provider state,
 unrelated host-writer exit, filesystem writeback or cache allocation release.
 An uncertain launch may still take effect after stop; its record remains blocked and cannot
-produce a fenced receipt without separately qualified dispatcher/object retirement.
+produce a fenced receipt. The separate [object retirement protocol](02-sequence-object-retirement.md)
+requires independently qualified daemon removal semantics.

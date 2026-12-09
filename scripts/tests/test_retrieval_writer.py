@@ -46,6 +46,7 @@ class Fixture:
             CgroupnsMode="private",
             RestartPolicy={"Name": "no", "MaximumRetryCount": 0},
         )
+        self.daemon = {"ID": "test-daemon", "ServerVersion": "synthetic-1"}
         self.allowed = True
         self.now, self.elapsed = 1_000_000, 0.0
         self.calls: list[list[str]] = []
@@ -137,6 +138,9 @@ class Fixture:
     def exchange(self, args: list[str], data: bytes, limit: int) -> bytes:
         assert data == b"" and limit == 1024 * 1024
         self.calls.append(args)
+        if args[:2] == ["docker", "info"]:
+            assert args == ["docker", "info", "--format", "{{json .}}"]
+            return json.dumps(self.daemon).encode()
         if args[0] == "findmnt":
             assert args == [
                 "findmnt",

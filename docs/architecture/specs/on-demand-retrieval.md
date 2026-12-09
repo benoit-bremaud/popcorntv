@@ -584,6 +584,40 @@ Observation/handshake freshness is checked again after the running commit; a fai
 withdraws without returning readiness. New writer schema is required; old history is preserved.
 See [SEQ-registration-launch](../diagrams/on-demand-retrieval/02-sequence-registration-launch.md).
 
+#### Uncertain launch object retirement
+
+An explicit inactive retirement API prevents a delayed start from reusing the old Docker
+object. Its separate trusted removal permit must qualify the exact local daemon identity,
+version and removal/start exclusion semantics. Birth history retains the daemon ID and immutable
+client image, including for withdrawal after a reviewed image-pin update.
+
+The operator journal commits `retiring` with the original request time and daemon scope before
+stop/removal. Removal targets only the tracked immutable client ID, after stopped/no-exec and
+recursive-empty checks; it uses neither force nor volume removal. A racing late start can make
+removal fail; the record remains unresolved. Persistent bind files, images and the cgroup parent
+are retained. No mount, payload or profile tree is deleted by this API.
+
+Completion requires either genuine foreground success from the bounded exact-ID removal command,
+or an exact positive local `container/destroy` event after the recorded intent. Event recovery
+checks client ID, ownership labels, name and birth image. Both paths requalify the same daemon
+scope, boot/parent identity and repeated positive empty-parent observations before committing
+`retired`. A missing object, missing/expired event or lost reply alone is not success. Event
+lookup is bounded and mutation-free; explicit retries may only remove that same old object with
+fresh permission and full preflight. Unknown launch certainty remains historical evidence rather
+than becoming a successful launch.
+
+The design relies on the daemon rejecting starts during removal and after marking the object dead,
+and emitting destruction only after removal. The reviewed upstream implementations illustrate
+these contracts ([start](https://raw.githubusercontent.com/moby/moby/master/daemon/start.go),
+[remove](https://raw.githubusercontent.com/moby/moby/master/daemon/delete.go)); they do not qualify
+the actual deployed version. The mandatory independent removal permit must qualify that version
+and local daemon context before use.
+
+Reobservation uses the persisted destruction evidence and fresh empty-parent/daemon scope; it
+cannot start or adopt the old client. Original uncertain registration attempts remain untouched.
+Provider/application retirement, configuration archival, filesystem writeback and cache release
+remain separate. Actual daemon-version semantics and host compatibility require qualification.
+
 Authenticated HTTP routes are:
 
 | Method | Path under `/profiles/:profileId/retrieval` | Contract |
@@ -893,6 +927,7 @@ this file.
 | Registration view observation | `scripts/retrieval_view.py` | inactive kernel/container/storage observation; no complete runtime authority or activation |
 | Registration network observation | `scripts/retrieval_network.py`, `scripts/retrieval-network-read.sh` | inactive public tunnel/exported-policy comparison against a required independently reviewed profile; no profile-safety or complete authority grant |
 | Tracked writer retirement | `scripts/retrieval_writer.py`, private operator writer history | inactive pre-start anchor, write-ahead stop intent and positive subtree-exit observation; no dispatch retirement or storage-release grant |
+| Uncertain launch object retirement | `WriterLifecycle.retire_object`, `scripts/retrieval_removal.py` | inactive exact-ID removal with durable intent, positive foreground/event completion and fresh empty-parent proof; pending registration and cache ownership stay unchanged |
 | Tracked registration launch | `WriterLifecycle.launch`, `running_anchor_locked` | inactive one-way start, genuine foreground settlement and fresh tracked process/network evidence; uncertain starts remain blocked |
 | Deletion sweep | `apps/server/src/retrieval/sweep.ts` | planned: 6 h purge, 48 h deletion, favourite trim |
 | Push and e-mail | `apps/server/src/notifications/channels.ts` | planned, slice 3 (ADR-0047) |

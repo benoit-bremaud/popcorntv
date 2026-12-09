@@ -22,6 +22,15 @@ from retrieval_client import Executor, bounded_exchange
 from retrieval_config import Refusal, client_settings, private_file
 from retrieval_dispatch import DispatchBinding, operator_database
 from retrieval_network import RegistrationNetworkObservation
+from retrieval_removal import (
+    ContainerRemovalEvidence,
+    WriterDaemonIdentity,
+    destroy_fingerprint,
+    event_window,
+    foreground_fingerprint,
+    parse_daemon_identity,
+    parse_destroy_events,
+)
 from retrieval_view import RegistrationViewObservation, validate_view_container
 
 TEXT_FIELDS = (
@@ -31,6 +40,8 @@ TEXT_FIELDS = (
     "cgroup_parent",
     "cgroup_path",
     "boot_id",
+    "daemon_id",
+    "client_image",
 )
 
 
@@ -75,6 +86,8 @@ class WriterAnchor:
     cgroup_parent: str
     cgroup_path: str
     boot_id: str
+    daemon_id: str
+    client_image: str
     device: int
     inode: int
 
@@ -95,6 +108,15 @@ class WriterAnchor:
         if (
             re.fullmatch(r"[0-9a-f]{16}", self.installation_id) is None
             or re.fullmatch(r"[0-9a-f]{64}", self.client_id) is None
+        ):
+            raise Refusal("writer_anchor_invalid")
+        WriterDaemonIdentity(self.daemon_id, "identity-check").validate()
+        if (
+            re.fullmatch(
+                r"(?:sha256:[0-9a-f]{64}|[A-Za-z0-9/._:-]+@sha256:[0-9a-f]{64})",
+                self.client_image,
+            )
+            is None
         ):
             raise Refusal("writer_anchor_invalid")
         _parent_names(self.installation_id, self.cgroup_parent, self.cgroup_path)
@@ -129,6 +151,8 @@ def _decode(raw: object) -> WriterAnchor:
             value["cgroup_parent"],
             value["cgroup_path"],
             value["boot_id"],
+            value["daemon_id"],
+            value["client_image"],
             value["device"],
             value["inode"],
         )
@@ -154,6 +178,23 @@ class WriterRunningObservation:
     anchor: WriterAnchor
     observed_at_ms: int
     network: RegistrationNetworkObservation
+
+
+@dataclass(frozen=True, repr=False)
+class WriterObjectRetiredObservation:
+    """Fresh retired-object/subtree evidence, never registration or storage-release permission."""
+
+    anchor: WriterAnchor
+    observed_at_ms: int
+    daemon: WriterDaemonIdentity
+    evidence: ContainerRemovalEvidence
+
+
+@dataclass(frozen=True, repr=False)
+class _RetirementRecord:
+    requested_ns: int
+    daemon: WriterDaemonIdentity
+    evidence: ContainerRemovalEvidence | None
 
 
 def _read(path: Path) -> str:
@@ -237,6 +278,19 @@ class WriterLifecycle:
         ):
             raise Refusal("writer_installation_changed")
 
+    def _daemon(self, deadline: float) -> WriterDaemonIdentity:
+        return parse_daemon_identity(
+            self._command(["docker", "info", "--format", "{{json .}}"], deadline)
+        )
+
+    @staticmethod
+    def _client_image() -> str:
+        native = runtime.native_retrieval_images()
+        return native.get(
+            "client",
+            json.loads(runtime.COMPOSE.read_text())["services"]["client"]["image"],
+        )
+
     def _boot(self) -> str:
         value = _read(self._proc / "sys/kernel/random/boot_id").strip()
         if str(UUID(value)) != value or UUID(value).int == 0:
@@ -246,6 +300,8 @@ class WriterLifecycle:
     @contextmanager
     def _parent(self, anchor: WriterAnchor, deadline: float) -> Iterator[int]:
         anchor.encode()
+        if self._daemon(deadline).identifier != anchor.daemon_id:
+            raise Refusal("writer_daemon_changed")
         if self._boot() != anchor.boot_id:
             raise Refusal("writer_boot_changed")
         path = self._cgroups / anchor.cgroup_path.removeprefix("/")
@@ -346,16 +402,14 @@ class WriterLifecycle:
             raise Refusal("writer_container_changed")
         item = raw[0]
         host, state = item["HostConfig"], item["State"]
-        native = runtime.native_retrieval_images()
-        image = native.get(
-            "client",
-            json.loads(runtime.COMPOSE.read_text())["services"]["client"]["image"],
-        )
-        selected: Literal["created", "running", "stopped"] = (
+        image = anchor.client_image
+        selected: Literal["created", "running", "stopped", "retiring"] = (
             "created"
             if phase == "created"
             else "running"
             if state.get("Running") is True
+            else "retiring"
+            if phase == "retiring"
             else "stopped"
         )
         process = validate_view_container(
@@ -404,8 +458,21 @@ class WriterLifecycle:
         """Commit an empty never-started incarnation before a separate qualified launcher runs."""
         with self._scope(client) as (db, manifest):
             _parent_names(str(manifest["identity"]), parent, path)
+            if (
+                db.execute(
+                    "SELECT 1 FROM dispatches WHERE state='started' LIMIT 1"
+                ).fetchone()
+                is not None
+                or db.execute(
+                    "SELECT 1 FROM writer_fences WHERE client<>? AND state NOT IN ('fenced','retired') LIMIT 1",
+                    (client,),
+                ).fetchone()
+                is not None
+            ):
+                raise Refusal("writer_history_unsettled")
             target = self._cgroups / path.removeprefix("/")
             info = target.lstat()
+            deadline = self._clock() + 5
             anchor = WriterAnchor(
                 str(manifest["identity"]),
                 client,
@@ -413,28 +480,17 @@ class WriterLifecycle:
                 parent,
                 path,
                 self._boot(),
+                self._daemon(deadline).identifier,
+                self._client_image(),
                 info.st_dev,
                 info.st_ino,
             )
             encoded = anchor.encode()
-            deadline = self._clock() + 5
             row = db.execute(
                 "SELECT anchor,state FROM writer_fences WHERE client=?", (client,)
             ).fetchone()
             if row is not None and row != (encoded, "prepared"):
                 raise Refusal("writer_history_conflict")
-            if (
-                db.execute(
-                    "SELECT 1 FROM dispatches WHERE state='started' LIMIT 1"
-                ).fetchone()
-                is not None
-                or db.execute(
-                    "SELECT 1 FROM writer_fences WHERE client<>? AND state<>'fenced' LIMIT 1",
-                    (client,),
-                ).fetchone()
-                is not None
-            ):
-                raise Refusal("writer_history_unsettled")
             with self._parent(anchor, deadline) as fd:
                 self._inspect(anchor, deadline, "created")
                 if not self._events(fd, anchor):
@@ -467,7 +523,7 @@ class WriterLifecycle:
                         raise Refusal("writer_installation_changed")
                     self._require_writer_schema(db)
                     rows = db.execute(
-                        "SELECT client FROM writer_fences WHERE state<>'fenced' LIMIT 2"
+                        "SELECT client FROM writer_fences WHERE state NOT IN ('fenced','retired') LIMIT 2"
                     ).fetchall()
                     if not rows:
                         return None
@@ -492,7 +548,16 @@ class WriterLifecycle:
             anchor.client_id != client
             or anchor.installation_id != manifest["identity"]
             or anchor.storage_id != manifest["storage_uuid"]
-            or row[1] not in {"prepared", "starting", "running", "fencing", "fenced"}
+            or row[1]
+            not in {
+                "prepared",
+                "starting",
+                "running",
+                "fencing",
+                "fenced",
+                "retiring",
+                "retired",
+            }
         ):
             raise Refusal("writer_history_conflict")
         return anchor, str(row[1])
@@ -500,7 +565,7 @@ class WriterLifecycle:
     @staticmethod
     def _require_writer_schema(db: sqlite3.Connection) -> None:
         db.execute(
-            "SELECT launch_state,launch_pid,launch_ticks FROM writer_fences LIMIT 0"
+            "SELECT launch_state,launch_pid,launch_ticks,removal_requested_ns,removal_daemon_id,removal_daemon_version,removal_event_ns,removal_fingerprint,removal_evidence FROM writer_fences LIMIT 0"
         )
 
     def _launch_record(
@@ -657,7 +722,7 @@ class WriterLifecycle:
                         ).fetchone()
                         is not None
                         or db.execute(
-                            "SELECT 1 FROM writer_fences WHERE client<>? AND state<>'fenced' LIMIT 1",
+                            "SELECT 1 FROM writer_fences WHERE client<>? AND state NOT IN ('fenced','retired') LIMIT 1",
                             (client,),
                         ).fetchone()
                         is not None
@@ -781,6 +846,8 @@ class WriterLifecycle:
         with self._scope(client) as (db, manifest):
             anchor, state = self._load(db, manifest, client)
             launch, _process = self._launch_record(db, client)
+            if state in {"retiring", "retired"}:
+                raise Refusal("writer_object_retirement_required")
             deadline = self._clock() + 15
             with self._parent(anchor, deadline) as fd:
                 if launch == "unissued":
@@ -821,6 +888,284 @@ class WriterLifecycle:
                     db.execute("COMMIT")
                 self._fresh(observation.observed_at_ms)
                 return observation
+
+    def _removal_record(
+        self, db: sqlite3.Connection, anchor: WriterAnchor, state: str
+    ) -> _RetirementRecord:
+        row = db.execute(
+            "SELECT removal_requested_ns,removal_daemon_id,removal_daemon_version,removal_evidence,removal_event_ns,removal_fingerprint FROM writer_fences WHERE client=?",
+            (anchor.client_id,),
+        ).fetchone()
+        if (
+            row is None
+            or type(row[0]) is not int
+            or not 0 < row[0] < 2**63
+            or not isinstance(row[1], str)
+            or not isinstance(row[2], str)
+        ):
+            raise Refusal("writer_removal_history_invalid")
+        daemon = WriterDaemonIdentity(row[1], row[2])
+        daemon.validate()
+        if daemon.identifier != anchor.daemon_id:
+            raise Refusal("writer_daemon_changed")
+        if state == "retiring":
+            if row[3:] != (None, None, None):
+                raise Refusal("writer_removal_history_invalid")
+            return _RetirementRecord(row[0], daemon, None)
+        if (
+            state != "retired"
+            or row[3] not in {"foreground", "event"}
+            or not isinstance(row[5], str)
+            or re.fullmatch(r"[0-9a-f]{64}", row[5]) is None
+        ):
+            raise Refusal("writer_removal_history_invalid")
+        if row[3] == "foreground":
+            if row[4] is not None or row[5] != foreground_fingerprint(
+                anchor.encode(), daemon, row[0]
+            ):
+                raise Refusal("writer_removal_history_invalid")
+            evidence = ContainerRemovalEvidence("foreground", row[5])
+        else:
+            if (
+                type(row[4]) is not int
+                or not row[0] <= row[4] < 2**63
+                or row[5]
+                != destroy_fingerprint(
+                    anchor.client_id,
+                    anchor.installation_id,
+                    anchor.client_image,
+                    row[4],
+                )
+            ):
+                raise Refusal("writer_removal_history_invalid")
+            evidence = ContainerRemovalEvidence("event", row[5], row[4])
+        return _RetirementRecord(row[0], daemon, evidence)
+
+    def _remove_permitted(
+        self,
+        anchor: WriterAnchor,
+        daemon: WriterDaemonIdentity,
+        permit: Callable[[WriterAnchor, WriterDaemonIdentity], bool],
+        deadline: float,
+    ) -> None:
+        self._authorize(anchor)
+        if daemon.identifier != anchor.daemon_id or self._daemon(deadline) != daemon:
+            raise Refusal("writer_daemon_changed")
+        if permit(anchor, daemon) is not True:
+            raise Refusal("writer_removal_unqualified")
+        self._authorize(anchor)
+        if self._daemon(deadline) != daemon:
+            raise Refusal("writer_daemon_changed")
+
+    def _destroy_event(
+        self, anchor: WriterAnchor, record: _RetirementRecord, deadline: float
+    ) -> ContainerRemovalEvidence | None:
+        lower, upper, upper_ns = event_window(record.requested_ns, self._now())
+        raw = self._command(
+            [
+                "docker",
+                "events",
+                "--since",
+                lower,
+                "--until",
+                upper,
+                "--filter",
+                "type=container",
+                "--filter",
+                "event=destroy",
+                "--filter",
+                "container=" + anchor.client_id,
+                "--format",
+                "{{json .}}",
+            ],
+            deadline,
+        )
+        proof = parse_destroy_events(
+            raw,
+            client=anchor.client_id,
+            installation=anchor.installation_id,
+            image=anchor.client_image,
+            requested_ns=record.requested_ns,
+            upper_ns=upper_ns,
+        )
+        return (
+            None
+            if proof is None
+            else ContainerRemovalEvidence("event", proof.fingerprint, proof.time_ns)
+        )
+
+    def _retired_observation(
+        self,
+        anchor: WriterAnchor,
+        record: _RetirementRecord,
+        evidence: ContainerRemovalEvidence,
+        fd: int,
+        deadline: float,
+        permit: Callable[[WriterAnchor, WriterDaemonIdentity], bool],
+    ) -> WriterObjectRetiredObservation:
+        stamp = self._now()
+        self._remove_permitted(anchor, record.daemon, permit, deadline)
+        if not self._events(fd, anchor):
+            raise Refusal("writer_exit_unconfirmed")
+        self._remove_permitted(anchor, record.daemon, permit, deadline)
+        if not self._events(fd, anchor):
+            raise Refusal("writer_exit_unconfirmed")
+        self._authorize(anchor)
+        self._fresh(stamp)
+        self._budget(deadline)
+        return WriterObjectRetiredObservation(anchor, stamp, record.daemon, evidence)
+
+    def _quiesce_removal(
+        self,
+        anchor: WriterAnchor,
+        record: _RetirementRecord,
+        fd: int,
+        deadline: float,
+        permit: Callable[[WriterAnchor, WriterDaemonIdentity], bool],
+    ) -> None:
+        self._remove_permitted(anchor, record.daemon, permit, deadline)
+        if not self._inspect(anchor, deadline, "retiring"):
+            self._remove_permitted(anchor, record.daemon, permit, deadline)
+            self._command(["docker", "stop", "--time", "5", anchor.client_id], deadline)
+        for attempt in range(10):
+            if (
+                self._inspect(anchor, deadline, "retiring")
+                and self._events(fd, anchor)
+                and self._inspect(anchor, deadline, "retiring")
+                and self._events(fd, anchor)
+            ):
+                return
+            if attempt < 9:
+                self._sleep(0.1)
+                self._budget(deadline)
+        raise Refusal("writer_exit_unconfirmed")
+
+    def retire_object(
+        self,
+        client: str,
+        *,
+        permit_remove: Callable[[WriterAnchor, WriterDaemonIdentity], bool],
+    ) -> WriterObjectRetiredObservation:
+        """Retire only this tracked object, preserving all bind data and pending registrations.
+
+        The independent local permit must qualify the exact daemon's removal/start exclusion
+        semantics. CLI absence cannot replace foreground completion or a matching destroy event.
+        """
+        with self._scope(client) as (db, manifest):
+            anchor, state = self._load(db, manifest, client)
+            deadline = self._clock() + 30
+            with self._parent(anchor, deadline) as fd:
+                if state == "retired":
+                    record = self._removal_record(db, anchor, state)
+                    if record.evidence is None:
+                        raise Refusal("writer_removal_history_invalid")
+                    return self._retired_observation(
+                        anchor, record, record.evidence, fd, deadline, permit_remove
+                    )
+                if state == "retiring":
+                    record = self._removal_record(db, anchor, state)
+                else:
+                    daemon = self._daemon(deadline)
+                    self._remove_permitted(anchor, daemon, permit_remove, deadline)
+                    self._inspect(anchor, deadline, "retiring")
+                    now = self._now()
+                    if type(now) is not int or not 0 < now < (2**63 - 1) // 1_000_000:
+                        raise Refusal("writer_removal_clock_invalid")
+                    record = _RetirementRecord(now * 1_000_000, daemon, None)
+                    db.execute("BEGIN IMMEDIATE")
+                    if (
+                        db.execute(
+                            "UPDATE writer_fences SET state='retiring',removal_requested_ns=?,removal_daemon_id=?,removal_daemon_version=? WHERE client=? AND anchor=? AND state=? AND removal_requested_ns IS NULL",
+                            (
+                                record.requested_ns,
+                                daemon.identifier,
+                                daemon.version,
+                                client,
+                                anchor.encode(),
+                                state,
+                            ),
+                        ).rowcount
+                        != 1
+                    ):
+                        raise Refusal("writer_history_conflict")
+                    db.execute("COMMIT")
+                self._remove_permitted(anchor, record.daemon, permit_remove, deadline)
+                evidence = self._destroy_event(anchor, record, deadline)
+                if evidence is None:
+                    self._quiesce_removal(anchor, record, fd, deadline, permit_remove)
+                    self._remove_permitted(
+                        anchor, record.daemon, permit_remove, deadline
+                    )
+                    self._command(["docker", "rm", client], deadline)
+                    evidence = ContainerRemovalEvidence(
+                        "foreground",
+                        foreground_fingerprint(
+                            anchor.encode(), record.daemon, record.requested_ns
+                        ),
+                    )
+                result = self._retired_observation(
+                    anchor, record, evidence, fd, deadline, permit_remove
+                )
+                db.execute("BEGIN IMMEDIATE")
+                if (
+                    db.execute(
+                        "UPDATE writer_fences SET state='retired',removal_evidence=?,removal_event_ns=?,removal_fingerprint=? WHERE client=? AND anchor=? AND state='retiring' AND removal_requested_ns=? AND removal_daemon_id=? AND removal_daemon_version=?",
+                        (
+                            evidence.kind,
+                            evidence.event_ns,
+                            evidence.fingerprint,
+                            client,
+                            anchor.encode(),
+                            record.requested_ns,
+                            record.daemon.identifier,
+                            record.daemon.version,
+                        ),
+                    ).rowcount
+                    != 1
+                ):
+                    raise Refusal("writer_history_conflict")
+                db.execute("COMMIT")
+                self._fresh(result.observed_at_ms)
+                return result
+
+    def observe_retired(
+        self,
+        client: str,
+        *,
+        permit_remove: Callable[[WriterAnchor, WriterDaemonIdentity], bool],
+    ) -> WriterObjectRetiredObservation:
+        """Read a durable retirement receipt with new daemon/parent observations and no mutation."""
+        with self._scope(client) as (db, manifest):
+            return self._read_retired(db, manifest, client, permit_remove)
+
+    def observe_retired_locked(
+        self,
+        client: str,
+        *,
+        permit_remove: Callable[[WriterAnchor, WriterDaemonIdentity], bool],
+    ) -> WriterObjectRetiredObservation:
+        """Reobserve retirement within the caller's held lifecycle lock; never reacquire it."""
+        with self._history(client) as (db, manifest):
+            return self._read_retired(db, manifest, client, permit_remove)
+
+    def _read_retired(
+        self,
+        db: sqlite3.Connection,
+        manifest: dict[str, object],
+        client: str,
+        permit: Callable[[WriterAnchor, WriterDaemonIdentity], bool],
+    ) -> WriterObjectRetiredObservation:
+        anchor, state = self._load(db, manifest, client)
+        if state != "retired":
+            raise Refusal("writer_object_retirement_unconfirmed")
+        record = self._removal_record(db, anchor, state)
+        if record.evidence is None:
+            raise Refusal("writer_removal_history_invalid")
+        deadline = self._clock() + 5
+        with self._parent(anchor, deadline) as fd:
+            return self._retired_observation(
+                anchor, record, record.evidence, fd, deadline, permit
+            )
 
     def observe(self, client: str) -> WriterExitObservation:
         """Reobserve fenced history under an acquired lock, issuing no client mutation."""

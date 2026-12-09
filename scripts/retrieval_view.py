@@ -171,7 +171,7 @@ def validate_view_container(
     root: Path,
     image: str,
     *,
-    phase: Literal["created", "running", "stopped"] = "running",
+    phase: Literal["created", "running", "stopped", "retiring"] = "running",
 ) -> _Process:
     """Validate the common created/running/stopped registration profile without IO."""
     if role not in ("client", "gluetun"):
@@ -206,11 +206,16 @@ def validate_view_container(
             or value.get("RestartCount") != 0
         ):
             raise Refusal("view_client_already_started")
-    elif phase == "stopped":
+    elif phase in ("stopped", "retiring"):
         if (
             state.get("Running") is not False
             or pid != 0
-            or state.get("Status") not in ("created", "exited")
+            or state.get("Status")
+            not in (
+                ("created", "exited", "dead", "removing")
+                if phase == "retiring"
+                else ("created", "exited")
+            )
         ):
             raise Refusal("view_process_unavailable")
     elif (
@@ -220,7 +225,14 @@ def validate_view_container(
         or state.get("Running") is not True
     ):
         raise Refusal("view_process_unavailable")
-    if any(state.get(key) is not False for key in ("Paused", "Restarting", "Dead")):
+    state_flags = (
+        ("Paused", "Restarting")
+        if phase == "retiring"
+        else ("Paused", "Restarting", "Dead")
+    )
+    if any(state.get(key) is not False for key in state_flags) or (
+        phase == "retiring" and type(state.get("Dead")) is not bool
+    ):
         raise Refusal("view_process_unavailable")
     if (
         host.get("Privileged") is not False
