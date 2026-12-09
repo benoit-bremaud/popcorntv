@@ -343,6 +343,38 @@ export const preparationAttempts = sqliteTable(
   ],
 );
 
+/** Immutable write-ahead registration binding; missing lookup never permits redispatch. */
+export const retrievalRegistrations = sqliteTable(
+  'retrieval_registrations',
+  {
+    attemptId: text('attempt_id')
+      .primaryKey()
+      .references(() => preparationAttempts.id),
+    reference: text('reference').notNull(),
+    sourceId: text('source_id').notNull(),
+    sourceName: text('source_name').notNull(),
+    expectedBytes: integer('expected_bytes').notNull(),
+    layoutFingerprint: text('layout_fingerprint').notNull(),
+    installationId: text('installation_id').notNull(),
+    clientId: text('client_id').notNull(),
+    namespaceId: text('namespace_id').notNull(),
+    storageId: text('storage_id').notNull(),
+    dispatchedAtMs: integer('dispatched_at_ms'),
+  },
+  (t) => [
+    index('retrieval_registrations_reference_idx').on(t.reference),
+    index('retrieval_registrations_client_idx').on(t.installationId, t.clientId),
+    check(
+      'retrieval_registrations_size_check',
+      sql`typeof(${t.expectedBytes}) = 'integer' AND ${t.expectedBytes} BETWEEN 1 AND 9007199254740991`,
+    ),
+    check(
+      'retrieval_registrations_dispatch_check',
+      sql`${t.dispatchedAtMs} IS NULL OR (typeof(${t.dispatchedAtMs}) = 'integer' AND ${t.dispatchedAtMs} BETWEEN 0 AND 9007199254740991)`,
+    ),
+  ],
+);
+
 /** The streaming providers a profile subscribes to (UC29, spec wishlist-notifications R1). */
 export const profileProviders = sqliteTable(
   'profile_providers',

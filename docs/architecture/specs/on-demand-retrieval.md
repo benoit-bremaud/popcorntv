@@ -329,6 +329,40 @@ independent, preventing later caller mutation from changing the retained admitte
 An artifact is not a lasting network authorization: registration must check the current
 tracker policy and media/source admission again before dispatch.
 
+#### Durable stopped registration
+
+`QbittorrentRegistration` writes an uncertain preparation attempt and its exact registration
+plan in one immediate transaction before private dispatch. A fresh `needs_preparation` local
+resolution and a trusted live adult demand are mandatory. Transient sheet demand does not
+create a wishlist entry. The existing wishlist-only claim retains its default behavior.
+One active attempt per target and one active registration per v1 reference prevent duplicate
+work across connections. A conflicting source/client binding is never substituted in place.
+One uncertain dispatched registration blocks new dispatches on that immutable client until
+positive acceptance or independently proved retirement. `pending(client)` discovers it after
+restart without relying on a browser consumer or a remembered in-process attempt ID.
+
+A compare-and-set marks the sole dispatch before the transport is called. Existing attempts
+are lookup-only, including reserved attempts left by a crash; neither timeout nor an empty
+lookup causes resubmission or retirement. Positive reconciliation requires the exact local
+installation/client/namespace/storage, attempt tag, reference, size and layout; a fresh stopped
+snapshot; zero payload progress; and independent write-barrier and dispatcher-finality proofs.
+Acceptance records a registered source only. It grants no cache reservation, playback or run.
+
+The read-only registration slot uses `/data/<attemptId>/payload` inside the qualified private
+registration view. The transport must prove this view cannot write payload bytes, reject any
+foreign/preexisting job or path, preserve the current tracker/source policy and confirm the
+fixed filename mapping while stopped. This is not a cache generation. Only later accepted-
+attempt cache admission may allocate a generation UUID; a qualified stopped relocation must
+then prove that generation's fixed payload and write quota before rate/start control.
+
+Threat boundary: a remote add receipt is not acceptance, and the client API does not prove
+dispatcher finality. The private controller must fence and settle every possible registration
+writer, including writers surviving a server restart, before returning positive finality.
+Missing or replaced authority, nonzero progress, unproved read-only mapping or a late writer
+leaves the attempt uncertain. Bounded public cancellation retains the occupied operation until
+actual IO settles. No RPC listener, real source call, VPN operation or runtime activation is
+introduced by this implementation. Sequence: [SEQ-stopped-registration](../diagrams/on-demand-retrieval/02-sequence-stopped-registration.md).
+
 Authenticated HTTP routes are:
 
 | Method | Path under `/profiles/:profileId/retrieval` | Contract |
