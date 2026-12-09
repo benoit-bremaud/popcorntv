@@ -306,7 +306,10 @@ in addition to the existing Radarr source/ImageSharp labels, before scanning and
 starting the same immutable IDs. All three Compose images use `pull_policy: never`.
 On 2026-12-09 (#472) both layers, and the ingress image, also pin `busybox`, `busybox-binsh` and `ssl_client`
 `1.37.0-r32` and `libcrypto3` / `libssl3` `3.5.10-r0`, for CVE-2026-140044,
-CVE-2026-107494 and CVE-2026-124709; no waiver added.
+CVE-2026-107494 and CVE-2026-124709; no waiver added. The tags and the package label are
+unchanged, so an image built before #472 still passes the label check: the HIGH/CRITICAL
+image scan before every start is the control that refuses it. `apk add` runs without
+`--upgrade`, so only the pinned packages move.
 An unpatched, missing or unexpected image refuses startup through existing cleanup.
 
 Only Caddy gains the ingress attachment. Automatic HTTPS, its administration API
