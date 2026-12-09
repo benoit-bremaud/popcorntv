@@ -467,6 +467,37 @@ and the oldest contributing authority observation must still be fresh at publica
 and raw exceptions are never included. No controller entry point or listener is enabled here;
 real local-proof acquisition, abnormal-dispatch recovery and application bridge remain required.
 
+#### Registration view observation
+
+The first local-proof acquisition component inspects the read-only payload view without
+opening payload files, credentials, the VPN input or a client API session. Under the existing
+installation lock, it reads bounded Docker inspection for immutable client/gateway IDs and
+the corresponding host `/proc/<pid>` observations. Kernel cgroup membership, process start
+time, network/mount namespace identities and a second inspection fence PID/container drift.
+It requires the exact private `/data` bind, a nonprivileged client, and a kernel mount marked
+read-only, private, nodev, nosuid and noexec. Descendant/stacked mounts and filesystem aliases
+that could expose the payload tree elsewhere refuse. Host and container-view device/inode
+identities must agree with the dedicated filesystem UUID and the private downloads directory.
+The initial process-membership check requires the unified cgroup v2 Docker identity; unsupported
+layouts refuse. See [SEQ-registration-view](../diagrams/on-demand-retrieval/02-sequence-registration-view.md).
+
+Collection is bounded and retains its starting timestamp. The resulting immutable observation
+is only one input to the future authority provider: it grants no VPN/rate/source-policy or
+credential proof, cache allocation, payload access, dispatch, start or activation. It neither
+creates a view nor changes the writable legacy Compose model. Missing `/proc` permissions
+refuse; no container execution, writable probe or privileged fallback is attempted. A caller
+must keep the lifecycle lock held throughout inspection and the operation it protects.
+Mount observation alone does not fence another host writer or a previously detached writable
+descriptor. The qualified view-creation/client-lifecycle and writer-fencing procedure remains
+required; this observation must never be converted directly into `payloadWritesBlocked=true`.
+Docker device mappings and additional device grants refuse on both roles, since raw block I/O
+could bypass an otherwise read-only bind. The legacy writable `/data` mapping must refuse.
+
+The kernel checks distinguish per-mount read-only flags from filesystem-wide superblock flags,
+as specified by [proc_pid_mountinfo(5)](https://man7.org/linux/man-pages/man5/proc_pid_mountinfo.5.html).
+They inspect actual descendants rather than assume Docker's recursive read-only behavior across
+kernel versions ([Docker bind mounts](https://docs.docker.com/engine/storage/bind-mounts/#recursive-mounts)).
+
 Authenticated HTTP routes are:
 
 | Method | Path under `/profiles/:profileId/retrieval` | Contract |
@@ -773,5 +804,6 @@ this file.
 | Retrieval scheduler | `apps/server/src/retrieval/scheduler.ts`, `scheduling-policy.ts`, `scheduler-routes.ts` | local priorities, quotas, acknowledged bandwidth and expiring browser demands; real engine and execution validation pending |
 | Retrieval cache | `apps/server/src/retrieval/cache.ts` | planned: generations, verified ranges, ceiling, eviction (reuses #311 after review) |
 | Retrieval source | `apps/server/src/discover/prowlarr-discovery.ts`, `MovieSourceSearch` | #310 [read-only sheet search](on-demand-source-search.md); version admission (#437), actual retrieval and reviewed VPN wiring remain separate |
+| Registration view observation | `scripts/retrieval_view.py` | inactive kernel/container/storage observation; no complete runtime authority or activation |
 | Deletion sweep | `apps/server/src/retrieval/sweep.ts` | planned: 6 h purge, 48 h deletion, favourite trim |
 | Push and e-mail | `apps/server/src/notifications/channels.ts` | planned, slice 3 (ADR-0047) |

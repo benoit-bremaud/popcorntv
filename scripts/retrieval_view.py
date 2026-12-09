@@ -1,0 +1,502 @@
+"""Observe an owned read-only registration view; never grant complete runtime authority."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import stat
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+
+import local_retrieval as runtime
+from retrieval_client import Executor, bounded_exchange
+from retrieval_config import FREE_RESERVE, Refusal, storage_from_mount
+from retrieval_dispatch import DispatchBinding
+
+MAX_OBSERVATION = 1024 * 1024
+MAX_MOUNTS = 512
+
+
+@dataclass(frozen=True, repr=False)
+class RegistrationViewObservation:
+    """One fresh storage/process observation, insufficient for dispatch or activation."""
+
+    binding: DispatchBinding
+    observed_at_ms: int
+    gateway_id: str
+    client_pid: int
+    client_start_ticks: int
+    mount_namespace: str
+    payload_mount_id: int
+    device: int
+    inode: int
+
+
+@dataclass(frozen=True, repr=False)
+class _Process:
+    identifier: str
+    pid: int
+    started_at: str
+    uid: int
+    gid: int
+
+
+def _record(value: object) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise Refusal("view_observation_invalid")
+    return value
+
+
+def _object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise Refusal("view_observation_invalid")
+        result[key] = value
+    return result
+
+
+def _json(raw: str) -> object:
+    def constant(_value: str) -> object:
+        raise Refusal("view_observation_invalid")
+
+    try:
+        return json.loads(raw, object_pairs_hook=_object, parse_constant=constant)
+    except (ValueError, RecursionError):
+        raise Refusal("view_observation_invalid") from None
+
+
+def _read(path: Path) -> str:
+    with path.open("rb") as stream:
+        raw = stream.read(MAX_OBSERVATION + 1)
+    if len(raw) > MAX_OBSERVATION:
+        raise Refusal("view_observation_budget")
+    return raw.decode("utf-8", errors="strict")
+
+
+def _path(raw: str) -> str:
+    # mountinfo escapes exactly these characters, including backslash itself.
+    replacements = {"040": " ", "011": "\t", "012": "\n", "134": "\\"}
+    if re.search(r"\\(?!040|011|012|134)", raw):
+        raise Refusal("view_mount_invalid")
+    value = re.sub(r"\\(040|011|012|134)", lambda match: replacements[match[1]], raw)
+    if (
+        not value.startswith("/")
+        or value.startswith("//")
+        or str(PurePosixPath(value)) != value
+        or ".." in PurePosixPath(value).parts
+    ):
+        raise Refusal("view_mount_invalid")
+    return value
+
+
+def _overlaps(left: str, right: str) -> bool:
+    first, second = PurePosixPath(left), PurePosixPath(right)
+    return first == second or first in second.parents or second in first.parents
+
+
+def verify_payload_mounts(raw: str, device: int, *, client: bool) -> int:
+    """Require one private kernel read-only view and no alternate payload-tree exposure."""
+    lines = raw.splitlines()
+    if not 1 <= len(lines) <= MAX_MOUNTS:
+        raise Refusal("view_mount_budget")
+    expected_device = f"{os.major(device)}:{os.minor(device)}"
+    expected_root = "/retrieval/downloads"
+    identifiers: set[int] = set()
+    found: list[int] = []
+    roots = 0
+    for line in lines:
+        columns = line.split(" ")
+        if "-" not in columns:
+            raise Refusal("view_mount_invalid")
+        separator = columns.index("-")
+        if (
+            separator < 6
+            or len(columns) != separator + 4
+            or any(not part for part in columns)
+        ):
+            raise Refusal("view_mount_invalid")
+        if (
+            any(re.fullmatch(r"[1-9][0-9]*", value) is None for value in columns[:2])
+            or re.fullmatch(r"[0-9]+:[0-9]+", columns[2]) is None
+        ):
+            raise Refusal("view_mount_invalid")
+        identifier = int(columns[0])
+        if identifier in identifiers:
+            raise Refusal("view_mount_invalid")
+        identifiers.add(identifier)
+        root, target = _path(columns[3]), _path(columns[4])
+        options = columns[5].split(",")
+        if len(set(options)) != len(options) or ("ro" in options) == ("rw" in options):
+            raise Refusal("view_mount_invalid")
+        payload_target = target == "/data" or target.startswith("/data/")
+        alias = columns[2] == expected_device and _overlaps(root, expected_root)
+        if payload_target or alias:
+            if (
+                not client
+                or target != "/data"
+                or root != expected_root
+                or columns[2] != expected_device
+                or columns[separator + 1] not in ("ext4", "xfs")
+            ):
+                raise Refusal("view_payload_alias_or_submount")
+            if (
+                not {"ro", "nosuid", "nodev", "noexec"}.issubset(options)
+                or columns[6:separator]
+            ):
+                raise Refusal("view_payload_not_private_readonly")
+            found.append(identifier)
+        if target == "/":
+            roots += 1
+            if "ro" not in options:
+                raise Refusal("view_root_writable")
+    if roots != 1:
+        raise Refusal("view_root_mount_missing_or_stacked")
+    if client and len(found) != 1:
+        raise Refusal("view_payload_mount_missing_or_stacked")
+    return found[0] if client else 0
+
+
+def _container(
+    raw: object, role: str, binding: DispatchBinding, root: Path, image: str
+) -> _Process:
+    value = _record(raw)
+    config, state, host = (
+        _record(value.get(key)) for key in ("Config", "State", "HostConfig")
+    )
+    labels = _record(config.get("Labels"))
+    project = runtime.PROJECT_PREFIX + binding.installation_id
+    identifier, pid, started = value.get("Id"), state.get("Pid"), state.get("StartedAt")
+    security = host.get("SecurityOpt")
+    if (
+        not isinstance(identifier, str)
+        or re.fullmatch(r"[0-9a-f]{64}", identifier) is None
+        or value.get("Name") != "/" + project + "-" + role
+        or labels.get(runtime.OWNER_LABEL) != binding.installation_id
+        or labels.get(runtime.PROJECT_LABEL) != project
+        or labels.get("com.docker.compose.service") != role
+        or config.get("Image") != image
+    ):
+        raise Refusal("view_container_ownership")
+    if (
+        type(pid) is not int
+        or not 1 <= pid < 2**31
+        or not isinstance(started, str)
+        or not 1 <= len(started) <= 64
+        or state.get("Running") is not True
+        or any(state.get(key) is not False for key in ("Paused", "Restarting", "Dead"))
+    ):
+        raise Refusal("view_process_unavailable")
+    if (
+        host.get("Privileged") is not False
+        or host.get("Devices")
+        or host.get("DeviceRequests")
+        or host.get("DeviceCgroupRules")
+        or host.get("ReadonlyRootfs") is not True
+        or host.get("CapDrop") != ["ALL"]
+        or not isinstance(security, list)
+        or "no-new-privileges:true" not in security
+        or host.get("PortBindings")
+        or host.get("PidMode") not in ("", "private")
+    ):
+        raise Refusal("view_container_privileges")
+    user = config.get("User")
+    if not isinstance(user, str) or re.fullmatch(r"[0-9]+:[0-9]+", user) is None:
+        raise Refusal("view_client_identity")
+    uid, gid = map(int, user.split(":"))
+    if role == "client" and (
+        uid == 0 or host.get("CapAdd") or identifier != binding.client_id
+    ):
+        raise Refusal("view_client_identity")
+    mounts = value.get("Mounts")
+    added = host.get("CapAdd")
+    if role == "gluetun" and (
+        uid != 0
+        or gid != 0
+        or not isinstance(added, list)
+        or set(added) != {"NET_ADMIN", "DAC_OVERRIDE"}
+    ):
+        raise Refusal("view_container_privileges")
+    if not isinstance(mounts, list):
+        raise Refusal("view_bind_invalid")
+    expected = (
+        {
+            (str(root / "downloads"), "/data", False),
+            (str(root / "config"), "/config", True),
+            (str(root / "resolv.conf"), "/etc/resolv.conf", False),
+        }
+        if role == "client"
+        else {
+            (str(root / "wg0.conf"), "/gluetun/wireguard/wg0.conf", False),
+            (str(root / "resolv.conf"), "/etc/resolv.conf", True),
+        }
+    )
+    observed: set[tuple[str, str, bool]] = set()
+    binds = 0
+    for item in mounts:
+        mount = _record(item)
+        if mount.get("Type") == "tmpfs":
+            if mount.get("Destination") not in (
+                {"/tmp", "/run"} if role == "client" else {"/tmp", "/run", "/gluetun"}
+            ):
+                raise Refusal("view_bind_invalid")
+            continue
+        source, target, writable = (
+            mount.get("Source"),
+            mount.get("Destination"),
+            mount.get("RW"),
+        )
+        if (
+            mount.get("Type") != "bind"
+            or not isinstance(source, str)
+            or not isinstance(target, str)
+            or type(writable) is not bool
+            or mount.get("Propagation") != "rprivate"
+        ):
+            raise Refusal("view_bind_invalid")
+        observed.add((source, target, writable))
+        binds += 1
+    if observed != expected or binds != len(expected):
+        raise Refusal("view_bind_invalid")
+    return _Process(identifier, pid, started, uid, gid)
+
+
+class RegistrationViewInspector:
+    """Read fixed local observations; callers retain the installation lifecycle lock.
+
+    This does not execute in the container, probe a write, read credentials or prove
+    network/source/rate policy. Inaccessible host procfs always refuses.
+    """
+
+    def __init__(
+        self,
+        root: Path,
+        *,
+        execute: Executor = bounded_exchange,
+        proc: Path = Path("/proc"),
+        filesystem: Callable[[Path], os.statvfs_result] = os.statvfs,
+        view_stat: Callable[[Path], os.stat_result] = lambda path: path.lstat(),
+        now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
+        monotonic: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._root, self._execute, self._proc = root, execute, proc
+        self._filesystem, self._now, self._monotonic = filesystem, now, monotonic
+        self._view_stat = view_stat
+
+    def _command(self, args: list[str], deadline: float) -> str:
+        if self._monotonic() >= deadline:
+            raise Refusal("view_observation_timeout")
+        result = self._execute(args, b"", MAX_OBSERVATION)
+        if self._monotonic() >= deadline or len(result) > MAX_OBSERVATION:
+            raise Refusal("view_observation_timeout")
+        return result.decode("utf-8", errors="strict")
+
+    def _storage(self, binding: DispatchBinding, deadline: float) -> tuple[int, int]:
+        manifest = runtime.installation_manifest(self._root)
+        if (manifest["identity"], manifest["storage_uuid"]) != (
+            binding.installation_id,
+            binding.storage_id,
+        ):
+            raise Refusal("view_installation_changed")
+        runtime.writable_directories(self._root)
+        mount = self._root.parent
+        raw = self._command(
+            [
+                "findmnt",
+                "--json",
+                "--mountpoint",
+                str(mount),
+                "--submounts",
+                "--output",
+                runtime.MOUNT_COLUMNS + ",MAJ:MIN",
+            ],
+            deadline,
+        )
+        payload = _record(_json(raw))
+        fs = self._filesystem(mount)
+        storage = storage_from_mount(
+            mount,
+            json.dumps(payload),
+            fs.f_blocks * fs.f_frsize,
+            FREE_RESERVE,
+            require_writable=False,
+        )
+        info = (self._root / "downloads").lstat()
+        rows = payload.get("filesystems")
+        if (
+            storage.uuid != binding.storage_id
+            or not isinstance(rows, list)
+            or len(rows) != 1
+            or _record(rows[0]).get("maj:min")
+            != f"{os.major(info.st_dev)}:{os.minor(info.st_dev)}"
+        ):
+            raise Refusal("view_storage_changed")
+        return info.st_dev, info.st_ino
+
+    def _inspect(
+        self,
+        binding: DispatchBinding,
+        gateway_id: str | None,
+        images: dict[str, str],
+        deadline: float,
+    ) -> tuple[_Process, _Process]:
+        identifiers = (
+            [binding.client_id]
+            if gateway_id is None
+            else [binding.client_id, gateway_id]
+        )
+        raw = _json(self._command(["docker", "inspect", *identifiers], deadline))
+        if not isinstance(raw, list) or len(raw) != len(identifiers):
+            raise Refusal("view_container_ownership")
+        if gateway_id is None:
+            row = _record(raw[0])
+            client = _container(row, "client", binding, self._root, images["client"])
+            mode = _record(row.get("HostConfig")).get("NetworkMode")
+            if (
+                not isinstance(mode, str)
+                or re.fullmatch(r"container:[0-9a-f]{64}", mode) is None
+            ):
+                raise Refusal("view_namespace_changed")
+            return self._inspect(
+                binding, mode.removeprefix("container:"), images, deadline
+            )
+        rows = {_record(row).get("Id"): row for row in raw}
+        if set(rows) != {binding.client_id, gateway_id}:
+            raise Refusal("view_container_ownership")
+        client = _container(
+            rows[binding.client_id], "client", binding, self._root, images["client"]
+        )
+        gateway = _container(
+            rows[gateway_id], "gluetun", binding, self._root, images["gluetun"]
+        )
+        if (
+            _record(_record(rows[binding.client_id]).get("HostConfig")).get(
+                "NetworkMode"
+            )
+            != "container:" + gateway_id
+        ):
+            raise Refusal("view_namespace_changed")
+        return client, gateway
+
+    def _process(
+        self,
+        process: _Process,
+        binding: DispatchBinding,
+        device: int,
+        inode: int,
+        *,
+        client: bool,
+    ) -> tuple[int, str, int, str]:
+        base = self._proc / str(process.pid)
+        cgroup = _read(base / "cgroup").splitlines()
+        if (
+            len(cgroup) != 1
+            or not cgroup[0].startswith("0::/")
+            or not (
+                {process.identifier, "docker-" + process.identifier + ".scope"}
+                & set(cgroup[0][3:].split("/"))
+            )
+        ):
+            raise Refusal("view_process_membership")
+        process_stat = _read(base / "stat")
+        if (
+            not process_stat.startswith(str(process.pid) + " (")
+            or ") " not in process_stat
+        ):
+            raise Refusal("view_process_membership")
+        fields = process_stat.rsplit(") ", 1)[1].split()
+        if len(fields) < 20 or re.fullmatch(r"[1-9][0-9]*", fields[19]) is None:
+            raise Refusal("view_process_membership")
+        net, mnt = (
+            (base / "ns" / kind).readlink().as_posix() for kind in ("net", "mnt")
+        )
+        if (
+            net != binding.namespace_id
+            or re.fullmatch(r"net:\[[1-9][0-9]*\]", net) is None
+            or re.fullmatch(r"mnt:\[[1-9][0-9]*\]", mnt) is None
+        ):
+            raise Refusal("view_namespace_changed")
+        if client:
+            status: dict[str, str] = {}
+            for line in _read(base / "status").splitlines():
+                key, separator, value = line.partition(":")
+                if separator:
+                    if key in status:
+                        raise Refusal("view_process_privileges")
+                    status[key] = value.strip()
+            if (
+                status.get("Uid", "").split() != [str(process.uid)] * 4
+                or status.get("Gid", "").split() != [str(process.gid)] * 4
+                or status.get("NoNewPrivs") != "1"
+                or any(
+                    re.fullmatch(r"0{16}", status.get(key, "")) is None
+                    for key in ("CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb")
+                )
+            ):
+                raise Refusal("view_process_privileges")
+            info = self._view_stat(base / "root/data")
+            if not stat.S_ISDIR(info.st_mode) or (info.st_dev, info.st_ino) != (
+                device,
+                inode,
+            ):
+                raise Refusal("view_payload_identity")
+        mounts = _read(base / "mountinfo")
+        mount_id = verify_payload_mounts(mounts, device, client=client)
+        return int(fields[19]), mnt, mount_id, mounts
+
+    def observe_locked(self, binding: DispatchBinding) -> RegistrationViewObservation:
+        """Inspect under the caller's held lifecycle lock; never synthesize full authority."""
+        binding.validate()
+        started, stamp = self._monotonic(), self._now()
+        deadline = started + 5
+        try:
+            device, inode = self._storage(binding, deadline)
+            model = _record(_json(_read(runtime.COMPOSE)))
+            services = _record(model.get("services"))
+            images: dict[str, str] = {}
+            native = runtime.native_retrieval_images()
+            for role in ("client", "gluetun"):
+                image = native.get(role, _record(services.get(role)).get("image"))
+                if not isinstance(image, str):
+                    raise Refusal("view_container_ownership")
+                images[role] = image
+            client, gateway = self._inspect(binding, None, images, deadline)
+            before_client = self._process(client, binding, device, inode, client=True)
+            before_gateway = self._process(
+                gateway, binding, device, inode, client=False
+            )
+            after = self._inspect(binding, gateway.identifier, images, deadline)
+            if (
+                after != (client, gateway)
+                or self._process(client, binding, device, inode, client=True)
+                != before_client
+                or self._process(gateway, binding, device, inode, client=False)
+                != before_gateway
+                or self._storage(binding, deadline) != (device, inode)
+            ):
+                raise Refusal("view_observation_changed")
+            now = self._now()
+            if (
+                self._monotonic() >= deadline
+                or type(stamp) is not int
+                or type(now) is not int
+                or not 0 <= stamp <= now <= 9007199254740991
+                or now - stamp > 5000
+            ):
+                raise Refusal("view_observation_timeout")
+            return RegistrationViewObservation(
+                binding,
+                stamp,
+                gateway.identifier,
+                client.pid,
+                before_client[0],
+                before_client[1],
+                before_client[2],
+                device,
+                inode,
+            )
+        except (OSError, UnicodeError, ValueError, TypeError, KeyError):
+            raise Refusal("view_observation_unavailable") from None
