@@ -498,6 +498,32 @@ as specified by [proc_pid_mountinfo(5)](https://man7.org/linux/man-pages/man5/pr
 They inspect actual descendants rather than assume Docker's recursive read-only behavior across
 kernel versions ([Docker bind mounts](https://docs.docker.com/engine/storage/bind-mounts/#recursive-mounts)).
 
+#### Registration network observation
+
+An inactive observer compares public WireGuard state and the complete exported IPv4/IPv6
+iptables/routing policy against an independently reviewed immutable profile. The profile is
+a required trusted input: no capture-to-approve, health-based approval or automatic replacement
+exists. Exact matching detects drift; it does not establish that the supplied profile is safe.
+The provider must separately qualify its semantics, pinned-image compatibility and fault cases.
+
+Fixed read-only selectors obtain the local public key, one exact peer/endpoint, full IPv4
+allowed IPs, firewall mark and a recent handshake. Private/preshared-key selectors, `dump`,
+`showconf`, active traffic probes and policy mutations are excluded. Both firewall backends,
+all available exported tables, full routing tables/rules, disabled IPv6 and local DNS must
+match. Ordered rules remain ordered; only generated save-file comments, chain counters and
+insignificant whitespace in route text are normalized. Missing tables, malformed data or
+non-DROP filter defaults refuse even before comparison. Native nftables objects outside the
+iptables export remain outside this observer's coverage and require separate qualification.
+
+Two bounded fixed-helper reads are bracketed by fresh read-only view observations, including
+both process generations. A changed client/gateway, namespace, profile or expired observation
+refuses. The result retains the oldest timestamp and the profile fingerprint; it grants no
+standalone `vpnReady`, payload write barrier, source/rate policy, credential or activation.
+Writer fencing, qualified profile acquisition and complete authority composition remain pending.
+See [SEQ-registration-network](../diagrams/on-demand-retrieval/02-sequence-registration-network.md).
+The fixed selectors follow [wg(8)](https://man7.org/linux/man-pages/man8/wg.8.html);
+the full no-table-selection exports follow [iptables-save(8)](https://man7.org/linux/man-pages/man8/iptables-save.8.html).
+
 Authenticated HTTP routes are:
 
 | Method | Path under `/profiles/:profileId/retrieval` | Contract |
@@ -805,5 +831,6 @@ this file.
 | Retrieval cache | `apps/server/src/retrieval/cache.ts` | planned: generations, verified ranges, ceiling, eviction (reuses #311 after review) |
 | Retrieval source | `apps/server/src/discover/prowlarr-discovery.ts`, `MovieSourceSearch` | #310 [read-only sheet search](on-demand-source-search.md); version admission (#437), actual retrieval and reviewed VPN wiring remain separate |
 | Registration view observation | `scripts/retrieval_view.py` | inactive kernel/container/storage observation; no complete runtime authority or activation |
+| Registration network observation | `scripts/retrieval_network.py`, `scripts/retrieval-network-read.sh` | inactive public tunnel/exported-policy comparison against a required independently reviewed profile; no profile-safety or complete authority grant |
 | Deletion sweep | `apps/server/src/retrieval/sweep.ts` | planned: 6 h purge, 48 h deletion, favourite trim |
 | Push and e-mail | `apps/server/src/notifications/channels.ts` | planned, slice 3 (ADR-0047) |

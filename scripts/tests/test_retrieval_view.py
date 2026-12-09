@@ -253,6 +253,7 @@ def test_observation_binds_kernel_view_without_reading_payload_or_credentials(
     assert result.gateway_id == h.gateway_id and result.client_pid == 101
     assert result.client_start_ticks == 42 and result.mount_namespace == "mnt:[101]"
     assert result.payload_mount_id == 2
+    assert result.gateway_pid == 201 and result.gateway_start_ticks == 42
     assert (result.device, result.inode) == (h.view_info.st_dev, h.view_info.st_ino)
     assert not hasattr(result, "vpn_ready") and not hasattr(
         result, "payload_writes_blocked"

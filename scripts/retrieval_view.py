@@ -33,6 +33,8 @@ class RegistrationViewObservation:
     payload_mount_id: int
     device: int
     inode: int
+    gateway_pid: int
+    gateway_start_ticks: int
 
 
 @dataclass(frozen=True, repr=False)
@@ -497,6 +499,8 @@ class RegistrationViewInspector:
                 before_client[2],
                 device,
                 inode,
+                gateway.pid,
+                before_gateway[0],
             )
         except (OSError, UnicodeError, ValueError, TypeError, KeyError):
             raise Refusal("view_observation_unavailable") from None
