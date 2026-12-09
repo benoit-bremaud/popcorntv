@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import sqlite3
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from uuid import UUID
 
 import local_retrieval as runtime
 from retrieval_archive import archive_configuration, observe_archived_configuration
@@ -22,12 +25,86 @@ from retrieval_writer import (
 
 
 @dataclass(frozen=True, repr=False)
+class RetirementApplicationContext:
+    """Original application association, echoed only after exact operator finality."""
+
+    attempt_id: str
+    target_id: str
+    dispatched_at_ms: int
+
+
+@dataclass(frozen=True, repr=False)
 class DispatchRetirementReceipt:
     """Provider finality for one exact binding, never application acceptance or cache release."""
 
     binding: DispatchBinding
     writer: WriterObjectRetiredObservation
     observed_at_ms: int
+
+    def transport_packet(
+        self, context: RetirementApplicationContext, now: int
+    ) -> bytes:
+        """Encode a fresh bounded internal receipt; it does not authenticate its own channel."""
+        self.binding.validate()
+        for value in (context.attempt_id, context.target_id):
+            if (
+                not isinstance(value, str)
+                or re.fullmatch(
+                    r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+                    value,
+                )
+                is None
+                or str(UUID(value)) != value
+            ):
+                raise Refusal("retirement_application_context_invalid")
+        binding, anchor = self.binding, self.writer.anchor
+        if (
+            context.attempt_id != binding.attempt_id
+            or type(context.dispatched_at_ms) is not int
+            or type(self.observed_at_ms) is not int
+            or type(self.writer.observed_at_ms) is not int
+            or type(now) is not int
+            or not 0
+            <= context.dispatched_at_ms
+            <= self.observed_at_ms
+            <= now
+            <= 9007199254740991
+            or self.writer.observed_at_ms != self.observed_at_ms
+            or now - self.observed_at_ms > 5000
+            or (anchor.installation_id, anchor.client_id, anchor.storage_id)
+            != (binding.installation_id, binding.client_id, binding.storage_id)
+        ):
+            raise Refusal("retirement_application_receipt_invalid")
+        plan = {
+            "attemptId": binding.attempt_id,
+            "targetId": context.target_id,
+            "installationId": binding.installation_id,
+            "clientId": binding.client_id,
+            "namespaceId": binding.namespace_id,
+            "storageId": binding.storage_id,
+            "reference": binding.reference,
+            "sourceId": binding.source_id,
+            "sourceName": binding.source_name,
+            "expectedBytes": binding.expected_bytes,
+            "layoutFingerprint": binding.layout_fingerprint,
+            "state": "uncertain",
+            "dispatchedAtMs": context.dispatched_at_ms,
+        }
+        packet = json.dumps(
+            {
+                "kind": "registration-retired",
+                "version": 1,
+                "observedAtMs": self.observed_at_ms,
+                "plan": plan,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        ).encode("utf-8")
+        if len(packet) > 16 * 1024:
+            raise Refusal("retirement_packet_budget")
+        return packet
 
 
 class RegistrationRetirement:

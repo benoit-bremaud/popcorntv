@@ -632,6 +632,21 @@ cannot start or adopt the old client. Original uncertain registration attempts r
 Provider/application retirement, configuration archival, filesystem writeback and cache release
 remain separate. Actual daemon-version semantics and host compatibility require qualification.
 
+#### Private retirement packet
+
+`DispatchRetirementReceipt.transport_packet` emits a version-1 canonical UTF-8 packet capped at
+16 KiB, after matching the application attempt context and fresh writer receipt. It carries the
+complete immutable application plan and an observation timestamp. Operator metainfo digests,
+filesystem paths, credentials and archived contents are not serialized. `createPrivateRetirementTransport`
+accepts only exact canonical bytes for the captured dispatched plan: duplicate/unknown fields,
+wrong versions/kinds, altered identities, alternate numeric representations, malformed UTF-8,
+oversized bodies and expired observations refuse. Application proof flags are created only after
+that validation. The configured reader must independently authenticate the private operator
+boundary; packet syntax never proves provenance. No listener or executable endpoint is enabled.
+An undispatched reservation requires separate independent finality and is not served by this
+operator-dispatch packet contract. Python encoder and TypeScript decoder share one Unicode byte
+fixture in both test suites, in addition to the actual provider-to-encoder composition case.
+
 #### Preserved provider configuration and dispatch retirement
 
 The inactive `RegistrationRetirement.reconcile` composes positive object retirement with

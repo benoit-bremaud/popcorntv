@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
@@ -13,7 +14,7 @@ import pytest
 import retrieval_retirement as retirement
 from retrieval_config import Refusal
 from retrieval_dispatch import DispatchBinding, DispatchJournal
-from retrieval_retirement import RegistrationRetirement
+from retrieval_retirement import RegistrationRetirement, RetirementApplicationContext
 from retrieval_writer import WriterAnchor, WriterLifecycle
 from test_retrieval_object_retirement import Fixture as ObjectFixture
 
@@ -73,6 +74,13 @@ def test_preserved_config_and_retired_dispatch_supply_exact_provider_finality(
     before = len(h.calls)
     proof = h.finality.reconcile(h.view.binding)
     assert proof.binding == h.view.binding and proof.writer.anchor == h.anchor
+    context = RetirementApplicationContext(
+        h.view.binding.attempt_id, str(uuid4()), h.now
+    )
+    packet = json.loads(proof.transport_packet(context, h.now))
+    assert packet["plan"]["attemptId"] == h.view.binding.attempt_id
+    assert packet["plan"]["targetId"] == context.target_id
+    assert packet["kind"] == "registration-retired"
     assert h.states() == ("retired", "complete")
     assert not (h.root / "config").exists()
     archived = h.root / ("retired-config-" + h.client)

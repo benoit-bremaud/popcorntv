@@ -364,3 +364,39 @@ power-loss durability still require qualification; no storage or runtime operati
 - Added real private-file/SQLite/lifecycle cases for preserved inode/content, no-overwrite races, ambiguous/missing/replaced/symlink endpoints, lost archive replies, repeated directory-sync failure, final transaction rollback, changed history, other active registrations/writers, archive permission loss, descendants after commit, durable reobservation and changed birth config before launch. Only OS/daemon/kernel/time/policy boundaries are substituted. Tests/typechecks/builds remain unrun by owner instruction.
 - Static production inspection found no concrete findings. Test inspection requested explicit directory-sync failure recovery; the case now preserves uncertainty through repeated sync failure, verifies the birth inode/archive contents and completes only after restored sync. Self-verification also corrected a new-client barrier fixture to independently grant that client's permission, ensuring it exercises the history guard. The separate final inspection could not complete because of a tool usage limit; these last additions received local static self-inspection only. Ruff/format and whitespace checks passed; intact staged hooks retain formatting/lint and secret checks.
 - Component recipes and the Python source inventory include both new modules and tests. No real Docker, VPN, provider, storage experiment or Pi operation ran. No push, pull request, merge or deployment occurred.
+
+
+## Staging candidate integration plan — 2026-12-09
+
+Owner instruction: continue through a worthwhile staging candidate, keeping real runtime/storage
+operations operator-owned and deferring execution checks until consolidated validation. Candidate
+means a connected acquisition-to-verified-playback journey, not isolated protocol readiness.
+Continue with the private retirement packet contract, bounded admitted metainfo acquisition,
+qualified configuration rotation, actual source/cache/control composition and runtime wiring.
+Then execute consolidated local validation, prepare exact ARM64/operator qualification and
+staging commands and request only missing concrete operator actions. Existing staging stays intact.
+
+For the private retirement contract, A uses a bounded canonical versioned packet; B passes
+unvalidated provider JSON; C shares an application/operator database directly. Scores estimate
+construction fit within the existing separate private journals.
+
+| Criterion | Weight | A: strict private packet | B: provider JSON | C: shared database |
+|---|---:|---|---|---|
+| Exact original binding | 35 | 5 — reconstruct every immutable field | 1 — response shape can drift | 5 — direct row association |
+| Boundary separation | 25 | 5 — original journals stay separate | 2 — remote hints can become proofs | 1 — app gains operator-state access |
+| Bounded parsing | 20 | 5 — byte cap and canonical exact schema | 1 — unknown fields and duplicates | 4 — bounded queries required |
+| Implementation effort | 10 | 4 — codec and local reader seam | 5 — one JSON decode | 1 — lifetime/locking rework |
+| Interruption recovery | 10 | 5 — existing durable receipt lookup | 2 — uncertain contract | 3 — cross-service transaction policy |
+| Total /500 | 100 | **490** | 175 | 320 |
+
+A is used within the authorized implementation. Sensitivity with binding 25, separation 35
+and remaining weights unchanged gives A 490, B 185 and C 280. Private reader authentication,
+process framing and real operator proof qualification remain mandatory; a valid packet alone
+never authenticates its source.
+
+
+## Private retirement contract checkpoint — 2026-12-09
+
+- Added bounded canonical versioned retirement encoding to the actual provider receipt and a TypeScript decoder/adapter for a separately qualified private reader. Every original plan field and dispatch timestamp is reconstructed and compared. The codec rejects ambiguous JSON, unsupported versions, malformed UTF-8, unknown fields, oversized bytes and stale observations. No packet syntax authenticates its source; endpoint/process framing and authentication remain required.
+- Both languages consume one exact Unicode byte fixture. Additional cases cover context/writer mismatch, every plan field, freshness boundaries, duplicate/extra fields, alternate numeric representations, unsupported kinds/versions, undispatched/accepted refusal, plan capture across caller mutation and cancellation. The composed provider also encodes its actual receipt. Tests/typechecks/builds remain unrun by owner instruction.
+- Static inspection found a combined mutation/cancellation test that could pass by freezing the caller object and throwing before cancellation. It is split into successful uncancelled capture verification and a separate late-reply cancellation case. Formatting/lint and staged checks apply to this checkpoint. The candidate goal remains active; next work is bounded VPN-only metainfo acquisition and actual first-generation source/cache composition. Qualified host actions remain operator-owned.
