@@ -60,6 +60,13 @@ spacing / typography, tests with every feature (Vitest unit, Playwright e2e late
   2026-10-15; Public Release Checklist in the global `CLAUDE.md`).
 - Default labels only until a label triptych is adopted in a dedicated PR.
 
+## Penpot (skill penpot-mcp)
+
+- Account: `popcorntv@penpot.local`, editor of the team that holds the project
+- Penpot project: `PopCornTV`, id `701afee9-4abd-8027-8008-f97c84e609b0`
+- MCP variable: `PENPOT_MCP_KEY_POPCORNTV`, key file `~/.local/opt/penpot/keys/popcorntv.key`
+  (`mcp-popcorntv-2026`), expires 2027-06-07
+
 ## Useful commands
 
 - `pnpm install` — install the workspace (`better-sqlite3` and `esbuild` builds allowed).
