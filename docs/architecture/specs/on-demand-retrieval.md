@@ -386,6 +386,29 @@ controller fencing. Multipart registration upload, cross-process finality, alloc
 proofs and the application/controller bridge remain separate implementation work. The existing
 empty-installation controller is unchanged and does not adopt this channel automatically.
 
+#### Binary stopped-add wire
+
+The operator upload method sends one admitted metainfo blob (at most 2 MiB) and a bounded
+session-cookie line through Docker-exec stdin. A fixed Bash helper reads that line, validates
+the attempt UUID/cookie syntax, supplies curl configuration through an anonymous descriptor,
+and forwards the remaining binary stdin unchanged as one multipart torrent part. An empty
+environment and explicit interpreter/tool paths prevent startup-file or function injection.
+No shell code, endpoint, filename or form field is supplied by the browser or source.
+
+The fixed qBittorrent 5.3 request uses `stopped=true`, `seedMode=false`, `forced=false`,
+`autoTMM=false`, `useDownloadPath=false`, sequential mode, no subfolder and positive one-byte
+per-second limits as fallback settings. Its destination is only `/data/<attemptId>` in the
+private read-only registration view. No magnet/URL field is sent. A separately permitted
+single-file rename can map the admitted basename to `payload`; it never chooses another
+destination name or directory. Both operations require current authority and binding/write-
+barrier permission. A successful response proves neither rename nor stopped registration.
+
+The coordinator must still re-read and confirm the exact job, fixed payload, zero progress,
+read-only view and final dispatcher before acceptance. The Bash/proc-descriptor mechanism,
+fixed executable paths and qBittorrent behavior must be qualified on each pinned image and
+architecture before activation. Upload is not a cache generation, relocation or start grant;
+the existing empty-controller lifecycle remains unchanged.
+
 Authenticated HTTP routes are:
 
 | Method | Path under `/profiles/:profileId/retrieval` | Contract |

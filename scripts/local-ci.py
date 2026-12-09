@@ -110,7 +110,7 @@ def check():
          '--cov-fail-under=90', '--cov-report=term', '--cov-report=json:coverage/python.json',
          '--cov-report=xml:coverage/python.xml'],
         ['lefthook', 'validate'], ['shellcheck', 'scripts/attest.sh', 'scripts/check-commit-msg.sh',
-                                 'scripts/retrieval-f02-rule.sh'],
+                                 'scripts/retrieval-f02-rule.sh', 'scripts/retrieval-upload.sh'],
         ['gitleaks', 'git', '--redact', '--no-banner'],
         ['node', '--experimental-test-coverage',
          '--test-coverage-include=scripts/check-dependencies.mjs',

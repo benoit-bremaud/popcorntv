@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import secrets
+import shlex
+import subprocess
 import sys
 import urllib.parse
+from pathlib import Path
+from uuid import uuid4
 
 import pytest
 import retrieval_client as wire
@@ -188,12 +194,205 @@ def test_an_oversized_executor_response_is_refused_even_with_a_test_double() -> 
         client.read("torrents")
 
 
+def test_stopped_upload_carries_exact_binary_bytes_and_no_cookie_in_argv() -> None:
+    client, exchange = session()
+    exchange.reply = b"HTTP/1.1 200 OK\r\n\r\nOk."
+    attempt = str(uuid4())
+    payload = bytes(range(256)) * 8192
+    client.add_stopped(attempt, payload, lambda: True)
+    args, data, limit = exchange.calls[-1]
+    assert data == b"QBT_SID_8080=" + exchange.cookie.encode() + b"\n" + payload
+    assert len(data) <= wire.MAX_REQUEST
+    assert exchange.cookie not in repr(args)
+    assert args[:6] == ["docker", "exec", "-i", "a" * 64, "/usr/bin/env", "-i"]
+    assert args[-1] == attempt
+    assert limit == wire.MAX_HEADER * 2
+    # The helper and all form fields are fixed code, not source-supplied shell text.
+    assert args[-3] == Path(wire.__file__).with_name("retrieval-upload.sh").read_text()
+
+
+def test_stopped_upload_requires_authority_binding_permission_and_bounded_input() -> (
+    None
+):
+    client, exchange = session()
+    before = len(exchange.calls)
+    for payload in (b"", b"x" * (wire.MAX_METAINFO + 1)):
+        with pytest.raises(Refusal, match="metainfo_size"):
+            client.add_stopped(str(uuid4()), payload, lambda: True)
+    with pytest.raises(Refusal, match="attempt"):
+        client.add_stopped("../../foreign", b"bytes", lambda: True)
+    with pytest.raises(Refusal, match="permit"):
+        client.add_stopped(str(uuid4()), b"bytes", lambda: False)
+    assert len(exchange.calls) == before
+
+
+def test_add_failure_body_does_not_confirm_a_registration() -> None:
+    client, exchange = session()
+    exchange.reply = b"HTTP/1.1 200 OK\r\n\r\nFails."
+    with pytest.raises(Refusal, match="registration_unconfirmed"):
+        client.add_stopped(str(uuid4()), b"admitted elsewhere", lambda: True)
+    with pytest.raises(Refusal, match="session"):
+        client.read("torrents")
+
+
+def test_registration_rename_fixes_destination_and_encodes_the_source_basename() -> (
+    None
+):
+    client, exchange = session()
+    name = 'Film "example" \u00e9.mp4'
+    client.rename_registration_file("b" * 40, name, lambda: True)
+    args, data, _ = exchange.calls[-1]
+    assert b"/api/v2/torrents/renameFile" in data
+    assert (
+        urllib.parse.urlencode(
+            {"hash": "b" * 40, "oldPath": name, "newPath": "payload"}
+        ).encode()
+        in data
+    )
+    assert name not in repr(args)
+    with pytest.raises(Refusal, match="permit"):
+        client.rename_registration_file("b" * 40, name, lambda: False)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "",
+        ".",
+        "..",
+        "../foreign",
+        "a\\b",
+        "x:y",
+        "x\x80y",
+        "\ud800",
+        "x" * 256,
+        "\u00e9" * 128,
+    ],
+)
+def test_registration_rename_rejects_non_basename_or_invalid_text(name: str) -> None:
+    client, exchange = session()
+    before = len(exchange.calls)
+    with pytest.raises(Refusal, match="source_name"):
+        client.rename_registration_file("b" * 40, name, lambda: True)
+    assert len(exchange.calls) == before
+
+
+def test_actual_upload_helper_preserves_binary_stdin_and_separate_cookie_descriptor(
+    tmp_path: Path,
+) -> None:
+    # Only the external HTTP client is doubled: real Bash/read/pipe/redirections remain.
+    stub = tmp_path / "curl-fixture"
+    stub.write_text(
+        f"#!{sys.executable}\n"
+        "import hashlib, json, os, sys\n"
+        "with os.fdopen(3, 'rb') as config: cookie = config.read()\n"
+        "payload = sys.stdin.buffer.read()\n"
+        "print(json.dumps({'cookie': cookie.decode(), 'sha256': hashlib.sha256(payload).hexdigest(), 'size': len(payload), 'argv': sys.argv[1:]}))\n"
+    )
+    stub.chmod(0o700)
+    helper = Path(wire.__file__).with_name("retrieval-upload.sh").read_text()
+    assert helper.count("/usr/bin/curl") == 1
+    helper = helper.replace("/usr/bin/curl", shlex.quote(str(stub)))
+    cookie = "QBT_SID_8080=" + secrets.token_urlsafe(24)
+    payload = bytes(range(256)) * 8192
+    attempt = str(uuid4())
+    result = subprocess.run(
+        [
+            "/usr/bin/env",
+            "-i",
+            "PATH=/usr/bin:/bin",
+            "LC_ALL=C",
+            "/bin/bash",
+            "--noprofile",
+            "--norc",
+            "-c",
+            helper,
+            "fixture",
+            attempt,
+        ],
+        input=cookie.encode() + b"\n" + payload,
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    assert result.returncode == 0
+    observed = json.loads(result.stdout)
+    assert observed["cookie"] == f'cookie = "{cookie}"\n'
+    assert observed["size"] == len(payload)
+    assert observed["sha256"] == hashlib.sha256(payload).hexdigest()
+    args = observed["argv"]
+    fields = [
+        args[index + 1] for index, value in enumerate(args) if value == "--form-string"
+    ]
+    assert f"savepath=/data/{attempt}" in fields
+    assert f"tags=pctv-attempt-{attempt}" in fields
+    assert "stopped=true" in fields and "forced=false" in fields
+    assert "seedMode=false" in fields and "autoTMM=false" in fields
+    assert "useDownloadPath=false" in fields and "contentLayout=NoSubfolder" in fields
+    assert "dlLimit=1" in fields and "upLimit=1" in fields
+    assert "urls" not in fields
+    assert cookie not in json.dumps(args)
+
+
+@pytest.mark.parametrize(
+    "attempt,cookie",
+    [
+        ("../../foreign", "SID=x"),
+        (str(uuid4()), 'SID=bad"cookie'),
+        (str(uuid4()), "SID=" + "x" * 513),
+    ],
+)
+def test_upload_helper_refuses_invalid_identity_before_any_http_client(
+    attempt: str, cookie: str
+) -> None:
+    helper = Path(wire.__file__).with_name("retrieval-upload.sh").read_text()
+    # A broken guard must fail the test without ever contacting a real localhost service.
+    helper = helper.replace("/usr/bin/curl", "/bin/false")
+    result = subprocess.run(
+        [
+            "/usr/bin/env",
+            "-i",
+            "PATH=/usr/bin:/bin",
+            "LC_ALL=C",
+            "/bin/bash",
+            "--noprofile",
+            "--norc",
+            "-c",
+            helper,
+            "fixture",
+            attempt,
+        ],
+        input=cookie.encode() + b"\nunused",
+        capture_output=True,
+        timeout=5,
+        check=False,
+    )
+    assert result.returncode == 64
+    assert result.stdout == b"" and result.stderr == b""
+
+
 def test_real_local_pipe_exchange_accepts_exact_limit_and_refuses_overflow() -> None:
     program = "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())"
     args = [sys.executable, "-E", "-s", "-c", program]
     assert wire.bounded_exchange(args, b"x" * 65536, 65536) == b"x" * 65536
+    maximum_upload_frame = b"x" * wire.MAX_REQUEST
+    assert (
+        wire.bounded_exchange(args, maximum_upload_frame, wire.MAX_REQUEST)
+        == maximum_upload_frame
+    )
     with pytest.raises(Refusal, match="response_too_large"):
         wire.bounded_exchange(args, b"x" * 65537, 65536)
+
+
+def test_oversized_input_is_refused_before_any_child(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def forbidden(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("No process may start for an oversized input frame")
+
+    monkeypatch.setattr(wire.subprocess, "Popen", forbidden)
+    with pytest.raises(Refusal, match="io_budget"):
+        wire.bounded_exchange(["not-executed"], b"x" * (wire.MAX_REQUEST + 1), 64)
 
 
 def test_real_local_stderr_and_exit_failures_are_bounded_and_categorical() -> None:

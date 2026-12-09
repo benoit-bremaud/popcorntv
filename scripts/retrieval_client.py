@@ -11,6 +11,7 @@ import subprocess
 import time
 import urllib.parse
 from collections.abc import Callable
+from pathlib import Path
 from typing import Literal
 
 from retrieval_config import Refusal
@@ -18,7 +19,9 @@ from retrieval_config import Refusal
 BASE_URL = "http://127.0.0.1:8080"
 MAX_RESPONSE = 3 * 1024 * 1024
 MAX_STDERR = 16 * 1024
-MAX_REQUEST = 128 * 1024
+MAX_CONTROL_REQUEST = 128 * 1024
+MAX_METAINFO = 2 * 1024 * 1024
+MAX_REQUEST = MAX_METAINFO + 1024
 MAX_HEADER = 16 * 1024
 ReadOperation = Literal[
     "preferences", "torrents", "properties", "files", "piece_hashes", "piece_states"
@@ -249,6 +252,87 @@ class PrivateClientSession:
         """Forget the local cookie; this is not remote logout, transfer stop or writer finality."""
         self._cookie = None
 
+    def add_stopped(
+        self, attempt_id: str, metainfo: bytes, permit: Callable[[], bool]
+    ) -> None:
+        """Upload already-admitted bytes under a proved read-only view; never acknowledge a job.
+
+        The binding permit must also attest current metainfo/source policy and the sole
+        durable dispatch. A successful receipt still needs stopped/finality reconciliation.
+        """
+        if self._cookie is None:
+            raise Refusal("client_session_unavailable")
+        if (
+            re.fullmatch(
+                r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+                attempt_id,
+            )
+            is None
+        ):
+            raise Refusal("client_attempt_invalid")
+        if type(metainfo) is not bytes or not 1 <= len(metainfo) <= MAX_METAINFO:
+            raise Refusal("client_metainfo_size")
+        private_bytes = bytes(metainfo)
+        try:
+            helper = (
+                Path(__file__)
+                .with_name("retrieval-upload.sh")
+                .read_text(encoding="utf-8")
+            )
+        except (OSError, UnicodeError):
+            raise Refusal("client_upload_helper_unavailable") from None
+        arguments = [
+            "docker",
+            "exec",
+            "-i",
+            self._container,
+            "/usr/bin/env",
+            "-i",
+            "PATH=/usr/bin:/bin",
+            "LC_ALL=C",
+            "/bin/bash",
+            "--noprofile",
+            "--norc",
+            "-c",
+            helper,
+            "retrieval-upload",
+            attempt_id,
+        ]
+        data = self._cookie.encode("ascii") + b"\n" + private_bytes
+        _, body = self._perform(arguments, data, MAX_HEADER * 2, permit)
+        if body.strip() not in (b"", b"Ok."):
+            self._cookie = None
+            raise Refusal("client_registration_unconfirmed")
+
+    def rename_registration_file(
+        self, reference: str, source_name: str, permit: Callable[[], bool]
+    ) -> None:
+        """Map only one admitted basename to payload while stopped behind the write barrier."""
+        if self._cookie is None:
+            raise Refusal("client_session_unavailable")
+        _reference(reference)
+        try:
+            size = len(source_name.encode("utf-8"))
+        except UnicodeError:
+            raise Refusal("client_source_name_invalid") from None
+        if (
+            not 1 <= size <= 255
+            or source_name in (".", "..")
+            or any(
+                ord(char) < 32 or 127 <= ord(char) <= 159 or char in "/\\:"
+                for char in source_name
+            )
+        ):
+            raise Refusal("client_source_name_invalid")
+        self._exchange(
+            "/api/v2/torrents/renameFile",
+            urllib.parse.urlencode(
+                {"hash": reference, "oldPath": source_name, "newPath": "payload"}
+            ),
+            MAX_HEADER * 2,
+            permit=permit,
+        )
+
     def _exchange(
         self,
         path: str,
@@ -290,13 +374,25 @@ class PrivateClientSession:
             "--config",
             "-",
         ]
+        encoded = config.encode("utf-8")
+        if len(encoded) > MAX_CONTROL_REQUEST:
+            raise Refusal("client_io_budget")
+        return self._perform(arguments, encoded, limit, permit)
+
+    def _perform(
+        self,
+        arguments: list[str],
+        data: bytes,
+        limit: int,
+        permit: Callable[[], bool] | None,
+    ) -> tuple[list[bytes], bytes]:
         if self._authority() is not True:
             self._cookie = None
             raise Refusal("client_authority_unavailable")
         if permit is not None and permit() is not True:
             raise Refusal("client_permit_unavailable")
         try:
-            raw = self._execute(arguments, config.encode("utf-8"), limit)
+            raw = self._execute(arguments, data, limit)
             if len(raw) > limit:
                 raise Refusal("client_response_too_large")
             return _response(raw)

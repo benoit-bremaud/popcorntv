@@ -65,6 +65,7 @@ Sensitivity: orphan-bound weight 60, consistency 20, tolerance 10, simplicity 10
 - Single-file v1 metainfo admission checks original info identity, selected length and piece geometry, then builds an independent artifact containing only approved tracker endpoints. Registration and media conformity remain separate requirements.
 - Durable stopped registration persists exact plans with uncertain attempts, commits a sole dispatch marker and accepts only fresh exact stopped/zero-progress snapshots plus private write-barrier/source-policy/writer-finality proofs. Transient demand creates no wishlist entry; acceptance creates no cache generation.
 - The operator-owned API channel implements stdin-only login/cookies, fixed reads and individually permitted stop/start/rate commands through an immutable container ID. Nonblocking pipes bound request/response/diagnostics and deadline; this adds no application ingress and does not change the empty-installation lifecycle.
+- Binary stopped-add upload forwards at most 2 MiB of already-admitted immutable bytes through stdin. A fixed helper separates cookie configuration and binary data with anonymous descriptors; explicit stopped/manual/sequential/no-download-path settings and positive fallback caps are fixed. Separately permitted basename-to-payload rename is implemented; neither response grants acceptance.
 
 ## Validation status
 
@@ -88,6 +89,7 @@ Sensitivity: orphan-bound weight 60, consistency 20, tolerance 10, simplicity 10
 - Initial stopped-registration inspection identified missing restart discovery. The bounded `pending(client)` accessor and independent-connection recovery case address it. Final independent static verification completed on 2026-12-09 and identified no remaining concrete findings in that tranche; execution validation remains pending.
 - API-channel tests cover credential placement, fixed selectors, authority and binding permits, invalid rates, HTTP/JSON failures, failed reauthentication and bounded disposable local subprocesses. They remain unrun; no Docker, real API, tunnel or provider command was executed. Ruff formatting/lint pass. The module and tests are included in `just retrieval-check` and staged Python checks for final validation.
 - Static verification of the operator API channel identified no remaining concrete findings in that tranche. Remote finality, multipart registration and application composition remain outside this result; execution validation remains pending.
+- Stopped-add tests retain actual Bash descriptor handling while substituting the HTTP executable, check exact binary hash/length and fixed request fields, and prevent invalid-helper cases from contacting localhost even if guards regress. Full-frame runner limits, invalid names/UTF-8, permissions and unsuccessful receipts are covered by written cases. All remain unrun. Ruff and ShellCheck pass; final independent static verification identified no concrete findings in this inactive upload tranche.
 
 ## Private qBittorrent control construction
 
@@ -156,9 +158,30 @@ and storage identity 10 gives A 440, B 340, C 215 (excluded). B is a design fall
 an explicit cache-ledger lifecycle change; it is not a switch to enable during rollout.
 The saved coordinator grants acceptance only, never payload allocation or start permission.
 
+## Binary upload construction
+
+Keep both the cookie and binary metainfo off argv, environment and temporary files. Use
+ordinary anonymous pipes with fixed descriptor ordering; no source text becomes shell code.
+Scores below are construction estimates; pinned-image compatibility is still unqualified.
+
+| Criterion | Weight | A: separate anonymous descriptors | B: private metainfo staging file | C: interpolate credentials into argv |
+|---|---:|---|---|---|
+| Credential isolation | 30 | 5 — cookie only in private stdin/configuration pipe | 5 — stdin cookie remains possible | 0 — process-list exposure; excluded |
+| Binary preservation | 25 | 5 — raw bytes go to curl stdin | 5 — ordinary binary file input | 2 — unsuitable mixed string representation |
+| Bounded lifetime | 20 | 4 — bounded frame and pipe operation | 2 — orphan file cleanup/fencing required | 4 — bounded input possible |
+| Compatibility | 15 | 3 — requires qualified Bash/proc descriptors | 4 — simpler curl file input | 4 — simple process invocation |
+| Construction effort | 10 | 4 — one narrow helper | 3 — exclusive staging and verified cleanup | 5 — short but unsafe |
+| Total /500 | 100 | **440** | 405 | 240 — excluded |
+
+A is recommended. Sensitivity with isolation 25, binary 20, lifetime 15, compatibility 30
+and effort 10 gives A 415, B 405, C 270 (excluded). B is a design fallback if descriptor
+support cannot be qualified; it requires a separately reviewed staging/cleanup lifecycle,
+never an automatic fallback to writable storage. qBittorrent 5.3 request fields were checked
+against its [release source](https://github.com/qbittorrent/qBittorrent/blob/release-5.3.0/src/webui/api/torrentscontroller.cpp).
+
 ## Required continuation
 
-- Complete the private provider/controller transport around the operator API channel: bounded metainfo fetch and multipart upload, read-only registration view and fixed mapping, cross-process writer finality, stopped relocation and application/controller bridge. The wire and durable coordinator are implemented; qualification/composition remain inactive.
+- Complete the private provider/controller transport around the upload wire: bounded metainfo fetch, read-only registration view and observed fixed mapping, cross-process writer finality, stopped relocation and application/controller bridge. Multipart upload and fixed rename commands are implemented; their actual pinned-image behavior and qualification/composition remain inactive.
 - Supply the actual qualified inspector/source engine and owned cache composition in the executable. The admission service consumes explicit trusted media/track/caption evidence; it does not manufacture these facts from a publication match.
 - Complete retrieved-file handoff, bounded missing-range seek and automatic recovery/resume at the previous time remain unfinished. Current retry is explicit from byte zero for the accepted MP4/H.264/AAC progressive profile.
 - Require a qualified transcoder adapter that acknowledges verified source/child drainage; custom adapters must honor the optional-input contract.
