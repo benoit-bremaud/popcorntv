@@ -10,7 +10,8 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
   `specs/redesign-art-direction.md`: directions A velvet house, B projection booth, C evening living
   room drawn in Penpot (*02 · Art direction*, 15 boards), D spatial gallery added by the owner and
   rendered from a three.js r187 scene (`docs/design/style-tiles/d-spatial-gallery/`, 5 boards,
-  94–108 draw calls on WebGL 2; frame rate not measured, software GPU).
+  94–130 draw calls on WebGL 2; frame rate not measured, software GPU); D then accentuated at
+  the owner's request (spot light pool, emissive floor grid, aurora, bloom).
 - **Deviation from the plan of 2026-11-22**: the household preference test at the card-sort
   session is dropped (owner, 2026-12-09); the MCDA alone decides.
 - **Decision** (owner, 2026-12-09): six criteria, performance on TV hardware and build cost added
