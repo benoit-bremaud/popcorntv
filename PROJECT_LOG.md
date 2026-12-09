@@ -4,6 +4,17 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-09 — #472 picomatch classification renewed until 2027-01-01
+
+- The classification of GHSA-fc5q-39xc-vjpf on the patched `picomatch@4.0.7` expired on
+  2026-12-01; every `just check` and `just gate` failed at `scripts/check-dependencies.mjs:44`.
+  No fixed release exists (4.0.7 is still the latest on npm).
+- **Decision** (owner, 2026-12-09): renew once for 30 days, exclusive expiry 2027-01-01 (MCDA
+  445 / 500 against removing picomatch or waiting, 345 each). Patch, fingerprints, matcher
+  regressions and the raw OSV scan unchanged.
+- Next expiry: recheck for an upstream fix before 2027-01-01; a further renewal needs the owner
+  again.
+
 ## 2026-11-29 — #312 configurable start buffer target (PR #469)
 
 - Branch `feat/312-start-buffer-target`: pure `startBufferTarget` derives the startup need

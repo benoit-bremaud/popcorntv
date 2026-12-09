@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 export const ADVISORY = 'GHSA-fc5q-39xc-vjpf';
-export const EXPIRES = '2026-12-01';
+export const EXPIRES = '2027-01-01';
 const PATCH = 'patches/picomatch@4.0.7.patch';
 const PATCH_SHA256 = 'c62a3705edbfd45ca1afe8f0cb08ca938e3a85d390b25a90ac7f1f9d0610fb98';
 const PARSER_SHA256 = '04ca187b94355ab9c4a781cc8ee1a481a7e89337de436f4e7fa9314ce1110020';

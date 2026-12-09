@@ -76,9 +76,9 @@ test('inventory includes nested instances and refuses absent or unexpected versi
 });
 
 test('proof refuses the expiration boundary and later dates', () => {
-  for (const date of ['2026-12-01', '2026-12-02', 'invalid'])
+  for (const date of ['2027-01-01', '2027-01-02', 'invalid'])
     assert.throws(() => verifyPatch(root, inventory, date), /expired/);
-  assert(verifyPatch(root, inventory, '2026-11-30') >= 1);
+  assert(verifyPatch(root, inventory, '2026-12-31') >= 1);
 });
 
 for (const [label, mutate, message] of [

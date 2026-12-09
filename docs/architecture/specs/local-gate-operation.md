@@ -112,7 +112,8 @@ qualification incident and remaining evidence.
 ## Temporary picomatch mitigation — 2026-11-17
 
 The owner authorized the local `picomatch@4.0.7` patch and conditional classification
-of GHSA-fc5q-39xc-vjpf until, exclusively, 2026-12-01. The patch rejects every repeated
+of GHSA-fc5q-39xc-vjpf until, exclusively, 2026-12-01; on 2026-12-09 the owner renewed it once,
+until exclusively 2027-01-01, because no fixed release exists (#472). The patch rejects every repeated
 extglob (`+(...)` and `*(...)`) with `SyntaxError`, including legitimate uses; ordinary
 wildcards and nonrepeating extglobs retain their behavior. This mitigates the advisory's
 repeated-extglob class, not all possible regular-expression risks.

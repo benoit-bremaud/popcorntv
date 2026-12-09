@@ -52,7 +52,8 @@ Dependabot bumps).
 GHSA-fc5q-39xc-vjpf (CVE-2026-112366) is locally mitigated in `picomatch` 4.0.7 by
 refusing all repeated extglobs. This deliberately removes that matching capability.
 The owner authorized the patch and a conditional advisory classification on 2026-11-17,
-expiring exclusively on 2026-12-01. The unmodified scanner report remains available.
+renewed once on 2026-12-09 (#472) because no fixed release exists, expiring exclusively on
+2027-01-01. The unmodified scanner report remains available.
 No other vulnerability is accepted by this classification.
 
 `node scripts/check-dependencies.mjs` verifies the exact patch and installed parser
