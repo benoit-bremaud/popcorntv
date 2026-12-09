@@ -4,18 +4,22 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
-## 2026-12-09 — #472 picomatch classification retired, vulnerable dev tools bumped
+## 2026-12-09 — #472 picomatch classification retired, vulnerable dependencies bumped
 
 - The classification of GHSA-fc5q-39xc-vjpf on the patched `picomatch@4.0.7` expired on
   2026-12-01; every `just check` and `just gate` failed at `scripts/check-dependencies.mjs:44`.
 - The advisory was withdrawn on 2026-11-18. The owner first chose a renewal; the adversarial
-  review found the withdrawal and 8 new advisories (2026-12-01 to 2026-12-04) on dev tooling.
+  review found the withdrawal and 8 new advisories published 2026-12-01 to 2026-12-04: on
+  `cross-spawn` (dev only, eslint) and on `glob` / `minimatch` (production, via
+  `@fastify/static` in the server image; staging images built before this fix carry them).
 - **Decision** (owner, 2026-12-09, MCDA 455 / 500 against removing the patch 400 and renewing
   345): retire the classification and the expiry, keep the patch and its proof as hardening;
   the check now refuses every OSV finding.
-- Bumped in the lockfile: `cross-spawn` 7.0.6 → 7.1.2 (eslint), `glob` 14.0.3 → 14.0.8,
-  `minimatch` 11.0.4 → 11.0.10 (override under `@typescript-eslint/typescript-estree` raised).
-  OSV exit 0 on both lockfiles.
+- Lockfile: `cross-spawn` 7.0.6 → 7.1.2, `glob` 14.0.3 → 14.0.8, `minimatch` 11.0.4 → 11.0.10
+  (override under `@typescript-eslint/typescript-estree` raised), `@isaacs/nonrecursive-glob-match`
+  1.0.3 → 1.1.0 with glob. Changing the override re-resolved `@babel/code-frame` 7.29.7 →
+  7.29.17 (plus its `@babel/runtime` and `@babel/helper-validator-identifier`) under
+  `@testing-library/dom`, test-only. OSV exit 0 on both lockfiles.
 
 ## 2026-11-29 — #312 configurable start buffer target (PR #469)
 

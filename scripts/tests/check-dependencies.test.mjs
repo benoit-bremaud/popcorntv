@@ -1,6 +1,15 @@
 /* global process, URL */
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -16,25 +25,12 @@ const inventory = JSON.parse(
   }).stdout,
 );
 const installed = packagePaths(inventory)[0];
-const lockfile = join(root, 'pnpm-lock.yaml');
-
-function finding(
-  id = 'GHSA-ghv9-86vm-4v8m',
-  version = '7.0.6',
-  name = 'cross-spawn',
-  path = lockfile,
-) {
+function finding(id = 'GHSA-ghv9-86vm-4v8m', version = '7.0.6', name = 'cross-spawn') {
   return {
     results: [
       {
-        source: { path, type: 'lockfile' },
-        packages: [
-          {
-            package: { name, version, ecosystem: 'npm' },
-            vulnerabilities: [{ id }],
-            groups: [{ ids: [id] }],
-          },
-        ],
+        source: { path: 'pnpm-lock.yaml', type: 'lockfile' },
+        packages: [{ package: { name, version, ecosystem: 'npm' }, vulnerabilities: [{ id }] }],
       },
     ],
   };
@@ -131,6 +127,7 @@ test('classification passes a clean report and refuses every finding, including 
   assert.doesNotThrow(() => classify(empty, 0));
   for (const report of [finding(), finding('GHSA-fc5q-39xc-vjpf', '4.0.7', 'picomatch')])
     assert.throws(() => classify(report, 1), /unmitigated/);
+  assert.throws(() => classify(finding(), 0), /unmitigated/);
   for (const [report, exit, message] of [
     [{ results: [] }, 1, /without a reported finding/],
     [{ results: [] }, 2, /execution failed/],
@@ -177,9 +174,17 @@ test('real CLI boundaries retain raw findings, enforce proofs and refuse scanner
   assert.notEqual(run({ FIXTURE_NO_REPORT: '1' }).status, 0);
   assert.notEqual(run({ FIXTURE_SCANNER_EXIT: '2' }).status, 0);
   assert.notEqual(run({ FIXTURE_REPORT: 'malformed' }).status, 0);
-  const refused = run({ FIXTURE_REPORT: JSON.stringify(finding()), FIXTURE_SCANNER_EXIT: '1' });
+  const refusedOut = join(f.directory, 'refused');
+  const refused = run({
+    FIXTURE_REPORT: JSON.stringify(finding()),
+    FIXTURE_SCANNER_EXIT: '1',
+    PCTV_DEPENDENCY_REPORT_DIR: refusedOut,
+  });
   assert.notEqual(refused.status, 0);
   assert.match(refused.stderr, /unmitigated dependency vulnerability/);
+  const [refusedDirectory] = readdirSync(refusedOut).map((name) => join(refusedOut, name));
+  assert.deepEqual(JSON.parse(readFileSync(join(refusedDirectory, 'osv-raw.json'))), finding());
+  assert(!existsSync(join(refusedDirectory, 'dependency-mitigation.json')));
   writeFileSync(join(f.packagePath, 'lib/parse.js'), 'unpatched');
   assert.notEqual(run().status, 0);
 });
