@@ -109,27 +109,25 @@ signature verification remain mandatory. Never stop another workload or change
 the host power policy without the owner's authorization. See #353 for the
 qualification incident and remaining evidence.
 
-## Temporary picomatch mitigation — 2026-11-17
+## Picomatch hardening patch
 
-The owner authorized the local `picomatch@4.0.7` patch and conditional classification
-of GHSA-fc5q-39xc-vjpf until, exclusively, 2026-12-01. The patch rejects every repeated
-extglob (`+(...)` and `*(...)`) with `SyntaxError`, including legitimate uses; ordinary
-wildcards and nonrepeating extglobs retain their behavior. This mitigates the advisory's
-repeated-extglob class, not all possible regular-expression risks.
+The owner authorized the local `picomatch@4.0.7` patch on 2026-11-17 against
+GHSA-fc5q-39xc-vjpf. The advisory was withdrawn on 2026-11-18; on 2026-12-09 the owner
+retired its classification and expiry and kept the patch as hardening (#472). The patch
+rejects every repeated extglob (`+(...)` and `*(...)`) with `SyntaxError`, including
+legitimate uses; ordinary wildcards and nonrepeating extglobs retain their behavior.
 
 After frozen installation, `scripts/check-dependencies.mjs` checks patch registration,
 the patch SHA-256, installed package identities and parser SHA-256 for every resolved
-workspace instance, then executes matcher regressions. The raw OSV scan still covers
-both `pnpm-lock.yaml` and `uv.lock`, with an explicit empty configuration and all
-vulnerabilities included. Only the exact advisory on npm `picomatch` 4.0.7 from the
-root pnpm lockfile is classified as locally corrected. Any other finding, expired
-classification, missing report, process failure or proof drift fails the check.
+workspace instance, then executes matcher regressions. The raw OSV scan covers both
+`pnpm-lock.yaml` and `uv.lock`, with an explicit empty configuration and all
+vulnerabilities included. Any finding, missing report, process failure or proof drift
+fails the check; no advisory is classified.
 
 Each invocation gets a fresh evidence directory containing `osv-raw.json` and, only
-on successful classification, `dependency-mitigation.json`. During gate these live
-under its retained `dependencies/` directory; standalone checks retain them in the
-system temporary directory. No global vulnerability ignore is added. The dependency
-controller's tests run with coverage floors and publish LCOV for SonarQube. Docker
-copies the patch before frozen installation. Remove the patch and classification
-together once an official fixed release has passed the full gate; expiry never
-renews itself.
+on success, `dependency-mitigation.json`. During gate these live under its retained
+`dependencies/` directory; standalone checks retain them in the system temporary
+directory. No global vulnerability ignore is added. The dependency controller's tests run
+with coverage floors and publish LCOV for SonarQube. Docker copies the patch before frozen
+installation. Remove the patch and its proof together once an upgrade of `picomatch` has
+passed the full gate.

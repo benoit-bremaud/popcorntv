@@ -34,6 +34,20 @@ describe('localInputArgs', () => {
     ]);
   });
 
+  it('allows only SRT/WebVTT on an external subtitle probe', () => {
+    expect(localInputArgs('subtitle')).toEqual([
+      '-protocol_whitelist',
+      'file',
+      '-format_whitelist',
+      'srt,webvtt',
+    ]);
+    const args = ffprobeArgs('/cache/film.fr.srt', 'subtitle');
+    expect(args.slice(args.indexOf('-i') - 4, args.indexOf('-i'))).toEqual(
+      localInputArgs('subtitle'),
+    );
+    expect(args.at(-1)).toBe('/cache/film.fr.srt');
+  });
+
   it.each(['hls', 'dash', 'concat', 'imf', 'sdp', 'rtsp', 'image2', 'lavfi'])(
     'keeps the %s demuxer out',
     (demuxer) => {

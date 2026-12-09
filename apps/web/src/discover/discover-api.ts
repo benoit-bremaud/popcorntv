@@ -7,6 +7,7 @@ import {
   setWishlisted,
   loadTitleLink,
   saveTitleLink,
+  searchMovieSources,
 } from '../api.js';
 import type { TitleLinkApi } from './TitleLink.js';
 
@@ -19,6 +20,7 @@ export interface DiscoverApi {
   readonly setWishlisted: typeof setWishlisted;
   readonly providers: typeof loadWatchProviders;
   readonly titleLink: TitleLinkApi;
+  readonly sources: typeof searchMovieSources;
 }
 
 export const discoverApi: DiscoverApi = {
@@ -29,4 +31,5 @@ export const discoverApi: DiscoverApi = {
   setWishlisted,
   providers: loadWatchProviders,
   titleLink: { load: loadTitleLink, save: saveTitleLink },
+  sources: searchMovieSources,
 };

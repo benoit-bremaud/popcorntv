@@ -31,7 +31,7 @@ resource qualification. Preparing this checklist authorizes no deployment.
 | Base Pi staging (#361) | Exercise the application and Caddy with dedicated fixtures. Record the availability of TMDB and mark retrieval-dependent cases BLOCKED until the integrated retrieval application is deployed and in scope. |
 | Durable preparation requests (#309) | Validate only the merged API/persistence contract available at the deployed SHA, using disposable wishlist fixtures and profile isolation. It does not prove source search, transfer or readiness. |
 | Local discovery services (#327) | Execute the separate infrastructure annex only if those services are explicitly included in the approved staging topology. Their local real-container proofs are not deployed-staging results. |
-| Unmerged or unfinished work | #328 retrieval/VPN, #310 daily multi-indexer search, #311 bounded cache and #314 A complete-file handoff are BLOCKED until the required implementation and integration are present. Reassess their actual status at the session SHA. |
+| Unmerged or unfinished work | #328 retrieval/VPN is an empty installation whose staging runs are owner-run (rows E328-02/03 of the QA matrix); #310 daily multi-indexer search, #311 bounded cache and #314 A complete-file handoff are BLOCKED until the required implementation and integration are present. Reassess their actual status at the session SHA. |
 | Later workflow | Progressive playback/readiness (#312/#313/#314 B), child acquisition policy (#316) and a second backend (#325) are not current delivery claims. Mark absent capabilities N/A with the backlog reference; keep an intended milestone acceptance BLOCKED until its prerequisites exist. |
 | Accepted refinements (#352) | Record which local trust assumptions apply. Acceptance of loopback/private HTTP and operator toolchain trust does not authorize public exposure, skip staging checks or claim the refinement implemented. |
 
@@ -112,7 +112,7 @@ is preparation shorthand, never permission for a scanner or mutation.
 | [ ] | SEC-08/09/10 | Check safe error/status metadata, bundle/source-map exposure and observed outbound hosts. Record status/size only for sensitive-path cards; do not collect secret file bodies or probe third parties. |
 | [ ] | SEC-12 | Use product-session transitions on disposable fixtures, then approved protected reads to confirm invalidation; preserve the real owner's session. Record any unsupported security-specific mutation as BLOCKED. |
 | [ ] | SEC-13/15/17/19 | Follow only approved read-only cards for path/query/template input, state/authorization boundaries, sensitive-path status and verb/unknown-route handling. Do not expand payloads or follow an out-of-scope redirect. |
-| [ ] | SEC-18 | Link the exact deployed image's vulnerability/SBOM evidence and approved scoped exceptions. Recheck picomatch proof/expiry (exclusive 2026-12-01) and #352 assumptions; existing acceptance never covers a new finding. |
+| [ ] | SEC-18 | Link the exact deployed image's vulnerability/SBOM evidence and approved scoped exceptions. Recheck the picomatch hardening proof (no classified advisory since #472) and #352 assumptions; existing acceptance never covers a new finding. |
 | [ ] | SEC-14/16/20/21/22 | Upload, OAuth/JWT, native mobile, firmware and LLM cases are N/A only when those features are absent at the deployed SHA. Application opaque setup/redeem tokens remain in the product/session cases. |
 
 If #327 services are deployed as part of this staging session, separately record

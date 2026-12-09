@@ -6,6 +6,7 @@ import copy
 import json
 import logging
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -278,6 +279,52 @@ def provider_rows(value: object) -> list[dict[str, object]]:
     return [discovery.object_map(row) for row in value]
 
 
+def verify_source_adapter(
+    installation: discovery.Installation, indexers: list[int]
+) -> None:
+    """Pass actual pinned-service responses through the production TypeScript adapter."""
+    service = discovery.SERVICES[0]
+    ingress = next(
+        row
+        for row in discovery.owned_containers(installation)
+        if discovery.object_map(discovery.object_map(row["Config"])["Labels"])[
+            discovery.SERVICE_LABEL
+        ]
+        == "ingress"
+    )
+    ports = discovery.object_map(
+        discovery.object_map(ingress["NetworkSettings"])["Ports"]
+    )
+    port = discovery.loopback_port(
+        installation, service, ports.get(f"{service.port}/tcp")
+    )
+    api = discovery.Api(installation, service, published=True, port=port)
+    result = subprocess.run(
+        [
+            "pnpm",
+            "--filter",
+            "@popcorntv/server",
+            "exec",
+            "tsx",
+            "contracts/prowlarr-source-search.mjs",
+        ],
+        cwd=discovery.ROOT,
+        input=json.dumps(
+            {
+                "origin": api.base,
+                "apiKey": api.credential.api_key,
+                "expectedIndexers": indexers,
+            }
+        ),
+        text=True,
+        capture_output=True,
+        timeout=75,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr.strip()
+    assert result.stdout.strip() == "Prowlarr source contract passed"
+
+
 def verify_synthetic_sources(installation: discovery.Installation) -> None:
     """Create two local-only sources, then prove a fresh result survives one outage."""
     api = discovery.Api(installation, discovery.SERVICES[0])
@@ -371,6 +418,7 @@ def verify_synthetic_sources(installation: discovery.Installation) -> None:
         )
         results = provider_rows(provider_request(api, "search?" + query))
         assert {row["indexerId"] for row in results} == set(indexers)
+        verify_source_adapter(installation, indexers)
         for url, prior in zip(urls, before, strict=True):
             assert count(counters(url), "searches") > count(prior, "searches")
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -386,6 +434,7 @@ def verify_synthetic_sources(installation: discovery.Installation) -> None:
         )
         results = provider_rows(provider_request(api, "search?" + query))
         assert {row["indexerId"] for row in results} == {indexers[1]}
+        verify_source_adapter(installation, [indexers[1]])
         assert count(counters(urls[0]), "attempts") > count(before_failed, "attempts")
         assert count(counters(urls[1]), "searches") > count(before_healthy, "searches")
         for url in urls:
@@ -426,10 +475,13 @@ def test_real_private_bootstrap_restart_and_network_isolation() -> None:
         }
         # Observe first listen before account provisioning, then a real rejected setup request.
         discovery.prepare_ingress(installation)
-        radarr_image, ingress_image = discovery.verify_images(installation)
+        prowlarr_image, radarr_image, ingress_image = discovery.verify_images(
+            installation
+        )
         discovery.compose(
             installation,
             ["up", "-d", "--wait", "--wait-timeout", "120"],
+            prowlarr_image=prowlarr_image,
             radarr_image=radarr_image,
             ingress_image=ingress_image,
         )

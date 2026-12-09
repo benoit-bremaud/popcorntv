@@ -21,6 +21,7 @@ import {
   STREAM_TYPES,
 } from '@popcorntv/shared';
 import type { CastMember, Genre, ProviderIds } from '@popcorntv/shared';
+import type { SourceCandidate } from '../discover/source-search.js';
 
 /** Persistence shape of the class diagram (04-class.md); tables derive from the entities. */
 
@@ -384,3 +385,21 @@ export const titleLinks = sqliteTable(
   },
   (table) => [primaryKey({ columns: [table.kind, table.tmdbId] })],
 );
+
+/** Provisional, shared movie search evidence with a fenced lease; no profile or wish data. */
+export const movieSourceSearches = sqliteTable('movie_source_searches', {
+  tmdbId: integer('tmdb_id').primaryKey(),
+  token: text('token').notNull(),
+  state: text('state', {
+    enum: ['searching', 'sources_found', 'inconclusive', 'unsupported', 'stopped'],
+  }).notNull(),
+  candidates: text('candidates', { mode: 'json' }).$type<SourceCandidate[]>().notNull(),
+  updatedAtMs: integer('updated_at_ms').notNull(),
+  retryAtMs: integer('retry_at_ms').notNull(),
+});
+
+/** Independent Prowlarr indexer backoff; zero denotes its inventory endpoint. */
+export const sourceIndexerBackoff = sqliteTable('source_indexer_backoff', {
+  indexerId: integer('indexer_id').primaryKey(),
+  untilMs: integer('until_ms').notNull(),
+});

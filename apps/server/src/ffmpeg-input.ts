@@ -10,7 +10,9 @@ export const INPUT_FORMATS = ['matroska', 'mov', 'avi', 'mpegts'] as const;
  * Options placed right before every `-i` of an FFmpeg or ffprobe call (ADR-0028): the input
  * may only be read through the `file` protocol (no network, no pipe) and only by a
  * whitelisted container demuxer.
+ * External subtitle probes opt into SRT/WebVTT only; video inputs keep their own list.
  */
-export function localInputArgs(): string[] {
-  return ['-protocol_whitelist', 'file', '-format_whitelist', INPUT_FORMATS.join(',')];
+export function localInputArgs(kind: 'video' | 'subtitle' = 'video'): string[] {
+  const formats = kind === 'subtitle' ? ['srt', 'webvtt'] : INPUT_FORMATS;
+  return ['-protocol_whitelist', 'file', '-format_whitelist', formats.join(',')];
 }

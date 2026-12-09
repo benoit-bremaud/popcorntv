@@ -6,7 +6,7 @@ help: ## List targets
 # Hadolint runs from its official image pinned by digest — single source of truth
 # for local runs and CI (the workflow calls this target). Bump tag + digest together.
 HADOLINT_IMAGE := ghcr.io/hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d
-HADOLINT_FILES ?= Dockerfile deploy/local-discovery/radarr.Dockerfile deploy/local-discovery/ingress.Dockerfile
+HADOLINT_FILES ?= Dockerfile deploy/local-discovery/prowlarr.Dockerfile deploy/local-discovery/radarr.Dockerfile deploy/local-discovery/ingress.Dockerfile deploy/local-retrieval/gluetun.Dockerfile
 
 # The Hadolint image has no ENTRYPOINT (only CMD ["/bin/hadolint", "-"]), so
 # the `hadolint ...` arguments below replace that CMD — they are not appended.
@@ -61,7 +61,8 @@ staging-up: ## Build HEAD's production image and start local staging (needs .env
 	@test -f .env.staging || { echo "copy .env.staging.example to .env.staging first"; exit 2; }
 	@mkdir -p media
 	git archive --format=tar HEAD | docker build --label org.opencontainers.image.revision=$$(git rev-parse HEAD) \
-		--build-arg APP_VERSION=$$(git describe --tags --always HEAD) -t $(STAGING_TAG) -
+		--build-arg APP_VERSION=$$(git describe --tags --always HEAD) \
+		--build-arg APT_UPGRADE_DATE=$$(date -u +%F) -t $(STAGING_TAG) -
 	$(STAGING_COMPOSE) up -d --wait
 
 check-not-found: ## Replay the not-found matrix (#177) against local staging

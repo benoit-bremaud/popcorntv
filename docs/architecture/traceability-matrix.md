@@ -124,3 +124,78 @@ provider finality, VPN retrieval or playability. The controller and real-contain
 local discovery infrastructure; #310–315 retain the remaining workflow. The first-listen
 authentication correction is in `bedfe9f`; global CI and merge remain pending owner
 workflow #315 before deployment.
+
+## Redesign (epic #401) — 2026-11-23
+
+Started by #395. Each row traces a brief goal, non-functional requirement or job story to the
+screens of the inventory (#396), the components of the system (#399) and the checks (#394,
+#400, #411, #412). Columns fill in as each phase is validated by the owner. UC34, REQ-38–42 and
+ADR-0035 belong to #328 (below); ADR-0038 is reserved by #315 (branch `feat/315-playable-retrieval-trial`); the redesign starts at UC35.
+
+| Source | Requirement | Screens (#396) | Components (#399) | Verification | Status |
+|---|---|---|---|---|---|
+| [Brief](../requirements/04-redesign-brief.md) G1, G2 | Craft quality ≥ 34 / 40, no Must | S01–S19, R1–R3 ([inventory](specs/redesign-screen-inventory.md)) | All | `ui-review` per screen (#400) | draft |
+| Brief G3, J6 | 1 activation from *Continue watching*, ≤ 2 from the hero | S06, S09, S10; flow F3 | Hero, row, card | Task test (#411), measure (#412) | draft |
+| Brief G4, G5, NFR-11 | WCAG 2.2 AA, keyboard and remote complete, 44 px targets | All screens, states X4, X7; flows F1–F19 | All, focus system | axe, keyboard and remote pass, screen-reader smoke | draft |
+| Brief G6, NFR-15, D1, D6 | TV layout: 5 % safe margin, body ≥ 28 px at 1920 × 1080, D-pad reach | State X7 of every screen; S17, S18 | Tokens, focus system | Remote pass on Android TV (#411, #417) | draft |
+| Brief G9, NFR-12, NFR-13 | Core Web Vitals and bundle budget | S06, S09 | Build | Lighthouse trace, build budget check (#412) | draft |
+| NFR-14 | No third-party request at run time | All screens; S11 (ADR-0040) | All | Network log per screen | draft |
+| [J1](../requirements/05-discovery-interviews.md), D6 | Phone remote paired with the TV | S18, R1–R3; UC35, UC36; ACT-pair-phone-remote; flow F11 | Remote panel | Task test (#411); feature in #418 | draft |
+| J3, D4, [ADR-0040](decisions/0040-play-local-trailers-and-hand-off-remote-ones.md) | Trailer on request only: local in-app, remote handed off | S09, S11; UC37; flow F7 | Trailer button and states | Network log, remote pass (#411) | accepted 2026-11-23 |
+| J4, J8 | Children's profile, per-title owner override | S04, S06, S09; UC39; ACT-child-session; flow F13 | Profile badge, rating chip | Feature in #316 (per account, REQ-26, REQ-27) | draft |
+| J5, D5 | Reliable playback, in-player audio and subtitles | S10; ACT-play-and-resume; flow F6 | Player controls, track panel | `ui-review` player, #415; D5 in #399 | draft |
+| [ADR-0041](decisions/0041-give-views-and-titles-their-own-path.md) | One path per view and title | Paths in the [inventory](specs/redesign-screen-inventory.md) § 3 | Router module | Reload and Back tests (#400) | accepted 2026-11-23 |
+| [Personas](../requirements/06-personas.md), [MoSCoW](../requirements/07-redesign-moscow.md) | Who each screen serves; what is in scope | Inventory columns MoSCoW and Personas | — | Owner validation | validated 2026-11-23 |
+| [IA](specs/redesign-information-architecture.md) | Navigation tree from the card sort, checked by a tree test | S06, S07, S12, S16 grouping | Navigation | Tree test (§ 5) | draft |
+| UC38 | Connect a TV without typing | S17; flow F12 | Pairing code | Feature in #200, #417 | draft |
+
+## On-demand retrieval (epic #306 redefined, #434) — 2026-11-24
+
+Replaces UC32, UC33, REQ-11, 15, 17, 20, 21, 22, 24 and 25 above
+([§ Replaced items](../requirements/08-on-demand-retrieval.md#replaced-items)); the other #307
+rows stay. Test IDs are design cases for the implementation issues, not executed results. All
+automated cases use synthetic or local fixtures (NFR-17).
+
+| Requirement | Use case, diagram | Decision | Test design | Slice | Status |
+|---|---|---|---|---|---|
+| REQ-46 prefetch on sheet, 6 h purge | UC40; SEQ-prefetch-and-play; stm Retrieved file; ACT-deletion | ADR-0043 | T-46: open twice → one retrieval; unplayed 6 h → purged; restart runs the overdue purge | 1 | accepted design |
+| REQ-47 start buffer | UC40; SEQ-prefetch-and-play | ADR-0044 | `start-buffer-target.test.ts`: fast, slow, equal, unknown, oscillating, VBR estimates, EOF; configurable floor, margin, caps and warning | 1 | pure policy #312; runtime wiring pending |
+| REQ-48 filling Play button | UC40 | ADR-0043 | #312 tests verified-contiguous fill ratio; T-48 button and assistive-technology integration remains #440 | 1 | pure fill ratio #312; UI pending |
+| REQ-49 early click priority | UC40; SEQ-prefetch-and-play | ADR-0043 | T-49: early Play outranks every prefetch; sheet stays until first frame | 1 | accepted design |
+| REQ-50 progressive playback, stop on close, seek | UC40; SEQ-prefetch-and-play; stm Retrieved file | ADR-0034, ADR-0043 | T-50: only verified pieces served; close stops retrieval and keeps bytes; seek reorders | 1 | accepted design |
+| REQ-51 48 h deletion | UC40; ACT-deletion; stm Retrieved file | ADR-0045 | T-51: finished and abandoned → deleted at 48 h; lease blocks; `MEDIA_ROOT` untouched | 1 | accepted design |
+| REQ-53 ceiling and eviction | ACT-disk-pressure | ADR-0044 | T-53: ceiling = min(value, used + free − 15 %); eviction order; lease and favourite never evicted; refusal message; sliding window releases played pieces, pause when none | 1 | accepted design |
+| REQ-54 version pick and degraded choice | UC43 | ADR-0046 | T-54: `packages/shared/src/retrieval.test.ts`; per-video and sidecar association in `source-admission.test.ts` | 1 | #437 pure policy/local boundary; runtime integration and explicit-choice UI pending |
+| REQ-55 source acceptance | UC40; DFD | ADR-0046, ADR-0028 | T-55: `source-admission.test.ts`, `source-admission.integration.test.ts`, `ffmpeg-input.test.ts`; entire-source refusal and confined real probes | 1 | #437 local boundary; transport/cache wiring pending |
+| REQ-56 failure pause and resume | UC40; SEQ-prefetch-and-play | ADR-0043 | T-56: source loss → buffer plays, pause, auto-resume, Retry; no egress without VPN | 1 | accepted design |
+| REQ-57 priorities and quotas | UC40 | ADR-0043 | T-57: playback before prefetch; account limits; queued not dropped | 1 | accepted design |
+| REQ-58 adults only, Tailscale same rules | UC40 | — | T-58: child account refused until #316 | 1 | accepted design |
+| REQ-64 series | UC40 | ADR-0043 | T-64: next episode prefetch, per-episode deletion, countdown switch | 2 | accepted design |
+| REQ-43–45 « À venir » and source notices | UC41 | ADR-0047 | T-43: only no-source titles; T-44: 6 h / daily / weekly cadence; T-45: one notice per profile, degraded said | 3 | accepted design |
+| REQ-52 favourites first third | UC42; ACT-deletion; stm Retrieved file | ADR-0045 | T-52: add → third retrieved; trim 48 h after playback; kept while one profile has it | 3 | accepted design |
+| REQ-59 channels | UC45; DFD | ADR-0047 | T-59: per-profile channels, digest, quiet hours delay push; no history in payload | 3 | accepted design |
+| REQ-60, REQ-61 admin and statistics | UC44 | — | T-60: cancel activity; T-61: anonymous statistics, 90-day detail, monthly aggregates | 4 | accepted design |
+| REQ-62, REQ-63, REQ-65 badges, search, phone | UC40 | — | Wireframes #398, #426, #417, #418 | redesign | accepted design |
+| NFR-16 start targets | UC40 | ADR-0044 | Owner-run staging measurement | 1 | to measure |
+| NFR-17 synthetic fixtures only | all | — | Gate review | all | accepted design |
+| NFR-18 egress and privacy | DFD | ADR-0047 | T-NFR-18: network test, no profile data to sources or channels | 1, 3 | accepted design |
+| NFR-19 retention | UC44 | — | T-NFR-19: retention sweep | 4 | accepted design |
+
+## Persistent VPN retrieval — #328, 2026-11-26
+
+UC34 and REQ-38–42 are defined in [the contract](specs/nordvpn-retrieval.md); test IDs refer
+to the [designed cases](qa/cases/328-nordvpn-retrieval.md). No application class or data model
+is added. Secrets cross only protected mounts, not application payloads.
+
+| Source and requirement | Realization | Components and deployment | Tests | Status |
+|---|---|---|---|---|
+| #328 → REQ-38; REQ-56, NFR-18 (egress) | SEQ-start-retrieval; UC34 | Retrieval controller, Gluetun, qBittorrent; local deployment | TC-02–05/09 | implemented; component-tested, runtime acceptance owner-run and pending |
+| #328 → REQ-39 | SEQ-start-retrieval; UC34 | Retrieval controller, protected file mounts, authenticated client | TC-01/02/07 | implemented; component-tested, runtime acceptance owner-run and pending |
+| #328 → REQ-40; REQ-51 (`MEDIA_ROOT` untouched) | Hard quota, process limits, `MEDIA_ROOT` refusal | Retrieval controller, dedicated filesystem; local deployment | TC-08/09/11 | implemented; component-tested, runtime acceptance owner-run and pending |
+| #328 → REQ-41 | SEQ-start-retrieval; UC34 failure and recovery | Retrieval controller, gateway/client namespace lifecycle | TC-03–06/10 | implemented; tunnel-only failure and transfer recovery pending |
+| #328 → REQ-42 | UC34 integration boundary | Empty client, later cache and scheduler bricks (#311, #437) | TC-06/10 | implemented empty boundary |
+| NFR-17 | Synthetic or local fixtures only | `just retrieval-check` (gate); `just retrieval-contract` (local Docker, outside the gate) | TC-01–12 component level | `retrieval-check` automated in the gate |
+
+Sequence: [SEQ-start-retrieval](diagrams/nordvpn-retrieval/02-sequence-start-retrieval.md).
+Deployment: [local](diagrams/nordvpn-retrieval/08-deployment-local.md). No class, state or
+activity diagram is needed for this infrastructure slice.

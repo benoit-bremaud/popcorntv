@@ -4,6 +4,300 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-09 — #397 art direction: four style tiles, direction C chosen (ADR-0042)
+
+- Phase 3 of epic #401, branch `docs/397-art-direction-style-tiles`, PR #452. Spec
+  `specs/redesign-art-direction.md`: directions A velvet house, B projection booth, C evening living
+  room drawn in Penpot (*02 · Art direction*, 15 boards), D spatial gallery added by the owner and
+  rendered from a three.js r187 scene (`docs/design/style-tiles/d-spatial-gallery/`, 5 boards,
+  94–130 draw calls on WebGL 2; frame rate not measured, software GPU); D then accentuated at
+  the owner's request (spot light pool, emissive floor grid, aurora, bloom).
+- **Deviation from the plan of 2026-11-22**: the household preference test at the card-sort
+  session is dropped (owner, 2026-12-09); the MCDA alone decides.
+- **Decision** (owner, 2026-12-09): six criteria, performance on TV hardware and build cost added
+  with D; balanced weights 25 / 20 / 15 / 15 / 10 / 15 validated; C 425, B 420, A 405, D 385.
+  ADR-0042 adopts C and supersedes ADR-0004's look. Close call: two weight points moved from
+  performance to identity make B win.
+
+## 2026-12-09 — #472 picomatch classification retired, vulnerable dependencies bumped
+
+- The classification of GHSA-fc5q-39xc-vjpf on the patched `picomatch@4.0.7` expired on
+  2026-12-01; every `just check` and `just gate` failed at `scripts/check-dependencies.mjs:44`.
+- The advisory was withdrawn on 2026-11-18. The owner first chose a renewal; the adversarial
+  review found the withdrawal and 8 new advisories published 2026-12-01 to 2026-12-04: on
+  `cross-spawn` (dev only, eslint) and on `glob` / `minimatch` (production, via
+  `@fastify/static` in the server image; staging images built before this fix carry them).
+- **Decision** (owner, 2026-12-09, MCDA 455 / 500 against removing the patch 400 and renewing
+  345): retire the classification and the expiry, keep the patch and its proof as hardening;
+  the check now refuses every OSV finding.
+- Lockfile: `cross-spawn` 7.0.6 → 7.1.2, `glob` 14.0.3 → 14.0.8, `minimatch` 11.0.4 → 11.0.10
+  (override under `@typescript-eslint/typescript-estree` raised), `@isaacs/nonrecursive-glob-match`
+  1.0.3 → 1.1.0 with glob. Changing the override re-resolved `@babel/code-frame` 7.29.7 →
+  7.29.17 (plus its `@babel/runtime` and `@babel/helper-validator-identifier`) under
+  `@testing-library/dom`, test-only. OSV exit 0 on both lockfiles.
+- The test change touches `DISCOVERY_PATHS`, so the gate rebuilt Radarr: its Trivy scan refused
+  seven HIGH Alpine findings (busybox CVE-2026-140044; OpenSSL CVE-2026-107494, CVE-2026-124709).
+  Owner chose to fix them here (MCDA 460 / 500 against a separate PR 420 and a waiver 215): the
+  three discovery images (Radarr, Prowlarr, ingress) pin `busybox` / `busybox-binsh` / `ssl_client` 1.37.0-r32 and `libcrypto3` /
+  `libssl3` 3.5.10-r0, no waiver.
+
+## 2026-11-29 — #312 configurable start buffer target (PR #469)
+
+- Branch `feat/312-start-buffer-target`: pure `startBufferTarget` derives the startup need
+  from average bitrate and sustained speed, bounds it by the remaining media and configurable
+  caps, and returns full state, verified-contiguous fill ratio and a pause-risk warning.
+  Defaults are 30 seconds, margin 1.25 and min(1 GiB, 10% of the file); unknown speed uses the
+  floor. The superseded full-file latch is not ported.
+- Owner-approved focused addition from current main, 480/500 against adapting the old branch
+  (220) or deferring (270). Old worktrees and root recovery notes remain preserved. Independent
+  review and verification have no remaining findings. A threshold regression failed before the
+  numerical correction and passed afterward; strict test typing and the displayed formula were
+  corrected as well.
+- Qualified source `25cd7d1`: complete L1 passed 2,304 tests, production build and SonarQube
+  passed; shared policy coverage is 100% in all metrics. Documentation presence is 789/827
+  (95.41%). The intact publication hook repeated L1 on `5df66ba`. The final published head
+  retains its complete signed gate and signature-verification requirement before merge.
+  Evidence and limits: [review record](docs/architecture/review-local/2026-11-29-feat-312-start-buffer-target.md).
+- Post-publication review found a second integral-target rounding case. Need and cap estimates
+  now normalize near-integral roundoff consistently; four additional tests bring the shared
+  suite to 162 with 100% coverage. Final publication and signed qualification must cover this
+  correction; the earlier 2,304-test result is historical.
+- No deployment, real retrieval or VPN use. Cache, scheduling, progressive reads and #440 UI
+  integration remain separate. #311 is next in the accepted backend sequence. A staging candidate
+  still needs comparison to the running revision, a qualified immutable ARM64 image and explicit
+  replacement approval.
+
+## 2026-11-29 — #437 version conformity and source admission (PR #468)
+
+- Branch `feat/437-version-verdict`: pure per-video conformity verdict, fastest-conforming
+  selection by measured speed then peers, and degraded alternatives requiring explicit choice.
+  A local admission boundary matches the complete transport inventory to the whole snapshot,
+  rejects unsafe or unsupported files and probes every accepted video/SRT/WebVTT file with
+  confined ffprobe. It does not start retrieval or authorize playback.
+- Independent review corrections: ambiguous UTF-8 names, unknown original-language evidence,
+  directory depth and distinct-file/audio-isolation assertions. Regression tests failed before
+  fixes and passed afterward. The final source is `0eba70d`; verification found no remaining
+  correctness, security or test-quality findings. Two Sonar sequential-await findings were
+  corrected without changing the validation contract or weakening a rule.
+- Local qualification: complete L1 passed 2,242 tests, production build passed and SonarQube
+  passed with zero open issues. New policy coverage is 100%; admission has 100% lines/functions
+  and 97% branches. Documentation presence is 784/822 (95.38%); methods and limits are in the
+  [review record](docs/architecture/review-local/2026-11-29-feat-437-version-verdict.md).
+  The publication hook repeated L1 successfully. The final published head retains its complete
+  signed gate and signature-verification requirement before merge.
+- No deployment, real retrieval or VPN use. #310 search remains provisional; cache, scheduling,
+  progressive playback and the explicit-choice UI remain separate bricks of #306. #312 is next
+  in the accepted backend sequence. A staging replacement needs its own revision/image review
+  and explicit owner approval.
+
+## 2026-11-28 — #310 on-demand movie source search (PR #467)
+
+- Branch `feat/310-sheet-source-search` adds authenticated source searches when a missing
+  film's sheet opens. Searches are shared across profiles, serial and bounded, with persisted
+  indexer backoff and fenced SQLite leases. The browser receives provisional status only;
+  no wishlist entry is required and no retrieval starts.
+- Reused the existing implementation `64033ac`. Independent review found a conflicting hash
+  could reappear after a malformed source reference and a deadline; the regression failed
+  before the fix and passed afterward. Strengthened indexer filtering and two-connection lease tests. The
+  final runtime source is `9ee5dea`; implementation review has no remaining findings.
+- Complete gate on published `e9a5754`: all 31 steps passed, including 2,149 L1 tests, fresh
+  discovery containers and the production adapter contract, eight Chromium cases, SonarQube,
+  scans, production image and software bill of materials (SBOM). Its exact-SHA attestation
+  was verified. Documentation presence is 772/807 (95.66%) with the reconstructed method in the
+  [review record](docs/architecture/review-local/2026-11-28-feat-310-sheet-source-search.md).
+  This evidence/log follow-up retains its own published-head gate requirement before merge.
+- No deployment or real retrieval. Reviewed discovery/VPN wiring and owner-run qualification
+  remain required before real-source use. #437 owns version admission and selection next;
+  cache, scheduling and progressive playback remain separate bricks of #306.
+
+## 2026-11-27 — #459 retrieval protocol failure cleanup (PR #463)
+
+- Branch `fix/459-stop-retrieval-protocol-error`: translates HTTP protocol exceptions
+  from the host egress baseline into `verification_unavailable`, activating the existing
+  client-before-gateway shutdown while preserving private state.
+- Three regression cases failed before the fix and pass afterward: generic protocol
+  failure, invalid status line and incomplete response body. Independent review and
+  verification found no remaining implementation finding.
+- The first full gate was blocked by discovery-image findings, resolved separately in
+  PR #465 (`7a95c5d`). After rebasing, `64858db` passed the complete gate and verified
+  signed attestation: 2,028 L1 tests, real discovery containers, 7 API-stubbed Chromium
+  smoke cases, SonarQube and all scans. Documentation presence is 94.37%. The final
+  evidence-only head retains its exact-head gate requirement. Detailed evidence is in
+  `docs/architecture/review-local/2026-11-27-fix-459-stop-retrieval-protocol-error.md`.
+- No deployment or real retrieval. A disposable local development instance separately
+  passed sign-in, library scan and synthetic direct playback in Chrome.
+
+## 2026-11-27 — #464 discovery libxml2 correction (PR #465, `7a95c5d`)
+
+- Branch `fix/464-discovery-libxml2`: fixes six HIGH native-package findings that blocked
+  PR #463 before discovery startup. Prowlarr gets a narrow derived image; rebuilt Radarr
+  gets the same `libxml2=2.13.9-r5` correction. Application revisions and base pins stay
+  unchanged; no new scanner waiver. All three local images are validated, scanned and
+  started by immutable ID, including rollback, with no automatic registry pull.
+- Owner decision: separate prerequisite (465/500), over extending #459 (390) or waiting
+  upstream (260). The next official Prowlarr nightly and stable candidates still carried
+  the six findings. Actual corrected images scanned with zero HIGH/CRITICAL findings.
+- Qualification on `ac9f688`: complete gate and verified signed attestation, 2,025 L1 tests,
+  fresh real-container bootstrap/restart/isolation, 7 API-stubbed Chromium smoke cases,
+  SonarQube PASSED and application/discovery scans passed. Documentation presence is
+  94.37%; discovery code coverage is 94.34%. Cached ImageSharp regression layers are not
+  presented as a fresh execution. Evidence: `docs/architecture/qa/2026-11-27-issue-464-discovery-libxml2.md`.
+- Final published head `2fdb224` passed the complete gate and exact-SHA attestation
+  verification before merge. No deployment or real retrieval. #459 remains separate.
+
+## 2026-11-26 — #328 VPN-only retrieval infrastructure
+
+- Branch `feat/328-isolate-retrieval-behind-vpn`; closes #328. First brick of slice 1 of epic #306.
+- **Decision** (owner, 2026-11-26): targeted port of the unpublished November branches, 380 / 500
+  against a rewrite and a full merge; plan P2 (port plus the F01 / F02 fault executors), 430 / 500.
+  The three old local branches are left untouched.
+- Delivered: `deploy/local-retrieval/` (Gluetun rebuilt from source, pinned qBittorrent in its
+  namespace, no host port), controller `scripts/local_retrieval.py`, `retrieval_config.py`,
+  `create_retrieval_storage.py`, fault executors `retrieval_fault.py` / `retrieval_f02.py`, `just
+  retrieval-*` recipes, `retrieval-check` in `just check`; spec `nordvpn-retrieval`, ADR-0035, two
+  diagrams, QA cases and record, glossary and traceability rows.
+- Changed against the November code: storage ceiling 20 → 100 GiB with `--size-gib` (ADR-0044);
+  a mount sharing a tree with `MEDIA_ROOT` is refused, and so is an undeclared or mistyped
+  `MEDIA_ROOT` (`none` = host without a library); ARM64 image pins selected by architecture.
+  Dropped: `migrate`, saved-transfer state, the F04 trial observation.
+- Evidence: 328 component tests, coverage above 90 %; the November runtime runs (connected start,
+  F01, F02, F03) are historical and were not repeated on this head
+  (`docs/architecture/qa/2026-11-26-issue-328-local-retrieval.md`).
+- Owner-run, pending: connected start of this head, tunnel-only failure, staging replay of E328-02/03,
+  ARM64 runtime. No agent uses the real VPN file or tunnel; no Pi action.
+
+## 2026-11-26 — #434 epic #306 redefined as on-demand progressive retrieval (#436)
+
+- Conception only, branch `docs/434-on-demand-retrieval-conception`; closes #434 and #350. No
+  implementation code; branches #310–#315 and #328 untouched.
+- Delivered: requirements `docs/requirements/08-on-demand-retrieval.md`, spec
+  `docs/architecture/specs/on-demand-retrieval.md`, seven diagrams in
+  `diagrams/on-demand-retrieval/`, ADR-0043 to ADR-0047, glossary and traceability rows.
+- **Decisions** (owner, 2026-11-23 to 2026-11-26): prefetch when a sheet opens and progressive
+  playback (ADR-0043); start buffer option C and cache ceiling option C,
+  `min(owner value, cache usage + free space − 15 % of the volume)` (ADR-0044); playback under a
+  full cache uses a sliding window, 420 / 500 against 360 and 320: the played title frees its own
+  segments behind a 30 s back buffer, never a favourite third, and pauses with a message when
+  nothing can be freed (ADR-0044 decision 3); deletion 48 h after the last playback, favourites
+  keep the first third, a never-played third is deleted when the last favourite mark goes
+  (ADR-0045); fastest conforming source (ADR-0046); bell, push and e-mail notifications
+  (ADR-0047).
+- Gate rules: automated tests use synthetic or local fixtures only; real-source retrieval on
+  staging is owner-run.
+- Review: three hosted review comments (ceiling counted the cache twice, ceiling bypass during
+  playback, no deletion time for a never-played favourite) fixed in `418921e` and `e92408f`,
+  answered inline.
+
+## 2026-11-26 — #444 image scan cleared (#448, `a1c5cfa`)
+
+- The gate's Trivy image scan blocked every merge on two Debian findings.
+  CVE-2026-124851 (libzstd1) was fixed in Debian but the cached `apt-get upgrade` layer never
+  saw it: new build argument `APT_UPGRADE_DATE` renews that layer once per day (gate,
+  `make staging-up`, homelab build command, Pi `build-image.sh`).
+- **Decision** (owner, 2026-11-26): dedicated PR first, 410 / 500; CVE-2026-107494 (OpenSSL, no
+  fixed package) waived in `.trivyignore.yaml`, scoped to `libssl3t64` and
+  `openssl-provider-legacy`, expiring 2026-12-22, re-check in #116.
+- Adversarial review in two rounds (round 1: 1 Must, 4 Should, fixed in `60e5983`). `just gate`
+  green and attested on `60e5983`: SonarQube passed, image scan 0 finding.
+- Process slip: merged before the one hosted review comment had its inline reply; answered
+  after the merge, fix tracked in #449. Follow-ups: #449, #450.
+- Gate gotcha confirmed: a diff in `DISCOVERY_PATHS` needs `SIXLABORS_LICENSE_FILE`, which the
+  `ci-runner` hook refuses; that gate runs from the main session in the background.
+
+## 2026-11-23 — #396 redesign UX structure: personas, scope, flows, screen inventory
+
+- Phase 2 of epic #401, branch `docs/396-ux-personas-flows-inventory`. Personas
+  `docs/requirements/06-personas.md` (owner interviewed, child, occasional relative; evidence
+  levels; age band only), MoSCoW `07-redesign-moscow.md`, use cases UC35–UC39 and four activity
+  diagrams in `diagrams/redesign/`, screen inventory `specs/redesign-screen-inventory.md` (S01–S19,
+  phone remote R1–R3, cross-cutting states X1–X8, flows F1–F19), information architecture spec
+  with the card sort kit and tree test tasks.
+- **Decisions** (owner, 2026-11-23): plan v3; personas provisional until #420; Must share 66 %
+  accepted; ADR-0040 trailers, option D local first and remote handed off (400 / 500, closes
+  #413); ADR-0041 own paths per view and title (410 / 500), amending ADR-0004 § 4, ADR-0024 and
+  ADR-0025; card sort protocol A on paper (460 / 500); card sort and tree test a week apart;
+  inventory content validated; PR now, household research split into #429.
+- Adversarial review in four rounds (round 1: 4 Must, 12 Should). ADRs renumbered from
+  0038 / 0039 because branch #315 holds ADR-0038; ADR-0041 totals corrected (B 425 → 410).
+- Follow-ups: #422, #423, #424, #425, #428, #429.
+
+## 2026-11-23 — `main` `0ea7da6` deployed to Pi staging (#427)
+
+- First deploy of a merged revision to the isolated `popcorntv-pi-staging` project; owner-run,
+  guided one command at a time. Before: `just gate` green and attested on `0ea7da6`; local
+  rehearsal `make staging-up` healthy, `make check-not-found` all ok, public-surface QA pass
+  (no Must or Should).
+- Build: Git archive SHA-256 `bab6960a…b72f584` verified on the Pi, native ARM64 image
+  `sha256:fbc41ec88e72…44651` (`build-image.sh` checks platform, revision, `APP_VERSION`),
+  Trivy 0.76.0 with `.trivyignore.yaml`: 0 HIGH or CRITICAL. `start.sh` passed the storage,
+  Caddyfile, Tailnet and image-identity guards; app and Caddy healthy.
+- It replaced the #315 trial image `a5ebc7e6`. That image was built from local, unpushed branches of epic #306; none of #310–#315 or #328 is merged (owner decision: deploy `main`, resume #306 in its own chat). Data kept.
+- Checks: HTTPS through the staging CA (`27:95:AF…8B:A3`), `/api/health` 200, not-found
+  matrix 27 / 27. API as `qa-owner`:
+  - `/version` is `0ea7da6962b8`.
+  - Direct play answers 206.
+  - HLS: playlist and a valid MPEG-TS first segment.
+  - Audio track switch and WebVTT subtitles work.
+  - Discover lists and watch providers (FR) answer.
+  - The title link refuses `javascript:`.
+  - Notifications, wishlist and owner routes answer, and a call after sign-out gets 401.
+  - UI in the owner's browser: track language names (#373), the notification panel closes on Escape and on an outside press (#375), subtitles show, no console error.
+  - Narrow widths were not replayed by hand; the gate's Playwright reflow test covers them.
+- Finding #426: Discover search took 16–36 s and the first trending call 7.5 s. Every TMDB
+  call, posters included, shares one server-wide queue (ADR-0003 § 5), so a search waits
+  behind the poster downloads. The Pi reaches TMDB in 0.6–1.4 s. Observation: direct play
+  starts about 11 s after Play on the Pi; the cause is not confirmed.
+- Pi cleanup: about 28 MB of finished #315 temporary folders and old transfer archives removed.
+  The #306 trial artefacts are kept for the #306 chat to sort: retrieval volume (21 GB),
+  offline scan (1.9 GB), images `a5ebc7e6`, `9655dcb1` and gluetun.
+
+## 2026-11-23 — Gate unblocked, Penpot spike merged (PR #414, PR #408)
+
+- PR #414 (`a9e27d9`, closes #409): new upstream HIGH findings had turned `just gate` red on
+  every pull request. CVE-2026-124709 (OpenSSL QUIC server DoS, no Debian fix) is waived on
+  `libssl3t64` and `openssl-provider-legacy` until 2026-12-22 (only apt links the system libssl;
+  Node bundles its own OpenSSL); the deadline is tracked on #116. CVE-2026-86144 (libxml2, fixed
+  upstream) is cleared by repinning Prowlarr to `nightly-3.1.0.5792-ls31` and the Radarr runtime
+  base to `nightly-7.1.0.10947-ls36`; the Radarr 7.0.3 source build is unchanged. Owner decisions
+  2026-11-22: dedicated PR with a dated waiver, Prowlarr bump in the same PR, base repin over an
+  `apk upgrade`. Adversarial review in three rounds; gate green and attested on `21889f1`,
+  including the licensed Radarr rebuild and the real-container discovery journey.
+- PR #408 (`fd92e01`, closes #393): the Penpot spike below, gate green and attested on `6b62a2a`.
+- Gotchas: the attestation refuses an untracked file in the worktree (`/.claude/` now in
+  `.git/info/exclude`); a diff touching `DISCOVERY_PATHS` needs `SIXLABORS_LICENSE_FILE`, which
+  the `ci-runner` hook refuses, so that gate runs from the main session.
+- Follow-up: #410 (rebuilt Radarr reports the base `packageVersion`).
+
+## 2026-11-22 — #395 redesign framing: brief, benchmark, player audit
+
+- Phase 1 of epic #401. Brief `docs/requirements/04-redesign-brief.md` (goals G1–G9 with
+  baselines and targets, devices including a TV browser, input modes, decisions D1–D5),
+  benchmark `docs/architecture/specs/redesign-benchmark.md` (Netflix, Apple TV, Plex,
+  Jellyfin, Infuse; written findings and links only), player audit
+  `docs/architecture/qa/2026-11-22-ui-review-player.md` (21 / 40, one Must: Space closes
+  the player because focus opens on Close).
+- **Decisions** (owner, 2026-11-22): documents placed by MCDA (A 460 / B 440 / C 230);
+  brief validated with D1 TV-ready responsive (420), D2 dark only (460), D3 French and
+  English per profile (410). D4 trailers (owner request in the #395 comment) stays
+  open for its own ADR: TMDB trailers are YouTube / Vimeo, ADR-0029 keeps third-party
+  streams out.
+- **2026-11-23, refined plan** (owner-validated, #395 / #401): Double Diamond with the
+  ISO 9241-210 loop, written owner validation per phase, NFRs in the brief, JTBD discovery
+  interviews, traceability started. Brief back to *proposed* until the interviews are done;
+  NFR-11–15 added (WCAG 2.2 AA, Core Web Vitals, 150 kB gzip initial JS against a 90.5 kB
+  baseline, no third-party request at run time, TV safe margin and 28 px body).
+- **Discovery interview P1** (owner, written, 2026-11-23): job stories J1–J8 in
+  `docs/requirements/05-discovery-interviews.md`; phone as remote is the top wish; choosing
+  takes 10–20 min; trailers on request only; children's profile with a per-title owner
+  override. P2 and P3 pending, run by the owner.
+- **Decision D6** (owner, 2026-11-23): thin Android TV app plus a phone remote paired
+  through the PopCornTV server, B 420 / D (B + Cast) 380 / C Cast 300 / A TV browser 295;
+  reverses the 2026-11-08 brainstorm order in #202. Filed #417 (Android TV shell), #418
+  (phone remote), #419 (home-automation scene); J8 added to #316, J2 to #160, D6 to #202.
+- Traceability matrix: new *Redesign (epic #401)* section, all rows draft.
+- **Phase 1 validation** (owner, 2026-11-23): brief accepted on the P1 interview, closing
+  #395 (A 420 / B keep #395 open 390 / C wait for P2–P3 320); interviews P2 and P3 move to
+  #420 and may amend the brief.
 ## 2026-11-21 — Penpot adoption spike (#393)
 
 - Phase 0b of the redesign epic #401. On the local Penpot 2.19.3, the poster card and its five

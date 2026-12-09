@@ -54,7 +54,7 @@ if name=='pnpm' and 'playwright' in sys.argv:
  status='failed' if os.environ.get('CI_TEST_BROWSER_EXPECTED_FAIL') else 'passed'
  Path(os.environ['PLAYWRIGHT_JSON_OUTPUT_NAME']).write_text(json.dumps({'stats':{'expected':1,'skipped':skipped},'errors':[],
  'suites':[{'specs':[{'tests':[{'expectedStatus':status,'results':[{'status':status}]}]}]}]}))
-sys.exit(1 if os.environ.get('CI_TEST_FAIL_TOOL')==name or (os.environ.get('CI_TEST_FAIL_DEPENDENCIES') and name=='node' and 'scripts/check-dependencies.mjs' in sys.argv) else 0)
+sys.exit(1 if os.environ.get('CI_TEST_FAIL_TOOL')==name or (os.environ.get('CI_TEST_FAIL_DEPENDENCIES') and name=='node' and 'scripts/check-dependencies.mjs' in sys.argv) or (os.environ.get('CI_TEST_FAIL_DISCOVERY') and name=='just' and 'discovery-build' in sys.argv) else 0)
 ''')
             path.chmod(0o755)
         for folder, package in (('packages/shared', '@popcorntv/shared'), ('apps/server', '@popcorntv/server'),
@@ -100,6 +100,9 @@ sys.exit(1 if os.environ.get('CI_TEST_FAIL_TOOL')==name or (os.environ.get('CI_T
         self.assertIn('--test-coverage-lines=90', dependency_tests)
         self.assertIn('--test-coverage-branches=80', dependency_tests)
         self.assertIn('--test-coverage-functions=90', dependency_tests)
+        # The day's date renews the cached `apt-get upgrade` layer of the scanned image (#444).
+        build = next(c for c in commands if c[:2] == ['docker', 'build'])
+        self.assertRegex(build[build.index('--build-arg') + 1], r'^APT_UPGRADE_DATE=\d{4}-\d{2}-\d{2}$')
         reports = list((self.repo / '.git/local-ci-runs').glob('*/result'))
         self.assertEqual(len(reports), 1)
         self.assertEqual(reports[0].read_text(), 'success\n')
@@ -168,7 +171,7 @@ sys.exit(1 if os.environ.get('CI_TEST_FAIL_TOOL')==name or (os.environ.get('CI_T
 
     def test_failed_discovery_step_is_never_recorded_as_run(self):
         self.discovery_branch()
-        self.run_recipe('gate', good=False, CI_TEST_FAIL_TOOL='just')
+        self.run_recipe('gate', good=False, CI_TEST_FAIL_DISCOVERY='1')
         self.assertEqual(self.fixture.latest(), 'failure')
         report = next((self.repo / '.git/local-ci-runs').glob('*/discovery'))
         self.assertEqual(report.read_text(), 'scheduled\n')
@@ -188,6 +191,12 @@ sys.exit(1 if os.environ.get('CI_TEST_FAIL_TOOL')==name or (os.environ.get('CI_T
         self.run_recipe('gate', good=False, CI_TEST_FAIL_DEPENDENCIES='1')
         self.assertEqual(self.fixture.latest(), 'failure')
         self.assertIn('docker', self.log.read_text())
+        self.assertNotIn('sonar.qualitygate.wait', self.log.read_text())
+
+    def test_failed_retrieval_checks_never_attest(self):
+        self.run_recipe('gate', good=False, CI_TEST_FAIL_TOOL='just')
+        self.assertEqual(self.fixture.latest(), 'failure')
+        self.assertIn('retrieval-check', self.log.read_text())
         self.assertNotIn('sonar.qualitygate.wait', self.log.read_text())
 
     def test_failed_python_tool_never_attests(self):
