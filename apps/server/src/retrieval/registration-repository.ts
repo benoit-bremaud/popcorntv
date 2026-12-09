@@ -318,7 +318,8 @@ export class RegistrationRepository {
     );
   }
 
-  private findTarget(targetId: string): RegistrationPlan | undefined {
+  /** Observe the original target attempt without dispatching or selecting replacement authority. */
+  findTarget(targetId: string): RegistrationPlan | undefined {
     const row = this.db
       .select({ id: attempts.id })
       .from(attempts)
@@ -347,6 +348,11 @@ export class RegistrationRepository {
       )
       .limit(1)
       .get()?.id;
+  }
+
+  /** Preflight new source IO against the same fresh local resolution and demand as claiming. */
+  canPrepare(targetId: string): boolean {
+    return UUID.test(targetId) && this.eligible(targetId);
   }
 
   private eligible(targetId: string): boolean {

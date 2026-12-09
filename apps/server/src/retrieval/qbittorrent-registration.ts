@@ -220,6 +220,15 @@ export class QbittorrentRegistration {
     }, caller);
   }
 
+  /** Resource preflight only: no source grant, and unresolved durable dispatch blocks new IO. */
+  canPrepareSource(): boolean {
+    return (
+      !this.abort.signal.aborted &&
+      this.active === undefined &&
+      this.repository.pending(this.client) === undefined
+    );
+  }
+
   /** Existing plans are lookup-only even if no live demand survives a server restart. */
   reconcile(attemptId: string, caller?: AbortSignal): Promise<StoppedRegistrationResult> {
     return this.run((signal, remember) => this.lookup(attemptId, signal, remember), caller);

@@ -356,6 +356,25 @@ registration. No host fetch, proxy, alternate resolver or failed-fetch fallback 
 Source-locator acquisition, private IPC, actual destination/native policy qualification and
 runtime wiring remain pending. See [SEQ-metainfo-fetch](../diagrams/on-demand-retrieval/02-sequence-metainfo-fetch.md).
 
+#### Source preparation composition
+
+`MovieSourcePreparation` joins fresh server-side search candidates, a fixed movie target and the
+existing stopped-registration controller. New work requires fresh missing-file resolution and
+current authorized adult demand. Existing attempts take lookup-only reconciliation before any
+metainfo read. A new request selects one deterministic best-seeded valid candidate, captures its
+scalar identity and passes an explicit current-fetch predicate to the qualified private reader.
+The reader must recheck that predicate after its awaited native proofs, immediately before IO.
+The coordinator rechecks current candidate, target, demand and attempt history after the read.
+Changed or expired evidence refuses without submission. Only bounded copied bytes reach existing
+metainfo admission/registration. Candidate metadata supplies no language or media-conformity proof.
+The fetch predicate is revoked when its reader settles on every outcome; post-read validation is
+separate. New metadata IO also requires a free private registration channel and no durable
+unresolved dispatch on that client, including after restart. One occupied operation is retained
+through cancellation until the actual private operation drains.
+The first candidate does not automatically fall back to another source after uncertain registration.
+No cache allocation, running transfer or playback permission follows from registered preparation.
+See [SEQ-source-preparation](../diagrams/on-demand-retrieval/02-sequence-source-preparation.md).
+
 #### Durable stopped registration
 
 `QbittorrentRegistration` writes an uncertain preparation attempt and its exact registration

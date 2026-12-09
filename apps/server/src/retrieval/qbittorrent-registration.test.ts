@@ -8,12 +8,14 @@ import { openDatabase } from '../db/index.js';
 import type { AppDatabase } from '../db/index.js';
 import {
   preparationAttempts,
+  movieSourceSearches,
   preparationTargets,
   retrievalCacheGenerations,
   retrievalRegistrations,
   wishlist,
 } from '../db/schema.js';
 import { PreparationRequestRepository } from '../discover/preparation-request-repository.js';
+import { SourceSearchRepository } from '../discover/source-search-repository.js';
 import { createAccount } from '../test-fixtures.js';
 import { MovieRetrievalTargetRepository } from './target-repository.js';
 import {
@@ -26,6 +28,8 @@ import type {
 } from './qbittorrent-registration.js';
 import { RegistrationRepository } from './registration-repository.js';
 import type { RegistrationPlan, RegistrationRetirementProof } from './registration-repository.js';
+import { MovieSourcePreparation } from './source-preparation.js';
+import type { SelectedMetainfoReader } from './source-preparation.js';
 import { fingerprintPreparationLayout } from './verified-ranges.js';
 
 const tracker = 'https://tracker.example/announce';
@@ -765,4 +769,229 @@ it('rolls back attempt retirement when resetting local availability fails', asyn
   expect(h.repository.find(plan.attemptId)?.state).toBe('uncertain');
   expect(h.db.select().from(preparationTargets).get()?.resolution).toBe('needs_preparation');
   expect(h.repository.pending(client)?.attemptId).toBe(plan.attemptId);
+});
+
+function sourcePreparation(h: ReturnType<typeof setup>) {
+  const sources = new SourceSearchRepository(h.db, h.time);
+  const token = sources.claim(1);
+  if (typeof token !== 'string') throw new Error('Expected fresh search lease');
+  sources.finish(1, token, 'sources_found', [
+    { reference, indexerId: 1, expectedBytes: 4, seeders: 10, originalLanguage: 'fr' },
+  ]);
+  const read = vi.fn<SelectedMetainfoReader>(async (_selection, canFetch) => {
+    expect(canFetch()).toBe(true);
+    return new Uint8Array(metainfo);
+  });
+  return {
+    sources,
+    read,
+    service: new MovieSourcePreparation(
+      sources,
+      h.targets,
+      h.repository,
+      h.control,
+      read,
+      h.logger,
+    ),
+  };
+}
+
+it('composes fresh search, bounded metainfo admission and stopped registration without cache allocation', async () => {
+  const h = setup();
+  const p = sourcePreparation(h);
+  const result = await p.service.prepare(h.targetId, 1);
+  expect(result.state).toBe('accepted');
+  expect(p.read).toHaveBeenCalledOnce();
+  const selected = p.read.mock.calls[0]?.[0];
+  expect(selected).toMatchObject({
+    targetId: h.targetId,
+    tmdbId: 1,
+    reference,
+    indexerId: 1,
+    expectedBytes: 4,
+  });
+  expect(Object.isFrozen(selected)).toBe(true);
+  expect(p.read.mock.calls[0]?.[1]()).toBe(false); // The retained fetch permit is withdrawn after claim.
+  expect(h.registerStopped).toHaveBeenCalledOnce();
+  expect(h.db.select().from(retrievalCacheGenerations).all()).toEqual([]);
+  expect((await p.service.prepare(h.targetId, 1)).state).toBe('accepted');
+  expect(p.read).toHaveBeenCalledOnce();
+  expect(h.registerStopped).toHaveBeenCalledOnce();
+});
+
+it('discovers and reconciles an old uncertain attempt before any new source IO', async () => {
+  const h = setup();
+  h.available(false);
+  expect((await h.control.submit(h.request)).state).toBe('uncertain');
+  const p = sourcePreparation(h);
+  h.advance(10_000);
+  expect((await p.service.prepare(h.targetId, 1)).state).toBe('uncertain');
+  expect(p.read).not.toHaveBeenCalled();
+  expect(h.registerStopped).toHaveBeenCalledOnce();
+});
+
+it('refuses mismatched targets and unauthorized new preparation before reading metainfo', async () => {
+  const h = setup();
+  const p = sourcePreparation(h);
+  expect((await p.service.prepare(h.targetId, 2)).state).toBe('refused');
+  h.authorize(false);
+  expect((await p.service.prepare(h.targetId, 1)).state).toBe('refused');
+  expect(p.read).not.toHaveBeenCalled();
+});
+
+it('rejects expired search evidence while local resolution and demand remain fresh', async () => {
+  const h = setup();
+  const p = sourcePreparation(h);
+  h.preparation.resolveLocal(h.targetId, 'needs_preparation', new Date(h.time() + 500_000));
+  h.advance(300_001);
+  expect(h.repository.canPrepare(h.targetId)).toBe(true);
+  expect((await p.service.prepare(h.targetId, 1)).state).toBe('no_candidate');
+  expect(p.read).not.toHaveBeenCalled();
+});
+
+it('withdraws the fetch predicate and refuses submission when authorized demand closes during IO', async () => {
+  const h = setup();
+  const p = sourcePreparation(h);
+  p.read.mockImplementation(async (_selection, canFetch) => {
+    expect(canFetch()).toBe(true);
+    h.authorize(false);
+    expect(canFetch()).toBe(false);
+    return new Uint8Array(metainfo);
+  });
+  expect((await p.service.prepare(h.targetId, 1)).state).toBe('refused');
+  expect(h.registerStopped).not.toHaveBeenCalled();
+  expect(h.repository.findTarget(h.targetId)).toBeUndefined();
+});
+
+it('keeps bounded or malformed metainfo out of registration', async () => {
+  const h = setup();
+  const p = sourcePreparation(h);
+  p.read.mockResolvedValue(new Uint8Array(2 * 1024 * 1024 + 1));
+  expect((await p.service.prepare(h.targetId, 1)).state).toBe('unavailable');
+  expect(p.read.mock.calls[0]?.[1]()).toBe(false);
+  p.read.mockResolvedValue(new Uint8Array([1, 2, 3]));
+  expect((await p.service.prepare(h.targetId, 1)).state).toBe('refused');
+  expect(p.read.mock.calls[1]?.[1]()).toBe(false);
+  p.read.mockRejectedValue(new Error('Synthetic private read failure'));
+  expect((await p.service.prepare(h.targetId, 1)).state).toBe('unavailable');
+  expect(p.read.mock.calls[2]?.[1]()).toBe(false);
+  expect(h.registerStopped).not.toHaveBeenCalled();
+  expect(h.repository.findTarget(h.targetId)).toBeUndefined();
+});
+
+it('reconciles a concurrent reserved attempt rather than submitting the just-read candidate', async () => {
+  const h = setup();
+  const p = sourcePreparation(h);
+  p.read.mockImplementation(async (_selected, canFetch) => {
+    const claimed = h.repository.claim(h.targetId, selection);
+    expect(claimed.state).toBe('created');
+    expect(canFetch()).toBe(false);
+    return new Uint8Array(metainfo);
+  });
+  expect((await p.service.prepare(h.targetId, 1)).state).toBe('uncertain');
+  expect(h.registerStopped).not.toHaveBeenCalled();
+});
+
+it('retains the source slot after cancellation until private metainfo IO settles', async () => {
+  const h = setup();
+  const p = sourcePreparation(h);
+  let finish: (value: Uint8Array) => void = () => undefined;
+  p.read.mockImplementation(
+    async () =>
+      new Promise<Uint8Array>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const abort = new AbortController();
+  const first = p.service.prepare(h.targetId, 1, abort.signal);
+  abort.abort();
+  expect((await first).state).toBe('unavailable');
+  expect((await p.service.prepare(h.targetId, 1)).state).toBe('busy');
+  finish(new Uint8Array(metainfo));
+  expect(await p.service.drain()).toBe(true);
+  expect(h.registerStopped).not.toHaveBeenCalled();
+  expect((await p.service.prepare(h.targetId, 1)).state).toBe('stopped');
+});
+
+const sourceRankingBase = {
+  reference: 'a'.repeat(40),
+  indexerId: 1,
+  expectedBytes: 4,
+  seeders: 10,
+  originalLanguage: 'fr',
+};
+it.each([
+  {
+    name: 'higher seed count',
+    candidates: [
+      sourceRankingBase,
+      { ...sourceRankingBase, reference: 'b'.repeat(40), seeders: 20 },
+    ],
+    reference: 'b'.repeat(40),
+    indexer: 1,
+  },
+  {
+    name: 'reference tie break',
+    candidates: [{ ...sourceRankingBase, reference: 'b'.repeat(40) }, sourceRankingBase],
+    reference: 'a'.repeat(40),
+    indexer: 1,
+  },
+  {
+    name: 'indexer tie break',
+    candidates: [{ ...sourceRankingBase, indexerId: 2 }, sourceRankingBase],
+    reference: 'a'.repeat(40),
+    indexer: 1,
+  },
+  {
+    name: 'invalid scalar exclusion',
+    candidates: [
+      { ...sourceRankingBase, reference: 'invalid', seeders: 99 },
+      { ...sourceRankingBase, indexerId: 0, seeders: 99 },
+      { ...sourceRankingBase, expectedBytes: 0, seeders: 99 },
+      sourceRankingBase,
+    ],
+    reference: 'a'.repeat(40),
+    indexer: 1,
+  },
+])('selects one deterministic valid source: $name', async (entry) => {
+  const h = setup();
+  const p = sourcePreparation(h);
+  h.db.update(movieSourceSearches).set({ candidates: entry.candidates }).run();
+  p.read.mockResolvedValue(undefined);
+  expect((await p.service.prepare(h.targetId, 1)).state).toBe('unavailable');
+  expect(p.read).toHaveBeenCalledOnce();
+  expect(p.read.mock.calls[0]?.[0]).toMatchObject({
+    reference: entry.reference,
+    indexerId: entry.indexer,
+  });
+  expect(p.read.mock.calls[0]?.[1]()).toBe(false);
+  expect(h.registerStopped).not.toHaveBeenCalled();
+});
+
+it('blocks new-source metadata after restart while another target has unresolved client dispatch', async () => {
+  const h = setup();
+  h.available(false);
+  expect((await h.control.submit(h.request)).state).toBe('uncertain');
+  const p = sourcePreparation(h);
+  const other = h.targets.ensureMovie(2);
+  h.preparation.resolveLocal(other, 'needs_preparation', new Date(h.time() + 1000));
+  const token = p.sources.claim(2);
+  if (typeof token !== 'string') throw new Error('Expected other search lease');
+  p.sources.finish(2, token, 'sources_found', [
+    { ...sourceRankingBase, reference: 'b'.repeat(40) },
+  ]);
+  expect(h.repository.canPrepare(other)).toBe(true);
+  const freshRegistration = h.make();
+  const fresh = new MovieSourcePreparation(
+    p.sources,
+    h.targets,
+    h.repository,
+    freshRegistration,
+    p.read,
+    h.logger,
+  );
+  expect(freshRegistration.canPrepareSource()).toBe(false);
+  expect((await fresh.prepare(other, 2)).state).toBe('busy');
+  expect(p.read).not.toHaveBeenCalled();
+  expect(h.registerStopped).toHaveBeenCalledOnce();
 });
