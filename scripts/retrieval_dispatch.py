@@ -283,7 +283,8 @@ def _sync_directory(path: Path) -> None:
 
 
 @contextmanager
-def _database(root: Path) -> Iterator[sqlite3.Connection]:
+def operator_database(root: Path) -> Iterator[sqlite3.Connection]:
+    """Open bounded private operator state; the caller must hold the lifecycle lock."""
     directory = root / JOURNAL_DIRECTORY
     _directory(directory)
     for item in directory.iterdir():
@@ -368,13 +369,16 @@ def initialize_dispatch_journal(
             finally:
                 os.close(fd)
             _sync_directory(directory)
-            with _database(root) as db:
+            with operator_database(root) as db:
                 db.execute("BEGIN IMMEDIATE")
                 db.execute(
                     "CREATE TABLE runtime (id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL CHECK(version=1), installation TEXT NOT NULL, storage TEXT NOT NULL)"
                 )
                 db.execute(
                     "CREATE TABLE dispatches (attempt TEXT PRIMARY KEY, binding TEXT NOT NULL CHECK(length(binding)<=4096), state TEXT NOT NULL CHECK(state IN ('started','complete')), slot INTEGER NOT NULL DEFAULT 1 CHECK(slot=1))"
+                )
+                db.execute(
+                    "CREATE TABLE writer_fences (client TEXT PRIMARY KEY, parent TEXT NOT NULL UNIQUE, anchor TEXT NOT NULL CHECK(length(anchor)<=4096), state TEXT NOT NULL CHECK(state IN ('prepared','fencing','fenced')))"
                 )
                 db.execute(
                     "CREATE UNIQUE INDEX one_pending_dispatch ON dispatches(slot) WHERE state='started'"
@@ -500,7 +504,7 @@ class DispatchJournal:
         """
         self._process()
         try:
-            with locked(self._root), _database(self._root) as db:
+            with locked(self._root), operator_database(self._root) as db:
                 manifest = installation_manifest(self._root)
                 expected = (1, manifest["identity"], manifest["storage_uuid"])
                 if (
@@ -555,7 +559,7 @@ class DispatchJournal:
         with locked(self._root):
             # Prove the current storage/client authority before SQLite can recover sidecars.
             self._binding_authority(binding)
-            with _database(self._root) as db:
+            with operator_database(self._root) as db:
                 yield db
 
     def _receipt(self, binding: DispatchBinding) -> DispatchReceipt:

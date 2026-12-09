@@ -10,6 +10,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from typing import Literal
 
 import local_retrieval as runtime
 from retrieval_client import Executor, bounded_exchange
@@ -162,35 +163,64 @@ def verify_payload_mounts(raw: str, device: int, *, client: bool) -> int:
     return found[0] if client else 0
 
 
-def _container(
-    raw: object, role: str, binding: DispatchBinding, root: Path, image: str
+def validate_view_container(
+    raw: object,
+    role: Literal["client", "gluetun"],
+    installation_id: str,
+    client_id: str,
+    root: Path,
+    image: str,
+    *,
+    phase: Literal["created", "running", "stopped"] = "running",
 ) -> _Process:
+    """Validate the common created/running/stopped registration profile without IO."""
+    if role not in ("client", "gluetun"):
+        raise Refusal("view_container_ownership")
     value = _record(raw)
     config, state, host = (
         _record(value.get(key)) for key in ("Config", "State", "HostConfig")
     )
     labels = _record(config.get("Labels"))
-    project = runtime.PROJECT_PREFIX + binding.installation_id
+    project = runtime.PROJECT_PREFIX + installation_id
     identifier, pid, started = value.get("Id"), state.get("Pid"), state.get("StartedAt")
     security = host.get("SecurityOpt")
     if (
         not isinstance(identifier, str)
         or re.fullmatch(r"[0-9a-f]{64}", identifier) is None
         or value.get("Name") != "/" + project + "-" + role
-        or labels.get(runtime.OWNER_LABEL) != binding.installation_id
+        or labels.get(runtime.OWNER_LABEL) != installation_id
         or labels.get(runtime.PROJECT_LABEL) != project
         or labels.get("com.docker.compose.service") != role
         or config.get("Image") != image
     ):
         raise Refusal("view_container_ownership")
-    if (
-        type(pid) is not int
+    if type(pid) is not int or not isinstance(started, str):
+        raise Refusal("view_process_unavailable")
+    if phase == "created":
+        if (
+            state.get("Status") != "created"
+            or state.get("Running") is not False
+            or pid != 0
+            or started != "0001-01-01T00:00:00Z"
+            or type(value.get("RestartCount")) is not int
+            or value.get("RestartCount") != 0
+        ):
+            raise Refusal("view_client_already_started")
+    elif phase == "stopped":
+        if (
+            state.get("Running") is not False
+            or pid != 0
+            or state.get("Status") not in ("created", "exited")
+        ):
+            raise Refusal("view_process_unavailable")
+    elif (
+        phase != "running"
         or not 1 <= pid < 2**31
-        or not isinstance(started, str)
         or not 1 <= len(started) <= 64
         or state.get("Running") is not True
-        or any(state.get(key) is not False for key in ("Paused", "Restarting", "Dead"))
     ):
+        raise Refusal("view_process_unavailable")
+    if any(state.get(key) is not False for key in ("Paused", "Restarting", "Dead")):
         raise Refusal("view_process_unavailable")
     if (
         host.get("Privileged") is not False
@@ -209,9 +239,7 @@ def _container(
     if not isinstance(user, str) or re.fullmatch(r"[0-9]+:[0-9]+", user) is None:
         raise Refusal("view_client_identity")
     uid, gid = map(int, user.split(":"))
-    if role == "client" and (
-        uid == 0 or host.get("CapAdd") or identifier != binding.client_id
-    ):
+    if role == "client" and (uid == 0 or host.get("CapAdd") or identifier != client_id):
         raise Refusal("view_client_identity")
     mounts = value.get("Mounts")
     added = host.get("CapAdd")
@@ -355,7 +383,14 @@ class RegistrationViewInspector:
             raise Refusal("view_container_ownership")
         if gateway_id is None:
             row = _record(raw[0])
-            client = _container(row, "client", binding, self._root, images["client"])
+            client = validate_view_container(
+                row,
+                "client",
+                binding.installation_id,
+                binding.client_id,
+                self._root,
+                images["client"],
+            )
             mode = _record(row.get("HostConfig")).get("NetworkMode")
             if (
                 not isinstance(mode, str)
@@ -368,11 +403,21 @@ class RegistrationViewInspector:
         rows = {_record(row).get("Id"): row for row in raw}
         if set(rows) != {binding.client_id, gateway_id}:
             raise Refusal("view_container_ownership")
-        client = _container(
-            rows[binding.client_id], "client", binding, self._root, images["client"]
+        client = validate_view_container(
+            rows[binding.client_id],
+            "client",
+            binding.installation_id,
+            binding.client_id,
+            self._root,
+            images["client"],
         )
-        gateway = _container(
-            rows[gateway_id], "gluetun", binding, self._root, images["gluetun"]
+        gateway = validate_view_container(
+            rows[gateway_id],
+            "gluetun",
+            binding.installation_id,
+            binding.client_id,
+            self._root,
+            images["gluetun"],
         )
         if (
             _record(_record(rows[binding.client_id]).get("HostConfig")).get(

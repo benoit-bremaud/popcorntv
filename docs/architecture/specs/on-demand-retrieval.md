@@ -520,6 +520,35 @@ both process generations. A changed client/gateway, namespace, profile or expire
 refuses. The result retains the oldest timestamp and the profile fingerprint; it grants no
 standalone `vpnReady`, payload write barrier, source/rate policy, credential or activation.
 Writer fencing, qualified profile acquisition and complete authority composition remain pending.
+
+#### Tracked writer retirement
+
+The inactive retirement adapter requires a durable birth anchor recorded while the exact owned
+client is still Docker-created and never started. It uses an independently provisioned persistent
+cgroup v2 parent dedicated to that client incarnation. The anchor binds the installation/storage,
+immutable container ID, configured parent, canonical kernel path, boot ID and directory identity.
+It never discovers/adopts a running client as a new writer. The registration profile remains
+read-only and nonprivileged; creating the parent or launching a container remains operator work.
+
+Retirement commits a `fencing` intent before stopping only that immutable client ID. After a
+bounded stop, Docker must report stopped with no pending exec IDs and the same persistent kernel
+parent must positively report `populated 0`, including descendants. The adapter checks this twice
+under the lifecycle lock and commits `fenced`; a disappeared parent, missing container, changed
+boot/inode or timeout is unknown, never success. A pending stop can be retried against the same
+tracked immutable client with fresh permission; no add/start/replacement operation is provided.
+
+These records do not clear a pending registration, free cache storage, prove media/provider
+state, drain unrelated host writers or acknowledge filesystem writeback. Birth/lifetime
+confinement, persistent-parent compatibility and kernel behavior require separate qualification.
+Existing untracked clients and existing journals without writer history refuse adoption. Legacy
+startup refuses when private dispatch history exists, so it cannot bypass this new lifecycle.
+Legacy status also refuses before its old preflight/automatic-cleanup path. Explicit legacy
+stop remains available for emergency withdrawal, but supplies no writer-exit receipt.
+Only newly initialized private journals contain the writer-history table; older history is
+not recreated, upgraded or treated as an empty writer set. The normal executable remains
+unwired, and provisioning, confined launch/lifetime and actual cgroup compatibility are unqualified.
+The recursive observation follows [cgroup v2 populated notifications](https://docs.kernel.org/admin-guide/cgroup-v2.html#un-populated-notification).
+See [SEQ-writer-retirement](../diagrams/on-demand-retrieval/02-sequence-writer-retirement.md).
 See [SEQ-registration-network](../diagrams/on-demand-retrieval/02-sequence-registration-network.md).
 The fixed selectors follow [wg(8)](https://man7.org/linux/man-pages/man8/wg.8.html);
 the full no-table-selection exports follow [iptables-save(8)](https://man7.org/linux/man-pages/man8/iptables-save.8.html).
@@ -832,5 +861,6 @@ this file.
 | Retrieval source | `apps/server/src/discover/prowlarr-discovery.ts`, `MovieSourceSearch` | #310 [read-only sheet search](on-demand-source-search.md); version admission (#437), actual retrieval and reviewed VPN wiring remain separate |
 | Registration view observation | `scripts/retrieval_view.py` | inactive kernel/container/storage observation; no complete runtime authority or activation |
 | Registration network observation | `scripts/retrieval_network.py`, `scripts/retrieval-network-read.sh` | inactive public tunnel/exported-policy comparison against a required independently reviewed profile; no profile-safety or complete authority grant |
+| Tracked writer retirement | `scripts/retrieval_writer.py`, private operator writer history | inactive pre-start anchor, write-ahead stop intent and positive subtree-exit observation; no dispatch retirement or storage-release grant |
 | Deletion sweep | `apps/server/src/retrieval/sweep.ts` | planned: 6 h purge, 48 h deletion, favourite trim |
 | Push and e-mail | `apps/server/src/notifications/channels.ts` | planned, slice 3 (ADR-0047) |

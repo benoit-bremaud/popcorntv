@@ -941,12 +941,20 @@ def remove_stopped(root: Path, identity: str) -> None:
             command(["docker", "rm", item["Id"]])
 
 
+def require_legacy_lifecycle(root: Path) -> None:
+    """Keep the empty-only controller from verifying or replacing tracked clients."""
+    history = root / "dispatch"
+    if history.exists() or history.is_symlink():
+        raise Refusal("tracked_controller_lifecycle_required")
+
+
 def start(root: Path, identity: str) -> None:
     """Qualify artifacts, replace the owned namespace/client in order, and verify startup.
 
     Any failure after mutation attempts an ordered stop. Failure is never presented
     as readiness and the private installation is retained for diagnosis.
     """
+    require_legacy_lifecycle(root)
     inspect_owned(identity)
     empty_persisted_queue(root)
     verify_network_plan(root, identity)
@@ -976,6 +984,9 @@ def start(root: Path, identity: str) -> None:
 def lifecycle(operation: str, root: Path) -> None:
     """Run one locked lifecycle operation, withdrawing the installation on failure."""
     with locked(root):
+        if operation != "stop":
+            # Refuse before legacy preflight and its automatic cleanup can affect tracked jobs.
+            require_legacy_lifecycle(root)
         # Establish ownership independently of runtime files and expiry so
         # failed preflight/status can still withdraw the owned installation.
         manifest = installation(root, require_reserve=False)

@@ -206,7 +206,7 @@ remain prerequisites to activation.
 
 ## Required continuation
 
-- Complete the private provider/controller transport around the composed stopped controller: bounded metainfo fetch, complete independent local-proof acquisition, explicit fencing and reconciliation of abnormal dispatch, stopped relocation and application/controller bridge. Normal foreground completion, strict client readback, kernel view observation and exported network-policy comparison are implemented. These observations are partial proof inputs; qualified view creation/writer fencing, actual network-profile semantics/native nftables/fault qualification, rate/source/credential acquisition, abnormal-outcome recovery and actual pinned-image/filesystem qualification remain pending.
+- Complete the private provider/controller transport around the composed stopped controller: bounded metainfo fetch, complete independent local-proof acquisition, provider reconciliation of abnormal dispatch, stopped relocation and application/controller bridge. Normal foreground completion, strict client readback, kernel view observation, exported network-policy comparison and tracked writer-retirement protocol are implemented. These are partial proof inputs; qualified parent/view provisioning and confined launcher/lifetime, actual network-profile semantics/native nftables/fault qualification, rate/source/credential acquisition, abnormal-outcome provider reconciliation and actual pinned-image/filesystem qualification remain pending.
 - Supply the actual qualified inspector/source engine and owned cache composition in the executable. The admission service consumes explicit trusted media/track/caption evidence; it does not manufacture these facts from a publication match.
 - Complete retrieved-file handoff, bounded missing-range seek and automatic recovery/resume at the previous time remain unfinished. Current retry is explicit from byte zero for the accepted MP4/H.264/AAC progressive profile.
 - Require a qualified transcoder adapter that acknowledges verified source/child drainage; custom adapters must honor the optional-input contract.
@@ -235,3 +235,33 @@ remain prerequisites to activation.
 - The profile is trusted input with explicit semantic/native nftables/fault qualification still required. No runtime capture creates or replaces it. The result grants no standalone `vpnReady`, payload write barrier or activation. Actual profile acquisition and old-writer fencing remain unfinished; no real runtime, VPN, credentials, source or Pi was contacted.
 - Synthetic cases cover matching, backend/peer/route/DNS/IPv6/policy mismatches, rule order and quoted whitespace, malformed/oversized frames, publication-time handshake expiry, identity/profile drift and timeout. Helper integration cases are written with an isolated PATH containing disposable fake tools only. They are not executed now; tests/typechecks/builds remain deferred to consolidated validation.
 - Static production and test inspection found no concrete remaining findings in this scope. Ruff lint/format, ShellCheck and whitespace checks passed. The Python component inventory and full-gate ShellCheck list include the new files; intact commit hooks retain staged formatting/lint and secret checks.
+
+## Tracked writer retirement checkpoint — 2026-12-09
+
+- Added inactive `WriterRetirement`: persist a never-started, confined read-only client and an independently provisioned persistent cgroup v2 parent; commit fencing intent before exact-ID stop; require stable boot/device/inode, stopped Docker/no exec IDs and repeated recursive empty observations before fenced. Restart discovery uses stored anchors, never live adoption. Unknown stops can be retried only against the same immutable client with fresh permission.
+- The writer table is included only when a new private dispatch journal is initialized. Existing journals lacking it refuse writer operations; there is no automatic migration or reset. The original pending dispatch is untouched even after positive writer exit. No media/provider state, filesystem writeback, unrelated-writer exit or storage release is inferred.
+- The shared pure profile validator now handles created/running/stopped phases. The private bounded database opener is shared by the two actual journal consumers. Legacy start/status refuse tracked history before preflight and cleanup, including dangling history links; emergency legacy stop remains available without claiming retirement proof.
+- Synthetic tests use actual SQLite/files and shared profile validation, with only Docker/kernel metadata/time substituted. They cover durable intent before IO, process descendants after stopped Docker, uncertain stop before/after effect and same-ID retry, changed/missing parents and boot, pending execs, history compare-and-set races, permission withdrawal after pre-stop inspection, separate pending-dispatch and other-writer guards, old schema refusal and legacy entry-point guards. All tests/typechecks/builds remain unrun.
+- Static inspection identified a test that named the other-writer guard while exercising pending-dispatch refusal. It was renamed and two otherwise-admissible, dispatch-free different-client cases isolate the missing guard. Final static verification found no remaining findings in the reviewed scope. Ruff/format and whitespace checks passed; intact commit hooks retain staged checks and secret scanning.
+- Persistent-parent provisioning, qualified launcher/lifetime, driver-specific parent retention and kernel behavior remain prerequisites. This work performed no actual Docker stop, cgroup mutation, VPN operation, privileged storage experiment, source call or deployment.
+
+### Persistent parent construction
+
+The inactive adapter needs positive exit evidence that remains observable after Docker stops
+its child scope. Scores are construction estimates; host/driver compatibility is unqualified.
+This matrix does not authorize provisioning or activation.
+
+| Criterion | Weight | A: persistent dedicated parent | B: Docker-managed leaf | C: PID/process-list absence |
+|---|---:|---|---|---|
+| Positive subtree exit | 35 | 5 — recursive kernel populated field | 4 — same field while leaf exists | 0 — no positive subtree proof; excluded |
+| Observation survives stop | 25 | 5 — parent retained by qualified lifecycle | 1 — leaf may disappear during cleanup | 0 — PID reuse/absence is ambiguous |
+| Construction effort | 15 | 3 — birth history and parent contract | 4 — existing leaf lookup | 5 — short lookup |
+| Current profile fit | 15 | 2 — separate operator provisioning required | 5 — existing Docker scope | 5 — no profile change |
+| Durable traceability | 10 | 5 — exact boot/device/inode/client anchor | 3 — anchor still needed | 1 — PID is not incarnation identity |
+| Total /500 | 100 | **425** | 330 | 160 — excluded |
+
+A is used for inactive construction. Sensitivity with exit 30, retention 25, effort 10,
+profile fit 30 and traceability 5 gives A 390, B 350 and C 205 (excluded). B is a design
+fallback only if a separately qualified lifecycle retains its leaf through acknowledgement;
+it is not a missing-parent fallback. Provisioning/driver selection and actual activation
+still require a concrete operator plan and qualification.

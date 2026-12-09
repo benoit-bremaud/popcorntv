@@ -1,0 +1,561 @@
+"""Track never-started clients and retire their isolated process trees without clearing dispatch."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sqlite3
+import stat
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass
+from pathlib import Path, PurePosixPath
+from typing import Literal
+from uuid import UUID
+
+import local_retrieval as runtime
+from retrieval_client import Executor, bounded_exchange
+from retrieval_config import Refusal
+from retrieval_dispatch import operator_database
+from retrieval_view import validate_view_container
+
+TEXT_FIELDS = (
+    "installation_id",
+    "client_id",
+    "storage_id",
+    "cgroup_parent",
+    "cgroup_path",
+    "boot_id",
+)
+
+
+def _parent_names(installation: str, parent: str, path: str) -> None:
+    if (
+        not isinstance(parent, str)
+        or not isinstance(path, str)
+        or len(parent) > 1024
+        or len(path) > 1024
+    ):
+        raise Refusal("writer_anchor_invalid")
+    parsed = PurePosixPath(path)
+    prefix = "pctv-writer-" + installation + "-"
+    if (
+        not path.startswith("/")
+        or path.startswith("//")
+        or str(parsed) != path
+        or ".." in parsed.parts
+        or not parsed.name.startswith(prefix)
+        or re.fullmatch(r"/[A-Za-z0-9_./-]+", path) is None
+    ):
+        raise Refusal("writer_anchor_invalid")
+    try:
+        token = parsed.name.removesuffix(".slice").removeprefix(prefix)
+        if str(UUID(token)) != token or UUID(token).version != 4:
+            raise Refusal("writer_anchor_invalid")
+    except ValueError:
+        raise Refusal("writer_anchor_invalid") from None
+    if parent != path and not (
+        parent == parsed.name and parsed.name.endswith(".slice")
+    ):
+        raise Refusal("writer_anchor_invalid")
+
+
+@dataclass(frozen=True, repr=False)
+class WriterAnchor:
+    """Durable pre-start identity of one isolated writer; no adoption from live discovery."""
+
+    installation_id: str
+    client_id: str
+    storage_id: str
+    cgroup_parent: str
+    cgroup_path: str
+    boot_id: str
+    device: int
+    inode: int
+
+    def encode(self) -> str:
+        """Validate exact private identity before persistence or a stop request."""
+        if any(
+            not isinstance(getattr(self, field), str)
+            or len(getattr(self, field)) > 1024
+            for field in TEXT_FIELDS
+        ):
+            raise Refusal("writer_anchor_invalid")
+        try:
+            for value in (self.storage_id, self.boot_id):
+                if str(UUID(value)) != value or UUID(value).int == 0:
+                    raise Refusal("writer_anchor_invalid")
+        except ValueError:
+            raise Refusal("writer_anchor_invalid") from None
+        if (
+            re.fullmatch(r"[0-9a-f]{16}", self.installation_id) is None
+            or re.fullmatch(r"[0-9a-f]{64}", self.client_id) is None
+        ):
+            raise Refusal("writer_anchor_invalid")
+        _parent_names(self.installation_id, self.cgroup_parent, self.cgroup_path)
+        if any(
+            type(value) is not int or not 0 < value < 2**64
+            for value in (self.device, self.inode)
+        ):
+            raise Refusal("writer_anchor_invalid")
+        encoded = json.dumps(asdict(self), sort_keys=True, separators=(",", ":"))
+        if len(encoded) > 4096:
+            raise Refusal("writer_anchor_invalid")
+        return encoded
+
+
+def _decode(raw: object) -> WriterAnchor:
+    if not isinstance(raw, str) or len(raw) > 4096:
+        raise Refusal("writer_anchor_invalid")
+    try:
+        value: object = json.loads(raw)
+        if (
+            not isinstance(value, dict)
+            or set(value) != {*TEXT_FIELDS, "device", "inode"}
+            or any(not isinstance(value[field], str) for field in TEXT_FIELDS)
+            or type(value["device"]) is not int
+            or type(value["inode"]) is not int
+        ):
+            raise Refusal("writer_anchor_invalid")
+        result = WriterAnchor(
+            value["installation_id"],
+            value["client_id"],
+            value["storage_id"],
+            value["cgroup_parent"],
+            value["cgroup_path"],
+            value["boot_id"],
+            value["device"],
+            value["inode"],
+        )
+        if result.encode() != raw:
+            raise Refusal("writer_anchor_invalid")
+        return result
+    except (ValueError, RecursionError):
+        raise Refusal("writer_anchor_invalid") from None
+
+
+@dataclass(frozen=True, repr=False)
+class WriterExitObservation:
+    """Fresh stopped/empty tracked subtree; no provider reconciliation or storage-release grant."""
+
+    anchor: WriterAnchor
+    observed_at_ms: int
+
+
+def _read(path: Path) -> str:
+    with path.open("rb") as stream:
+        raw = stream.read(4097)
+    if len(raw) > 4096:
+        raise Refusal("writer_observation_budget")
+    return raw.decode("utf-8")
+
+
+class WriterRetirement:
+    """Use a persistent operator-provisioned parent; never create groups or start clients."""
+
+    def __init__(
+        self,
+        root: Path,
+        authorized: Callable[[str], bool],
+        *,
+        execute: Executor = bounded_exchange,
+        proc: Path = Path("/proc"),
+        cgroups: Path = Path("/sys/fs/cgroup"),
+        descriptor_stat: Callable[[int], os.stat_result] = os.fstat,
+        now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
+        monotonic: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._root, self._authorized, self._execute = root, authorized, execute
+        self._proc, self._cgroups, self._stat = proc, cgroups, descriptor_stat
+        self._now, self._clock, self._sleep = now, monotonic, sleep
+        self._pid = os.getpid()
+
+    def _permit(self, client: str) -> dict[str, object]:
+        if (
+            os.getpid() != self._pid
+            or re.fullmatch(r"[0-9a-f]{64}", client) is None
+            or self._authorized(client) is not True
+        ):
+            raise Refusal("writer_permission_unavailable")
+        return runtime.installation_manifest(self._root)
+
+    @contextmanager
+    def _history(
+        self, client: str
+    ) -> Iterator[tuple[sqlite3.Connection, dict[str, object]]]:
+        try:
+            manifest = self._permit(client)
+            with operator_database(self._root) as db:
+                if db.execute(
+                    "SELECT version,installation,storage FROM runtime WHERE id=1"
+                ).fetchone() != (1, manifest["identity"], manifest["storage_uuid"]):
+                    raise Refusal("writer_installation_changed")
+                yield db, manifest
+        except (OSError, sqlite3.Error, ValueError, UnicodeError, TypeError, KeyError):
+            raise Refusal("writer_state_unavailable") from None
+
+    @contextmanager
+    def _scope(
+        self, client: str
+    ) -> Iterator[tuple[sqlite3.Connection, dict[str, object]]]:
+        try:
+            with runtime.locked(self._root), self._history(client) as history:
+                yield history
+        except OSError:
+            raise Refusal("writer_state_unavailable") from None
+
+    def _command(self, args: list[str], deadline: float) -> str:
+        self._budget(deadline)
+        result = self._execute(args, b"", 1024 * 1024)
+        self._budget(deadline)
+        if len(result) > 1024 * 1024:
+            raise Refusal("writer_observation_budget")
+        return result.decode("utf-8")
+
+    def _authorize(self, anchor: WriterAnchor) -> None:
+        manifest = self._permit(anchor.client_id)
+        if (manifest["identity"], manifest["storage_uuid"]) != (
+            anchor.installation_id,
+            anchor.storage_id,
+        ):
+            raise Refusal("writer_installation_changed")
+
+    def _boot(self) -> str:
+        value = _read(self._proc / "sys/kernel/random/boot_id").strip()
+        if str(UUID(value)) != value or UUID(value).int == 0:
+            raise Refusal("writer_boot_changed")
+        return value
+
+    @contextmanager
+    def _parent(self, anchor: WriterAnchor, deadline: float) -> Iterator[int]:
+        anchor.encode()
+        if self._boot() != anchor.boot_id:
+            raise Refusal("writer_boot_changed")
+        path = self._cgroups / anchor.cgroup_path.removeprefix("/")
+        if (
+            self._cgroups.absolute() != self._cgroups.resolve()
+            or path.absolute() != path.resolve()
+        ):
+            raise Refusal("writer_parent_changed")
+        mounted = json.loads(
+            self._command(
+                [
+                    "findmnt",
+                    "--json",
+                    "--target",
+                    str(path),
+                    "--output",
+                    "TARGET,FSTYPE,FSROOT,MAJ:MIN",
+                ],
+                deadline,
+            )
+        )
+        rows = mounted["filesystems"]
+        if (
+            not isinstance(rows, list)
+            or len(rows) != 1
+            or rows[0].get("target") != str(self._cgroups)
+            or rows[0].get("fstype") != "cgroup2"
+            or rows[0].get("fsroot") != "/"
+            or rows[0].get("maj:min")
+            != f"{os.major(anchor.device)}:{os.minor(anchor.device)}"
+        ):
+            raise Refusal("writer_parent_changed")
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            self._parent_identity(fd, anchor)
+            yield fd
+        finally:
+            os.close(fd)
+
+    def _parent_identity(self, fd: int, anchor: WriterAnchor) -> None:
+        info = self._stat(fd)
+        path = self._cgroups / anchor.cgroup_path.removeprefix("/")
+        current = path.lstat()
+        if (
+            not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != 0
+            or info.st_mode & 0o022
+            or (info.st_dev, info.st_ino) != (anchor.device, anchor.inode)
+            or (current.st_dev, current.st_ino) != (anchor.device, anchor.inode)
+            or self._boot() != anchor.boot_id
+        ):
+            raise Refusal("writer_parent_changed")
+
+    def _events(self, fd: int, anchor: WriterAnchor) -> bool:
+        self._parent_identity(fd, anchor)
+        values: dict[str, str] = {}
+        for name in ("cgroup.type", "cgroup.events"):
+            descriptor = os.open(
+                name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd
+            )
+            try:
+                raw = os.read(descriptor, 4097)
+            finally:
+                os.close(descriptor)
+            if len(raw) > 4096:
+                raise Refusal("writer_observation_budget")
+            text = raw.decode("utf-8")
+            if name == "cgroup.type":
+                if text.strip() != "domain":
+                    raise Refusal("writer_parent_type")
+            else:
+                for line in text.splitlines():
+                    fields = line.split()
+                    if (
+                        len(fields) != 2
+                        or fields[0] in values
+                        or fields[0] not in {"populated", "frozen"}
+                        or fields[1] not in {"0", "1"}
+                    ):
+                        raise Refusal("writer_events_invalid")
+                    values[fields[0]] = fields[1]
+        if set(values) != {"populated", "frozen"} or values["frozen"] != "0":
+            raise Refusal("writer_events_invalid")
+        self._parent_identity(fd, anchor)
+        return values["populated"] == "0"
+
+    def _inspect(self, anchor: WriterAnchor, deadline: float, phase: str) -> bool:
+        raw = json.loads(
+            self._command(["docker", "inspect", anchor.client_id], deadline)
+        )
+        if not isinstance(raw, list) or len(raw) != 1 or not isinstance(raw[0], dict):
+            raise Refusal("writer_container_changed")
+        item = raw[0]
+        host, state = item["HostConfig"], item["State"]
+        native = runtime.native_retrieval_images()
+        image = native.get(
+            "client",
+            json.loads(runtime.COMPOSE.read_text())["services"]["client"]["image"],
+        )
+        selected: Literal["created", "running", "stopped"] = (
+            "created"
+            if phase == "created"
+            else "running"
+            if state.get("Running") is True
+            else "stopped"
+        )
+        process = validate_view_container(
+            item,
+            "client",
+            anchor.installation_id,
+            anchor.client_id,
+            self._root,
+            image,
+            phase=selected,
+        )
+        if (
+            host.get("CgroupParent") != anchor.cgroup_parent
+            or host.get("CgroupnsMode") != "private"
+            or host.get("RestartPolicy") != {"Name": "no", "MaximumRetryCount": 0}
+        ):
+            raise Refusal("writer_container_confinement")
+        if selected == "running":
+            groups = _read(self._proc / str(process.pid) / "cgroup").splitlines()
+            if (
+                len(groups) != 1
+                or not groups[0].startswith("0::" + anchor.cgroup_path + "/")
+                or not (
+                    {anchor.client_id, "docker-" + anchor.client_id + ".scope"}
+                    & set(groups[0].split("/"))
+                )
+            ):
+                raise Refusal("writer_container_confinement")
+            return False
+        if item.get("ExecIDs") not in (None, []):
+            raise Refusal("writer_exec_unsettled")
+        return True
+
+    def prepare(self, client: str, parent: str, path: str) -> WriterAnchor:
+        """Commit an empty never-started incarnation before a separate qualified launcher runs."""
+        with self._scope(client) as (db, manifest):
+            _parent_names(str(manifest["identity"]), parent, path)
+            target = self._cgroups / path.removeprefix("/")
+            info = target.lstat()
+            anchor = WriterAnchor(
+                str(manifest["identity"]),
+                client,
+                str(manifest["storage_uuid"]),
+                parent,
+                path,
+                self._boot(),
+                info.st_dev,
+                info.st_ino,
+            )
+            encoded = anchor.encode()
+            deadline = self._clock() + 5
+            row = db.execute(
+                "SELECT anchor,state FROM writer_fences WHERE client=?", (client,)
+            ).fetchone()
+            if row is not None and row != (encoded, "prepared"):
+                raise Refusal("writer_history_conflict")
+            if (
+                db.execute(
+                    "SELECT 1 FROM dispatches WHERE state='started' LIMIT 1"
+                ).fetchone()
+                is not None
+                or db.execute(
+                    "SELECT 1 FROM writer_fences WHERE client<>? AND state<>'fenced' LIMIT 1",
+                    (client,),
+                ).fetchone()
+                is not None
+            ):
+                raise Refusal("writer_history_unsettled")
+            with self._parent(anchor, deadline) as fd:
+                self._inspect(anchor, deadline, "created")
+                if not self._events(fd, anchor):
+                    raise Refusal("writer_parent_not_empty")
+                self._authorize(anchor)
+                self._budget(deadline)
+                db.execute("BEGIN IMMEDIATE")
+                db.execute(
+                    "INSERT OR IGNORE INTO writer_fences(client,parent,anchor,state) VALUES (?,?,?,'prepared')",
+                    (client, path, encoded),
+                )
+                if db.execute(
+                    "SELECT anchor,state FROM writer_fences WHERE client=?", (client,)
+                ).fetchone() != (encoded, "prepared"):
+                    raise Refusal("writer_history_conflict")
+                db.execute("COMMIT")
+            return anchor
+
+    def pending(self) -> WriterAnchor | None:
+        """Discover the old unresolved incarnation without inferring liveness or adopting it."""
+        try:
+            if os.getpid() != self._pid:
+                raise Refusal("writer_permission_unavailable")
+            with runtime.locked(self._root):
+                manifest = runtime.installation_manifest(self._root)
+                with operator_database(self._root) as db:
+                    if db.execute(
+                        "SELECT version,installation,storage FROM runtime WHERE id=1"
+                    ).fetchone() != (1, manifest["identity"], manifest["storage_uuid"]):
+                        raise Refusal("writer_installation_changed")
+                    rows = db.execute(
+                        "SELECT client FROM writer_fences WHERE state<>'fenced' LIMIT 2"
+                    ).fetchall()
+                    if not rows:
+                        return None
+                    if len(rows) != 1 or not isinstance(rows[0][0], str):
+                        raise Refusal("writer_history_conflict")
+                    anchor, _state = self._load(db, manifest, rows[0][0])
+                    self._authorize(anchor)
+                    return anchor
+        except (OSError, sqlite3.Error, ValueError, UnicodeError, TypeError, KeyError):
+            raise Refusal("writer_state_unavailable") from None
+
+    def _load(
+        self, db: sqlite3.Connection, manifest: dict[str, object], client: str
+    ) -> tuple[WriterAnchor, str]:
+        row = db.execute(
+            "SELECT anchor,state FROM writer_fences WHERE client=?", (client,)
+        ).fetchone()
+        if row is None:
+            raise Refusal("writer_untracked")
+        anchor = _decode(row[0])
+        if (
+            anchor.client_id != client
+            or anchor.installation_id != manifest["identity"]
+            or anchor.storage_id != manifest["storage_uuid"]
+            or row[1] not in {"prepared", "fencing", "fenced"}
+        ):
+            raise Refusal("writer_history_conflict")
+        return anchor, str(row[1])
+
+    def fence(self, client: str) -> WriterExitObservation:
+        """Journal before stop; positively observe exit without clearing any pending dispatch."""
+        with self._scope(client) as (db, manifest):
+            anchor, state = self._load(db, manifest, client)
+            deadline = self._clock() + 15
+            with self._parent(anchor, deadline) as fd:
+                if state != "fenced":
+                    self._inspect(anchor, deadline, "current")
+                    db.execute("BEGIN IMMEDIATE")
+                    changed = db.execute(
+                        "UPDATE writer_fences SET state='fencing' WHERE client=? AND anchor=? AND state IN ('prepared','fencing')",
+                        (client, anchor.encode()),
+                    ).rowcount
+                    if changed != 1:
+                        raise Refusal("writer_history_conflict")
+                    db.execute("COMMIT")
+                    self._authorize(anchor)
+                    if not self._inspect(anchor, deadline, "current"):
+                        self._authorize(anchor)
+                        self._command(
+                            ["docker", "stop", "--time", "5", client], deadline
+                        )
+                observation = self._observe(anchor, fd, deadline)
+                self._authorize(anchor)
+                if state != "fenced":
+                    db.execute("BEGIN IMMEDIATE")
+                    if (
+                        db.execute(
+                            "UPDATE writer_fences SET state='fenced' WHERE client=? AND anchor=? AND state='fencing'",
+                            (client, anchor.encode()),
+                        ).rowcount
+                        != 1
+                    ):
+                        raise Refusal("writer_history_conflict")
+                    db.execute("COMMIT")
+                self._fresh(observation.observed_at_ms)
+                return observation
+
+    def observe(self, client: str) -> WriterExitObservation:
+        """Reobserve fenced history under an acquired lock, issuing no client mutation."""
+        with self._scope(client) as (db, manifest):
+            return self._read_exit(db, manifest, client)
+
+    def observe_locked(self, client: str) -> WriterExitObservation:
+        """Read inside the authority provider's already held lifecycle lock; never reacquire it."""
+        with self._history(client) as (db, manifest):
+            return self._read_exit(db, manifest, client)
+
+    def _read_exit(
+        self, db: sqlite3.Connection, manifest: dict[str, object], client: str
+    ) -> WriterExitObservation:
+        anchor, state = self._load(db, manifest, client)
+        if state != "fenced":
+            raise Refusal("writer_exit_unconfirmed")
+        deadline = self._clock() + 5
+        with self._parent(anchor, deadline) as fd:
+            result = self._observe(anchor, fd, deadline)
+            self._authorize(anchor)
+            self._fresh(result.observed_at_ms)
+            return result
+
+    def _observe(
+        self, anchor: WriterAnchor, fd: int, deadline: float
+    ) -> WriterExitObservation:
+        for attempt in range(10):
+            stamp = self._now()
+            stopped = self._inspect(anchor, deadline, "current")
+            if (
+                stopped
+                and self._events(fd, anchor)
+                and self._inspect(anchor, deadline, "current")
+                and self._events(fd, anchor)
+            ):
+                self._fresh(stamp)
+                self._budget(deadline)
+                return WriterExitObservation(anchor, stamp)
+            if attempt < 9:
+                self._sleep(0.1)
+                self._budget(deadline)
+        raise Refusal("writer_exit_unconfirmed")
+
+    def _fresh(self, stamp: int) -> None:
+        now = self._now()
+        if (
+            type(stamp) is not int
+            or type(now) is not int
+            or not 0 <= stamp <= now <= 9007199254740991
+            or now - stamp > 5000
+        ):
+            raise Refusal("writer_observation_stale")
+
+    def _budget(self, deadline: float) -> None:
+        if self._clock() >= deadline:
+            raise Refusal("writer_operation_timeout")
