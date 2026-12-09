@@ -4,6 +4,21 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-09 — #397 art direction: four style tiles, direction C chosen (ADR-0042)
+
+- Phase 3 of epic #401, branch `docs/397-art-direction-style-tiles`, PR #452. Spec
+  `specs/redesign-art-direction.md`: directions A velvet house, B projection booth, C evening living
+  room drawn in Penpot (*02 · Art direction*, 15 boards), D spatial gallery added by the owner and
+  rendered from a three.js r187 scene (`docs/design/style-tiles/d-spatial-gallery/`, 5 boards,
+  94–130 draw calls on WebGL 2; frame rate not measured, software GPU); D then accentuated at
+  the owner's request (spot light pool, emissive floor grid, aurora, bloom).
+- **Deviation from the plan of 2026-11-22**: the household preference test at the card-sort
+  session is dropped (owner, 2026-12-09); the MCDA alone decides.
+- **Decision** (owner, 2026-12-09): six criteria, performance on TV hardware and build cost added
+  with D; balanced weights 25 / 20 / 15 / 15 / 10 / 15 validated; C 425, B 420, A 405, D 385.
+  ADR-0042 adopts C and supersedes ADR-0004's look. Close call: two weight points moved from
+  performance to identity make B win.
+
 ## 2026-12-09 — #472 picomatch classification retired, vulnerable dependencies bumped
 
 - The classification of GHSA-fc5q-39xc-vjpf on the patched `picomatch@4.0.7` expired on
