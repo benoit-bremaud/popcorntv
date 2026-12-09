@@ -24,8 +24,9 @@ The custom assembly version/configuration identifies this local build; it is not
 an upstream stable release. Source and base pins do not promise byte-identical
 builds across future package-registry changes; scan the actual image every time.
 
-Both application images upgrade only the native `libxml2` package to `2.13.9-r5`
-to clear the six HIGH findings discovered in #464. Prowlarr keeps the reviewed upstream
+Both application images upgrade only native OS packages: `libxml2` to `2.13.9-r5` for the
+six HIGH findings of #464, and `busybox` / `busybox-binsh` / `ssl_client` to `1.37.0-r32` and
+`libcrypto3` / `libssl3` to `3.5.10-r0` for the seven HIGH findings of #472. Prowlarr keeps the reviewed upstream
 application and digest-pinned base; Radarr keeps its existing source rebuild. This narrow
 package correction adds no scanner waiver. Both images default to user `1000:1000`;
 Compose still selects the operator's numeric UID/GID for the installation.

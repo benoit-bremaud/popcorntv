@@ -42,8 +42,10 @@ RUN corepack enable && corepack prepare yarn@1.22.22 --activate \
 # The base supplies only the init and OS packages; its own .NET app (and the HIGH findings in its
 # deps.json) is replaced below. Scan a base repin on the rebuilt image, never on the base alone.
 FROM lscr.io/linuxserver/radarr:nightly-7.1.0.10947-ls36@sha256:943aa63178b50eb7489f66a1e850fdb60601c35b644cc2e5b6186a493e046fd0 AS runtime
-# Keep the reviewed application/base; correct the vulnerable native parser package.
-RUN apk add --no-cache --upgrade libxml2=2.13.9-r5
+# Keep the reviewed application/base; correct only the vulnerable native OS packages (#464, #472).
+RUN apk add --no-cache --upgrade libxml2=2.13.9-r5 \
+    busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 ssl_client=1.37.0-r32 \
+    libcrypto3=3.5.10-r0 libssl3=3.5.10-r0
 # Preserve the vendor's init/native OS packages, replace its complete published app.
 RUN rm -rf /app/radarr/bin && mkdir -p /app/radarr/bin
 COPY --from=backend /out/ /app/radarr/bin/

@@ -304,6 +304,9 @@ application revisions and base pins are unchanged. The controller requires the
 package-patch label on both applications and Prowlarr's exact base-digest label,
 in addition to the existing Radarr source/ImageSharp labels, before scanning and
 starting the same immutable IDs. All three Compose images use `pull_policy: never`.
+On 2026-12-09 (#472) both layers also pin `busybox`, `busybox-binsh` and `ssl_client`
+`1.37.0-r32` and `libcrypto3` / `libssl3` `3.5.10-r0`, for CVE-2026-140044,
+CVE-2026-107494 and CVE-2026-124709; no waiver added.
 An unpatched, missing or unexpected image refuses startup through existing cleanup.
 
 Only Caddy gains the ingress attachment. Automatic HTTPS, its administration API
