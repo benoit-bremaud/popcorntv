@@ -97,14 +97,17 @@ one direction can be recorded in ADR-0042.
   52 / body 28 / meta 24 px, phone 34 / 24 / 16 / 13 px.
 - **Icons**: Iconoir (MIT), 1.5 px stroke.
 - **Image**: posters as rounded glass slabs (clearcoat, faint iridescence) with their reflection
-  on the floor; unfocused posters at 62 % light; depth fog fades the far ones into the ground,
-  every title stays sharp; backdrop parallax 2 % at most; slow dust particles.
+  on a floor drawn with a faint emissive cyan grid; unfocused posters at 50 % light; depth fog
+  fades the far ones into the ground, every title stays sharp; an aurora sky with light curtains
+  behind; backdrop parallax 2 % at most; slow dust particles; display titles in an ink-to-cyan
+  gradient.
 - **Focus and motion**: the focused poster moves forward, turns to face the viewer and grows
-  1.06, with a cyan emissive rim under bloom, 240 ms ease-out. Reduced motion, or no WebGL: the
+  1.06, lit by a cyan spot light that leaves a pool on the floor, with a cyan emissive rim under
+  strong bloom, 240 ms ease-out. Reduced motion, or no WebGL: the
   same layout flat in 2D, cyan ring only.
 - **Rules**: text stays HTML over the canvas (screen readers, zoom, subtitles); the 3D never
   carries information; the player has no 3D (glass controls only).
-- **Performance budget**: pixel ratio 1 on TV; about 110 draw calls and 10 000 triangles per board
+- **Performance budget**: pixel ratio 1 on TV; about 130 draw calls and 15 000 triangles per board
   (measured on the WebGL 2 backend, § 5); the scene renders only while it changes.
 - **Boldness spent on**: the depth — the focused poster leaves the row.
 - **Watch**: the 3D must not compete with the artwork; frame rate on a TV GPU is unmeasured (the
@@ -189,8 +192,8 @@ Every TV board shows the 5 % safe area as a dashed guide. Observations from draw
   button width than Inter.
 - **C** Nunito is the widest face: the subtitle cue and the nav needed more room.
 - **A** is the quietest; its gold focus ring reads well on the red button but is thin at 3 m.
-- **D** draw calls and triangles on the WebGL 2 backend: tile 106 / 10 073, home 108 / 9 977,
-  profiles 94 / 4 755, phone 96 / 4 709; the player has no 3D. Frame rate not measured: the boards
+- **D** draw calls and triangles on the WebGL 2 backend: tile 114 / 10 089, home 130 / 15 361,
+  profiles 94 / 4 755, phone 104 / 4 725; the player has no 3D. Frame rate not measured: the boards
   are rendered by a software GPU (SwiftShader); a reading on the target TV is due before #399.
 
 ## 6. Next steps

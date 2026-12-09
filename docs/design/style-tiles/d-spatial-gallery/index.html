@@ -99,6 +99,11 @@
         font: 700 80px/1.02 var(--display);
         letter-spacing: -0.02em;
         margin: 0;
+        background: linear-gradient(100deg, var(--ink) 35%, #bdf3ff 70%, var(--accent));
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        filter: drop-shadow(0 0 28px rgb(92 225 255 / 0.35));
       }
       .kicker {
         font: 600 24px/1 var(--body);
@@ -204,10 +209,43 @@
           g.addColorStop(1, b);
           ctx.fillStyle = g;
           ctx.fillRect(0, 0, 512, 768);
-          const r = ctx.createRadialGradient(300, 300, 10, 300, 300, 260);
-          r.addColorStop(0, 'rgba(238,241,255,0.35)');
-          r.addColorStop(1, 'rgba(238,241,255,0)');
-          ctx.fillStyle = r;
+          // Abstract key art seeded by the title: a glowing orb, orbit rings, layered ridges
+          let seed = [...title].reduce((n, ch) => n + ch.charCodeAt(0), 0);
+          const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+          const ox = 140 + rnd() * 230;
+          const oy = 170 + rnd() * 150;
+          const halo = ctx.createRadialGradient(ox, oy, 0, ox, oy, 300);
+          halo.addColorStop(0, 'rgba(255,255,255,0.55)');
+          halo.addColorStop(0.18, 'rgba(160,230,255,0.35)');
+          halo.addColorStop(1, 'rgba(139,123,255,0)');
+          ctx.fillStyle = halo;
+          ctx.fillRect(0, 0, 512, 768);
+          ctx.strokeStyle = 'rgba(200,240,255,0.35)';
+          for (let k = 0; k < 3; k++) {
+            ctx.lineWidth = 3 - k;
+            ctx.beginPath();
+            ctx.ellipse(ox, oy, 110 + k * 46, 34 + k * 14, -0.35 + rnd() * 0.2, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          for (let k = 0; k < 3; k++) {
+            ctx.fillStyle = `rgba(5,6,11,${0.35 + k * 0.2})`;
+            ctx.beginPath();
+            ctx.moveTo(0, 768);
+            let x = 0;
+            ctx.lineTo(0, 470 + k * 70 + rnd() * 40);
+            while (x < 512) {
+              x += 60 + rnd() * 90;
+              ctx.lineTo(Math.min(x, 512), 420 + k * 75 + rnd() * 90);
+            }
+            ctx.lineTo(512, 768);
+            ctx.fill();
+          }
+          const sheen = ctx.createLinearGradient(0, 0, 512, 768);
+          sheen.addColorStop(0.3, 'rgba(255,255,255,0)');
+          sheen.addColorStop(0.42, 'rgba(180,240,255,0.16)');
+          sheen.addColorStop(0.47, 'rgba(255,180,255,0.1)');
+          sheen.addColorStop(0.56, 'rgba(255,255,255,0)');
+          ctx.fillStyle = sheen;
           ctx.fillRect(0, 0, 512, 768);
           const veil = ctx.createLinearGradient(0, 420, 0, 768);
           veil.addColorStop(0, 'rgba(5,6,11,0)');
@@ -278,9 +316,30 @@
           ctx.fillStyle = r;
           ctx.fillRect(0, 0, 1600, 900);
         };
-        blob(1150, 300, 620, 'rgba(42,90,122,0.9)');
-        blob(1400, 620, 420, 'rgba(139,123,255,0.45)');
-        blob(900, 160, 380, 'rgba(92,225,255,0.25)');
+        blob(1150, 300, 640, 'rgba(42,90,122,0.95)');
+        blob(1420, 600, 460, 'rgba(139,123,255,0.6)');
+        blob(880, 140, 420, 'rgba(92,225,255,0.35)');
+        blob(300, 120, 360, 'rgba(255,92,214,0.16)');
+        // aurora curtains: soft vertical bands along a wave
+        ctx.globalCompositeOperation = 'lighter';
+        for (let x = 520; x < 1600; x += 6) {
+          const top = 90 + Math.sin(x / 120) * 60 + Math.sin(x / 37) * 14;
+          const len = 260 + Math.sin(x / 90) * 90;
+          const band = ctx.createLinearGradient(0, top, 0, top + len);
+          const hue = x < 1050 ? '92,225,255' : '139,123,255';
+          band.addColorStop(0, `rgba(${hue},0)`);
+          band.addColorStop(0.65, `rgba(${hue},${0.05 + 0.04 * Math.sin(x / 23) ** 2})`);
+          band.addColorStop(1, `rgba(${hue},0)`);
+          ctx.fillStyle = band;
+          ctx.fillRect(x, top, 6, len);
+        }
+        let s = 11;
+        const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+        for (let i = 0; i < 260; i++) {
+          ctx.fillStyle = `rgba(230,240,255,${0.2 + rnd() * 0.6})`;
+          ctx.fillRect(rnd() * 1600, rnd() * 520, rnd() < 0.1 ? 2.4 : 1.4, rnd() < 0.1 ? 2.4 : 1.4);
+        }
+        ctx.globalCompositeOperation = 'source-over';
         // a fictional glacier ridge, flat shapes only
         ctx.fillStyle = 'rgba(200,225,245,0.18)';
         ctx.beginPath();
@@ -373,7 +432,7 @@
             new THREE.MeshStandardMaterial({
               color: 0x000000,
               emissive: new THREE.Color(token('--accent')),
-              emissiveIntensity: 2.4,
+              emissiveIntensity: 3.6,
             }),
           );
           rim.position.z = -0.005;
@@ -412,7 +471,70 @@
         return { renderer, scene };
       }
 
+      let floorY = null;
+      const glowCanvas = (draw, w = 512, h = 512) => {
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        draw(c.getContext('2d'), w, h);
+        return c;
+      };
+      const additive = (map, colour, intensity) =>
+        new THREE.MeshStandardMaterial({
+          color: 0x000000,
+          emissive: new THREE.Color(colour),
+          emissiveMap: map,
+          emissiveIntensity: intensity,
+          transparent: true,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+          fog: false,
+        });
+
       function addFloor(scene, y) {
+        floorY = y;
+        const grid = glowCanvas(
+          (ctx, w, h) => {
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            for (let i = 0; i <= w; i += 24) {
+              ctx.moveTo(i, 0);
+              ctx.lineTo(i, h);
+            }
+            for (let i = 0; i <= h; i += 24) {
+              ctx.moveTo(0, i);
+              ctx.lineTo(w, i);
+            }
+            ctx.stroke();
+            ctx.globalCompositeOperation = 'destination-in';
+            const side = ctx.createLinearGradient(0, 0, w, 0);
+            side.addColorStop(0, 'rgba(0,0,0,0)');
+            side.addColorStop(0.15, 'rgba(0,0,0,1)');
+            side.addColorStop(0.85, 'rgba(0,0,0,1)');
+            side.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = side;
+            ctx.fillRect(0, 0, w, h);
+            const fade = ctx.createLinearGradient(0, 0, 0, h);
+            fade.addColorStop(0, 'rgba(0,0,0,0)');
+            fade.addColorStop(0.55, 'rgba(0,0,0,0.55)');
+            fade.addColorStop(1, 'rgba(0,0,0,0.15)');
+            ctx.fillStyle = fade;
+            ctx.fillRect(0, 0, w, h);
+          },
+          1280,
+          512,
+        );
+        const gridTex = new THREE.CanvasTexture(grid);
+        gridTex.wrapS = gridTex.wrapT = THREE.ClampToEdgeWrapping;
+        const gridMesh = new THREE.Mesh(
+          new THREE.PlaneGeometry(40, 16),
+          additive(gridTex, token('--accent'), 0.06),
+        );
+        gridMesh.rotation.x = -Math.PI / 2;
+        gridMesh.position.set(0, y + 0.004, -2);
+        scene.add(gridMesh);
         const reflection = reflector({ resolution: 0.5 });
         reflection.target.rotateX(-Math.PI / 2);
         reflection.target.position.y = y;
@@ -450,12 +572,48 @@
         const scenePass = pass(scene, camera);
         scenePass.setMRT(mrt({ output, emissive: vec4(emissive, output.a) }));
         const color = scenePass.getTextureNode('output');
-        rp.outputNode = color.add(bloom(scenePass.getTextureNode('emissive'), 0.55, 0.35, 0));
+        rp.outputNode = color.add(bloom(scenePass.getTextureNode('emissive'), 0.85, 0.5, 0));
         return rp;
       }
 
+      // The focused title is lit from above: a cyan spot and a glowing pool on the floor
+      const poolMap = new THREE.CanvasTexture(
+        glowCanvas((ctx, w, h) => {
+          const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+          g.addColorStop(0, 'rgba(255,255,255,1)');
+          g.addColorStop(0.35, 'rgba(255,255,255,0.35)');
+          g.addColorStop(1, 'rgba(255,255,255,0)');
+          ctx.fillStyle = g;
+          ctx.fillRect(0, 0, w, h);
+        }),
+      );
+      function spotlight(scene, c, w, h) {
+        // A real cyan spot above the card lights its top edge and the floor around it
+        const k = 1 / c.scale.x;
+        const spot = new THREE.SpotLight(
+          new THREE.Color(token('--accent')),
+          40,
+          9,
+          0.42,
+          0.85,
+          1.2,
+        );
+        spot.position.set(0, 3.2 * k, 1.2 * k);
+        spot.target = c;
+        c.add(spot);
+        if (floorY == null) return;
+        const pool = new THREE.Mesh(
+          new THREE.PlaneGeometry(w * 2.6, w * 1.3),
+          additive(poolMap, token('--accent'), 0.9),
+        );
+        pool.rotation.x = -Math.PI / 2;
+        pool.position.set(0, (floorY + 0.01 - c.position.y) * k, 0);
+        pool.scale.setScalar(k);
+        c.add(pool);
+      }
+
       // Arc of cards: x along the row, pushed back as it leaves the focus, turned toward the camera
-      function arcRow(scene, items, { y, w, h, gap, focusIndex, curve, dimRest = 0.62 }) {
+      function arcRow(scene, items, { y, w, h, gap, focusIndex, curve, dimRest = 0.5 }) {
         const placed = [];
         items.forEach((item, i) => {
           const dx = (i - focusIndex) * (w + gap);
@@ -464,7 +622,10 @@
           const z = -curve * dx * dx + (focused ? 0.45 : 0);
           c.position.set(dx + (item.offsetX ?? 0), y + (focused ? 0.06 : 0), z);
           c.rotation.y = Math.atan(2 * curve * dx) * 0.9;
-          if (focused) c.scale.setScalar(1.06);
+          if (focused) {
+            c.scale.setScalar(1.06);
+            spotlight(scene, c, w, h);
+          }
           scene.add(c);
           placed.push(c);
         });
@@ -509,12 +670,12 @@
         camera.lookAt(0, -0.2, 0);
 
         const back = new THREE.Mesh(
-          new THREE.PlaneGeometry(22, 12.4),
+          new THREE.PlaneGeometry(32, 12.4),
           new THREE.MeshBasicMaterial({ map: tex(auroraCanvas()), fog: false }),
         );
         back.position.set(2.4, 1.2, -8);
         scene.add(back);
-        addFloor(scene, -2.9);
+        addFloor(scene, -2.42);
         addDust(scene, 260, 14);
 
         // The focused title leads the row, its left edge on the 96 px safe-area line
@@ -588,7 +749,7 @@
         camera.position.set(0, 0.2, 9);
         camera.lookAt(0, 0, 0);
         const back = new THREE.Mesh(
-          new THREE.PlaneGeometry(22, 12.4),
+          new THREE.PlaneGeometry(32, 12.4),
           new THREE.MeshBasicMaterial({ map: tex(auroraCanvas()), color: 0x55596b, fog: false }),
         );
         back.position.set(0, 1, -9);
@@ -801,8 +962,8 @@
           </div>
           ${section('Depth · motion · fallback')}
           <div style="font:400 19px/1.7 var(--body)">
-            — Focus: the poster leaves the arc (+0.45 depth), turns to face you, scale 1.06, cyan rim with a soft glow, 240 ms ease-out.<br>
-            — Rest: posters follow the arc and sit at 62 % light; depth fog fades the far ones into the ground; every title stays sharp.<br>
+            — Focus: the poster leaves the arc (+0.45 depth), turns to face you, scale 1.06, a cyan spot light pools on the floor, glowing cyan rim, 240 ms ease-out.<br>
+            — Rest: posters follow the arc and sit at 50 % light over a faint cyan floor grid; depth fog fades the far ones into the ground; every title stays sharp.<br>
             — Backdrop: the title’s image as a far plane, slow parallax (≤ 2 %) on focus change; dust in the light, still when paused.<br>
             — Player: no 3D while the film plays; glass controls only.<br>
             — Reduced motion or no WebGL: the same layout flat in 2D, ring and glow kept, no depth, no parallax.
