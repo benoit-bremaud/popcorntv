@@ -3,7 +3,9 @@
 Four candidate looks for the redesigned front end, drawn as style tiles, compared by an MCDA, so
 one direction can be recorded in ADR-0042.
 
-- Status: **directions validated** by the owner on 2026-11-23 (#397); tiles and boards drawn
+- Status: **decided** — direction C chosen by the owner on 2026-12-09, recorded in
+  [ADR-0042](../decisions/0042-adopt-the-evening-living-room-art-direction.md). Directions validated
+  by the owner on 2026-11-23 (#397); tiles and boards drawn
   2026-11-26 (§ 5); direction D added by the owner on 2026-12-09 and rendered from three.js;
   household preference test dropped by the owner on 2026-12-09, the MCDA alone decides (§ 4).
 - Date: 2026-11-23.
@@ -125,7 +127,7 @@ formula.
 ## 4. MCDA
 
 Six criteria: the five of the first review plus *performance on TV hardware and build cost*,
-added with direction D. Weights pending the owner's validation; the top score is the direction.
+added with direction D. The owner validated the balanced weights on 2026-12-09: **C wins at 425**.
 
 | Criterion | Weight | A | B | C | D |
 |---|---:|---:|---:|---:|---:|
@@ -193,7 +195,6 @@ Every TV board shows the 5 % safe area as a dashed guide. Observations from draw
 
 ## 6. Next steps
 
-1. Owner validates the MCDA weights (§ 4); the top score is the direction. No household
-   preference test: dropped by the owner on 2026-12-09, logged in `PROJECT_LOG.md`.
-2. ADR-0042 records the direction and supersedes ADR-0004's look. Tokens move to `tokens.css` in
-   #399.
+1. The design system (#399) turns C's values into tokens (`tokens.css`) and spends the boldness on
+   the focused poster's size and ring, the weak point of C on identity.
+2. The wireframes (#398) stay grey; C applies from the mockups (step 7).
