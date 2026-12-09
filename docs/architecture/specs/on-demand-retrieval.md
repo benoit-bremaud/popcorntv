@@ -519,7 +519,10 @@ Two bounded fixed-helper reads are bracketed by fresh read-only view observation
 both process generations. A changed client/gateway, namespace, profile or expired observation
 refuses. The result retains the oldest timestamp and the profile fingerprint; it grants no
 standalone `vpnReady`, payload write barrier, source/rate policy, credential or activation.
-Writer fencing, qualified profile acquisition and complete authority composition remain pending.
+Writer lifetime qualification, profile acquisition and complete authority composition remain pending.
+See [SEQ-registration-network](../diagrams/on-demand-retrieval/02-sequence-registration-network.md).
+The fixed selectors follow [wg(8)](https://man7.org/linux/man-pages/man8/wg.8.html);
+the full no-table-selection exports follow [iptables-save(8)](https://man7.org/linux/man-pages/man8/iptables-save.8.html).
 
 #### Tracked writer retirement
 
@@ -549,9 +552,37 @@ not recreated, upgraded or treated as an empty writer set. The normal executable
 unwired, and provisioning, confined launch/lifetime and actual cgroup compatibility are unqualified.
 The recursive observation follows [cgroup v2 populated notifications](https://docs.kernel.org/admin-guide/cgroup-v2.html#un-populated-notification).
 See [SEQ-writer-retirement](../diagrams/on-demand-retrieval/02-sequence-writer-retirement.md).
-See [SEQ-registration-network](../diagrams/on-demand-retrieval/02-sequence-registration-network.md).
-The fixed selectors follow [wg(8)](https://man7.org/linux/man-pages/man8/wg.8.html);
-the full no-table-selection exports follow [iptables-save(8)](https://man7.org/linux/man-pages/man8/iptables-save.8.html).
+
+#### Tracked registration launch
+
+`WriterLifecycle` extends the pre-start/retirement protocol with one-way launch states:
+`prepared -> starting -> running`, with a separate `unissued -> uncertain -> settled` launch
+receipt. Before the sole exact-ID Docker start, it checks
+the never-started confined profile, empty parent and saved queue, the private runtime files,
+the exact generated authentication/discovery settings, and a mandatory independent fresh start
+permit. It commits `starting` before IO. A genuine foreground command completion is separately
+persisted as `settled`; a successful CLI response alone grants no readiness.
+
+Fresh typed network/view evidence, matching process generation and populated parent are required
+before `running`. Permission and process evidence are rechecked after asynchronous work. A
+`starting/settled` or `running` lookup can only reobserve the same incarnation; it never resends
+start. An uncertain launch is uncertain even if the client appears created or running: a late daemon
+start cannot be excluded from a stopped/empty snapshot. This state therefore cannot produce
+a writer-exit receipt without a separately qualified dispatcher/object-retirement procedure.
+Best-effort withdrawal after failure keeps that uncertainty; it does not mint a fenced receipt.
+
+Known-settled launch failures retain the tracked client for explicit retirement; no replacement
+or repeated start occurs. Existing private history is not migrated automatically. The normal
+executable remains disabled, and these APIs create no parent, container, gateway or host mount.
+The separate trusted withdrawal permission must remain independent of startup health. The
+start permit must prove current qualified gateway/profile policy before any launch; the typed
+network/view callback must use the lock-aware observers. Initial settings are matched against
+the native generated template and stored password; they are not inferred from later API hints.
+Running PID/start ticks are persisted and cannot be replaced on lookup. `running_anchor_locked`
+supplies only this tracked-lifetime gate to the future authority provider, not source permission.
+Observation/handshake freshness is checked again after the running commit; a failed check
+withdraws without returning readiness. New writer schema is required; old history is preserved.
+See [SEQ-registration-launch](../diagrams/on-demand-retrieval/02-sequence-registration-launch.md).
 
 Authenticated HTTP routes are:
 
@@ -862,5 +893,6 @@ this file.
 | Registration view observation | `scripts/retrieval_view.py` | inactive kernel/container/storage observation; no complete runtime authority or activation |
 | Registration network observation | `scripts/retrieval_network.py`, `scripts/retrieval-network-read.sh` | inactive public tunnel/exported-policy comparison against a required independently reviewed profile; no profile-safety or complete authority grant |
 | Tracked writer retirement | `scripts/retrieval_writer.py`, private operator writer history | inactive pre-start anchor, write-ahead stop intent and positive subtree-exit observation; no dispatch retirement or storage-release grant |
+| Tracked registration launch | `WriterLifecycle.launch`, `running_anchor_locked` | inactive one-way start, genuine foreground settlement and fresh tracked process/network evidence; uncertain starts remain blocked |
 | Deletion sweep | `apps/server/src/retrieval/sweep.ts` | planned: 6 h purge, 48 h deletion, favourite trim |
 | Push and e-mail | `apps/server/src/notifications/channels.ts` | planned, slice 3 (ADR-0047) |

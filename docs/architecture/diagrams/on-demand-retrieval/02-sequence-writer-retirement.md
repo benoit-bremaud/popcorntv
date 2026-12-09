@@ -6,7 +6,7 @@ SEQ-writer-retirement records a never-started client before its qualified lifeti
 sequenceDiagram
   title sd — UC40 Retire a tracked registration writer
   participant O as Qualified operator lifecycle (pending)
-  participant W as WriterRetirement
+  participant W as WriterLifecycle
   participant L as Installation lifecycle lock
   participant J as Private operator SQLite history
   participant D as Docker exact immutable client ID
@@ -22,7 +22,7 @@ sequenceDiagram
   J-->>W: durable birth history
   W->>L: release lock
   W-->>O: birth anchor
-  Note over O: Qualified launcher/lifetime remains separate; no start operation here
+  Note over O: Launch protocol is separate in SEQ-registration-launch
   O->>W: fence(tracked client ID)
   W->>L: acquire exclusive existing lock
   W->>J: load exact immutable birth history
@@ -42,7 +42,7 @@ sequenceDiagram
     W->>D: repeat stopped inspection
     W->>K: repeat parent/boot identity and empty state
   end
-  alt [positive fresh exit observation]
+  alt [settled or unissued launch and positive fresh exit observation]
     W->>J: commit fenced
     W-->>O: fresh WriterExitObservation
   else [unknown, missing, changed, timeout or live descendant]
@@ -56,3 +56,5 @@ Reobservation issues no stop. `observe_locked` uses a caller-held lifecycle lock
 acquires it. The original uncertain registration remains unchanged. This establishes only
 tracked process-subtree exit under the qualified lifetime contract, not media/provider state,
 unrelated host-writer exit, filesystem writeback or cache allocation release.
+An uncertain launch may still take effect after stop; its record remains blocked and cannot
+produce a fenced receipt without separately qualified dispatcher/object retirement.

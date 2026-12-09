@@ -211,6 +211,7 @@ class RegistrationNetworkObservation:
     observed_at_ms: int
     profile_fingerprint: str
     handshake_at_ms: int
+    maximum_handshake_age_ms: int
     view: RegistrationViewObservation
 
 
@@ -345,7 +346,12 @@ class RegistrationNetworkInspector:
         _fresh(oldest, now)
         self._budget(started)
         return RegistrationNetworkObservation(
-            binding, oldest, fingerprint, handshakes[-1], after
+            binding,
+            oldest,
+            fingerprint,
+            handshakes[-1],
+            expected.maximum_handshake_age_ms,
+            after,
         )
 
     def _budget(self, started: float) -> None:

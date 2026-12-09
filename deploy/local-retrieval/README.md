@@ -40,10 +40,14 @@ contains private `dispatch` history, this empty-only controller refuses `start` 
 before preflight or automatic cleanup. Explicit `stop` remains available for emergency
 withdrawal; it supplies no tracked-writer exit proof.
 
-The inactive writer-retirement adapter records a never-started incarnation, a dedicated
-persistent cgroup v2 parent and a durable stop intent. It requires positive recursive kernel
-exit evidence and preserves pending registration history. Parent provisioning, a qualified
-launcher/lifetime, existing-history migration and connected operation remain separate work.
+The inactive `WriterLifecycle` records a never-started incarnation, a dedicated persistent
+cgroup v2 parent and write-ahead launch/stop intents. Its start API requires a separate trusted
+local start permit, exact initial settings, an empty saved queue and fresh network/view evidence.
+It starts an immutable client ID once. A lost start reply remains uncertain after withdrawal;
+stopped/empty observations alone cannot exclude a late daemon start.
+Retirement requires positive recursive kernel exit evidence and preserves pending registration
+history. Parent provisioning, start-policy/lifetime qualification, existing-history migration,
+uncertain-launch object retirement and connected operation remain separate work.
 Keep tracked history intact and use the qualified controller lifecycle when it becomes available.
 
 ## Prepare tooling and image

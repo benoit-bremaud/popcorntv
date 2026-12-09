@@ -14,7 +14,7 @@ import local_retrieval as runtime
 import pytest
 from retrieval_config import Refusal
 from retrieval_dispatch import DispatchJournal, initialize_dispatch_journal
-from retrieval_writer import WriterAnchor, WriterExitObservation, WriterRetirement
+from retrieval_writer import WriterAnchor, WriterExitObservation, WriterLifecycle
 from test_retrieval_view import Fixture as ViewFixture
 
 
@@ -57,8 +57,8 @@ class Fixture:
         initialize_dispatch_journal(self.root, lambda: True)
         self.service = self.fresh_service()
 
-    def fresh_service(self) -> WriterRetirement:
-        return WriterRetirement(
+    def fresh_service(self) -> WriterLifecycle:
+        return WriterLifecycle(
             self.root,
             lambda client: self.allowed and client == self.client,
             execute=self.exchange,
@@ -96,7 +96,7 @@ class Fixture:
             f"populated {int(populated)}\nfrozen 0\n"
         )
 
-    def running(self) -> None:
+    def running(self, *, record_settled: bool = True) -> None:
         self.view.client_state.update(
             Status="running", Running=True, Pid=101, StartedAt="2026-12-09T01:00:00Z"
         )
@@ -104,6 +104,13 @@ class Fixture:
             "0::" + self.path + "/docker-" + self.client + ".scope\n"
         )
         self.events(True)
+        if record_settled and self.state() is not None:
+            with closing(sqlite3.connect(self.database)) as db:
+                db.execute(
+                    "UPDATE writer_fences SET state='running',launch_state='settled',launch_pid=101,launch_ticks=42 WHERE client=?",
+                    (self.client,),
+                )
+                db.commit()
 
     @property
     def database(self) -> Path:
@@ -369,7 +376,7 @@ def test_changed_running_membership_refuses_before_stop(tmp_path: Path) -> None:
     )
     with pytest.raises(Refusal, match="writer_container_confinement"):
         h.fence()
-    assert h.state() == "prepared"
+    assert h.state() == "running"
     assert not any(args[:2] == ["docker", "stop"] for args in h.calls)
 
 

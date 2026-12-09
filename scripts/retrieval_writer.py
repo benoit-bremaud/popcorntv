@@ -1,7 +1,9 @@
-"""Track never-started clients and retire their isolated process trees without clearing dispatch."""
+"""Journal one-way confined client launch and process-tree retirement without clearing dispatch."""
 
 from __future__ import annotations
 
+import base64
+import hmac
 import json
 import os
 import re
@@ -17,9 +19,10 @@ from uuid import UUID
 
 import local_retrieval as runtime
 from retrieval_client import Executor, bounded_exchange
-from retrieval_config import Refusal
-from retrieval_dispatch import operator_database
-from retrieval_view import validate_view_container
+from retrieval_config import Refusal, client_settings, private_file
+from retrieval_dispatch import DispatchBinding, operator_database
+from retrieval_network import RegistrationNetworkObservation
+from retrieval_view import RegistrationViewObservation, validate_view_container
 
 TEXT_FIELDS = (
     "installation_id",
@@ -144,6 +147,15 @@ class WriterExitObservation:
     observed_at_ms: int
 
 
+@dataclass(frozen=True, repr=False)
+class WriterRunningObservation:
+    """Fresh tracked process/network evidence, without source dispatch or cache/start grants."""
+
+    anchor: WriterAnchor
+    observed_at_ms: int
+    network: RegistrationNetworkObservation
+
+
 def _read(path: Path) -> str:
     with path.open("rb") as stream:
         raw = stream.read(4097)
@@ -152,8 +164,8 @@ def _read(path: Path) -> str:
     return raw.decode("utf-8")
 
 
-class WriterRetirement:
-    """Use a persistent operator-provisioned parent; never create groups or start clients."""
+class WriterLifecycle:
+    """Start a tracked read-only incarnation once and retire it under a persistent parent."""
 
     def __init__(
         self,
@@ -168,6 +180,7 @@ class WriterRetirement:
         monotonic: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
+        """Use withdrawal permission independent of runtime health; start has a separate gate."""
         self._root, self._authorized, self._execute = root, authorized, execute
         self._proc, self._cgroups, self._stat = proc, cgroups, descriptor_stat
         self._now, self._clock, self._sleep = now, monotonic, sleep
@@ -193,6 +206,7 @@ class WriterRetirement:
                     "SELECT version,installation,storage FROM runtime WHERE id=1"
                 ).fetchone() != (1, manifest["identity"], manifest["storage_uuid"]):
                     raise Refusal("writer_installation_changed")
+                self._require_writer_schema(db)
                 yield db, manifest
         except (OSError, sqlite3.Error, ValueError, UnicodeError, TypeError, KeyError):
             raise Refusal("writer_state_unavailable") from None
@@ -318,7 +332,13 @@ class WriterRetirement:
         self._parent_identity(fd, anchor)
         return values["populated"] == "0"
 
-    def _inspect(self, anchor: WriterAnchor, deadline: float, phase: str) -> bool:
+    def _inspect(
+        self,
+        anchor: WriterAnchor,
+        deadline: float,
+        phase: str,
+        expected: tuple[int, int] | None = None,
+    ) -> bool:
         raw = json.loads(
             self._command(["docker", "inspect", anchor.client_id], deadline)
         )
@@ -354,6 +374,17 @@ class WriterRetirement:
         ):
             raise Refusal("writer_container_confinement")
         if selected == "running":
+            if expected is not None:
+                process_stat = _read(self._proc / str(process.pid) / "stat")
+                fields = process_stat.rsplit(") ", 1)[-1].split()
+                if (
+                    process.pid != expected[0]
+                    or not process_stat.startswith(str(process.pid) + " (")
+                    or len(fields) < 20
+                    or not fields[19].isdigit()
+                    or int(fields[19]) != expected[1]
+                ):
+                    raise Refusal("writer_process_changed")
             groups = _read(self._proc / str(process.pid) / "cgroup").splitlines()
             if (
                 len(groups) != 1
@@ -434,6 +465,7 @@ class WriterRetirement:
                         "SELECT version,installation,storage FROM runtime WHERE id=1"
                     ).fetchone() != (1, manifest["identity"], manifest["storage_uuid"]):
                         raise Refusal("writer_installation_changed")
+                    self._require_writer_schema(db)
                     rows = db.execute(
                         "SELECT client FROM writer_fences WHERE state<>'fenced' LIMIT 2"
                     ).fetchall()
@@ -460,28 +492,315 @@ class WriterRetirement:
             anchor.client_id != client
             or anchor.installation_id != manifest["identity"]
             or anchor.storage_id != manifest["storage_uuid"]
-            or row[1] not in {"prepared", "fencing", "fenced"}
+            or row[1] not in {"prepared", "starting", "running", "fencing", "fenced"}
         ):
             raise Refusal("writer_history_conflict")
         return anchor, str(row[1])
+
+    @staticmethod
+    def _require_writer_schema(db: sqlite3.Connection) -> None:
+        db.execute(
+            "SELECT launch_state,launch_pid,launch_ticks FROM writer_fences LIMIT 0"
+        )
+
+    def _launch_record(
+        self, db: sqlite3.Connection, client: str
+    ) -> tuple[str, tuple[int, int] | None]:
+        row = db.execute(
+            "SELECT launch_state,launch_pid,launch_ticks FROM writer_fences WHERE client=?",
+            (client,),
+        ).fetchone()
+        if row is None or row[0] not in {"unissued", "uncertain", "settled"}:
+            raise Refusal("writer_history_conflict")
+        if row[1:] == (None, None):
+            return str(row[0]), None
+        if (
+            type(row[1]) is not int
+            or type(row[2]) is not int
+            or not 0 < row[1] < 2**31
+            or not 0 < row[2] < 2**64
+        ):
+            raise Refusal("writer_history_conflict")
+        return str(row[0]), (row[1], row[2])
+
+    def _start_permitted(
+        self, anchor: WriterAnchor, permit: Callable[[WriterAnchor], bool]
+    ) -> None:
+        self._authorize(anchor)
+        if permit(anchor) is not True:
+            raise Refusal("writer_start_unqualified")
+        self._authorize(anchor)
+
+    def _launch_files(self, anchor: WriterAnchor) -> None:
+        runtime.verify_runtime_files(self._root, self._permit(anchor.client_id))
+        runtime.empty_persisted_queue(self._root)
+        password = private_file(self._root / "password")
+        settings = private_file(
+            self._root / runtime.CLIENT_PROFILE / "qBittorrent.conf", 1024 * 1024
+        )
+        match = re.search(
+            r'(?m)^WebUI\\Password_PBKDF2="@ByteArray\(([A-Za-z0-9+/=]+):[A-Za-z0-9+/=]+\)"$',
+            settings,
+        )
+        if re.fullmatch(r"[0-9a-f]{64}", password) is None or match is None:
+            raise Refusal("writer_initial_settings_invalid")
+        try:
+            salt = base64.b64decode(match[1], validate=True)
+        except ValueError:
+            raise Refusal("writer_initial_settings_invalid") from None
+        expected = client_settings(password, salt)
+        if not hmac.compare_digest(settings.encode(), expected.encode()):
+            raise Refusal("writer_initial_settings_changed")
+
+    def _running(
+        self,
+        anchor: WriterAnchor,
+        fd: int,
+        deadline: float,
+        observe: Callable[[WriterAnchor], RegistrationNetworkObservation],
+        permit: Callable[[WriterAnchor], bool],
+        expected_process: tuple[int, int] | None,
+    ) -> WriterRunningObservation:
+        self._start_permitted(anchor, permit)
+        stamp = self._now()
+        self._budget(deadline)
+        network = observe(anchor)
+        self._budget(deadline)
+        if not isinstance(network, RegistrationNetworkObservation):
+            raise Refusal("writer_network_unconfirmed")
+        binding, view = network.binding, network.view
+        if not isinstance(binding, DispatchBinding) or not isinstance(
+            view, RegistrationViewObservation
+        ):
+            raise Refusal("writer_network_unconfirmed")
+        if (
+            (binding.installation_id, binding.client_id, binding.storage_id)
+            != (anchor.installation_id, anchor.client_id, anchor.storage_id)
+            or view.binding != binding
+            or re.fullmatch(r"[0-9a-f]{64}", network.profile_fingerprint) is None
+        ):
+            raise Refusal("writer_network_unconfirmed")
+        process = (view.client_pid, view.client_start_ticks)
+        if any(type(value) is not int or value <= 0 for value in process) or (
+            expected_process is not None and process != expected_process
+        ):
+            raise Refusal("writer_process_changed")
+        self._running_process(anchor, fd, deadline, process)
+        self._start_permitted(anchor, permit)
+        runtime.verify_runtime_files(self._root, self._permit(anchor.client_id))
+        self._running_process(anchor, fd, deadline, process)
+        self._authorize(anchor)
+        result = WriterRunningObservation(
+            anchor, min(stamp, network.observed_at_ms, view.observed_at_ms), network
+        )
+        self._running_fresh(result)
+        self._budget(deadline)
+        return result
+
+    def _running_process(
+        self, anchor: WriterAnchor, fd: int, deadline: float, process: tuple[int, int]
+    ) -> None:
+        if self._inspect(anchor, deadline, "current", process) or self._events(
+            fd, anchor
+        ):
+            raise Refusal("writer_not_running")
+
+    def _running_fresh(self, result: WriterRunningObservation) -> None:
+        network = result.network
+        self._fresh(result.observed_at_ms)
+        self._fresh(network.observed_at_ms)
+        self._fresh(network.view.observed_at_ms)
+        now = self._now()
+        if (
+            type(network.maximum_handshake_age_ms) is not int
+            or not 1 <= network.maximum_handshake_age_ms <= 180_000
+            or type(network.handshake_at_ms) is not int
+            or not 0 < network.handshake_at_ms <= now
+            or now - network.handshake_at_ms > network.maximum_handshake_age_ms
+        ):
+            raise Refusal("writer_network_unconfirmed")
+
+    def launch(
+        self,
+        client: str,
+        *,
+        permit_start: Callable[[WriterAnchor], bool],
+        observe_network: Callable[[WriterAnchor], RegistrationNetworkObservation],
+    ) -> WriterRunningObservation:
+        """Start once under trusted local gates; the network callback must use locked observers.
+
+        Running evidence is not source/cache authority. Replay/recovery is observation-only
+        after genuine foreground settlement; uncertain launch remains blocked.
+        """
+        with self._scope(client) as (db, manifest):
+            anchor, state = self._load(db, manifest, client)
+            launch, expected = self._launch_record(db, client)
+            if (
+                state not in {"prepared", "starting", "running"}
+                or launch == "uncertain"
+            ):
+                raise Refusal("writer_launch_unsettled")
+            if state == "running" and (launch != "settled" or expected is None):
+                raise Refusal("writer_history_conflict")
+            deadline = self._clock() + 20
+            with self._parent(anchor, deadline) as fd:
+                if state == "running":
+                    return self._running(
+                        anchor, fd, deadline, observe_network, permit_start, expected
+                    )
+                if state == "prepared":
+                    if (
+                        launch != "unissued"
+                        or expected is not None
+                        or db.execute(
+                            "SELECT 1 FROM dispatches WHERE state='started' LIMIT 1"
+                        ).fetchone()
+                        is not None
+                        or db.execute(
+                            "SELECT 1 FROM writer_fences WHERE client<>? AND state<>'fenced' LIMIT 1",
+                            (client,),
+                        ).fetchone()
+                        is not None
+                    ):
+                        raise Refusal("writer_history_unsettled")
+                    self._inspect(anchor, deadline, "created")
+                    if not self._events(fd, anchor):
+                        raise Refusal("writer_parent_not_empty")
+                    self._launch_files(anchor)
+                    self._start_permitted(anchor, permit_start)
+                    db.execute("BEGIN IMMEDIATE")
+                    if (
+                        db.execute(
+                            "UPDATE writer_fences SET state='starting',launch_state='uncertain' WHERE client=? AND anchor=? AND state='prepared' AND launch_state='unissued'",
+                            (client, anchor.encode()),
+                        ).rowcount
+                        != 1
+                    ):
+                        raise Refusal("writer_history_conflict")
+                    db.execute("COMMIT")
+                elif state != "starting" or launch != "settled" or expected is not None:
+                    raise Refusal("writer_history_conflict")
+                try:
+                    if state == "prepared":
+                        self._launch_files(anchor)
+                        self._inspect(anchor, deadline, "created")
+                        if not self._events(fd, anchor):
+                            raise Refusal("writer_parent_not_empty")
+                        self._start_permitted(anchor, permit_start)
+                        self._command(["docker", "start", client], deadline)
+                        db.execute("BEGIN IMMEDIATE")
+                        if (
+                            db.execute(
+                                "UPDATE writer_fences SET launch_state='settled' WHERE client=? AND anchor=? AND state='starting' AND launch_state='uncertain'",
+                                (client, anchor.encode()),
+                            ).rowcount
+                            != 1
+                        ):
+                            raise Refusal("writer_history_conflict")
+                        db.execute("COMMIT")
+                    result = self._running(
+                        anchor, fd, deadline, observe_network, permit_start, None
+                    )
+                    self._start_permitted(anchor, permit_start)
+                    self._running_process(
+                        anchor,
+                        fd,
+                        deadline,
+                        (
+                            result.network.view.client_pid,
+                            result.network.view.client_start_ticks,
+                        ),
+                    )
+                    self._authorize(anchor)
+                    self._running_fresh(result)
+                    self._budget(deadline)
+                    db.execute("BEGIN IMMEDIATE")
+                    if (
+                        db.execute(
+                            "UPDATE writer_fences SET state='running',launch_pid=?,launch_ticks=? WHERE client=? AND anchor=? AND state='starting' AND launch_state='settled'",
+                            (
+                                result.network.view.client_pid,
+                                result.network.view.client_start_ticks,
+                                client,
+                                anchor.encode(),
+                            ),
+                        ).rowcount
+                        != 1
+                    ):
+                        raise Refusal("writer_history_conflict")
+                    db.execute("COMMIT")
+                    self._running_fresh(result)
+                    return result
+                except BaseException:
+                    try:
+                        self._withdraw_launch(db, anchor)
+                    except (Refusal, OSError, sqlite3.Error, ValueError, TypeError):
+                        raise Refusal(
+                            "writer_launch_and_withdrawal_unconfirmed"
+                        ) from None
+                    raise
+
+    def _withdraw_launch(self, db: sqlite3.Connection, anchor: WriterAnchor) -> None:
+        # Withdrawal is deliberately not a writer-exit receipt, especially after uncertain start.
+        if db.in_transaction:
+            db.execute("ROLLBACK")
+        db.execute("BEGIN IMMEDIATE")
+        if (
+            db.execute(
+                "UPDATE writer_fences SET state='fencing' WHERE client=? AND anchor=? AND state IN ('starting','running')",
+                (anchor.client_id, anchor.encode()),
+            ).rowcount
+            != 1
+        ):
+            raise Refusal("writer_history_conflict")
+        db.execute("COMMIT")
+        self._authorize(anchor)
+        self._command(
+            ["docker", "stop", "--time", "5", anchor.client_id], self._clock() + 12
+        )
+
+    def running_anchor_locked(self, client: str) -> WriterAnchor:
+        """Gate future authority on the recorded live incarnation under its caller-held lock."""
+        with self._history(client) as (db, manifest):
+            anchor, state = self._load(db, manifest, client)
+            launch, process = self._launch_record(db, client)
+            if state != "running" or launch != "settled" or process is None:
+                raise Refusal("writer_not_running")
+            deadline = self._clock() + 5
+            with self._parent(anchor, deadline) as fd:
+                if self._inspect(anchor, deadline, "current", process) or self._events(
+                    fd, anchor
+                ):
+                    raise Refusal("writer_not_running")
+                self._authorize(anchor)
+                self._budget(deadline)
+                return anchor
 
     def fence(self, client: str) -> WriterExitObservation:
         """Journal before stop; positively observe exit without clearing any pending dispatch."""
         with self._scope(client) as (db, manifest):
             anchor, state = self._load(db, manifest, client)
+            launch, _process = self._launch_record(db, client)
             deadline = self._clock() + 15
             with self._parent(anchor, deadline) as fd:
+                if launch == "unissued":
+                    self._inspect(anchor, deadline, "created")
                 if state != "fenced":
                     self._inspect(anchor, deadline, "current")
                     db.execute("BEGIN IMMEDIATE")
                     changed = db.execute(
-                        "UPDATE writer_fences SET state='fencing' WHERE client=? AND anchor=? AND state IN ('prepared','fencing')",
+                        "UPDATE writer_fences SET state='fencing' WHERE client=? AND anchor=? AND state IN ('prepared','starting','running','fencing')",
                         (client, anchor.encode()),
                     ).rowcount
                     if changed != 1:
                         raise Refusal("writer_history_conflict")
                     db.execute("COMMIT")
                     self._authorize(anchor)
+                    if launch == "uncertain":
+                        self._command(
+                            ["docker", "stop", "--time", "5", client], deadline
+                        )
+                        raise Refusal("writer_launch_unsettled")
                     if not self._inspect(anchor, deadline, "current"):
                         self._authorize(anchor)
                         self._command(
@@ -517,10 +836,13 @@ class WriterRetirement:
         self, db: sqlite3.Connection, manifest: dict[str, object], client: str
     ) -> WriterExitObservation:
         anchor, state = self._load(db, manifest, client)
-        if state != "fenced":
+        launch, _process = self._launch_record(db, client)
+        if state != "fenced" or launch == "uncertain":
             raise Refusal("writer_exit_unconfirmed")
         deadline = self._clock() + 5
         with self._parent(anchor, deadline) as fd:
+            if launch == "unissued":
+                self._inspect(anchor, deadline, "created")
             result = self._observe(anchor, fd, deadline)
             self._authorize(anchor)
             self._fresh(result.observed_at_ms)

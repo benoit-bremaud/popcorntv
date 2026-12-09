@@ -378,7 +378,7 @@ def initialize_dispatch_journal(
                     "CREATE TABLE dispatches (attempt TEXT PRIMARY KEY, binding TEXT NOT NULL CHECK(length(binding)<=4096), state TEXT NOT NULL CHECK(state IN ('started','complete')), slot INTEGER NOT NULL DEFAULT 1 CHECK(slot=1))"
                 )
                 db.execute(
-                    "CREATE TABLE writer_fences (client TEXT PRIMARY KEY, parent TEXT NOT NULL UNIQUE, anchor TEXT NOT NULL CHECK(length(anchor)<=4096), state TEXT NOT NULL CHECK(state IN ('prepared','fencing','fenced')))"
+                    "CREATE TABLE writer_fences (client TEXT PRIMARY KEY, parent TEXT NOT NULL UNIQUE, anchor TEXT NOT NULL CHECK(length(anchor)<=4096), state TEXT NOT NULL CHECK(state IN ('prepared','starting','running','fencing','fenced')), launch_state TEXT NOT NULL DEFAULT 'unissued' CHECK(launch_state IN ('unissued','uncertain','settled')), launch_pid INTEGER, launch_ticks INTEGER, CHECK((launch_pid IS NULL AND launch_ticks IS NULL) OR (launch_pid IS NOT NULL AND launch_ticks IS NOT NULL AND launch_pid>0 AND launch_ticks>0)), CHECK(state<>'running' OR (launch_state='settled' AND launch_pid IS NOT NULL AND launch_ticks IS NOT NULL)), CHECK(state<>'fenced' OR launch_state<>'uncertain'))"
                 )
                 db.execute(
                     "CREATE UNIQUE INDEX one_pending_dispatch ON dispatches(slot) WHERE state='started'"
