@@ -9,8 +9,6 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-export const ADVISORY = 'GHSA-fc5q-39xc-vjpf';
-export const EXPIRES = '2027-01-01';
 const PATCH = 'patches/picomatch@4.0.7.patch';
 const PATCH_SHA256 = 'c62a3705edbfd45ca1afe8f0cb08ca938e3a85d390b25a90ac7f1f9d0610fb98';
 const PARSER_SHA256 = '04ca187b94355ab9c4a781cc8ee1a481a7e89337de436f4e7fa9314ce1110020';
@@ -39,9 +37,8 @@ export function packagePaths(inventory) {
   return [...paths];
 }
 
-/** Refuse drift or expiry before allowing the one locally corrected advisory. */
-export function verifyPatch(root, inventory, today = new Date().toISOString().slice(0, 10)) {
-  assert(/^\d{4}-\d{2}-\d{2}$/.test(today) && today < EXPIRES, 'picomatch classification expired');
+/** Refuse any drift of the picomatch hardening patch (kept after GHSA-fc5q-39xc-vjpf was withdrawn). */
+export function verifyPatch(root, inventory) {
   assert.equal(sha256(readFileSync(join(root, PATCH))), PATCH_SHA256, 'patch fingerprint mismatch');
   const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   assert.equal(
@@ -102,39 +99,22 @@ export function verifyPatch(root, inventory, today = new Date().toISOString().sl
   return checked.size;
 }
 
-/** Classify only the exact advisory on the corrected package; unknown findings fail closed. */
-export function classify(report, scannerExit, lockfile) {
+/** Refuse every scanner finding: no advisory is classified or ignored. */
+export function classify(report, scannerExit) {
   assert(scannerExit === 0 || scannerExit === 1, 'dependency scanner execution failed');
   assert(report && Array.isArray(report.results), 'invalid scanner report');
-  let corrected = 0;
   for (const result of report.results) {
     assert(result.source && Array.isArray(result.packages), 'invalid scanner result');
     for (const entry of result.packages) {
       assert(entry.package && Array.isArray(entry.vulnerabilities), 'invalid scanner package');
-      const allowed =
-        entry.package.name === 'picomatch' &&
-        entry.package.version === '4.0.7' &&
-        entry.package.ecosystem === 'npm' &&
-        result.source.type === 'lockfile' &&
-        resolve(result.source.path) === resolve(lockfile);
-      for (const vulnerability of entry.vulnerabilities) {
-        assert(allowed && vulnerability.id === ADVISORY, 'unmitigated dependency vulnerability');
-        corrected++;
-      }
-      for (const group of entry.groups ?? []) {
-        assert(
-          Array.isArray(group.ids) && group.ids.every((id) => id === ADVISORY),
-          'unknown vulnerability group',
-        );
-      }
+      assert.equal(entry.vulnerabilities.length, 0, 'unmitigated dependency vulnerability');
     }
   }
-  assert(scannerExit === 0 || corrected > 0, 'scanner failed without a classified finding');
-  return corrected;
+  assert.equal(scannerExit, 0, 'scanner failed without a reported finding');
 }
 
-/** Keep the original scanner report and explicit mitigation evidence without global ignores. */
-export function main(root, today = new Date().toISOString().slice(0, 10)) {
+/** Keep the original scanner report and the patch evidence without global ignores. */
+export function main(root) {
   const parent = process.env.PCTV_DEPENDENCY_REPORT_DIR ?? tmpdir();
   mkdirSync(parent, { recursive: true });
   // A new directory makes a failed scanner unable to reuse a previous successful report.
@@ -146,7 +126,7 @@ export function main(root, today = new Date().toISOString().slice(0, 10)) {
   );
   assert(!inventory.error && inventory.signal === null, 'dependency inventory process failed');
   assert.equal(inventory.status, 0, 'cannot inventory installed dependencies');
-  const instances = verifyPatch(root, JSON.parse(inventory.stdout), today);
+  const instances = verifyPatch(root, JSON.parse(inventory.stdout));
   // An explicit empty config prevents an unrelated ignore file from hiding other findings.
   const config = join(directory, 'osv-empty.toml');
   writeFileSync(config, '');
@@ -166,16 +146,9 @@ export function main(root, today = new Date().toISOString().slice(0, 10)) {
     { cwd: root, stdio: 'inherit' },
   );
   assert(!scan.error && scan.signal === null, 'dependency scanner process failed');
-  const corrected = classify(
-    JSON.parse(readFileSync(raw, 'utf8')),
-    scan.status,
-    join(root, 'pnpm-lock.yaml'),
-  );
+  classify(JSON.parse(readFileSync(raw, 'utf8')), scan.status);
   const evidence = {
-    advisory: ADVISORY,
-    expiresExclusive: EXPIRES,
     instances,
-    corrected,
     patchSha256: PATCH_SHA256,
     parserSha256: PARSER_SHA256,
     scannerExit: scan.status,
@@ -186,7 +159,7 @@ export function main(root, today = new Date().toISOString().slice(0, 10)) {
     JSON.stringify(evidence, null, 2) + '\n',
   );
   console.log(
-    `dependencies: passed; locally corrected findings=${corrected}; expires=${EXPIRES}; evidence=${directory}`,
+    `dependencies: passed; findings=0; hardened picomatch instances=${instances}; evidence=${directory}`,
   );
 }
 

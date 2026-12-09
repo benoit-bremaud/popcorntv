@@ -4,16 +4,18 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
-## 2026-12-09 — #472 picomatch classification renewed until 2027-01-01
+## 2026-12-09 — #472 picomatch classification retired, vulnerable dev tools bumped
 
 - The classification of GHSA-fc5q-39xc-vjpf on the patched `picomatch@4.0.7` expired on
   2026-12-01; every `just check` and `just gate` failed at `scripts/check-dependencies.mjs:44`.
-  No fixed release exists (4.0.7 is still the latest on npm).
-- **Decision** (owner, 2026-12-09): renew once for 30 days, exclusive expiry 2027-01-01 (MCDA
-  445 / 500 against removing picomatch or waiting, 345 each). Patch, fingerprints, matcher
-  regressions and the raw OSV scan unchanged.
-- Next expiry: recheck for an upstream fix before 2027-01-01; a further renewal needs the owner
-  again.
+- The advisory was withdrawn on 2026-11-18. The owner first chose a renewal; the adversarial
+  review found the withdrawal and 8 new advisories (2026-12-01 to 2026-12-04) on dev tooling.
+- **Decision** (owner, 2026-12-09, MCDA 455 / 500 against removing the patch 400 and renewing
+  345): retire the classification and the expiry, keep the patch and its proof as hardening;
+  the check now refuses every OSV finding.
+- Bumped in the lockfile: `cross-spawn` 7.0.6 → 7.1.2 (eslint), `glob` 14.0.3 → 14.0.8,
+  `minimatch` 11.0.4 → 11.0.10 (override under `@typescript-eslint/typescript-estree` raised).
+  OSV exit 0 on both lockfiles.
 
 ## 2026-11-29 — #312 configurable start buffer target (PR #469)
 
