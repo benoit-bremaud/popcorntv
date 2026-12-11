@@ -370,7 +370,7 @@ export class CacheRepository {
   }
 
   /** Protects a confirmed generation, without claiming that its bytes are playable. */
-  pin(epoch: string, id: string): string | undefined {
+  pin(epoch: string, id: string, recordPlayback = true): string | undefined {
     return this.db.transaction(
       () => {
         const row = this.get(id);
@@ -384,11 +384,12 @@ export class CacheRepository {
           return undefined;
         const token = randomUUID();
         this.db.insert(pins).values({ token, generationId: id }).run();
-        this.db
-          .update(generations)
-          .set({ lastPlayedAt: this.time() })
-          .where(eq(generations.id, id))
-          .run();
+        if (recordPlayback)
+          this.db
+            .update(generations)
+            .set({ lastPlayedAt: this.time() })
+            .where(eq(generations.id, id))
+            .run();
         return token;
       },
       { behavior: 'immediate' },

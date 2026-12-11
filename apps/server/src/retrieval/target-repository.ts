@@ -12,6 +12,22 @@ export class MovieRetrievalTargetRepository {
     this.preparation = new PreparationRequestRepository(db);
   }
 
+  /** Resolve the original movie identity without adopting a caller-selected discovery ID. */
+  movieId(targetId: string): number | undefined {
+    return this.db
+      .select({ tmdbId: targets.tmdbId })
+      .from(targets)
+      .where(
+        and(
+          eq(targets.id, targetId),
+          eq(targets.kind, 'movie'),
+          eq(targets.season, -1),
+          eq(targets.episode, -1),
+        ),
+      )
+      .get()?.tmdbId;
+  }
+
   /** Safe lookup used before admission; a rejected request must never create database rows. */
   findMovie(tmdbId: number): string | undefined {
     return this.db

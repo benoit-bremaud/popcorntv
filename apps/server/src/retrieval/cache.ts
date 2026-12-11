@@ -216,9 +216,11 @@ export class RetrievalCache {
     return !this.abort.signal.aborted && this.repository.isCurrent(this.epoch);
   }
 
-  /** A pin protects allocation only; the verified reader still decides what may be read. */
-  pin(generationId: string): string | undefined {
-    return this.abort.signal.aborted ? undefined : this.repository.pin(this.epoch, generationId);
+  /** Operation pins protect allocation without recording playback; no pin grants byte access. */
+  pin(generationId: string, usage: 'playback' | 'operation' = 'playback'): string | undefined {
+    return this.abort.signal.aborted
+      ? undefined
+      : this.repository.pin(this.epoch, generationId, usage === 'playback');
   }
 
   /** Old exact pins may be released after stop or epoch fencing. */

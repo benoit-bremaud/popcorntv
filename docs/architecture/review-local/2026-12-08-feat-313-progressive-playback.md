@@ -499,3 +499,35 @@ be granted writer authority merely because the container's initial process was g
 - Added instruction-interpreter tests for both ABI tables, decorated ioctl requests, allowed ordinary IO, getter preservation, foreign architecture/x32 refusal, startup ordering, prerequisite failures, filter pointer/size and exact-zero installation, and fixed-init exec failure. Only OS effects are replaced; the tests install no filters and start no client. The thin live syscall/main paths require separate runtime qualification.
 - Added pinned offline test/vet/format build stage with an 80% coverage floor, separate build/export recipes, Dockerfile lint inventory and consolidated local gate inclusion. A runner regression asserts that failure of the guard checks prevents attestation. Reviewed image pins/Compose are unchanged; their current /init entrypoint must not be used to activate the derivative image.
 - Gofmt 1.27.4 formatting, Hadolint 2.15.1 and whitespace checks passed. Only the formatter was extracted from a temporary official toolchain archive after SHA-256 verification; no shared tool installation was changed. Go tests/vet/coverage, Python regression, image builds/scans and runtime qualification remain unrun by owner instruction and are part of consolidated validation. This is not a staging candidate: writable-view transition, private transport/source engine, executable wiring and real storage/VPN qualification remain pending. Continue the connected download/playback path; no staging service was changed.
+
+## Scheduler source-engine design — 2026-12-11
+
+Compose the actual existing source preparation, cache and exact qBittorrent control. A composes
+them; B rewrites their behavior inside the scheduler; C maintains a separate transfer ledger.
+
+| Criterion | Weight | A | B | C |
+|---|---:|---|---|---|
+| Preserve acceptance and verified-read contracts | 40 | 5 — use existing owners | 3 — duplicate guards | 3 — synchronize ledgers |
+| Durable identity and interruption behavior | 35 | 5 — original attempt and generation | 3 — new scheduler state | 2 — cross-ledger uncertainty |
+| Implementation effort | 25 | 4 — bounded composition | 1 — domain rewrite | 2 — extra persistence |
+| Total /500 | 100 | **475** | 250 | 240 |
+
+Sensitivity moving ten points from effort to identity gives A 485, B 270, C 240. A is used
+within the approved implementation; further analysis remains available. The
+[sequence diagram](../diagrams/on-demand-retrieval/02-sequence-scheduler-source-engine.md)
+defines the composition. Missing complete native inventory is an error, never an empty inventory.
+Only a current accepted attempt can allocate; physical reservation size is a mandatory measured
+boundary, not logical bytes. A held generation pin spans relocation/control/hash IO and is released
+only after underlying settlement. Existing incomplete moves are not retried. Rate-before-start
+and actual pause readback remain owned by QbittorrentControl. Progress uses actual cache hashing;
+without a qualified media startup window it remains conservative until full completion. The
+first connected profile supports linear prefetch/early-play/playback; search/favourite and seek
+priority are not silently treated as linear download grants.
+
+## Scheduler source-engine checkpoint — 2026-12-11
+
+- Added `MovieRetrievalEngine`, implementing the scheduler's actual engine contract with the existing source-preparation, accepted-registration, cache and exact qBittorrent-control services. A new granted target resolves its original movie ID, prepares one source, allocates a mandatory measured physical reservation, pins the exact generation and requires native relocation/writable-view qualification before rate-before-start. Existing generations never replay source registration or incomplete relocation. Exact client, acceptance, file birth identities and current cache epoch are rechecked.
+- Complete native inventory is mandatory before and after bounded serial work; uncertainty throws rather than acknowledging an empty/stopped inventory. Progress comes from actual cache refresh/hash verification. Missing qualified startup-window evidence keeps buffer readiness conservative until full completion. Unsupported search/favourite/seek-priority controls do not become linear download grants, and existing transfers require actual pause confirmation. Real private inventory/writable-view implementations and executable activation remain pending.
+- Added operation pins that retain allocation through IO/cancellation without recording playback. Playback pins retain their existing timestamp behavior. The engine preserves the durable favourite mark. Pins stay held until underlying relocation/control/hash work settles; cancellation alone never releases them or the occupied engine slot.
+- Added integration cases retaining the actual scheduler, movie/source/registration repositories, metainfo admission, registration controller, cache/files/hashes and rate/start/stop controller. Doubles cover private native/metainfo HTTP, independently qualified inventory/relocation/physical/media boundaries only. Cases include request-to-start/close-to-stop, telemetry versus partial/corrupt/full bytes, unchanged playback age during polling, real playback pin history, incomplete inventory, cross-client refusal, cancelled pending relocation, retry after incomplete relocation, uncertain rate writes without replay, missing media-window evidence, VPN withdrawal, unsupported goals, whole-batch validation and undersized physical reservation. No real source, VPN, Docker or privileged storage action was performed.
+- Prettier, ESLint and whitespace checks passed; intact staged static checks apply. Tests/typechecks/builds remain unrun by owner instruction and are discovered by the existing consolidated server suite. The live issue #313 was reread and remains open. Next: implement and qualify the private native writable-view/control transport and actual media/caption inspection, connect executable options, then execute consolidated validation and prepare the concrete operator/ARM64 staging candidate. The current staging remains unchanged and is not claimed to support acquisition.
