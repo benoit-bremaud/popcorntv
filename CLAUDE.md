@@ -67,12 +67,11 @@ spacing / typography, tests with every feature (Vitest unit, Playwright e2e late
 - Account: the owner's single account; the MCP server `penpot` is registered in the user scope
   with the owner's key. No Penpot server and no key in this repository.
 - Team: `PopCornTV`, id `9a379255-0d06-801d-8009-1358ba8a5cee`. Never write in another team.
-- Projects of the team:
-  - `design-study`, id `9a379255-0d06-801d-8009-1358bad02178` — files `02_art-direction`
-    (style tiles A, B, C) and `99_spikes`
-  - `website`, id `9a379255-0d06-801d-8009-1363287fc287` (empty)
-  - `mobile-app`, id `9a379255-0d06-801d-8009-136328c5fac4` (empty)
-  - `remote-control`, id `9a379255-0d06-801d-8009-1363293ab856` (empty)
+- Projects of the team (tree of skill `design-study` § 1, each created when a step needs it):
+  - `50_work`, id `9a379255-0d06-801d-8009-14f6552a82bb` — the step being drawn: file
+    `04_wireframes`, id `9a379255-0d06-801d-8009-14f65534239a`
+  - `90_archive`, id `9a379255-0d06-801d-8009-1358bad02178` — closed steps: files
+    `02_art-direction` (style tiles A, B, C) and `99_spikes`
 
 ## Useful commands
 
