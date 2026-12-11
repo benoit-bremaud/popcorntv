@@ -177,8 +177,14 @@ def _inventory(
     raw: object,
     filename: str,
     require_absent: bool,
+    directory_id: str | None = None,
+    pending_directory_id: str | None = None,
 ) -> dict[str, object] | None:
     if not isinstance(raw, list) or len(raw) > MAX_OTHER_JOBS + 1:
+        raise Refusal("registration_inventory_invalid")
+    directory = binding.attempt_id if directory_id is None else directory_id
+    _uuid(directory)
+    if directory in {job.directory_id for job in authority.other_jobs}:
         raise Refusal("registration_inventory_invalid")
     expected = {job.reference: job for job in authority.other_jobs}
     seen: set[str] = set()
@@ -196,12 +202,27 @@ def _inventory(
             observed_name = filename
             if (
                 filename == "payload"
+                and directory == binding.attempt_id
                 and info.get("content_path")
-                == "/data/" + binding.attempt_id + "/" + binding.source_name
+                == "/data/" + directory + "/" + binding.source_name
             ):
                 observed_name = binding.source_name
+            observed_directory = directory
+            if pending_directory_id is not None:
+                _uuid(pending_directory_id)
+                if (
+                    info.get("save_path")
+                    in (
+                        "/data/" + pending_directory_id,
+                        "/data/" + pending_directory_id + "/",
+                    )
+                    and info.get("content_path")
+                    == "/data/" + pending_directory_id + "/payload"
+                ):
+                    observed_directory = pending_directory_id
+                    observed_name = "payload"
             _headers(
-                info, reference, binding.attempt_id, binding.attempt_id, observed_name
+                info, reference, binding.attempt_id, observed_directory, observed_name
             )
             current = info
         else:
@@ -226,9 +247,12 @@ def _client_bytes(
     states: object,
     filename: str,
     observed: int,
+    directory_id: str | None = None,
 ) -> bytes:
     props = _record(properties)
-    root = "/data/" + binding.attempt_id
+    directory = binding.attempt_id if directory_id is None else directory_id
+    _uuid(directory)
+    root = "/data/" + directory
     if (
         info.get("has_metadata") is not True
         or info.get("state") not in ("stoppedDL", "stoppedUP")
@@ -396,6 +420,10 @@ class StoppedRegistrationController:
             directories.add(job.directory_id)
         return proof
 
+    def authority_locked(self, binding: DispatchBinding) -> RegistrationAuthority:
+        """Revalidate complete local registration facts under the caller-held lifecycle lock."""
+        return self._authority(binding)
+
     def _client(self, binding: DispatchBinding) -> PrivateClientSession:
         return PrivateClientSession(
             binding.client_id,
@@ -421,27 +449,38 @@ class StoppedRegistrationController:
         client: PrivateClientSession,
         filename: str,
         deadline: float,
+        directory_id: str | None = None,
+        pending_directory_id: str | None = None,
     ) -> StoppedRegistrationObservation | None:
+        directory = binding.attempt_id if directory_id is None else directory_id
+        _uuid(directory)
         started = self._monotonic()
         first = self._authority(binding)
         _preferences(self._read(client, "preferences", deadline))
         current = _inventory(
-            binding, first, self._read(client, "torrents", deadline), filename, False
+            binding,
+            first,
+            self._read(client, "torrents", deadline),
+            filename,
+            False,
+            directory,
+            pending_directory_id,
         )
         if current is None:
             return None
-        if current.get("has_metadata") is not True or current.get("state") in (
-            "checkingResumeData",
-            "checkingDL",
-            "checkingUP",
+        transient = ("checkingResumeData", "checkingDL", "checkingUP") + (
+            ("moving",) if pending_directory_id is not None else ()
+        )
+        if pending_directory_id is not None and any(
+            type(current.get(key)) not in (int, float) or current.get(key) != 0
+            for key in ("downloaded", "completed", "progress")
         ):
+            raise Refusal("registration_payload_progress")
+        if current.get("has_metadata") is not True or current.get("state") in transient:
             return None
         if current.get("state") not in ("stoppedDL", "stoppedUP"):
             raise Refusal("registration_not_stopped")
-        if (
-            current.get("content_path")
-            != "/data/" + binding.attempt_id + "/" + filename
-        ):
+        if current.get("content_path") != "/data/" + directory + "/" + filename:
             return None
         values: list[object] = []
         operations: tuple[ReadOperation, ...] = (
@@ -455,21 +494,32 @@ class StoppedRegistrationController:
             values.append(client.read(operation, binding.reference))
             self._budget(deadline)
         current = _inventory(
-            binding, first, self._read(client, "torrents", deadline), filename, False
+            binding,
+            first,
+            self._read(client, "torrents", deadline),
+            filename,
+            False,
+            directory,
+            pending_directory_id,
         )
+        if (
+            current is not None
+            and pending_directory_id is not None
+            and any(
+                type(current.get(key)) not in (int, float) or current.get(key) != 0
+                for key in ("downloaded", "completed", "progress")
+            )
+        ):
+            raise Refusal("registration_payload_progress")
         if (
             current is None
             or current.get("has_metadata") is not True
-            or current.get("state")
-            in ("checkingResumeData", "checkingDL", "checkingUP")
+            or current.get("state") in transient
         ):
             return None
         if current.get("state") not in ("stoppedDL", "stoppedUP"):
             raise Refusal("registration_not_stopped")
-        if (
-            current.get("content_path")
-            != "/data/" + binding.attempt_id + "/" + filename
-        ):
+        if current.get("content_path") != "/data/" + directory + "/" + filename:
             return None
         last = self._authority(binding)
         if last.other_jobs != first.other_jobs or self._monotonic() - started > 5:
@@ -486,8 +536,52 @@ class StoppedRegistrationController:
             values[3],
             filename,
             observed,
+            directory,
         )
         return StoppedRegistrationObservation(binding, observed, payload)
+
+    def observe_stopped_locked(
+        self,
+        binding: DispatchBinding,
+        directory_id: str,
+        *,
+        pending_directory_id: str | None = None,
+    ) -> StoppedRegistrationObservation:
+        """Read exact zero-progress stopped state at an authorized fixed directory under a held lock.
+
+        This grants no dispatcher finality, cache ownership, relocation or transfer start.
+        The caller must independently verify operator dispatch history and generation policy.
+        """
+        _uuid(directory_id)
+        if pending_directory_id is not None and (
+            pending_directory_id != binding.attempt_id
+            or directory_id == binding.attempt_id
+        ):
+            raise Refusal("registration_inventory_invalid")
+        client = self._client(binding)
+        deadline = self._monotonic() + 20
+        try:
+            client.login(self._password())
+            for attempt in range(5):
+                result = self._collect(
+                    binding,
+                    client,
+                    "payload",
+                    deadline,
+                    directory_id,
+                    pending_directory_id,
+                )
+                if result is not None:
+                    self._budget(deadline)
+                    _fresh(result.observed_at_ms, self._now())
+                    return result
+                if pending_directory_id is None or attempt == 4:
+                    break
+                self._budget(deadline)
+                self._sleep(0.1)
+            raise Refusal("registration_readback_unconfirmed")
+        finally:
+            client.close()
 
     def _wait(
         self,

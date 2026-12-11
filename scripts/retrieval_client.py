@@ -50,7 +50,7 @@ class RegistrationWireReceipt:
     """In-process foreground success only; never client-state or dispatcher-finality proof."""
 
     container_id: str
-    operation: Literal["add", "rename"]
+    operation: Literal["add", "rename", "relocate"]
     selector: str
     binding_value: str
     permit: Callable[[], bool] = field(repr=False, compare=False)
@@ -359,6 +359,36 @@ class PrivateClientSession:
         )
         return RegistrationWireReceipt(
             self._container, "rename", reference, source_name, permit
+        )
+
+    def relocate_stopped(
+        self, reference: str, generation_id: str, permit: Callable[[], bool]
+    ) -> RegistrationWireReceipt:
+        """Change only the exact stopped job's fixed generation path under a one-shot permit."""
+        if self._cookie is None:
+            raise Refusal("client_session_unavailable")
+        _reference(reference)
+        if (
+            not isinstance(generation_id, str)
+            or re.fullmatch(
+                r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+                generation_id,
+            )
+            is None
+        ):
+            raise Refusal("client_generation_invalid")
+        _, body = self._exchange(
+            "/api/v2/torrents/setLocation",
+            urllib.parse.urlencode(
+                {"hashes": reference, "location": "/data/" + generation_id}
+            ),
+            MAX_HEADER * 2,
+            permit=permit,
+        )
+        if body.strip() not in (b"", b"Ok."):
+            raise Refusal("client_relocation_unconfirmed")
+        return RegistrationWireReceipt(
+            self._container, "relocate", reference, generation_id, permit
         )
 
     def _exchange(

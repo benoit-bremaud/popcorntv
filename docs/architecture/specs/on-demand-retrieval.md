@@ -678,6 +678,36 @@ cannot start or adopt the old client. Original uncertain registration attempts r
 Provider/application retirement, configuration archival, filesystem writeback and cache release
 remain separate. Actual daemon-version semantics and host compatibility require qualification.
 
+
+
+#### Stopped relocation into an owned generation
+
+The stopped relocation adapter consumes an accepted original registration and one already
+provisioned, pinned generation. Under the lifecycle lock it checks the exact completed original
+operator dispatch, current independent accepted-generation/write-barrier/quota policy, original
+zero-progress stopped state and the fixed destination payload identity. It journals relocation
+intent before the sole exact-hash setLocation command. Only genuine foreground completion and
+fresh exact generation-path/zero-progress readback complete it. Unknown outcomes never replay or
+become success through observed path alone; they block later registration and writer creation.
+Existing completed relocation is observation-only. This protocol opens no writable view and
+grants no transfer start; the actual download-view/lifetime transition remains separate.
+The private controller must retain the generation pin and exclude other writers/deletion while
+this operation runs. Positive source APIs are not physical quota or inode-ownership proof.
+
+
+`StoppedRelocationController` checks its independent permit and local authority before opening
+the recoverable operator journal. A known successful foreground move may settle through at most
+five read-only observations, accepting only the original attempt path as a transient location.
+`moving`/checking states and old paths produce no proof. Every accepted snapshot still requires
+the exact new generation path, original attempt tag, layout, zero progress and current write
+barrier. Completed lookup does not enable this transient allowance. A lost reply before or after
+effect remains unresolved even when a later location looks correct. Existing operator schemas
+are preserved and refused instead of being migrated or reset. Source-cache ownership/birth time,
+physical quota and retained generation pins remain independent prerequisites.
+The [qBittorrent API contract](https://github.com/qbittorrent/qBittorrent/wiki/WebUI-API-%28qBittorrent-5.0%29)
+defines setLocation; its HTTP success alone does not establish completion or stopped state.
+See [SEQ-stopped-relocation](../diagrams/on-demand-retrieval/02-sequence-stopped-relocation.md).
+
 #### Private retirement packet
 
 `DispatchRetirementReceipt.transport_packet` emits a version-1 canonical UTF-8 packet capped at
@@ -1032,6 +1062,7 @@ this file.
 | Retrieval source | `apps/server/src/discover/prowlarr-discovery.ts`, `MovieSourceSearch` | #310 [read-only sheet search](on-demand-source-search.md); version admission (#437), actual retrieval and reviewed VPN wiring remain separate |
 | Registration view observation | `scripts/retrieval_view.py` | inactive kernel/container/storage observation; no complete runtime authority or activation |
 | Registration network observation | `scripts/retrieval_network.py`, `scripts/retrieval-network-read.sh` | inactive public tunnel/exported-policy comparison against a required independently reviewed profile; no profile-safety or complete authority grant |
+| Stopped generation relocation | `scripts/retrieval_relocation.py`, `PrivateClientSession.relocate_stopped` | inactive accepted-source to pinned empty generation, write-ahead sole move and strict stopped/read-only readback; unknown effects block later activity |
 | VPN metainfo acquisition | `scripts/retrieval_metainfo.py` | inactive fixed-client HTTPS/public-IP-pin fetch with mandatory independent source/native-policy/rate permit and bracketing observations; bytes remain unadmitted |
 | Preserved provider retirement | `scripts/retrieval_retirement.py`, `scripts/retrieval_archive.py` | inactive exact-birth config archive with durable intent, atomic operator retirement and permanent rotation barrier; qualified permits and application transport pending |
 | Application registration retirement | `QbittorrentRegistration.reconcileRetirement`, `RegistrationRepository.retireUnaccepted` | inactive exact-plan/fresh-finality recovery, atomic uncertain-only retirement and local-resolution reset, durable success lookup; provider composition pending |

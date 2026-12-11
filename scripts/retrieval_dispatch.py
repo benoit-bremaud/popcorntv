@@ -384,6 +384,12 @@ def initialize_dispatch_journal(
                     "CREATE TABLE provider_retirements (client TEXT PRIMARY KEY, anchor TEXT NOT NULL CHECK(length(anchor)<=4096), binding TEXT NOT NULL CHECK(length(binding)<=4096), state TEXT NOT NULL CHECK(state IN ('archiving','complete')))"
                 )
                 db.execute(
+                    "CREATE TABLE relocations (attempt TEXT PRIMARY KEY, binding TEXT NOT NULL CHECK(length(binding)<=4096), destination TEXT NOT NULL CHECK(length(destination)<=1024), state TEXT NOT NULL CHECK(state IN ('started','complete')), slot INTEGER NOT NULL DEFAULT 1 CHECK(slot=1))"
+                )
+                db.execute(
+                    "CREATE UNIQUE INDEX one_pending_relocation ON relocations(slot) WHERE state='started'"
+                )
+                db.execute(
                     "CREATE UNIQUE INDEX one_pending_dispatch ON dispatches(slot) WHERE state='started'"
                 )
                 db.execute(
@@ -551,6 +557,13 @@ class DispatchJournal:
             is not None
         ):
             raise Refusal("dispatch_configuration_rotation_required")
+        if (
+            db.execute(
+                "SELECT 1 FROM relocations WHERE state='started' LIMIT 1"
+            ).fetchone()
+            is not None
+        ):
+            raise Refusal("dispatch_relocation_unsettled")
         expected = (1, binding.installation_id, binding.storage_id)
         if (
             db.execute(

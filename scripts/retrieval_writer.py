@@ -485,6 +485,10 @@ class WriterLifecycle:
                 db.execute("SELECT 1 FROM provider_retirements LIMIT 1").fetchone()
                 is not None
                 or db.execute(
+                    "SELECT 1 FROM relocations WHERE state='started' LIMIT 1"
+                ).fetchone()
+                is not None
+                or db.execute(
                     "SELECT 1 FROM dispatches WHERE state='started' LIMIT 1"
                 ).fetchone()
                 is not None
