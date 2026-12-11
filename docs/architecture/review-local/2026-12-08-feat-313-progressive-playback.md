@@ -531,3 +531,36 @@ priority are not silently treated as linear download grants.
 - Added operation pins that retain allocation through IO/cancellation without recording playback. Playback pins retain their existing timestamp behavior. The engine preserves the durable favourite mark. Pins stay held until underlying relocation/control/hash work settles; cancellation alone never releases them or the occupied engine slot.
 - Added integration cases retaining the actual scheduler, movie/source/registration repositories, metainfo admission, registration controller, cache/files/hashes and rate/start/stop controller. Doubles cover private native/metainfo HTTP, independently qualified inventory/relocation/physical/media boundaries only. Cases include request-to-start/close-to-stop, telemetry versus partial/corrupt/full bytes, unchanged playback age during polling, real playback pin history, incomplete inventory, cross-client refusal, cancelled pending relocation, retry after incomplete relocation, uncertain rate writes without replay, missing media-window evidence, VPN withdrawal, unsupported goals, whole-batch validation and undersized physical reservation. No real source, VPN, Docker or privileged storage action was performed.
 - Prettier, ESLint and whitespace checks passed; intact staged static checks apply. Tests/typechecks/builds remain unrun by owner instruction and are discovered by the existing consolidated server suite. The live issue #313 was reread and remains open. Next: implement and qualify the private native writable-view/control transport and actual media/caption inspection, connect executable options, then execute consolidated validation and prepare the concrete operator/ARM64 staging candidate. The current staging remains unchanged and is not claimed to support acquisition.
+
+## Native control transport design — 2026-12-11
+
+The TypeScript control coordinator already confirms pause/rate/start observations, but its
+in-memory uncertainty latch cannot fence a delayed native writer across process restarts.
+The native boundary must journal intent before each exact-hash POST, preserve unknown effects
+and require genuine foreground settlement plus fresh exact readback. A extends the existing
+private journal; B relies on the in-memory latch alone; C lets the web server use Docker directly.
+
+| Criterion | Weight | A | B | C |
+|---|---:|---|---|---|
+| Durable uncertainty fence | 45 | 5 — commit before IO | 0 — lost on restart | 1 — no provider receipt history |
+| Existing ownership boundary | 35 | 5 — exact private binding and generation | 4 — existing coordinator | 0 — Docker access in application |
+| Implementation effort | 20 | 4 — reuse lock, wire and journal | 5 — no native work | 3 — new privilege boundary |
+| Total /500 | 100 | **480** | 240 | 105 |
+
+Sensitivity moving ten points from effort to uncertainty gives A 490, B 190, C 85. A is used
+within the approved scope; further analysis remains available. The native provider accepts only
+stop/start/set-rate against an original completed dispatch and exact completed relocation.
+It requires independently qualified accepted-source/pin/quota/guarded-view/writer authority,
+bounded complete inventory and fresh credentials. A grant is revoked after every write outcome.
+Pending control prevents later dispatch, relocation and writer launch; no matching lookup clears
+unknown write finality. Read-only observations remain available for diagnosis without completing
+a pending write. No listener or runtime activation is authorized by this component alone.
+
+## Native control transport checkpoint — 2026-12-11
+
+- Added `NativeTransferController` over the real private session, existing lifecycle lock and bounded operator SQLite journal. Exact completed original dispatch/relocation, fresh independent writable-view/source/pin/quota/guard/writer authority and complete bounded job inventory are required. The controller normalizes exact generation/layout snapshots, supports observed running/progress/failed states and keeps the original stopped-registration path strict and empty.
+- Every fixed stop/start/positive-rate command commits a unique request intent before its one-shot permit and sole exact-hash POST. Only a genuine in-process foreground receipt plus bounded desired-state readback completes it. Completed request lookup is read-only; any uncertain command blocks new commands, dispatch, relocation and writer birth across fresh controller instances. Read-only diagnosis never clears uncertainty. History is capped at 1024 requests within the existing database budget; old journals are preserved and fail closed without implicit migration.
+- A zero current rate grant withdraws starts/rate changes while retaining ownership-qualified observation and stop. Missing VPN/rate policy likewise blocks new starts and still permits confirmed cleanup. Command permits are revoked on every outcome; attempted, denied or reused permits cannot produce a valid foreground completion. Wire success bodies are checked exactly and credentials stay in stdin.
+- Added real file/SQLite/dispatch/relocation/session/parser integration cases with native policy and HTTP boundaries doubled. Coverage cases include positive rate/start/stop, progress telemetry without byte-access claims, completed lookup without replay, unknown before/after effects across restart, bounded unsettled readback, policy withdrawal, unsupported/malformed paths/layout/progress/inventory, false/unused/reused permits, exact request rebinding refusal, pending-command barriers and unchanged stopped-registration strictness. The writer-birth barrier uses the actual existing validated profile fixture and checks the specific history refusal before any Docker/kernel command.
+- The [qBittorrent 5.3.0 API source](https://raw.githubusercontent.com/qbittorrent/qBittorrent/release-5.3.0/src/webui/api/torrentscontroller.cpp) and [torrent implementation](https://raw.githubusercontent.com/qbittorrent/qBittorrent/release-5.3.0/src/base/bittorrent/torrentimpl.cpp) were inspected read-only: API acknowledgement is distinct from the asynchronously observed transfer state. This source inspection does not qualify the pinned image or read-only relocation behavior.
+- Ruff lint/format and whitespace checks passed. The module/test are included in the existing consolidated Ruff/mypy/pytest/coverage recipes. Tests/typechecks/builds remain unrun by owner instruction; staged hooks remain intact. Private IPC, actual writable-view/authority construction, media/caption inspection and executable wiring are still pending. No real Docker/client/VPN/Pi operation, source acquisition or staging change was performed. Continue those pending runtime connections toward the candidate; this checkpoint is not a staging-ready claim.

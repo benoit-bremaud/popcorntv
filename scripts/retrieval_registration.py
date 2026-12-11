@@ -113,6 +113,16 @@ def _integer(value: object, minimum: int, maximum: int = SAFE_INTEGER) -> int:
     return value
 
 
+def _quantity(value: object) -> float:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not 0 <= value <= SAFE_INTEGER
+    ):
+        raise Refusal("registration_payload_progress")
+    return float(value)
+
+
 def _uuid(value: str) -> None:
     if not isinstance(value, str):
         raise Refusal("registration_inventory_invalid")
@@ -248,6 +258,8 @@ def _client_bytes(
     filename: str,
     observed: int,
     directory_id: str | None = None,
+    *,
+    stopped_empty: bool = True,
 ) -> bytes:
     props = _record(properties)
     directory = binding.attempt_id if directory_id is None else directory_id
@@ -255,8 +267,23 @@ def _client_bytes(
     root = "/data/" + directory
     if (
         info.get("has_metadata") is not True
-        or info.get("state") not in ("stoppedDL", "stoppedUP")
-        or info.get("seq_dl") is not True
+        or info.get("state")
+        not in (
+            ("stoppedDL", "stoppedUP")
+            if stopped_empty
+            else (
+                "stoppedDL",
+                "stoppedUP",
+                "downloading",
+                "stalledDL",
+                "uploading",
+                "stalledUP",
+                "error",
+                "missingFiles",
+            )
+        )
+        or type(info.get("seq_dl")) is not bool
+        or (stopped_empty and info.get("seq_dl") is not True)
     ):
         raise Refusal("registration_not_stopped")
     if (
@@ -271,8 +298,13 @@ def _client_bytes(
         info.get("progress"),
         props.get("total_downloaded"),
     ):
-        if type(value) not in (int, float) or value != 0:
+        if _quantity(value) != 0 and stopped_empty:
             raise Refusal("registration_payload_progress")
+    if not stopped_empty and (
+        _integer(info.get("completed"), 0) > binding.expected_bytes
+        or not 0 <= _quantity(info.get("progress")) <= 1
+    ):
+        raise Refusal("registration_payload_progress")
     if _integer(info.get("dl_limit"), -1) != _integer(props.get("dl_limit"), -1):
         raise Refusal("registration_rate_mismatch")
     if not isinstance(files, list) or len(files) != 1:
@@ -302,7 +334,11 @@ def _client_bytes(
     if (
         not isinstance(states, list)
         or len(states) != len(hashes)
-        or any(type(value) is not int or value != 0 for value in states)
+        or any(
+            type(value) is not int
+            or value not in ((0,) if stopped_empty else (0, 1, 2))
+            for value in states
+        )
     ):
         raise Refusal("registration_payload_progress")
     keys = (

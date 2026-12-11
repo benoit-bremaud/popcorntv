@@ -175,6 +175,10 @@ class StoppedRelocationController:
             or db.execute("SELECT 1 FROM provider_retirements LIMIT 1").fetchone()
             is not None
             or db.execute(
+                "SELECT 1 FROM controls WHERE state='started' LIMIT 1"
+            ).fetchone()
+            is not None
+            or db.execute(
                 "SELECT 1 FROM relocations WHERE attempt<>? AND state='started' LIMIT 1",
                 (binding.attempt_id,),
             ).fetchone()

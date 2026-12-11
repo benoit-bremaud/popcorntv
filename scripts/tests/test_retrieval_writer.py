@@ -414,6 +414,21 @@ def test_pending_dispatch_blocks_birth_preparation(
     assert h.state() == "prepared"
 
 
+def test_pending_transfer_control_blocks_otherwise_admissible_writer_birth(
+    tmp_path: Path,
+) -> None:
+    h = Fixture(tmp_path)
+    with closing(sqlite3.connect(h.database)) as db:
+        db.execute(
+            "INSERT INTO controls(request,binding,destination,operation,state) VALUES (?,?,?,'start','started')",
+            (str(uuid4()), h.view.binding.encode(), "{}"),
+        )
+    with pytest.raises(Refusal, match="writer_history_unsettled"):
+        h.prepare()
+    assert h.state() is None
+    assert h.calls == []
+
+
 @pytest.mark.parametrize("state", ["prepared", "fencing"])
 def test_another_unsettled_writer_blocks_an_otherwise_admissible_birth(
     tmp_path: Path, state: str

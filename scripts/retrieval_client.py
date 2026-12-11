@@ -56,6 +56,17 @@ class RegistrationWireReceipt:
     permit: Callable[[], bool] = field(repr=False, compare=False)
 
 
+@dataclass(frozen=True, repr=False)
+class ControlWireReceipt:
+    """Foreground completion only; desired-state and future-writer finality stay separate."""
+
+    container_id: str
+    operation: ControlOperation
+    selector: str
+    rate: int | None
+    permit: Callable[[], bool] = field(repr=False, compare=False)
+
+
 def bounded_exchange(arguments: list[str], data: bytes, limit: int) -> bytes:
     """Drain bounded local pipes; failure never attests remote command finality."""
     if len(data) > MAX_REQUEST or not 1 <= limit <= MAX_RESPONSE:
@@ -247,7 +258,7 @@ class PrivateClientSession:
         permit: Callable[[], bool],
         *,
         rate: int | None = None,
-    ) -> None:
+    ) -> ControlWireReceipt:
         """Send one permitted command; callers must separately confirm actual client state."""
         if self._cookie is None or operation not in CONTROL_PATHS:
             raise Refusal("client_session_unavailable")
@@ -259,12 +270,15 @@ class PrivateClientSession:
             fields["limit"] = str(rate)
         elif rate is not None:
             raise Refusal("client_rate_invalid")
-        self._exchange(
+        _headers, body = self._exchange(
             CONTROL_PATHS[operation],
             urllib.parse.urlencode(fields),
             MAX_HEADER * 2,
             permit=permit,
         )
+        if body not in (b"", b"Ok."):
+            raise Refusal("client_control_unconfirmed")
+        return ControlWireReceipt(self._container, operation, reference, rate, permit)
 
     def close(self) -> None:
         """Forget the local cookie; this is not remote logout, transfer stop or writer finality."""

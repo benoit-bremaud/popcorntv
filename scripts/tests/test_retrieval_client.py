@@ -81,6 +81,7 @@ def test_only_fixed_reads_with_one_exact_reference(
 
 def test_controls_need_fresh_authority_and_a_binding_specific_permit() -> None:
     exchange = Exchange()
+    exchange.reply = b"HTTP/1.1 200 OK\r\n\r\n"
     allowed = True
     client = wire.PrivateClientSession("a" * 64, lambda: allowed, execute=exchange)
     client.login(secrets.token_urlsafe(24))
@@ -88,7 +89,12 @@ def test_controls_need_fresh_authority_and_a_binding_specific_permit() -> None:
     with pytest.raises(Refusal, match="permit"):
         client.control("start", "b" * 40, lambda: False)
     assert len(exchange.calls) == before
-    client.control("set_rate", "b" * 40, lambda: True, rate=2500)
+    permit = lambda: True
+    receipt = client.control("set_rate", "b" * 40, permit, rate=2500)
+    assert receipt == wire.ControlWireReceipt(
+        "a" * 64, "set_rate", "b" * 40, 2500, permit
+    )
+    assert receipt.permit is permit
     assert b'data = "hashes=' + b"b" * 40 + b'&limit=2500"' in exchange.calls[-1][1]
     for action in ("stop", "start"):
         client.control(action, "b" * 40, lambda: True)
@@ -100,6 +106,32 @@ def test_controls_need_fresh_authority_and_a_binding_specific_permit() -> None:
     with pytest.raises(Refusal, match="session"):
         client.read("torrents")
     assert len(exchange.calls) == before
+
+
+@pytest.mark.parametrize("body", [b"[]", b"<html>Queued</html>", b"Fails.", b"Ok.\n"])
+def test_control_foreground_receipt_requires_the_exact_success_body(
+    body: bytes,
+) -> None:
+    client, exchange = session()
+    exchange.reply = b"HTTP/1.1 200 OK\r\n\r\n" + body
+    with pytest.raises(Refusal, match="control_unconfirmed"):
+        client.control("start", "b" * 40, lambda: True)
+
+
+@pytest.mark.parametrize("body", [b"", b"Ok."])
+def test_control_foreground_success_preserves_exact_command_binding(
+    body: bytes,
+) -> None:
+    client, exchange = session()
+    exchange.reply = b"HTTP/1.1 200 OK\r\n\r\n" + body
+    permit = lambda: True
+    receipt = client.control("start", "b" * 40, permit)
+    assert receipt.container_id == "a" * 64 and receipt.operation == "start"
+    assert (
+        receipt.selector == "b" * 40
+        and receipt.rate is None
+        and receipt.permit is permit
+    )
 
 
 @pytest.mark.parametrize("rate", [0, -1, 2147483648, True, None])

@@ -390,6 +390,12 @@ def initialize_dispatch_journal(
                     "CREATE UNIQUE INDEX one_pending_relocation ON relocations(slot) WHERE state='started'"
                 )
                 db.execute(
+                    "CREATE TABLE controls (request TEXT PRIMARY KEY, binding TEXT NOT NULL CHECK(length(binding)<=4096), destination TEXT NOT NULL CHECK(length(destination)<=1024), operation TEXT NOT NULL CHECK(operation IN ('stop','start','set_rate')), rate INTEGER, state TEXT NOT NULL CHECK(state IN ('started','complete')), slot INTEGER NOT NULL DEFAULT 1 CHECK(slot=1), CHECK((operation='set_rate' AND rate IS NOT NULL AND rate BETWEEN 1 AND 2147483647) OR (operation<>'set_rate' AND rate IS NULL)))"
+                )
+                db.execute(
+                    "CREATE UNIQUE INDEX one_pending_control ON controls(slot) WHERE state='started'"
+                )
+                db.execute(
                     "CREATE UNIQUE INDEX one_pending_dispatch ON dispatches(slot) WHERE state='started'"
                 )
                 db.execute(
@@ -564,6 +570,13 @@ class DispatchJournal:
             is not None
         ):
             raise Refusal("dispatch_relocation_unsettled")
+        if (
+            db.execute(
+                "SELECT 1 FROM controls WHERE state='started' LIMIT 1"
+            ).fetchone()
+            is not None
+        ):
+            raise Refusal("dispatch_control_unsettled")
         expected = (1, binding.installation_id, binding.storage_id)
         if (
             db.execute(
