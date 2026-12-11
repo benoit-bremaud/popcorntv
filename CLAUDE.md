@@ -60,12 +60,19 @@ spacing / typography, tests with every feature (Vitest unit, Playwright e2e late
   2026-10-15; Public Release Checklist in the global `CLAUDE.md`).
 - Default labels only until a label triptych is adopted in a dedicated PR.
 
-## Penpot (skill penpot-mcp)
+## Penpot (skill penpot)
 
-- Account: `popcorntv@penpot.local`, editor of the team that holds the project
-- Penpot project: `PopCornTV`, id `701afee9-4abd-8027-8008-f97c84e609b0`
-- MCP variable: `PENPOT_MCP_KEY_POPCORNTV`, key file `~/.local/opt/penpot/keys/popcorntv.key`
-  (`mcp-popcorntv-2026`), expires 2027-06-07
+- Instance: the homelab Penpot, `https://penpot.bb-homelab.local` (tailnet only). The laptop
+  instance on `localhost:9001` is retired.
+- Account: the owner's single account; the MCP server `penpot` is registered in the user scope
+  with the owner's key. No Penpot server and no key in this repository.
+- Team: `PopCornTV`, id `9a379255-0d06-801d-8009-1358ba8a5cee`. Never write in another team.
+- Projects of the team:
+  - `design-study`, id `9a379255-0d06-801d-8009-1358bad02178` — files `02_art-direction`
+    (style tiles A, B, C) and `99_spikes`
+  - `website`, id `9a379255-0d06-801d-8009-1363287fc287` (empty)
+  - `mobile-app`, id `9a379255-0d06-801d-8009-136328c5fac4` (empty)
+  - `remote-control`, id `9a379255-0d06-801d-8009-1363293ab856` (empty)
 
 ## Useful commands
 

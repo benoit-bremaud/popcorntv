@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "penpot": {
-      "type": "http",
-      "url": "http://localhost:9001/mcp/stream?userToken=${PENPOT_MCP_KEY_POPCORNTV}"
-    }
-  }
-}
