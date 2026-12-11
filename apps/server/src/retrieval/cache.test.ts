@@ -5,7 +5,12 @@ import { join } from 'node:path';
 import { Writable } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openDatabase } from '../db/index.js';
-import { preparationAttempts, preparationDemands, preparationTargets } from '../db/schema.js';
+import {
+  preparationAttempts,
+  preparationDemands,
+  preparationTargets,
+  retrievalCachePins,
+} from '../db/schema.js';
 import { openCacheFiles } from './cache-files.js';
 import { CacheRepository } from './cache-repository.js';
 import type { CacheGenerationRequest } from './cache-repository.js';
@@ -13,6 +18,8 @@ import { RetrievalCache } from './cache.js';
 import type { CacheTransfer, CacheTransport } from './cache.js';
 import { fingerprintPreparationLayout } from './verified-ranges.js';
 import { createVerifiedGenerationSource } from '../playback/verified-generation-input.js';
+import { VerifiedGenerationProber } from '../playback/verified-generation-probe.js';
+import type { RetrievedMovieBinding } from '../playback/retrieved-movie-repository.js';
 
 const layout = {
   fileSize: 8,
@@ -140,6 +147,170 @@ function fixture() {
 }
 
 describe('retrieval cache coordination', () => {
+  async function probeFixture(gap = false) {
+    const h = fixture();
+    const ftyp = Buffer.from([0, 0, 0, 16, ...Buffer.from('ftypisom'), 0, 0, 0, 0]);
+    const moov = Buffer.from([0, 0, 0, 9, ...Buffer.from('moov'), 0]);
+    const bytes = gap
+      ? Buffer.concat([ftyp, Buffer.from([0, 0, 0, 16, ...Buffer.from('freeabcdefgh')]), moov])
+      : Buffer.concat([ftyp, moov, Buffer.from([0, 0, 0, 16, ...Buffer.from('mdatabcdefgh')])]);
+    const pieceSize = 16;
+    const probeLayout = {
+      fileSize: bytes.length,
+      pieceSize,
+      pieceHashes: Array.from({ length: Math.ceil(bytes.length / pieceSize) }, (_, index) =>
+        createHash('sha1')
+          .update(bytes.subarray(index * pieceSize, (index + 1) * pieceSize))
+          .digest('hex'),
+      ),
+    };
+    const cache = h.cache();
+    const request = {
+      ...h.accepted(),
+      expectedBytes: bytes.length,
+      layoutFingerprint: fingerprintPreparationLayout(probeLayout),
+    };
+    const result = await cache.admit(request);
+    if (result.state !== 'admitted') throw new Error('Missing probe fixture generation');
+    const attempt = h.db
+      .select()
+      .from(preparationAttempts)
+      .all()
+      .find((row) => row.id === request.attemptId);
+    if (!attempt) throw new Error('Missing accepted probe fixture attempt');
+    const binding: RetrievedMovieBinding = {
+      tmdbId: 1,
+      targetId: attempt.targetId,
+      generationId: result.generation.id,
+      attemptId: request.attemptId,
+      backend: request.backend,
+      upstreamReference: request.upstreamReference,
+      sourceId: request.sourceId,
+      layoutFingerprint: request.layoutFingerprint,
+      fileSize: bytes.length,
+    };
+    const probe = vi.fn(async () => ({ durationSec: 60, streams: [] }));
+    const inspector = new VerifiedGenerationProber(
+      { cache, repository: h.repository, files: h.files },
+      probe,
+    );
+    const path = join(h.root, result.generation.id, 'payload');
+    return { ...h, cache, binding, probeLayout, bytes, path, probe, inspector };
+  }
+
+  it('probes only a freshly hashed prefix through actual owned files and operation pins', async () => {
+    const h = await probeFixture();
+    writeFileSync(h.path, h.bytes.subarray(0, 32));
+    expect(
+      await h.inspector.inspect(h.binding, h.probeLayout, new AbortController().signal),
+    ).toMatchObject({
+      generationId: h.binding.generationId,
+      verifiedPrefixBytes: 32,
+      durationSec: 60,
+    });
+    expect(h.probe).toHaveBeenCalledWith(h.bytes.subarray(0, 32), expect.any(AbortSignal));
+    expect(h.repository.list()[0]?.lastPlayedAt).toBeNull();
+    const corrupted = Buffer.from(h.bytes);
+    corrupted[0] = 255;
+    writeFileSync(h.path, corrupted);
+    expect(
+      await h.inspector.inspect(h.binding, h.probeLayout, new AbortController().signal),
+    ).toBeUndefined();
+    expect(h.probe).toHaveBeenCalledTimes(1);
+  });
+
+  it('never stitches verified metadata after an unverified middle piece into the prefix', async () => {
+    const h = await probeFixture(true);
+    const corrupt = Buffer.from(h.bytes);
+    corrupt[16] = 255;
+    writeFileSync(h.path, corrupt);
+    expect(
+      await h.inspector.inspect(h.binding, h.probeLayout, new AbortController().signal),
+    ).toBeUndefined();
+    expect(h.probe).not.toHaveBeenCalled();
+  });
+
+  it('refuses a different source or piece layout before opening a probe', async () => {
+    const h = await probeFixture();
+    writeFileSync(h.path, h.bytes);
+    await expect(
+      h.inspector.inspect(
+        { ...h.binding, sourceId: 'foreign' },
+        h.probeLayout,
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow('generation changed');
+    await expect(
+      h.inspector.inspect(
+        h.binding,
+        { ...h.probeLayout, pieceHashes: h.probeLayout.pieceHashes.map(() => 'a'.repeat(40)) },
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow('layout mismatch');
+    expect(h.probe).not.toHaveBeenCalled();
+    expect(h.db.select().from(retrievalCachePins).all()).toEqual([]);
+  });
+
+  it('retains the real generation pin and slot until a cancelled probe actually drains', async () => {
+    const h = await probeFixture();
+    writeFileSync(h.path, h.bytes);
+    let finish: (value: { durationSec: number; streams: [] }) => void = () => undefined;
+    let enter: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => {
+      enter = resolve;
+    });
+    h.probe.mockImplementationOnce(() => {
+      enter();
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    });
+    const abort = new AbortController();
+    const pending = h.inspector.inspect(h.binding, h.probeLayout, abort.signal);
+    const refused = expect(pending).rejects.toThrow();
+    await started;
+    abort.abort();
+    expect(h.db.select().from(retrievalCachePins).all()).toMatchObject([
+      { generationId: h.binding.generationId },
+    ]);
+    await expect(
+      h.inspector.inspect(h.binding, h.probeLayout, new AbortController().signal),
+    ).rejects.toThrow('busy');
+    finish({ durationSec: 60, streams: [] });
+    await refused;
+    expect(h.db.select().from(retrievalCachePins).all()).toEqual([]);
+    expect(h.repository.list()[0]?.lastPlayedAt).toBeNull();
+  });
+
+  it('withdraws late probe metadata after an actual cache fence and releases its old exact pin', async () => {
+    const h = await probeFixture();
+    writeFileSync(h.path, h.bytes);
+    h.probe.mockImplementationOnce(async () => {
+      expect(await h.cache.stop()).toBe(true);
+      return { durationSec: 60, streams: [] };
+    });
+    await expect(
+      h.inspector.inspect(h.binding, h.probeLayout, new AbortController().signal),
+    ).rejects.toThrow('generation changed');
+    expect(h.db.select().from(retrievalCachePins).all()).toEqual([]);
+  });
+
+  it('fences further probes when operation-pin release cannot be confirmed', async () => {
+    const h = await probeFixture();
+    writeFileSync(h.path, h.bytes);
+    h.probe.mockImplementationOnce(async () => {
+      h.db.delete(retrievalCachePins).run(); // Simulate concurrent ledger loss at the storage boundary.
+      return { durationSec: 60, streams: [] };
+    });
+    await expect(
+      h.inspector.inspect(h.binding, h.probeLayout, new AbortController().signal),
+    ).rejects.toThrow('pin release unconfirmed');
+    await expect(
+      h.inspector.inspect(h.binding, h.probeLayout, new AbortController().signal),
+    ).rejects.toThrow('busy');
+    expect(h.probe).toHaveBeenCalledTimes(1);
+  });
+
   it('connects real generation descriptors and durable playback pins to verified decoder input', async () => {
     const h = fixture();
     const cache = h.cache();

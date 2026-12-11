@@ -564,3 +564,34 @@ a pending write. No listener or runtime activation is authorized by this compone
 - Added real file/SQLite/dispatch/relocation/session/parser integration cases with native policy and HTTP boundaries doubled. Coverage cases include positive rate/start/stop, progress telemetry without byte-access claims, completed lookup without replay, unknown before/after effects across restart, bounded unsettled readback, policy withdrawal, unsupported/malformed paths/layout/progress/inventory, false/unused/reused permits, exact request rebinding refusal, pending-command barriers and unchanged stopped-registration strictness. The writer-birth barrier uses the actual existing validated profile fixture and checks the specific history refusal before any Docker/kernel command.
 - The [qBittorrent 5.3.0 API source](https://raw.githubusercontent.com/qbittorrent/qBittorrent/release-5.3.0/src/webui/api/torrentscontroller.cpp) and [torrent implementation](https://raw.githubusercontent.com/qbittorrent/qBittorrent/release-5.3.0/src/base/bittorrent/torrentimpl.cpp) were inspected read-only: API acknowledgement is distinct from the asynchronously observed transfer state. This source inspection does not qualify the pinned image or read-only relocation behavior.
 - Ruff lint/format and whitespace checks passed. The module/test are included in the existing consolidated Ruff/mypy/pytest/coverage recipes. Tests/typechecks/builds remain unrun by owner instruction; staged hooks remain intact. Private IPC, actual writable-view/authority construction, media/caption inspection and executable wiring are still pending. No real Docker/client/VPN/Pi operation, source acquisition or staging change was performed. Continue those pending runtime connections toward the candidate; this checkpoint is not a staging-ready claim.
+
+## Verified media-probe design — 2026-12-11
+
+Probe a bounded private copy of the exact generation's freshly hash-verified prefix through
+pipe-only MP4 input. A uses that prefix; B waits for the full verified file; C opens the sparse
+path directly. No option changes the required verified-read contract.
+
+| Criterion | Weight | A | B | C |
+|---|---:|---|---|---|
+| Verified-byte confinement, required | 45 | 5 — rehash before copying | 5 — rehash full file | 0 — missing bytes exposed; excluded |
+| Progressive metadata readiness | 35 | 5 — front metadata before completion | 0 — requires completion | 3 — may parse sparse bytes; excluded |
+| Bounded existing-process integration | 20 | 4 — bounded pipe with existing probe mapper | 4 — full verified feeder | 5 — existing path prober; excluded |
+| Total /500 | 100 | **480** | 305 | 205 — excluded |
+
+Sensitivity moving ten points from progressive readiness to confinement gives A 480, B 355,
+C 175 (excluded). A is used within the approved first MP4 profile; further analysis remains
+available. One operation retains its pin and slot until descriptor and child close, including
+after cancellation. Capture at most 8 MiB plus one bounded hashing piece, stop at the first
+missing/corrupt piece, and never pass bytes beyond the prefix budget to the decoder. A complete
+front moov must be structurally present after a supported ftyp and before mdat; no substring
+search or prefix-length-as-EOF assumption is allowed. FFprobe uses fixed pipe input, no shell,
+30-second SIGKILL timeout and bounded stdout/stderr. Probe output supplies metadata only; it
+does not attest encryption absence, complete captions, playback readiness or version conformity.
+
+## Verified media-probe checkpoint — 2026-12-11
+
+- Added `VerifiedGenerationProber` over the actual owned cache/files and existing piece-hash reader. It captures the exact movie/generation/layout, holds an operation pin and descriptor, copies at most 8 MiB of contiguous freshly verified bytes and stops at the first missing/corrupt piece. Complete front metadata framing is required; size-zero boxes cannot treat a truncated prefix as EOF, and 64-bit sizes/top-level box count are bounded. Source, birth identities and cache epoch are rechecked before publication.
+- Added `createVerifiedFfprobe` using the existing library metadata mapper with validated bounded output fields. Its actual process receives a private copy through stdin, fixed pipe-only MP4 arguments, no shell, a 30-second SIGKILL timeout and 4 MiB stdout/stderr bounds. It waits for actual child close after rejection/cancellation and checks cancellation/input failure again after drain. An uncertain pin release fences future probes. No plaintext/encryption, complete-caption or playback-conformity proof is invented from metadata.
+- Added process-boundary cases for stdin isolation, fixed arguments/budgets, delayed close, cancellation during drain, malformed/oversized output, missing input, early metadata EPIPE versus real input failure, and box-framing edge cases. Integration cases retain actual SQLite/cache/owned descriptors/piece hashing and verify partial/corrupt prefixes, refusal to stitch across an unverified middle piece, wrong source/layout, cancellation pin lifetime, epoch withdrawal and failed-release fencing. A separate opt-in real FFmpeg/FFprobe synthetic-MP4 case is included in the existing FFMPEG_IT=1 consolidated suite; it has not been run.
+- Static inspection found cancellation could arrive while process close was still pending after JSON decode; publication now checks again after actual drain, with a focused regression. Prettier, ESLint and whitespace checks passed; intact staged checks apply. Tests/typechecks/builds/FFmpeg remain unrun by owner instruction. [Node 22 process documentation](https://nodejs.org/docs/latest-v22.x/api/child_process.html) was consulted for the promisified child handle, stdin and close lifecycle; exact runtime validation remains in the final gate.
+- Branch remains dedicated to #313; no push, merge, runtime/client operation or staging deployment. Next: actual guarded writable-view transition/private IPC, caption/encryption evidence and executable composition, followed by consolidated validation and concrete operator/ARM64 qualification. The metadata component is not a staging-candidate claim.
