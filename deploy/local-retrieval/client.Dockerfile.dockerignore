@@ -1,0 +1,7 @@
+**
+!deploy/
+!deploy/local-retrieval/
+!deploy/local-retrieval/client-guard/
+!deploy/local-retrieval/client-guard/go.mod
+!deploy/local-retrieval/client-guard/go.sum
+!deploy/local-retrieval/client-guard/*.go

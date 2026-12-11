@@ -55,6 +55,18 @@ retrieval-build-arm64 builder:
     mkdir -p data/build-artifacts/local-retrieval
     docker buildx bake --builder {{quote(builder)}} -f deploy/local-retrieval/docker-bake.hcl gluetun-arm64
 
+# Pinned Go checks, pure filter/startup tests only; no live filter or client starts.
+retrieval-client-check:
+    docker buildx build --target guard-check -f deploy/local-retrieval/client.Dockerfile .
+
+# Separate inactive derivative image; never substitutes a reviewed runtime pin.
+retrieval-client-build:
+    docker buildx bake -f deploy/local-retrieval/docker-bake.hcl client
+
+retrieval-client-build-arm64 builder:
+    mkdir -p data/build-artifacts/local-retrieval
+    docker buildx bake --builder {{quote(builder)}} -f deploy/local-retrieval/docker-bake.hcl client-arm64
+
 # Lint, type-check and unit-test the retrieval controller on synthetic fixtures only.
 retrieval-check:
     uv run --frozen --group ci ruff check scripts/local_retrieval.py scripts/retrieval_config.py scripts/retrieval_client.py scripts/retrieval_dispatch.py scripts/retrieval_registration.py scripts/retrieval_view.py scripts/retrieval_network.py scripts/retrieval_writer.py scripts/retrieval_removal.py scripts/retrieval_archive.py scripts/retrieval_retirement.py scripts/retrieval_metainfo.py scripts/retrieval_relocation.py scripts/create_retrieval_storage.py scripts/retrieval_fault.py scripts/retrieval_f02.py scripts/tests/test_local_retrieval.py scripts/tests/test_retrieval_config.py scripts/tests/test_retrieval_client.py scripts/tests/test_retrieval_dispatch.py scripts/tests/test_retrieval_registration.py scripts/tests/test_retrieval_view.py scripts/tests/test_retrieval_network.py scripts/tests/test_retrieval_writer.py scripts/tests/test_retrieval_removal.py scripts/tests/test_retrieval_archive.py scripts/tests/test_retrieval_retirement.py scripts/tests/test_retrieval_retirement_packet.py scripts/tests/test_retrieval_metainfo.py scripts/tests/test_retrieval_relocation.py scripts/tests/test_retrieval_object_retirement.py scripts/tests/test_retrieval_launch.py scripts/tests/test_retrieval_storage.py scripts/tests/test_retrieval_fault.py scripts/tests/test_retrieval_f02.py scripts/tests/test_retrieval_runtime.py scripts/tests/conftest.py

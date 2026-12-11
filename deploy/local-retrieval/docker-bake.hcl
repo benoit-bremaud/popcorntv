@@ -18,3 +18,19 @@ target "gluetun-arm64" {
   platforms = ["linux/arm64"]
   output = ["type=oci,dest=data/build-artifacts/local-retrieval/gluetun-arm64.tar"]
 }
+
+// Separate inactive candidate: reviewed runtime pins and entrypoints stay unchanged.
+target "client" {
+  context = "."
+  dockerfile = "deploy/local-retrieval/client.Dockerfile"
+  tags = ["popcorntv-retrieval-client:5.3.0-guard.1"]
+  platforms = ["linux/amd64"]
+  output = ["type=docker"]
+}
+
+target "client-arm64" {
+  inherits = ["client"]
+  tags = ["popcorntv-retrieval-client:5.3.0-guard.1-arm64"]
+  platforms = ["linux/arm64"]
+  output = ["type=oci,dest=data/build-artifacts/local-retrieval/client-arm64.tar"]
+}

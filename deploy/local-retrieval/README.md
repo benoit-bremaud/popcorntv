@@ -196,6 +196,29 @@ qBittorrent manifest are the `ARM64_RETRIEVAL_IMAGES` pins of the controller, wh
 them on an ARM64 host and refuses an image of another platform. ARM64 runtime qualification
 is owner-run and pending.
 
+## Inactive native-client quota guard
+
+The separate `client` / `client-arm64` Bake targets build a derivative of the existing pinned
+client, adding a static fixed-init guard. It stacks a supplemental seccomp filter on all
+threads before exec of `/init`; root, extra arguments, unsupported architectures, missing
+no-new-privileges or existing seccomp and any installation failure refuse startup. Project-tag
+mutation, quota control and io_uring calls are denied. Existing container filters remain in force.
+This does not set or qualify a project quota, enable a writable mount or start a transfer.
+
+`mise x -- just retrieval-client-check` uses the pinned Go builder for formatting, vet and pure
+instruction/startup tests with an 80% coverage floor. Those tests replace only OS effects and
+never install a process filter. The remaining thin live syscall/main paths need operator runtime
+qualification. `retrieval-client-build` loads only the separately named AMD64 artifact;
+`retrieval-client-build-arm64 EXPLICIT_ARM64_CAPABLE_BUILDER` exports a separate ARM64 OCI archive.
+These commands have not been executed for this checkpoint; consolidated validation is pending.
+
+Neither target changes Compose, controller image pins or entrypoint expectations. The current
+Compose explicitly overrides the client entrypoint with `/init`, so changing only the image
+would bypass the guard and must be refused. Activation requires an exact immutable built/scanned
+image, guard entrypoint and empty command, qualified actual init/client compatibility and
+inheritance, and the independent physical project-quota and writer-lifetime checks. A later
+Docker exec process is outside guard inheritance and receives no writer authority from it.
+
 ## Cleanup ownership proof
 
 Stop/removal use inspected immutable container IDs, not Compose service selection. Both

@@ -459,3 +459,43 @@ proxy exclusion and transfer limits; actual image/tool/namespace semantics requi
 - Shared strict stopped readback now supports a separately authorized generation directory. Only after known foreground settlement may at most five observations tolerate the original attempt directory and moving/checking states as pending. Nonzero progress refuses, and only the exact stopped generation yields proof. Completed lookup stays strict. Final publication repeats the observation after commit.
 - Added real private-file/SQLite/wire/parser cases for positive relocation, lookup without replay, unknown before/after effect, denial before journal access, original/destination/progress/policy/ownership rejection, generation collisions, post-move changes, used and unused permit revocation, short moving-state settlement and persistent moving-state exhaustion. Docker/client IO and independent policy remain boundary substitutes; no actual quota, generation pin or writable-view qualification is claimed.
 - Static inspection requested qualification before journal recovery and focused negative settlement/unused-permit cases. All were added; final static verification found no remaining concrete findings in those fixes. Ruff lint/format and whitespace checks passed. Tests/typechecks/builds remain unrun by owner instruction and are included in consolidated candidate recipes. The actual private transport, owned-cache/download-view lifetime transition, source engine, executable wiring and operator storage/VPN qualification still prevent a connected staging-candidate claim.
+
+## Native quota writer design — 2026-12-11
+
+The selected project-tree quota needs an inherited restriction on the actual native client;
+the existing Python-only qualification guard cannot attest that client. Add a fixed-init
+supplemental seccomp guard to a separately built derivative client image, without activating
+it or changing any reviewed runtime pins. A reuses the already pinned Go toolchain and x/sys
+module; B introduces a C/libseccomp build/runtime dependency; C maintains a replacement Docker
+default seccomp profile. Scores estimate implementation fit, not qualification evidence.
+
+| Criterion | Weight | A: static Go guard | B: C/libseccomp guard | C: replacement profile |
+|---|---:|---|---|---|
+| Retain existing sandbox | 30 | 5 — stack a supplemental filter | 5 — stack a supplemental filter | 2 — maintain the complete default policy |
+| Native client inheritance | 30 | 5 — install before fixed init | 5 — install before fixed init | 5 — installed by runtime |
+| Existing build integration | 25 | 4 — reuse pinned builder and module | 2 — new compiler and library pins | 3 — runtime-version profile coupling |
+| Small auditable surface | 15 | 4 — bounded native BPF program | 4 — library ABI plus small program | 2 — full syscall allowlist drift |
+| Total /500 | 100 | **460** | 410 | 315 |
+
+Sensitivity moving ten points from build integration to inheritance gives A 470, B 440,
+C 335. A is the implementation recommendation within the approved scope. Further analysis
+remains available to the owner. The guard refuses root, extra arguments, unsupported ABI,
+missing inherited sandbox and any thread-sync failure. Only the fixed /init can follow it.
+It denies project-tag-changing ioctls, file_setattr, quota-control and io_uring calls; foreign
+architectures and x32 terminate. Normal payload IO remains subject to all pre-existing filters.
+
+The [seccomp manual](https://man7.org/linux/man-pages/man2/seccomp.2.html) defines filter
+inheritance and all-thread synchronization, including positive thread-ID failure returns.
+The implementation must treat every nonzero return as failure. The
+[sequence diagram](../diagrams/on-demand-retrieval/02-sequence-client-quota-guard.md) records
+the startup boundary. Unit tests interpret filter instructions without installing a filter;
+real runtime inheritance, client compatibility and physical quota escape experiments remain
+separate operator qualification. Docker exec is outside descendant inheritance and must never
+be granted writer authority merely because the container's initial process was guarded.
+
+## Native quota writer checkpoint — 2026-12-11
+
+- Added a standalone static Go guard and separately named derivative client images for AMD64 and ARM64. The guard checks non-root native startup, inherited no-new-privileges and existing filter mode before installing its supplemental native-only filter on all threads. It executes only fixed /init; arbitrary arguments, unsupported architectures, installation errno and positive unsynchronized-thread returns refuse startup. Project-tag mutation, quota-control and io_uring calls deny; foreign architectures/x32 terminate. Existing Docker restrictions are retained.
+- Added instruction-interpreter tests for both ABI tables, decorated ioctl requests, allowed ordinary IO, getter preservation, foreign architecture/x32 refusal, startup ordering, prerequisite failures, filter pointer/size and exact-zero installation, and fixed-init exec failure. Only OS effects are replaced; the tests install no filters and start no client. The thin live syscall/main paths require separate runtime qualification.
+- Added pinned offline test/vet/format build stage with an 80% coverage floor, separate build/export recipes, Dockerfile lint inventory and consolidated local gate inclusion. A runner regression asserts that failure of the guard checks prevents attestation. Reviewed image pins/Compose are unchanged; their current /init entrypoint must not be used to activate the derivative image.
+- Gofmt 1.27.4 formatting, Hadolint 2.15.1 and whitespace checks passed. Only the formatter was extracted from a temporary official toolchain archive after SHA-256 verification; no shared tool installation was changed. Go tests/vet/coverage, Python regression, image builds/scans and runtime qualification remain unrun by owner instruction and are part of consolidated validation. This is not a staging candidate: writable-view transition, private transport/source engine, executable wiring and real storage/VPN qualification remain pending. Continue the connected download/playback path; no staging service was changed.
