@@ -227,8 +227,9 @@ read-only flag with `mount_setattr(AT_EMPTY_PATH)`. It rechecks identity, comple
 and grant expiry before issuing its receipt. A receipt is not independent writable-view or
 quota qualification. Unsupported kernels, denied capabilities and uncertain effects fail closed.
 
-No controller calls this helper yet. Activation still needs a durable promotion intent,
-foreground-exit reconciliation, an independently observed writable view and operator approval.
+The inactive `MountPromotionController` composes the helper with a durable promotion intent,
+foreground-exit confirmation and independently observed writable view. Activation still needs
+actual qualified authority/private IPC, guarded writer integration and operator approval.
 Every payload-capable process must be guarded; guarding client startup alone is insufficient.
 See the [transition sequence](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-writable-mount-primitive.md).
 
@@ -261,6 +262,26 @@ and retain inherited no-new-privileges, no capabilities and at least two seccomp
 The qualification digest identifies trusted operator evidence; a label, digest string or filter
 count alone does not qualify its contents. No observer invokes the mount helper or grants
 physical quota, source, network, rate, pin or writer-lifetime authority.
+
+## Inactive journaled mount promotion
+
+`scripts/retrieval_promotion.py` requires the original completed source dispatch and stopped
+relocation, strict stopped-zero inventory, a fresh readonly process/mount identity, the exact
+recorded running writer and independent source/pin/quota/guard/network policy. It commits one
+intent per client incarnation before its sole fixed privileged helper exec. Only an exact
+canonical receipt, successful foreground completion, matching fresh writable readback and fresh
+authority complete that intent. Completed lookup reobserves without replay; started intents
+never adopt matching telemetry or retry. New dispatch, relocation, control writes and writer
+birth refuse while any promotion remains pending. Qualified read-only control diagnosis remains
+available and never clears that fence.
+
+New installations create the bounded promotions table in the existing 10 MiB private SQLite
+journal. Old/incomplete journals are preserved and refused without implicit migration; history
+is retained and capped at 1024 client records, subject to the existing database budget. No
+promotion CLI or listener is installed, and no current runtime calls this controller. Actual
+operator qualification and approval must precede any privileged execution. Component tests use
+real local source/journal/wire/observer logic with synthetic process and policy boundaries;
+execution remains deferred to final validation.
 
 ## Cleanup ownership proof
 

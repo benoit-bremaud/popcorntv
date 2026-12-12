@@ -178,7 +178,22 @@ class NativeTransferController:
         db: sqlite3.Connection,
         binding: DispatchBinding,
         destination: RelocationDestination,
+        *,
+        mutation: bool = False,
     ) -> None:
+        if (
+            mutation
+            and db.execute(
+                "SELECT 1 FROM promotions WHERE state='started' LIMIT 1"
+            ).fetchone()
+            is not None
+        ):
+            raise Refusal("control_promotion_unsettled")
+        if mutation and db.execute(
+            "SELECT binding,destination,state FROM promotions WHERE client=?",
+            (binding.client_id,),
+        ).fetchone() != (binding.encode(), destination.encode(), "complete"):
+            raise Refusal("control_promotion_unqualified")
         if (
             db.execute(
                 "SELECT version,installation,storage FROM runtime WHERE id=1"
@@ -340,7 +355,7 @@ class NativeTransferController:
         deadline = self._clock() + 10
         wanted = (binding.encode(), destination.encode(), operation, rate)
         with self._scope(binding, destination, deadline) as db:
-            self._history(db, binding, destination)
+            self._history(db, binding, destination, mutation=True)
             existing = db.execute(
                 "SELECT binding,destination,operation,rate,state FROM controls WHERE request=?",
                 (request,),
@@ -377,7 +392,7 @@ class NativeTransferController:
                 raise Refusal("control_grant_unqualified")
             if self._permit(binding, destination, operation, rate) is not True:
                 raise Refusal("control_grant_unqualified")
-            self._history(db, binding, destination)
+            self._history(db, binding, destination, mutation=True)
             db.execute("BEGIN IMMEDIATE")
             db.execute(
                 "INSERT INTO controls(request,binding,destination,operation,rate,state) VALUES (?,?,?,?,?,'started')",
@@ -393,7 +408,7 @@ class NativeTransferController:
                     return False
                 used = True
                 fresh = self._authority(binding, destination, deadline)
-                self._history(db, binding, destination)
+                self._history(db, binding, destination, mutation=True)
                 if operation != "stop" and (
                     not fresh.registration.vpn_ready
                     or not fresh.registration.rate_policy_enforced
@@ -439,7 +454,7 @@ class NativeTransferController:
                 packet = self._collect(binding, destination, deadline)
                 if self._matches(packet, operation, rate):
                     self._authority(binding, destination, deadline)
-                    self._history(db, binding, destination)
+                    self._history(db, binding, destination, mutation=True)
                     db.execute("BEGIN IMMEDIATE")
                     changed = db.execute(
                         "UPDATE controls SET state='complete' WHERE request=? AND binding=? AND destination=? AND operation=? AND rate IS ? AND state='started'",

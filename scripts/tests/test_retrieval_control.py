@@ -17,13 +17,13 @@ from retrieval_client import ControlWireReceipt, PrivateClientSession
 from retrieval_config import Refusal
 from retrieval_control import NativeControlAuthority, NativeTransferController
 from retrieval_dispatch import DispatchJournal
-from test_retrieval_relocation import Fixture as RelocationFixture
+from test_retrieval_promotion import Fixture as PromotionFixture
 
 
-class Fixture(RelocationFixture):
+class Fixture(PromotionFixture):
     def __init__(self, base: Path) -> None:
         super().__init__(base)
-        self.relocator.relocate(self.binding, self.destination)
+        self.promoter.promote(self.binding, self.destination)
         self.authority = replace(self.authority, payload_writes_blocked=False)
         self.maximum_rate = 1000
         self.view_qualified = True
@@ -360,3 +360,22 @@ def test_withdrawn_or_reused_grant_cannot_be_forged_into_a_foreground_receipt(
         h.native.apply(request, h.binding, h.destination, "start")
     assert h.control_state(request) == "started"
     assert retained[0]() is False and "control/start" not in h.calls
+
+
+@pytest.mark.parametrize("kind", ["missing", "foreign-client", "foreign-generation"])
+def test_native_writes_require_exact_completed_promotion(
+    tmp_path: Path, kind: str
+) -> None:
+    h = Fixture(tmp_path)
+    with closing(sqlite3.connect(h.root / "dispatch/state.sqlite3")) as db:
+        if kind == "missing":
+            db.execute("DELETE FROM promotions")
+        elif kind == "foreign-client":
+            db.execute("UPDATE promotions SET client=?", ("e" * 64,))
+        else:
+            db.execute("UPDATE promotions SET destination='foreign-generation'")
+        db.commit()
+    request = str(uuid4())
+    with pytest.raises(Refusal, match="control_promotion_unqualified"):
+        h.native.apply(request, h.binding, h.destination, "start")
+    assert h.control_state(request) is None and "control/start" not in h.calls

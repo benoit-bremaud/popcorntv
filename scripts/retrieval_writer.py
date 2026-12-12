@@ -482,7 +482,11 @@ class WriterLifecycle:
         with self._scope(client) as (db, manifest):
             _parent_names(str(manifest["identity"]), parent, path)
             if (
-                db.execute("SELECT 1 FROM provider_retirements LIMIT 1").fetchone()
+                db.execute(
+                    "SELECT 1 FROM promotions WHERE state='started' LIMIT 1"
+                ).fetchone()
+                is not None
+                or db.execute("SELECT 1 FROM provider_retirements LIMIT 1").fetchone()
                 is not None
                 or db.execute(
                     "SELECT 1 FROM controls WHERE state='started' LIMIT 1"

@@ -396,6 +396,9 @@ def initialize_dispatch_journal(
                     "CREATE UNIQUE INDEX one_pending_control ON controls(slot) WHERE state='started'"
                 )
                 db.execute(
+                    "CREATE TABLE promotions (client TEXT PRIMARY KEY, binding TEXT NOT NULL CHECK(length(binding)<=4096), destination TEXT NOT NULL CHECK(length(destination)<=1024), policy TEXT NOT NULL CHECK(length(policy)<=8192), origin TEXT NOT NULL CHECK(length(origin)<=8192), grant TEXT NOT NULL CHECK(length(grant)<=2048), state TEXT NOT NULL CHECK(state IN ('started','complete')))"
+                )
+                db.execute(
                     "CREATE UNIQUE INDEX one_pending_dispatch ON dispatches(slot) WHERE state='started'"
                 )
                 db.execute(
@@ -550,6 +553,13 @@ class DispatchJournal:
 
     def _authority(self, db: sqlite3.Connection, binding: DispatchBinding) -> None:
         self._binding_authority(binding)
+        if (
+            db.execute(
+                "SELECT 1 FROM promotions WHERE state='started' LIMIT 1"
+            ).fetchone()
+            is not None
+        ):
+            raise Refusal("dispatch_promotion_unsettled")
         if (
             db.execute(
                 "SELECT 1 FROM provider_retirements WHERE client=?",

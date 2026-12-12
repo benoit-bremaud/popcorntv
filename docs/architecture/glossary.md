@@ -57,4 +57,5 @@ Incremental glossary for adaptive wishlist design (#307), signed local gates (#3
 | VPN namespace | Dedicated network namespace shared by Gluetun and qBittorrent, with tunnel-only public egress. | REQ-38, ADR-0035 |
 | Hard retrieval quota | Filesystem-enforced maximum allocation (100 GiB at most), separate from the cache ceiling and from application settings. | REQ-40 |
 | Payload process guard | Supplemental inherited filter denying project-tag/quota mutation and io_uring; fixed roles cover startup, health and private tools. It neither creates nor qualifies a quota. | [Process boundary](diagrams/on-demand-retrieval/03-component.md#inactive-payload-process-guard-detail), REQ-53 |
+| Mount promotion | Once-only journaled transition of one exact readonly payload view to writable; requires independently qualified policy, actual foreground completion and fresh writable readback. Unknown effects remain fenced. | [Promotion sequence](diagrams/on-demand-retrieval/02-sequence-writable-mount-primitive.md), REQ-53 |
 | Egress canary | Owned endpoint observing attempted bypass traffic, bracketed by successful positive controls. | #328 designed cases |

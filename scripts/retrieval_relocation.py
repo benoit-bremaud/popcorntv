@@ -160,6 +160,13 @@ class StoppedRelocationController:
     def _original(db: sqlite3.Connection, binding: DispatchBinding) -> None:
         if (
             db.execute(
+                "SELECT 1 FROM promotions WHERE state='started' LIMIT 1"
+            ).fetchone()
+            is not None
+        ):
+            raise Refusal("relocation_promotion_unsettled")
+        if (
+            db.execute(
                 "SELECT version,installation,storage FROM runtime WHERE id=1"
             ).fetchone()
             != (1, binding.installation_id, binding.storage_id)

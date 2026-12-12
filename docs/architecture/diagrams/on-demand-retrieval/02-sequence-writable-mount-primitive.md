@@ -5,12 +5,13 @@ SEQ-writable-mount-primitive changes one captured bind mount while retaining eve
 ```mermaid
 sequenceDiagram
   title sd — UC40 Promote the exact qualified payload view
-  participant N as Future journaled native promoter
+  participant N as MountPromotionController
   participant D as Owner-approved exact container exec
   participant H as Fixed client-view-promote helper
   participant K as Linux kernel
   participant V as WritableViewInspector
   N->>N: qualify accepted generation, pin, quota, guards and writer lifetime
+  N->>N: require completed original dispatch/relocation and strict stopped-zero inventory
   N->>N: persist intent before privileged IO
   N->>D: fixed helper, exact immutable client ID, bounded canonical stdin
   D->>H: explicit temporary root invocation; normal client stays non-root
@@ -24,9 +25,15 @@ sequenceDiagram
   V->>K: bracket fresh process, namespaces, private writable mount and storage identity
   V-->>N: sibling WritableViewObservation; never a readonly registration proof
   N->>N: require independent quota, pin and writer authority before finalizing
+  alt genuine foreground success and matching fresh readback
+    N->>N: commit complete; later lookup only reobserves
+  else uncertain effect, stale evidence or withdrawn authority
+    N->>N: retain started; block other writes and writer birth across restart
+  end
 ```
 
 The helper performs no network, quota-setting, project-tag mutation, file creation, namespace
 entry or generic exec. It cannot authorize itself; activation and runtime qualification remain
-operator-owned. The writable observer is implemented separately and invokes no transition;
-this diagram does not replace the required durable promotion controller or authority composition.
+operator-owned. The writable observer invokes no transition. The controller and observers are
+implemented without activation; actual qualified authority, private IPC and guarded writer
+launch integration remain pending. A started intent never adopts matching mount telemetry.

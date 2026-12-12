@@ -699,3 +699,37 @@ observation, and no observation creates quota or transfer authority.
 - The guarded profile binds the exact Config/Image ID and operator qualification digest. Fresh Docker observations require the fixed guard entrypoint and actual startup path, empty command/arguments, guarded healthcheck, helper/guard labels and non-root identity. Host proc evidence retains exact PID/start/cgroup/namespaces, no capabilities, no-new-privileges, seccomp mode and at least two filters. Owner/mode, kernel mount restrictions, no payload aliases/submounts, gateway exclusion, storage identity and before/after stability stay mandatory. Filter count and profile strings are not independent qualification or quota authority.
 - Added raw-boundary integration cases for initial readonly and post-transition writable phases, preserved binding types, missing/mutable profiles, image/entrypoint/health/label drift before and during observation, Docker/kernel phase disagreement, seccomp absence/loss, owner/mode, aliases/submounts, namespace/deadline withdrawal and profile rotation. The real readonly network comparator rejects a deliberately mistyped writable sibling before any process egress. Tests remain written and unrun; Ruff/static formatting and whitespace checks passed.
 - Next: journal the sole promotion intent and genuine foreground effect, integrate guarded launch/writer profiles and a separately typed writable network observation, then construct native authority/private IPC and executable media inspection/playback composition. No real Docker/client/provider/VPN/Pi operation, push or deployment; the staging candidate is still pending.
+
+## Journaled mount promotion design — 2026-12-12
+
+A adds promotion to the existing bounded operator SQLite journal; B creates a separate intent
+file; C relies on the helper receipt alone. The helper is an operator-only privileged effect,
+not an application command or an automatically authorized deployment action.
+
+| Criterion | Weight | A: shared write-ahead journal | B: separate file | C: receipt only |
+|---|---:|---|---|---|
+| Durable uncertain-effect fence, required | 45 | 5 — commit before sole exec | 4 — extra durable protocol | 0 — lost on restart; excluded |
+| Fence other native writers | 35 | 5 — existing lock and history | 3 — cross-store checks | 0 — no durable barrier; excluded |
+| Bounded existing integration | 20 | 4 — existing limits and durability | 2 — another store | 5 — no store; excluded |
+| Total /500 | 100 | **480** | 325 | 100 — excluded |
+
+Sensitivity moving ten points from integration to cross-writer fencing gives A 490, B 335,
+C 50 (excluded). A is used within the approved implementation scope; further analysis remains
+available. Each client incarnation gets at most one promotion, bound to its completed original
+dispatch/relocation, exact generation, operator-qualified image/project policy, writer anchor
+and actual readonly process/mount identity. Require strict stopped-zero inventory immediately
+before journaling. A one-shot permit guards the fixed exact-CID helper invocation; an exact
+canonical receipt and successful foreground completion must precede independently typed writable
+readback and fresh authority. Completed lookup reobserves without replay; started/unknown never
+adopts a matching mount or retries. Pending promotion fences dispatch, relocation, controls and
+new writer birth. Existing incomplete journals fail closed without an implicit schema migration.
+Only code and synthetic-boundary tests are authorized here; no real privileged exec is run.
+
+## Journaled mount promotion checkpoint — 2026-12-12
+
+- Added `MountPromotionController` using the existing lifecycle lock, bounded private SQLite journal and actual strict stopped-registration inventory. It requires completed original dispatch/relocation, fresh independent source/pin/physical-quota/all-writer/network authority, exact guarded image/project identity and the recorded running writer's anchor/PID/start ticks. One canonical five-second grant and original process/mount identity are committed before the sole fixed exact-CID privileged helper invocation.
+- The real private wire consumes a one-shot permit, uses bounded stdin/foreground exchange and requires the helper's exact canonical receipt without extra bytes and before expiry. Only independently typed fresh writable readback, unchanged original identities and fresh authority complete the intent. A completed lookup only reobserves; started/unknown never retries or adopts matching telemetry. At most 1024 client records are retained within the existing 10 MiB database cap. Existing journals missing the table are preserved and refused without implicit migration.
+- Pending promotion fences new dispatch, relocation, control writes and writer birth across controller restarts. Native stop/start/rate mutation now additionally requires the exact source/generation's completed promotion record; a writable-view boolean alone cannot authorize it. Qualified read-only control diagnosis remains available and does not resolve an uncertain promotion. Existing native-control tests now compose the real original dispatch, relocation and promotion before control.
+- Added component cases with actual files, SQLite, stopped inventory and private wire, substituting only policy/view/process boundaries. Cases include intent visibility on a separate connection before effects, positive completion, read-only durable lookup, before/after-effect loss, malformed/expired receipt, missing actual effect, independent gate withdrawal before/after, post-effect process/mount/policy/deadline drift, original source/writer mismatch, cross-component pending barriers, missing/foreign promotion refusal for controls, bounded history and old-schema preservation. A separate composition case retains both real bounded view inspectors over raw synthetic Docker/proc observations; no privileged or network operation is executed by these tests.
+- Ruff lint/format and whitespace checks passed. The new module and tests are included in staged static checks and consolidated retrieval Ruff/mypy/pytest/coverage recipes. Tests/typechecks/builds remain unrun by owner instruction; normal commit hooks remain intact. [Docker exec documentation](https://github.com/docker/cli/blob/master/docs/reference/commandline/exec.md) was consulted for the fixed foreground command boundary; exact daemon/kernel/image behavior remains operator qualification.
+- Current implementation baseline before this increment: `d581f9c` on `feat/313-progressive-playback`. No real Docker/client/provider/VPN/Pi operation, push, merge or deployment occurred. Next: guarded launch/writer profile integration and independently typed writable network observation, source locator/destination qualification and actual native authority/private IPC, then media/caption inspection and executable acquisition-to-playback wiring. The first staging candidate remains pending; default images/staging were not activated.
