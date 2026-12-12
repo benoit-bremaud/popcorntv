@@ -41,6 +41,8 @@ export interface RetrievedMovieObservation extends RetrievedMovieBinding {
   readonly container: 'mp4' | 'other';
   readonly frontIndexed: boolean;
   readonly encrypted: boolean;
+  /** Freshly hash-checked startup window from the concrete inspector; not browser input. */
+  readonly verifiedStartBytes?: number;
   /** Adapter attests the entire cue set was obtained and associated with this generation. */
   readonly frenchCaptions: { readonly complete: boolean; readonly text: string } | null;
 }
@@ -141,7 +143,10 @@ export class RetrievedMoviePlayback {
     this.abort.abort();
     if (!this.active) return true;
     try {
-      await this.wait(this.active, AbortSignal.timeout(2000));
+      await this.wait(
+        this.active.catch(() => undefined),
+        AbortSignal.timeout(2000),
+      );
       return true;
     } catch {
       this.logger.warn(
@@ -259,11 +264,22 @@ export class RetrievedMoviePlayback {
       'conforming'
     )
       return pending('unsupported');
-    const refreshed = await this.options.cache.refresh(binding.generationId, signal);
-    signal.throwIfAborted();
-    if (refreshed.state !== 'reconciled')
-      return pending(refreshed.state === 'busy' ? 'busy' : 'unavailable');
-    const contiguous = refreshed.ranges.find((range) => range.start === 0)?.end ?? 0;
+    let contiguous: number;
+    if (observed.verifiedStartBytes !== undefined) {
+      if (
+        !Number.isSafeInteger(observed.verifiedStartBytes) ||
+        observed.verifiedStartBytes < 0 ||
+        observed.verifiedStartBytes > binding.fileSize
+      )
+        return pending('unavailable');
+      contiguous = observed.verifiedStartBytes;
+    } else {
+      const refreshed = await this.options.cache.refresh(binding.generationId, signal);
+      signal.throwIfAborted();
+      if (refreshed.state !== 'reconciled')
+        return pending(refreshed.state === 'busy' ? 'busy' : 'unavailable');
+      contiguous = refreshed.ranges.find((range) => range.start === 0)?.end ?? 0;
+    }
     const buffer = startBufferTarget({
       fileSizeBytes: binding.fileSize,
       durationSec,

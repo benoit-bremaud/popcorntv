@@ -88,7 +88,7 @@ it('pins one immutable generation, rehashes readiness/delivery and closes before
   await input(h.destination, new AbortController().signal);
   expect(Buffer.concat(h.chunks)).toEqual(reference);
   expect(h.read).toHaveBeenCalledTimes(3);
-  expect(h.cache.pin).toHaveBeenCalledWith(h.row.id);
+  expect(h.cache.pin).toHaveBeenCalledWith(h.row.id, 'playback');
   expect(h.cache.unpin).toHaveBeenCalledWith(h.row.id, 'pin');
   await expect(input(h.destination, new AbortController().signal)).rejects.toThrow(
     'already consumed',

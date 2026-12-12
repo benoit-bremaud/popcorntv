@@ -189,10 +189,13 @@ export class MovieSourcePreparation {
     this.abort.abort();
     if (this.active) {
       try {
-        await this.bounded(this.active, AbortSignal.timeout(this.timeoutMs));
+        await this.bounded(
+          this.active.catch(() => undefined),
+          AbortSignal.timeout(this.timeoutMs),
+        );
       } catch {
-        // log: n/a — a settled cancelled operation is drained even when its result rejected.
-        if (this.active) return false;
+        // log: n/a — only an actual drain timeout leaves this operation unconfirmed.
+        return false;
       }
     }
     return this.registration.drain();

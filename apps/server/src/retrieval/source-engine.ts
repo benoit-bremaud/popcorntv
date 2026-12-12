@@ -115,7 +115,7 @@ export class MovieRetrievalEngine implements SchedulerEngine {
         control.downloadLimitBytesPerSecond < 0 ||
         (control.running && control.downloadLimitBytesPerSecond === 0) ||
         control.seekOffsets.length > 64 ||
-        control.seekOffsets.some((offset) => !Number.isSafeInteger(offset) || offset < 0) ||
+        control.seekOffsets.some((offset: number) => !Number.isSafeInteger(offset) || offset < 0) ||
         (control.lastSheetOpenedAt !== null &&
           (!Number.isSafeInteger(control.lastSheetOpenedAt) || control.lastSheetOpenedAt < 0))
       )

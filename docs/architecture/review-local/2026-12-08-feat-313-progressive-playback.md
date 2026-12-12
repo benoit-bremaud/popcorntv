@@ -71,6 +71,10 @@ Sensitivity: orphan-bound weight 60, consistency 20, tolerance 10, simplicity 10
 
 ## Validation status
 
+Historical entries below record earlier deferred checks. The 2026-12-13 first-journey
+checkpoint supersedes that deferral for the explicitly listed TypeScript/FFmpeg and Python
+suites only; other unrun gate and operator checks remain pending.
+
 - Formatting, ESLint and staged secret checks run with intact commit hooks.
 - Shared-reader, sequential stream, generation ownership, FFmpeg argument, transcoder and session lifecycle tests are written or adapted.
 - The synthetic FFmpeg integration fixture is opt-in (`FFMPEG_IT=1`); it was not run in this worktree.
@@ -979,3 +983,36 @@ exec and physical qualification remain operator-owned and are not executed durin
 - Packaged `client-quota-read` and its label in inactive candidate `5.3.0-guard.4`; active image pins/services are unchanged. No image build, Go test/vet, typecheck or runtime command ran. Go pure cases cover exact readonly GET/receipt, role separation, root/argument/architecture/schema/expiry refusals, kernel failure, identity drift and overflow without any promotion call. Python cases use real writer/view/source/promotion readers with a synthetic fixed-helper executor and cover nonce/identity/type/budget/expiry/process mismatch. Existing quota policy comparisons remain real; host quota syscall unit cases are preserved separately.
 - Ruff lint/format, pinned gofmt, pinned Hadolint and whitespace checks passed. New Python module/tests are registered in consolidated recipes and staged checks; existing Go Docker check stage automatically includes the new package tests. Executable validation remains deferred by owner instruction. Baseline `2cc3f34` on `feat/313-progressive-playback`; local implementation only, with no Docker/client/provider/VPN/Pi/privileged-storage operation, push/PR/merge or deployment.
 - Next: verify pinned physical/all-writer qualification records, reconciled expiring rate grants and external process lifetime coupling; finish source locator/destination and stopped-registration/promotion transport, real media/encryption/caption inspection and application runtime wiring. New helper image/privileged-role semantics and physical enforcement still require operator qualification and consolidated execution before a staging candidate.
+
+## First complete movie journey design — 2026-12-12
+
+The priority is one demonstrated MP4/H.264/AAC movie journey with actual French captions.
+A first admits a completely verified file using real media/caption inspection; B adds partial
+caption/sample-window inference first; C supplies placeholder media readiness.
+
+| Criterion | Weight | A: complete verified file first | B: partial inference first | C: placeholder evidence |
+|---|---:|---|---|---|
+| Reach a real first playback | 50 | 5 — concrete complete-caption path | 4 — more timing/readiness work | 1 — no real admission; excluded |
+| Preserve existing admission evidence | 35 | 5 — actual bytes and complete extraction | 2 — completeness still unresolved | 0 — bypasses contract; excluded |
+| Reuse existing verified feeder/player | 15 | 4 — compose current boundaries | 4 — same boundaries | 5 — trivial callback; excluded |
+| Total /500 | 100 | **485** | 330 | 125 — excluded |
+
+Moving ten points from reuse to evidence gives A 495, B 310, C 75 (excluded).
+A follows the owner's explicit first-journey priority; further analysis remains available.
+This conservative first inspector waits for complete verified coverage, bounds front-moov parsing,
+accepts only clear avc1/mp4a/tx3g descriptions without fragmentation/protection/external data
+references, probes verified bytes and extracts complete French WebVTT through the existing
+hash-verifying feeder. It never sets encryption/caption evidence from provider telemetry.
+Consolidated executable validation follows completion of the journey, not each component.
+
+
+## First complete movie journey checkpoint — 2026-12-13
+
+- Baseline: `e691fc2` on `feat/313-progressive-playback`. Added `createMovieRuntime` composition and `CompletedMovieInspector`, bounded clear-MP4 structural inspection, actual verified-prefix FFprobe and complete verified-pipe French WebVTT extraction. Fresh startup-window hashing supplies internal admission evidence without rehashing an entire large film on each poll. Application shutdown drains the optional retrieval runtime after its consumers.
+- The real local journey now reaches authenticated HLS and French captions from a generated H.264/AAC/`mov_text` MP4. Source selection/metainfo admission, registration ledger, cache generation, rate-before-start, metadata inspection, caption extraction, playlist and actual H.264/AAC segment verification run together. Provider download/native/physical boundaries remain synthetic. Post-inspection payload damage returns unavailable; restoring exact bytes restores readiness. This is not a real-provider, browser or staging acceptance result.
+- Consolidated execution found and fixed settled-rejection drain reporting in control, registration and playback admission; source/scheduler drains now distinguish settled failed work from actual timeout. Narrowing fixes make server TypeScript checks pass without casts. Internal operation pin release no longer records a watched timestamp; durable deletion barriers remain unchanged and unknown historical token release conservatively retains playback semantics.
+- Corrected old test boundaries to expect the explicitly filtered tracker envelope, the fixed `client-upload-guard` selector and complete cookie name/value. Native fixture failures now expose bounded synthetic diagnostics. No production policy or admission guard was weakened.
+- PASS: `FFMPEG_IT=1 mise x -- pnpm exec vitest run apps/server/src/retrieval apps/server/src/playback` — 38 files, 644 tests, including real local FFmpeg and actual TypeScript/Python Unix-socket integration. Sandbox initially blocked Unix sockets, `mkfifo` and FFmpeg; the same local tests passed with approved escalation. Earlier failures are superseded by this final run.
+- PASS: `.venv/bin/python -m pytest scripts/tests/test_retrieval_registration.py scripts/tests/test_retrieval_control.py -q` — 70 tests. PASS: shared TypeScript build, server `tsc --noEmit`, changed TypeScript ESLint, Python fixture Ruff; formatting and final staged hooks recorded by the local commit. The tests use temporary fixtures and no real Docker/client/provider/VPN/Pi/privileged storage operation.
+- NOT RUN: complete signed gate, other Python/Go suites, browser playback, actual provider/native integration, ARM64 helper build, physical/all-writer and VPN qualification. No push, PR, merge or deployment. `index.ts` still supplies no retrieval runtime. Current branch changes add no staging capability until native source/registration/relocation/promotion transport, authority/grant construction and startup wiring are complete and qualified.
+- Next priority: finish those native registration and source-to-generation transport edges for this same MP4 journey, then connect startup with explicit qualification. Retain the successful Node media/caption/HLS proof as the regression boundary; do not substitute placeholder authority or provider telemetry for missing native evidence.

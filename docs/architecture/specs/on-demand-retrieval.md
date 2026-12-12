@@ -1033,6 +1033,38 @@ re-planned issue states what it may reuse after review: the verified-read cache 
 (empty installation and controller; migration and saved-transfer tooling dropped). The daily preparation of every
 wish (#310, #314 A) is dropped.
 
+## First complete movie inspector
+
+The first local composition (`createMovieRuntime`) joins source preparation, durable stopped
+registration, cache admission, rate-before-start control and authenticated playback. It requires
+explicit qualified native transports, inventory, relocation, physical reservation, current demand
+and local-library status. `index.ts` does not enable it; provider discovery alone grants no runtime.
+The [complete movie sequence](../diagrams/on-demand-retrieval/02-sequence-complete-movie.md)
+records this conservative initial profile, without replacing the progressive target contract.
+
+`CompletedMovieInspector` starts bounded background work after every piece is reported available.
+Telemetry only triggers inspection: the descriptor-bound readers hash the actual pieces before
+use. The supported profile is a front-indexed, nonfragmented MP4 with one clear AVC video track,
+AAC audio and an embedded French `mov_text` subtitle. Bounded structural parsing rejects protected
+sample descriptions, encryption groups, external data references and unsupported boxes. Actual
+FFprobe stream metadata must match that profile; complete pipe-only FFmpeg extraction must reach
+verified input EOF and child close before normalized WebVTT is published. Unsupported profiles
+remain unavailable rather than receiving invented media/caption evidence.
+
+Evidence is bound to the exact generation, file identity, layout and reconciled epoch. Each
+readiness admission freshly hashes the startup window and obtains fresh private control policy;
+subsequent decoder reads rehash their pieces. Operation pins retain descriptors and native IO
+through actual drain and do not mark the movie as watched. Playback pins retain their existing
+last-played semantics. Inspection runs outside the polling request; shutdown aborts and drains it
+before closing application storage. A failed operation may be drained without being successful;
+an unsettled underlying operation still occupies its slot.
+
+The opt-in `movie-runtime.integration.test.ts` exercises real SQLite/cache/authentication, media
+inspection, French caption extraction and HLS generation from a generated MP4. Only external
+provider/native/physical edges are synthetic. It additionally damages bytes after initial
+inspection and verifies readiness refusal before restoration. This proves local composition,
+not provider acquisition, browser rendering, physical quota enforcement or Pi deployment.
+
 ## Code map
 
 Existing files and symbols the flow touches or extends, and planned ones. Paths are relative to
@@ -1047,9 +1079,9 @@ this file.
 | Bell | [`NotificationBell`](../../../apps/web/src/discover/NotificationBell.tsx), `notificationText` | "source found" and "degraded only" reasons (slice 3) |
 | Playback decision | [`decidePlayback`](../../../packages/shared/src/playback.ts), `audioTracks`, `effectiveAudioIndex` | input becomes a retrieved generation as well as a library file |
 | Start buffer rule | `startBufferTarget` in `packages/shared/src/retrieval.ts` | pure sizing, fill and cap warning (#312); used by local admission and UI; real-engine validation pending |
-| Version conformity | `versionVerdict`, `rankVersions` in `packages/shared/src/retrieval.ts` | pure policy (#437), checked by local admission; actual qualified inspector pending |
-| Playback sessions | [`registerSessionRoutes`](../../../apps/server/src/playback/session-routes.ts), [`SessionManager`](../../../apps/server/src/playback/session-manager.ts), `RetrievedMoviePlayback`, `registerRetrievedMovieRoutes` | local authenticated movie admission, verified HLS, session-owned captions, UI and lease; actual inspector/engine pending |
-| Transcode | [`createTranscoder`](../../../apps/server/src/playback/transcoder.ts), [`ffmpegArgs`](../../../apps/server/src/playback/ffmpeg-args.ts), `createVerifiedGenerationSource` | local verified-piece pipe, admitted routes and separate descriptor/playback ownership; execution validation pending |
+| Version conformity | `versionVerdict`, `rankVersions` in `packages/shared/src/retrieval.ts` | pure policy (#437), checked by local admission; complete-file inspector implemented locally; native qualification pending |
+| Playback sessions | [`registerSessionRoutes`](../../../apps/server/src/playback/session-routes.ts), [`SessionManager`](../../../apps/server/src/playback/session-manager.ts), `RetrievedMoviePlayback`, `registerRetrievedMovieRoutes` | local authenticated movie admission, verified HLS, session-owned captions, UI and lease; complete-file inspector and engine composed locally; startup/native activation pending |
+| Transcode | [`createTranscoder`](../../../apps/server/src/playback/transcoder.ts), [`ffmpegArgs`](../../../apps/server/src/playback/ffmpeg-args.ts), `createVerifiedGenerationSource` | local verified-piece pipe, admitted routes and separate descriptor/playback ownership; local FFmpeg integration verified; deployed playback pending |
 | Complete-file serving | [`confinedPath`](../../../apps/server/src/playback/routes.ts), `registerPlaybackRoutes` | confine `RETRIEVAL_DIR` beside `MEDIA_ROOT` |
 | Probe | [`createFfprobe`](../../../apps/server/src/library/ffprobe.ts), [`localInputArgs`](../../../apps/server/src/ffmpeg-input.ts), `createSourceAdmission` | complete local-source inventory and per-file confined probes (#437); video/subtitle demuxers separated |
 | Wishlist | [`WishlistRepository`](../../../apps/server/src/discover/wishlist-repository.ts) | becomes « À venir » (slice 3) |
@@ -1057,7 +1089,7 @@ this file.
 | Notifications | [`NotificationRepository`](../../../apps/server/src/discover/notification-repository.ts), [`registerNotificationRoutes`](../../../apps/server/src/discover/notification-routes.ts) | new reasons; channels (slice 3) |
 | Notice timer | [`availabilityEvents`](../../../apps/server/src/discover/availability-check.ts), `startAvailabilityCheck` | « À venir » search cadence (slice 3) |
 | Timers | [`startSerialTimer`](../../../apps/server/src/timer.ts) | deletion and purge sweep |
-| Retrieval scheduler | `apps/server/src/retrieval/scheduler.ts`, `scheduling-policy.ts`, `scheduler-routes.ts` | local priorities, quotas, acknowledged bandwidth and expiring browser demands; real engine and execution validation pending |
+| Retrieval scheduler | `apps/server/src/retrieval/scheduler.ts`, `scheduling-policy.ts`, `scheduler-routes.ts` | local priorities, quotas, acknowledged bandwidth and expiring browser demands; engine composed and locally tested; native startup activation pending |
 | Retrieval cache | `apps/server/src/retrieval/cache.ts` | planned: generations, verified ranges, ceiling, eviction (reuses #311 after review) |
 | Retrieval source | `apps/server/src/discover/prowlarr-discovery.ts`, `MovieSourceSearch` | #310 [read-only sheet search](on-demand-source-search.md); version admission (#437), actual retrieval and reviewed VPN wiring remain separate |
 | Payload view observation | `scripts/retrieval_view.py` | separate strict readonly registration and guarded writable kernel observations; immutable operator-supplied image/profile binding; no quota, complete runtime authority or activation |

@@ -23,6 +23,7 @@ export interface VerifiedGenerationAdmission {
   readonly layout: PreparationPieceLayout;
   /** Fresh startBufferTarget output, rounded up by the admitted-media service. */
   readonly startBufferBytes: number;
+  readonly usage?: 'playback' | 'operation';
 }
 
 /** Missing readiness is distinct from media EOF and from a failed descriptor/hash operation. */
@@ -75,7 +76,7 @@ export function createVerifiedGenerationInput(
       row.expectedBytes !== layout.fileSize
     )
       throw new Error('Verified generation unavailable');
-    const pin = deps.cache.pin(generationId);
+    const pin = deps.cache.pin(generationId, admission.usage ?? 'playback');
     if (pin === undefined) throw new Error('Verified generation could not be pinned');
     let failure: { readonly error: unknown } | undefined;
     try {

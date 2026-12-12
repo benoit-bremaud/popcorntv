@@ -188,7 +188,7 @@ export class QbittorrentRegistration {
       if (this.sourceAllowed(Object.freeze({ ...candidate, targetId: identity.targetId })) !== true)
         return { state: 'refused' };
       const claim = this.repository.claim(identity.targetId, candidate);
-      if (claim.state === 'refused' || claim.state === 'conflict') return { state: claim.state };
+      if (!('plan' in claim)) return { state: claim.state };
       const plan = claim.plan;
       remember(plan.attemptId);
       if (claim.state === 'created') {
@@ -265,7 +265,10 @@ export class QbittorrentRegistration {
     this.abort.abort();
     if (this.active) {
       try {
-        await this.bounded(this.active, AbortSignal.timeout(this.timeoutMs));
+        await this.bounded(
+          this.active.catch(() => undefined),
+          AbortSignal.timeout(this.timeoutMs),
+        );
       } catch {
         /* log: n/a — false explicitly reports an undrained private operation. */ return false;
       }

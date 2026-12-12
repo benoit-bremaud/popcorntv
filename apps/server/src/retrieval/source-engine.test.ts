@@ -122,7 +122,15 @@ function fixture() {
     {
       async registerStopped(plan, bytes, permit) {
         expect(permit()).toBe(true);
-        expect(Buffer.from(bytes)).toEqual(metainfo);
+        expect(Buffer.from(bytes)).toEqual(
+          Buffer.concat([
+            Buffer.from(
+              `d8:announce${tracker.length}:${tracker}13:announce-listll${tracker.length}:${tracker}ee4:info`,
+            ),
+            info,
+            Buffer.from('e'),
+          ]),
+        );
         directory = plan.attemptId;
         events.push('registered');
       },

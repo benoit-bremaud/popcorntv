@@ -337,6 +337,7 @@ it('joins the actual TypeScript control to the actual Python socket and durable 
   }
   let output = '';
   let diagnostics = 0;
+  let diagnosticText = '';
   let ready: (value: Bootstrap) => void = () => undefined;
   let refused: (error: Error) => void = () => undefined;
   let booted = false;
@@ -368,6 +369,7 @@ it('joins the actual TypeScript control to the actual Python socket and durable 
   });
   child.stderr.on('data', (part: Buffer) => {
     diagnostics += part.length;
+    if (diagnostics <= 16 * 1024) diagnosticText += part.toString('utf8');
     if (diagnostics > 16 * 1024) child.kill('SIGKILL');
   });
   const exited = new Promise<number | null>((accept) =>
@@ -416,7 +418,7 @@ it('joins the actual TypeScript control to the actual Python socket and durable 
     child.stdin.end('stop\n');
     const code = await exited;
     clearTimeout(timer);
-    expect(code).toBe(0);
+    expect(code, diagnosticText).toBe(0);
   }
   expect(JSON.parse(output.trim().split('\n').at(-1) ?? 'null')).toEqual({
     complete: 2,

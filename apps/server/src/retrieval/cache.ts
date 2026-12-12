@@ -152,7 +152,7 @@ export class RetrievalCache {
             return { state: 'eviction_unconfirmed' };
           continue;
         }
-        if (result.state !== 'reserved' && result.state !== 'already_reserved') return result;
+        if (!('generation' in result)) return result;
         if (result.generation.reservedBytes < snapshot.reservedBytes)
           return { state: 'reservation_growth_required' };
         if (

@@ -98,6 +98,7 @@ export interface AppOptions {
     readonly authorize: (principal: SchedulerPrincipal) => RetrievalAccountPolicy | undefined;
     readonly settings?: SchedulerSettings;
     readonly now?: () => number;
+    readonly stop?: () => Promise<boolean>;
   } | null;
   readonly version: string;
   readonly db: AppDatabase;
@@ -426,6 +427,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       stopCheck?.(),
       sourceSearch?.stop(),
     ]);
+    const runtimeStopped = await retrieval?.stop?.();
+    if (runtimeStopped === false)
+      app.log.warn(
+        { event: 'retrieval.runtime.shutdown_unconfirmed' },
+        'Movie runtime shutdown remains unconfirmed',
+      );
     if (retrievalStopped === false)
       app.log.warn(
         { event: 'retrieval.scheduler.shutdown_unconfirmed' },

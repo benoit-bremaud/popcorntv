@@ -108,6 +108,7 @@ function validate(request: CacheGenerationRequest): void {
  * boundary provides real allocation samples while this repository holds the database lock.
  */
 export class CacheRepository {
+  private readonly operationPins = new Set<string>();
   constructor(
     private readonly db: AppDatabase,
     private readonly files: CacheFiles,
@@ -391,6 +392,7 @@ export class CacheRepository {
             .set({ lastPlayedAt: this.time() })
             .where(eq(generations.id, id))
             .run();
+        if (!recordPlayback) this.operationPins.add(token);
         return token;
       },
       { behavior: 'immediate' },
@@ -436,12 +438,13 @@ export class CacheRepository {
           .delete(pins)
           .where(and(eq(pins.generationId, id), eq(pins.token, token)))
           .run().changes;
-        if (changed)
+        if (changed && !this.operationPins.has(token))
           this.db
             .update(generations)
             .set({ lastPlayedAt: this.time() })
             .where(eq(generations.id, id))
             .run();
+        if (changed) this.operationPins.delete(token);
         return changed === 1;
       },
       { behavior: 'immediate' },

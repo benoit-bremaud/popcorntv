@@ -144,10 +144,10 @@ class Fixture:
         self.files[0]["name"] = "payload"
 
     def exchange(self, args: list[str], data: bytes, _limit: int) -> bytes:
-        if "retrieval-upload" in args:
+        if "/usr/local/bin/client-upload-guard" in args:
             self.calls.append("add")
             assert args[-1] == self.binding.attempt_id
-            assert data == self.cookie.encode() + b"\n" + self.blob
+            assert data == b"SID=" + self.cookie.encode() + b"\n" + self.blob
             self.info.append(self.add_row)
             self.after_add()
             if self.fail_add:

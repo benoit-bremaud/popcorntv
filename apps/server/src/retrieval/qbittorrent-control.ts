@@ -55,6 +55,7 @@ export interface QbittorrentControlTransport {
 
 /** Upstream piece telemetry remains hints; the cache hashes bytes before readiness/reads. */
 export interface QbittorrentObservation {
+  readonly observedAtMs: number;
   readonly binding: QbittorrentBinding;
   readonly phase: 'paused' | 'running' | 'failed';
   readonly downloadLimitBytesPerSecond: number;
@@ -209,6 +210,7 @@ export function observeQbittorrentTransfer(
   }
   return Object.freeze({
     binding: Object.freeze({ ...binding }),
+    observedAtMs: proof.observedAtMs,
     phase,
     downloadLimitBytesPerSecond: limit,
     vpnReady: proof.vpnReady,
@@ -373,7 +375,10 @@ export class QbittorrentControl {
     this.abort.abort();
     if (this.active) {
       try {
-        await this.bounded(this.active, AbortSignal.timeout(this.timeoutMs));
+        await this.bounded(
+          this.active.catch(() => undefined),
+          AbortSignal.timeout(this.timeoutMs),
+        );
       } catch {
         return false;
       }

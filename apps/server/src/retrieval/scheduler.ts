@@ -389,9 +389,12 @@ export class RetrievalScheduler {
     this.abort.abort();
     if (this.active) {
       try {
-        await untilAborted(this.active, AbortSignal.timeout(this.timeoutMs));
+        await untilAborted(
+          this.active.catch(() => undefined),
+          AbortSignal.timeout(this.timeoutMs),
+        );
       } catch {
-        if (this.active) return false;
+        return false;
       }
     }
     return (
