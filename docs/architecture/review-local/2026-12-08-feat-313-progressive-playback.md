@@ -656,7 +656,16 @@ the daemon's default seccomp profile for the whole container; C guards only the 
 Sensitivity moving ten points from preservation to coverage gives A 475, B 365, C 225 (excluded).
 A is used within the approved implementation scope; further analysis remains available. Each
 role has a fixed executable and argv selected when building the artifact, never by process
-arguments or environment. Unknown roles, extra args and missing inherited sandbox fail before
-exec. The initial extension covers server init and both healthchecks; private HTTP/metainfo/upload
-roles and their native dispatchers must follow before writable activation. The default application
+arguments or environment. The upload role additionally validates one canonical attempt UUID
+before passing it to its image-owned script; no caller-supplied shell source crosses exec.
+Unknown roles, extra args and missing inherited sandbox fail before exec. Server init, both
+healthchecks and private HTTP/metainfo/upload use separate fixed roles. The default application
 target remains unchanged; a separate inactive retrieval runtime selects the guarded entrypoint.
+
+## Payload writer entrypoint checkpoint — 2026-12-12
+
+- Reused the existing supplemental filter for seven fixed build-time roles. Client/server startup, fresh healthchecks and native HTTP/metainfo/upload execs must install it after checking non-root identity and the inherited no-new-privileges/seccomp sandbox. Each exec uses an absolute executable and fixed arguments; registration alone passes one validated UUID to an image-owned read-only script. There is no generic command, caller-selected shell source, role environment variable or unguarded fallback.
+- Packaged the guarded health/private binaries and upload script in the separate `5.3.0-guard.3` client artifact. Added the explicit application `retrieval-runtime` target and separate AMD64/ARM64 Bake targets; the final default runtime and existing staging recipes retain their previous behavior. The guarded application launches tini/Node under the filter, inherited by media children, and guards fresh healthchecks separately. No image was built or activated.
+- The native Python wire now selects fixed guarded entrypoints; cookies, request bodies and binary metainfo remain in bounded stdin frames. Metainfo rate moves into the validated stdin configuration alongside its pinned destination. Existing typed read-only view/network and admission checks remain; the current unguarded client cannot satisfy the new executable requirement. Native image/profile support and independent guard evidence are still required before activation.
+- Added fixed program/argv, startup-order/failure, unknown-role, argument-injection, upload-UUID and immutable argv tests. Python process-boundary cases verify exact guarded commands and stdin secrecy; existing upload-script tests still exercise the actual script with only the HTTP process replaced. Gofmt 1.27.4, Ruff lint/format, Hadolint 2.15.1 and whitespace checks passed; Go vet/tests, Python tests, typechecks/builds and real runtime qualification remain deferred to the final validation. The formatter archive matched the previously recorded SHA-256 before extraction; only gofmt was extracted.
+- Remaining: journaled promotion with independently typed writable-view/authority, private IPC, actual caption/encryption evidence and executable acquisition-to-playback wiring. This checkpoint does not establish a staging candidate or alter the deployed version. No real Docker/client/provider/VPN/Pi operation, push or deployment occurred.

@@ -18,15 +18,24 @@ FROM guard-check AS guard-build
 RUN --network=none --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" -o /out/client-quota-guard . && \
+    go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -X main.role=client-health" -o /out/client-health-guard . && \
+    go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -X main.role=client-http" -o /out/client-http-guard . && \
+    go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -X main.role=client-metainfo" -o /out/client-metainfo-guard . && \
+    go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -X main.role=client-upload" -o /out/client-upload-guard . && \
     go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" -o /out/client-view-promote ./cmd/client-view-promote
 
 FROM lscr.io/linuxserver/qbittorrent:5.3.0_v2.1.2-ls487@sha256:3d4c4545d51a690a0df15a2ff99038823a88a9822df8e794526447b9afbd7384
 COPY --from=guard-build --chmod=0555 /out/client-quota-guard /usr/local/bin/client-quota-guard
+COPY --from=guard-build --chmod=0555 /out/client-health-guard /usr/local/bin/client-health-guard
+COPY --from=guard-build --chmod=0555 /out/client-http-guard /usr/local/bin/client-http-guard
+COPY --from=guard-build --chmod=0555 /out/client-metainfo-guard /usr/local/bin/client-metainfo-guard
+COPY --from=guard-build --chmod=0555 /out/client-upload-guard /usr/local/bin/client-upload-guard
 COPY --from=guard-build --chmod=0555 /out/client-view-promote /usr/local/bin/client-view-promote
+COPY --chmod=0444 scripts/retrieval-upload.sh /usr/local/libexec/retrieval-upload.sh
 LABEL io.popcorntv.retrieval.quota-guard.version="1" \
     io.popcorntv.retrieval.view-helper.version="1"
 # Operator-owned config and tmpfs mounts must already belong to the selected non-root UID.
 USER 1000:1000
-HEALTHCHECK --interval=5s --timeout=3s --start-period=10s --retries=12 CMD ["curl", "--fail", "--silent", "--output", "/dev/null", "http://127.0.0.1:8080/"]
+HEALTHCHECK --interval=5s --timeout=3s --start-period=10s --retries=12 CMD ["/usr/local/bin/client-health-guard"]
 ENTRYPOINT ["/usr/local/bin/client-quota-guard"]
 CMD []

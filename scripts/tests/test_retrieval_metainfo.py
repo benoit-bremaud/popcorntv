@@ -67,17 +67,14 @@ def test_fetches_only_into_private_bounded_bytes_inside_exact_client(
     assert result.observed_at_ms == h.now
     assert len(h.fetch_calls) == 1
     args, data, limit = h.fetch_calls[0]
-    assert args[:6] == ["docker", "exec", "-i", h.client, "curl", "--disable"]
-    for pair in (
-        ("--proto", "=https"),
-        ("--noproxy", "*"),
-        ("--proxy", ""),
-        ("--interface", "tun0"),
-        ("--max-redirs", "0"),
-        ("--max-filesize", str(MAX_METAINFO)),
-        ("--limit-rate", str(h.destination.maximum_bytes_per_second)),
-    ):
-        assert any(args[index : index + 2] == list(pair) for index in range(len(args)))
+    assert args == [
+        "docker",
+        "exec",
+        "-i",
+        h.client,
+        "/usr/local/bin/client-metainfo-guard",
+    ]
+    assert f'limit-rate = "{h.destination.maximum_bytes_per_second}"\n'.encode() in data
     assert h.destination.url not in args and "synthetic-private" not in repr(args)
     assert b'resolve = "provider.example:443:1.1.1.1"' in data
     assert h.destination.url.encode() in data

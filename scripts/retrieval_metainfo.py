@@ -217,45 +217,17 @@ class MetainfoFetcher:
             started = self._clock()
             with runtime.locked(self._root):
                 before = self._qualified(destination)
-                config = f'url = "{destination.url}"\nresolve = "{host}:443:{destination.address}"\n'
+                config = (
+                    f'url = "{destination.url}"\n'
+                    f'resolve = "{host}:443:{destination.address}"\n'
+                    f'limit-rate = "{destination.maximum_bytes_per_second}"\n'
+                )
                 args = [
                     "docker",
                     "exec",
                     "-i",
                     self._client,
-                    "curl",
-                    "--disable",
-                    "--globoff",
-                    "--silent",
-                    "--show-error",
-                    "--fail",
-                    "--http1.1",
-                    "--request",
-                    "GET",
-                    "--noproxy",
-                    "*",
-                    "--proxy",
-                    "",
-                    "--proto",
-                    "=https",
-                    "--proto-redir",
-                    "=https",
-                    "--interface",
-                    "tun0",
-                    "--max-redirs",
-                    "0",
-                    "--max-filesize",
-                    str(MAX_METAINFO),
-                    "--limit-rate",
-                    str(destination.maximum_bytes_per_second),
-                    "--connect-timeout",
-                    "3",
-                    "--max-time",
-                    "8",
-                    "--dump-header",
-                    "-",
-                    "--config",
-                    "-",
+                    "/usr/local/bin/client-metainfo-guard",
                 ]
                 self._fresh(before, destination)
                 raw = self._execute(

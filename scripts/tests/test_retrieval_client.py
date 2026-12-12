@@ -43,7 +43,7 @@ def session() -> tuple[wire.PrivateClientSession, Exchange]:
     return client, exchange
 
 
-def test_credentials_stay_in_stdin_and_curl_cannot_load_config_or_proxy() -> None:
+def test_credentials_stay_in_stdin_and_fixed_guard_cannot_be_redirected() -> None:
     exchange = Exchange()
     client = wire.PrivateClientSession("a" * 64, lambda: True, execute=exchange)
     password = secrets.token_urlsafe(32) + '"\\' + chr(233)
@@ -55,11 +55,14 @@ def test_credentials_stay_in_stdin_and_curl_cannot_load_config_or_proxy() -> Non
     args, data, _ = exchange.calls[1]
     assert exchange.cookie not in repr(args)
     assert exchange.cookie.encode() in data
-    assert args[:6] == ["docker", "exec", "-i", "a" * 64, "curl", "--disable"]
-    assert args[args.index("--noproxy") + 1] == "*"
-    assert args[args.index("--proxy") + 1] == ""
-    assert "--location" not in args
-    assert "--config" in args and args[-1] == "-"
+    assert args == [
+        "docker",
+        "exec",
+        "-i",
+        "a" * 64,
+        "/usr/local/bin/client-http-guard",
+    ]
+    assert login_args == args
 
 
 @pytest.mark.parametrize(
@@ -239,8 +242,13 @@ def test_stopped_upload_carries_exact_binary_bytes_and_no_cookie_in_argv() -> No
     assert args[:6] == ["docker", "exec", "-i", "a" * 64, "/usr/bin/env", "-i"]
     assert args[-1] == attempt
     assert limit == wire.MAX_HEADER * 2
-    # The helper and all form fields are fixed code, not source-supplied shell text.
-    assert args[-3] == Path(wire.__file__).with_name("retrieval-upload.sh").read_text()
+    # The image owns the script; no shell source or configurable executable crosses exec.
+    assert args[6:] == [
+        "PATH=/usr/bin:/bin",
+        "LC_ALL=C",
+        "/usr/local/bin/client-upload-guard",
+        attempt,
+    ]
 
 
 def test_stopped_upload_requires_authority_binding_permission_and_bounded_input() -> (

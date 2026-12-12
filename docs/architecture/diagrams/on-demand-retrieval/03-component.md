@@ -1,5 +1,7 @@
 # Component diagram — on-demand retrieval
 
+The system view and inactive process-guard detail identify retrieval boundaries and their dependencies.
+
 > **Feature**: epic #306 redefined by #434
 > **Related ADRs**: ADR-0028, ADR-0034, ADR-0043, ADR-0044, ADR-0047
 
@@ -59,3 +61,44 @@ flowchart LR
 
 Dependency rule: routes and sweep depend on the cache and the scheduler; nothing in
 `packages/shared` imports the server; the source adapter is injected.
+
+## Inactive payload-process guard detail
+
+Source: [implementation boundaries](../../specs/on-demand-retrieval.md#code-map),
+[entrypoint decision and checkpoint](../../review-local/2026-12-08-feat-313-progressive-playback.md#payload-writer-entrypoint-design--2026-12-12).
+This module-level view complements the system view above; it describes packaging and dependencies,
+not an activated acquisition-to-playback runtime. Mermaid approximates UML component notation.
+
+```mermaid
+---
+title: cmp — Payload process guard modules
+---
+flowchart LR
+  Wire["[component] PrivateClientSession / MetainfoFetcher"]
+  Launcher["[component] Image startup and Docker healthcheck launcher"]
+  subgraph Guard ["client-guard source; fixed roles in separate artifacts"]
+    Private["[component] client-http / client-metainfo / client-upload"]
+    Startup["[component] client-init / server-init"]
+    Health["[component] client-health / server-health"]
+    Filter["[component] quotaFilter and sandbox preflight"]
+    Exec["[component] fixedCommand and execFixed"]
+  end
+  Kernel["[component] Linux process sandbox"]
+  Upload["[component] Image-owned retrieval-upload script"]
+  Wire -.->|"runtime: exact CID, fixed binary, private stdin"| Private
+  Launcher -.->|"runtime: fixed entrypoint"| Startup
+  Launcher -.->|"runtime: fresh process; independent filter required"| Health
+  Private --> Filter
+  Startup --> Filter
+  Health --> Filter
+  Private --> Exec
+  Startup --> Exec
+  Health --> Exec
+  Filter -.->|"runtime: inherited sandbox and supplemental TSYNC filter"| Kernel
+  Exec -.->|"runtime: upload role only; validated attempt UUID"| Upload
+```
+
+- Roles are fixed at build time; none accepts a caller-selected executable, shell source or role.
+- Server/media descendants inherit the startup filter. Fresh health/private execs install it independently.
+- The finite root mount-transition helper is separate, never a payload writer and not an authority provider.
+- Actual native image/profile validation, physical quota and runtime inheritance qualification remain pending.

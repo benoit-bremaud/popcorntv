@@ -23,14 +23,31 @@ target "gluetun-arm64" {
 target "client" {
   context = "."
   dockerfile = "deploy/local-retrieval/client.Dockerfile"
-  tags = ["popcorntv-retrieval-client:5.3.0-guard.2"]
+  tags = ["popcorntv-retrieval-client:5.3.0-guard.3"]
   platforms = ["linux/amd64"]
   output = ["type=docker"]
 }
 
 target "client-arm64" {
   inherits = ["client"]
-  tags = ["popcorntv-retrieval-client:5.3.0-guard.2-arm64"]
+  tags = ["popcorntv-retrieval-client:5.3.0-guard.3-arm64"]
   platforms = ["linux/arm64"]
   output = ["type=oci,dest=data/build-artifacts/local-retrieval/client-arm64.tar"]
+}
+
+// Inactive application variant; never selected by the default group or staging recipes.
+target "application" {
+  context = "."
+  dockerfile = "Dockerfile"
+  target = "retrieval-runtime"
+  tags = ["popcorntv:retrieval-guard.1"]
+  platforms = ["linux/amd64"]
+  output = ["type=docker"]
+}
+
+target "application-arm64" {
+  inherits = ["application"]
+  tags = ["popcorntv:retrieval-guard.1-arm64"]
+  platforms = ["linux/arm64"]
+  output = ["type=oci,dest=data/build-artifacts/local-retrieval/application-arm64.tar"]
 }

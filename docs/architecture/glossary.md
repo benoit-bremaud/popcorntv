@@ -56,4 +56,5 @@ Incremental glossary for adaptive wishlist design (#307), signed local gates (#3
 | Retrieval controller | Local operator tool validating and managing the owned gateway and client. | [VPN retrieval spec](specs/nordvpn-retrieval.md), UC34 |
 | VPN namespace | Dedicated network namespace shared by Gluetun and qBittorrent, with tunnel-only public egress. | REQ-38, ADR-0035 |
 | Hard retrieval quota | Filesystem-enforced maximum allocation (100 GiB at most), separate from the cache ceiling and from application settings. | REQ-40 |
+| Payload process guard | Supplemental inherited filter denying project-tag/quota mutation and io_uring; fixed roles cover startup, health and private tools. It neither creates nor qualifies a quota. | [Process boundary](diagrams/on-demand-retrieval/03-component.md#inactive-payload-process-guard-detail), REQ-53 |
 | Egress canary | Owned endpoint observing attempted bypass traffic, bracketed by successful positive controls. | #328 designed cases |

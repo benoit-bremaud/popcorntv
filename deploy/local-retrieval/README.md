@@ -219,7 +219,7 @@ image, guard entrypoint and empty command, qualified actual init/client compatib
 inheritance, and the independent physical project-quota and writer-lifetime checks. A later
 Docker exec process is outside guard inheritance and receives no writer authority from it.
 
-The inactive `5.3.0-guard.2` artifact also contains `/usr/local/bin/client-view-promote`.
+The inactive `5.3.0-guard.3` artifact also contains `/usr/local/bin/client-view-promote`.
 This separate non-setuid helper accepts only a bounded canonical stdin grant, no arguments,
 and a five-second validity window. It holds the fixed `/data` descriptor, checks namespace,
 mount, directory ownership and inherited project identity, and clears only the mount's
@@ -229,9 +229,27 @@ quota qualification. Unsupported kernels, denied capabilities and uncertain effe
 
 No controller calls this helper yet. Activation still needs a durable promotion intent,
 foreground-exit reconciliation, an independently observed writable view and operator approval.
-Every payload-capable process must be guarded, including the server/media descendants and
-fresh healthcheck/private exec processes; guarding client startup alone is insufficient.
+Every payload-capable process must be guarded; guarding client startup alone is insufficient.
 See the [transition sequence](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-writable-mount-primitive.md).
+
+## Inactive server and private-exec guards
+
+The same filter now has fixed build-time roles for client/server startup, both healthchecks,
+private HTTP, metainfo fetching and stopped registration upload. No environment variable or
+runtime argument selects an executable or role. Only the upload role accepts an argument:
+one canonical attempt UUID, passed to the image-owned read-only script. Native credentials,
+metainfo, destination and rate remain in bounded stdin frames; HTTP authority and source
+admission remain separate from process filtering. The private Python wire requires these
+guarded binaries and has no unguarded fallback to the current reviewed client image.
+
+The explicit `application` / `application-arm64` Bake targets select the main Dockerfile's
+`retrieval-runtime` stage. Its fixed entrypoint guards tini, Node and media descendants;
+its independently launched healthcheck installs the same filter. The final default `runtime`
+stage retains the existing image behavior. No staging recipe selects the candidate target.
+Future qualification must build with the exact candidate `APP_VERSION`, retain image IDs and
+scan evidence, verify immutable entrypoint/empty command and require the inherited Docker
+sandbox for every fresh exec. No builds, tests or runtime qualification have been executed.
+These targets supply packaging, not executable retrieval composition or quota qualification.
 
 ## Cleanup ownership proof
 

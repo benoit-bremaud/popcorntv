@@ -13,7 +13,6 @@ import time
 import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Literal
 
 from retrieval_config import Refusal
@@ -305,14 +304,6 @@ class PrivateClientSession:
         if type(metainfo) is not bytes or not 1 <= len(metainfo) <= MAX_METAINFO:
             raise Refusal("client_metainfo_size")
         private_bytes = bytes(metainfo)
-        try:
-            helper = (
-                Path(__file__)
-                .with_name("retrieval-upload.sh")
-                .read_text(encoding="utf-8")
-            )
-        except (OSError, UnicodeError):
-            raise Refusal("client_upload_helper_unavailable") from None
         arguments = [
             "docker",
             "exec",
@@ -322,12 +313,7 @@ class PrivateClientSession:
             "-i",
             "PATH=/usr/bin:/bin",
             "LC_ALL=C",
-            "/bin/bash",
-            "--noprofile",
-            "--norc",
-            "-c",
-            helper,
-            "retrieval-upload",
+            "/usr/local/bin/client-upload-guard",
             attempt_id,
         ]
         data = self._cookie.encode("ascii") + b"\n" + private_bytes
@@ -423,28 +409,7 @@ class PrivateClientSession:
             "exec",
             "-i",
             self._container,
-            "curl",
-            "--disable",
-            "--silent",
-            "--show-error",
-            "--fail",
-            "--http1.1",
-            "--noproxy",
-            "*",
-            "--proxy",
-            "",
-            "--proto",
-            "=http",
-            "--max-redirs",
-            "0",
-            "--connect-timeout",
-            "3",
-            "--max-time",
-            "8",
-            "--dump-header",
-            "-",
-            "--config",
-            "-",
+            "/usr/local/bin/client-http-guard",
         ]
         encoded = config.encode("utf-8")
         if len(encoded) > MAX_CONTROL_REQUEST:
