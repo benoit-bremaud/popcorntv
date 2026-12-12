@@ -4,6 +4,19 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-13 — #482 Gluetun manifests: klauspost/compress raised
+
+- Trivy 0.76.0 refused `github.com/klauspost/compress` v1.18.7 in
+  `deploy/local-retrieval/gluetun/go.mod` (CVE-2026-116591, zstd decoder denial of service,
+  fixed in v1.20.2); `make scan-source-security` turned `just gate` red on every PR (found on
+  #480). Owner chose a fix PR (MCDA 400 / 500 against a separate waiver 385 and a waiver in #480 330).
+- Resolved with the pinned Go 1.27.4 image against the pinned Gluetun v3.41.3 source:
+  `go get` v1.20.2 then `go mod tidy` (stale sums only removed).
+- The image no longer rebuilt: Alpine dropped `openvpn=2.7.7-r0`; pin raised to `2.7.10-r0`.
+- Version `v3.41.3-popcorntv.3`; AMD64 image rebuilt (Go tests pass), Trivy image and source
+  scans clean, Compose pin moved to `sha256:22695624…`. The ARM64 pin still names the `.2`
+  candidate: native rebuild is owner-run (#483).
+
 ## 2026-12-09 — #397 art direction: four style tiles, direction C chosen (ADR-0042)
 
 - Phase 3 of epic #401, branch `docs/397-art-direction-style-tiles`, PR #452. Spec

@@ -16,17 +16,17 @@ owner, never by an agent (NFR-17).
   The Compose pins are selected per architecture by the controller, so Dependabot does not
   watch them: refresh this pin by hand, with a new scan.
 - Gluetun: stable source commit `3d1e20c5551e9cae1f9d938dc7b7214a6987f27e`,
-  version `v3.41.3-popcorntv.2` (image tag `popcorntv-gluetun:v3.41.3-pctv.2`). Its checked-in Go manifests patch the vulnerable
+  version `v3.41.3-popcorntv.3` (image tag `popcorntv-gluetun:v3.41.3-pctv.3`). Its checked-in Go manifests patch the vulnerable
   dependencies; Go 1.27.4 and supported Alpine 3.24 are pinned in the Dockerfile.
 - Tested local Gluetun Docker image ID:
-  `sha256:1d2c6d22e99e230e09e02768736fc4aa985594a148f6ca851f85364f60fce535`.
+  `sha256:22695624d044d8a72bd7ab6c144d34133abeede114d61992e618282d3072d218`.
   Compose uses this immutable local ID, not a floating build tag. A cold rebuild can
   produce another image identity; inspect and scan it, then review an explicit pin
-  update before adoption. The `.2` build includes pinned `wg` for read-only F02 peer observation. Do not silently substitute an image or publish a private registry.
+  update before adoption. The build includes pinned `wg` for read-only F02 peer observation. Do not silently substitute an image or publish a private registry.
 
 The original stable Gluetun image had 41 HIGH matches/37 distinct CVEs. A first rebuilt
 runtime still had three HIGH Alpine matches and was refused. The final complete runtime
-passed the blocking startup scans. OpenVPN 2.7.7 is retained only because stable Gluetun
+passed the blocking startup scans. OpenVPN 2.7.10 is retained only because stable Gluetun
 unconditionally probes its version under the compatibility name `openvpn2.6`; the alias
 reports the actual version. Only kernel WireGuard is configured or qualified.
 
