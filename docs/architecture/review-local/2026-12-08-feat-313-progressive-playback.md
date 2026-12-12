@@ -669,3 +669,33 @@ target remains unchanged; a separate inactive retrieval runtime selects the guar
 - The native Python wire now selects fixed guarded entrypoints; cookies, request bodies and binary metainfo remain in bounded stdin frames. Metainfo rate moves into the validated stdin configuration alongside its pinned destination. Existing typed read-only view/network and admission checks remain; the current unguarded client cannot satisfy the new executable requirement. Native image/profile support and independent guard evidence are still required before activation.
 - Added fixed program/argv, startup-order/failure, unknown-role, argument-injection, upload-UUID and immutable argv tests. Python process-boundary cases verify exact guarded commands and stdin secrecy; existing upload-script tests still exercise the actual script with only the HTTP process replaced. Gofmt 1.27.4, Ruff lint/format, Hadolint 2.15.1 and whitespace checks passed; Go vet/tests, Python tests, typechecks/builds and real runtime qualification remain deferred to the final validation. The formatter archive matched the previously recorded SHA-256 before extraction; only gofmt was extracted.
 - Remaining: journaled promotion with independently typed writable-view/authority, private IPC, actual caption/encryption evidence and executable acquisition-to-playback wiring. This checkpoint does not establish a staging candidate or alter the deployed version. No real Docker/client/provider/VPN/Pi operation, push or deployment occurred.
+
+## Writable observation design — 2026-12-12
+
+A keeps separate registration-readonly and payload-writable result types over the same bounded
+observer; B adds a phase boolean to the existing public result; C relabels a readonly observation.
+
+| Criterion | Weight | A: separate types | B: public phase flag | C: cast existing proof |
+|---|---:|---|---|---|
+| Keep readonly consumers strict, required | 45 | 5 — sibling types | 2 — every consumer must branch | 0 — false proof; excluded |
+| Fresh kernel and process evidence, required | 35 | 5 — actual bounded observer | 5 — actual bounded observer | 0 — no new observation; excluded |
+| Reuse without policy drift | 20 | 4 — shared private mechanics | 5 — one result | 5 — no implementation; excluded |
+| Total /500 | 100 | **480** | 365 | 100 — excluded |
+
+Sensitivity moving ten points from strict consumers to reuse gives A 470, B 395, C 150 (excluded).
+A is used within the approved implementation scope; further analysis remains available. Writable
+observation requires an independently supplied guarded client profile with exact image ID and
+qualification-record digest, fixed guard entrypoint, empty command, guarded healthcheck and
+guard/helper labels. Host Docker mount metadata must retain the original readonly bind; the
+kernel view alone changes. PID 1 must retain no-new-privileges, no capabilities, seccomp mode 2
+and at least two filters. Filter count alone is not policy proof: the immutable guarded image,
+trusted qualification record and later all-writer lifetime authority remain mandatory. Existing
+registration/network consumers must reject the sibling writable result. No helper is invoked by
+observation, and no observation creates quota or transfer authority.
+
+## Writable observation checkpoint — 2026-12-12
+
+- Added sibling `RegistrationViewObservation` and `WritableViewObservation` types over shared bounded private observation mechanics. The former still requires the actual readonly kernel view; the latter requires an independently supplied `GuardedClientProfile` and actual private writable view. Docker bind metadata remains readonly after the kernel-only transition; changing it to writable is rejected. Neither observer invokes any container exec or mount operation.
+- The guarded profile binds the exact Config/Image ID and operator qualification digest. Fresh Docker observations require the fixed guard entrypoint and actual startup path, empty command/arguments, guarded healthcheck, helper/guard labels and non-root identity. Host proc evidence retains exact PID/start/cgroup/namespaces, no capabilities, no-new-privileges, seccomp mode and at least two filters. Owner/mode, kernel mount restrictions, no payload aliases/submounts, gateway exclusion, storage identity and before/after stability stay mandatory. Filter count and profile strings are not independent qualification or quota authority.
+- Added raw-boundary integration cases for initial readonly and post-transition writable phases, preserved binding types, missing/mutable profiles, image/entrypoint/health/label drift before and during observation, Docker/kernel phase disagreement, seccomp absence/loss, owner/mode, aliases/submounts, namespace/deadline withdrawal and profile rotation. The real readonly network comparator rejects a deliberately mistyped writable sibling before any process egress. Tests remain written and unrun; Ruff/static formatting and whitespace checks passed.
+- Next: journal the sole promotion intent and genuine foreground effect, integrate guarded launch/writer profiles and a separately typed writable network observation, then construct native authority/private IPC and executable media inspection/playback composition. No real Docker/client/provider/VPN/Pi operation, push or deployment; the staging candidate is still pending.

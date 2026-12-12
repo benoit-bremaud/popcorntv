@@ -1,14 +1,15 @@
-"""Observe an owned read-only registration view; never grant complete runtime authority."""
+"""Observe separate readonly/writable payload phases; never grant complete runtime authority."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import stat
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
@@ -22,8 +23,8 @@ MAX_MOUNTS = 512
 
 
 @dataclass(frozen=True, repr=False)
-class RegistrationViewObservation:
-    """One fresh storage/process observation, insufficient for dispatch or activation."""
+class _ViewIdentity:
+    """Shared observed identity; only a phase-specific public result is consumable."""
 
     binding: DispatchBinding
     observed_at_ms: int
@@ -36,6 +37,42 @@ class RegistrationViewObservation:
     inode: int
     gateway_pid: int
     gateway_start_ticks: int
+
+
+@dataclass(frozen=True, repr=False)
+class RegistrationViewObservation(_ViewIdentity):
+    """One fresh readonly storage/process observation; no complete runtime authority."""
+
+
+@dataclass(frozen=True, repr=False)
+class WritableViewObservation(_ViewIdentity):
+    """Actual writable kernel view; never a registration-readonly or quota proof."""
+
+    guard_profile_fingerprint: str
+
+
+@dataclass(frozen=True, repr=False)
+class GuardedClientProfile:
+    """Trusted operator input, not a self-attestation from image labels or filter counts.
+
+    The caller must independently verify the qualification record and immutable artifact.
+    This component only binds that supplied record to the actual process/image profile.
+    """
+
+    image_id: str
+    qualification_digest: str
+
+    def fingerprint(self) -> str:
+        """Reject mutable image names and malformed record identities before observation."""
+        if (
+            not isinstance(self.image_id, str)
+            or re.fullmatch(r"sha256:[0-9a-f]{64}", self.image_id) is None
+            or not isinstance(self.qualification_digest, str)
+            or re.fullmatch(r"[0-9a-f]{64}", self.qualification_digest) is None
+        ):
+            raise Refusal("view_guard_profile_invalid")
+        encoded = json.dumps(asdict(self), sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(encoded.encode("ascii")).hexdigest()
 
 
 @dataclass(frozen=True, repr=False)
@@ -101,8 +138,12 @@ def _overlaps(left: str, right: str) -> bool:
     return first == second or first in second.parents or second in first.parents
 
 
-def verify_payload_mounts(raw: str, device: int, *, client: bool) -> int:
-    """Require one private kernel read-only view and no alternate payload-tree exposure."""
+def verify_payload_mounts(
+    raw: str, device: int, *, client: bool, writable: bool = False
+) -> int:
+    """Require the requested private kernel phase with no alternate payload-tree exposure."""
+    if type(writable) is not bool or (writable and not client):
+        raise Refusal("view_mount_phase_invalid")
     lines = raw.splitlines()
     if not 1 <= len(lines) <= MAX_MOUNTS:
         raise Refusal("view_mount_budget")
@@ -133,7 +174,11 @@ def verify_payload_mounts(raw: str, device: int, *, client: bool) -> int:
         identifiers.add(identifier)
         root, target = _path(columns[3]), _path(columns[4])
         options = columns[5].split(",")
-        if len(set(options)) != len(options) or ("ro" in options) == ("rw" in options):
+        if (
+            any(not option for option in options)
+            or len(set(options)) != len(options)
+            or ("ro" in options) == ("rw" in options)
+        ):
             raise Refusal("view_mount_invalid")
         payload_target = target == "/data" or target.startswith("/data/")
         alias = columns[2] == expected_device and _overlaps(root, expected_root)
@@ -147,10 +192,16 @@ def verify_payload_mounts(raw: str, device: int, *, client: bool) -> int:
             ):
                 raise Refusal("view_payload_alias_or_submount")
             if (
-                not {"ro", "nosuid", "nodev", "noexec"}.issubset(options)
+                not {"rw" if writable else "ro", "nosuid", "nodev", "noexec"}.issubset(
+                    options
+                )
                 or columns[6:separator]
             ):
-                raise Refusal("view_payload_not_private_readonly")
+                raise Refusal(
+                    "view_payload_not_private_writable"
+                    if writable
+                    else "view_payload_not_private_readonly"
+                )
             found.append(identifier)
         if target == "/":
             roots += 1
@@ -306,7 +357,26 @@ def validate_view_container(
     return _Process(identifier, pid, started, uid, gid)
 
 
-class RegistrationViewInspector:
+def _guarded_container(raw: object, profile: GuardedClientProfile) -> None:
+    value = _record(raw)
+    config = _record(value.get("Config"))
+    labels = _record(config.get("Labels"))
+    health = _record(config.get("Healthcheck"))
+    if (
+        value.get("Image") != profile.image_id
+        or config.get("User") != "1000:1000"
+        or config.get("Entrypoint") != ["/usr/local/bin/client-quota-guard"]
+        or config.get("Cmd") not in (None, [])
+        or value.get("Path") != "/usr/local/bin/client-quota-guard"
+        or value.get("Args") != []
+        or health.get("Test") != ["CMD", "/usr/local/bin/client-health-guard"]
+        or labels.get("io.popcorntv.retrieval.quota-guard.version") != "1"
+        or labels.get("io.popcorntv.retrieval.view-helper.version") != "1"
+    ):
+        raise Refusal("view_guard_container_unqualified")
+
+
+class _ViewInspector:
     """Read fixed local observations; callers retain the installation lifecycle lock.
 
     This does not execute in the container, probe a write, read credentials or prove
@@ -323,10 +393,12 @@ class RegistrationViewInspector:
         view_stat: Callable[[Path], os.stat_result] = lambda path: path.lstat(),
         now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
         monotonic: Callable[[], float] = time.monotonic,
+        guarded_profile: GuardedClientProfile | None = None,
     ) -> None:
         self._root, self._execute, self._proc = root, execute, proc
         self._filesystem, self._now, self._monotonic = filesystem, now, monotonic
         self._view_stat = view_stat
+        self._guarded_profile = guarded_profile
 
     def _command(self, args: list[str], deadline: float) -> str:
         if self._monotonic() >= deadline:
@@ -395,6 +467,8 @@ class RegistrationViewInspector:
             raise Refusal("view_container_ownership")
         if gateway_id is None:
             row = _record(raw[0])
+            if self._guarded_profile is not None:
+                _guarded_container(row, self._guarded_profile)
             client = validate_view_container(
                 row,
                 "client",
@@ -415,6 +489,8 @@ class RegistrationViewInspector:
         rows = {_record(row).get("Id"): row for row in raw}
         if set(rows) != {binding.client_id, gateway_id}:
             raise Refusal("view_container_ownership")
+        if self._guarded_profile is not None:
+            _guarded_container(rows[binding.client_id], self._guarded_profile)
         client = validate_view_container(
             rows[binding.client_id],
             "client",
@@ -448,6 +524,7 @@ class RegistrationViewInspector:
         inode: int,
         *,
         client: bool,
+        writable: bool = False,
     ) -> tuple[int, str, int, str]:
         base = self._proc / str(process.pid)
         cgroup = _read(base / "cgroup").splitlines()
@@ -496,22 +573,43 @@ class RegistrationViewInspector:
                 )
             ):
                 raise Refusal("view_process_privileges")
+            if self._guarded_profile is not None and (
+                status.get("Seccomp") != "2"
+                or re.fullmatch(r"[1-9][0-9]{0,8}", status.get("Seccomp_filters", ""))
+                is None
+                or int(status["Seccomp_filters"]) < 2
+            ):
+                raise Refusal("view_guard_process_unqualified")
             info = self._view_stat(base / "root/data")
             if not stat.S_ISDIR(info.st_mode) or (info.st_dev, info.st_ino) != (
                 device,
                 inode,
             ):
                 raise Refusal("view_payload_identity")
+            if self._guarded_profile is not None and (
+                stat.S_IMODE(info.st_mode) != 0o700 or info.st_uid != process.uid
+            ):
+                raise Refusal("view_payload_identity")
         mounts = _read(base / "mountinfo")
-        mount_id = verify_payload_mounts(mounts, device, client=client)
+        mount_id = verify_payload_mounts(
+            mounts, device, client=client, writable=writable
+        )
         return int(fields[19]), mnt, mount_id, mounts
 
-    def observe_locked(self, binding: DispatchBinding) -> RegistrationViewObservation:
-        """Inspect under the caller's held lifecycle lock; never synthesize full authority."""
+    def _observe_locked(
+        self, binding: DispatchBinding, *, writable: bool
+    ) -> _ViewIdentity:
         binding.validate()
         started, stamp = self._monotonic(), self._now()
         deadline = started + 5
         try:
+            profile = self._guarded_profile
+            if profile is not None:
+                if not isinstance(profile, GuardedClientProfile):
+                    raise Refusal("view_guard_profile_invalid")
+                profile.fingerprint()
+            elif writable:
+                raise Refusal("view_guard_profile_required")
             device, inode = self._storage(binding, deadline)
             model = _record(_json(_read(runtime.COMPOSE)))
             services = _record(model.get("services"))
@@ -522,19 +620,26 @@ class RegistrationViewInspector:
                 if not isinstance(image, str):
                     raise Refusal("view_container_ownership")
                 images[role] = image
+            if profile is not None:
+                images["client"] = profile.image_id
             client, gateway = self._inspect(binding, None, images, deadline)
-            before_client = self._process(client, binding, device, inode, client=True)
+            before_client = self._process(
+                client, binding, device, inode, client=True, writable=writable
+            )
             before_gateway = self._process(
                 gateway, binding, device, inode, client=False
             )
             after = self._inspect(binding, gateway.identifier, images, deadline)
             if (
                 after != (client, gateway)
-                or self._process(client, binding, device, inode, client=True)
+                or self._process(
+                    client, binding, device, inode, client=True, writable=writable
+                )
                 != before_client
                 or self._process(gateway, binding, device, inode, client=False)
                 != before_gateway
                 or self._storage(binding, deadline) != (device, inode)
+                or self._guarded_profile != profile
             ):
                 raise Refusal("view_observation_changed")
             now = self._now()
@@ -546,7 +651,7 @@ class RegistrationViewInspector:
                 or now - stamp > 5000
             ):
                 raise Refusal("view_observation_timeout")
-            return RegistrationViewObservation(
+            return _ViewIdentity(
                 binding,
                 stamp,
                 gateway.identifier,
@@ -561,3 +666,49 @@ class RegistrationViewInspector:
             )
         except (OSError, UnicodeError, ValueError, TypeError, KeyError):
             raise Refusal("view_observation_unavailable") from None
+
+
+class RegistrationViewInspector(_ViewInspector):
+    """Observe only readonly registration views under the caller's lifecycle lock."""
+
+    def observe_locked(self, binding: DispatchBinding) -> RegistrationViewObservation:
+        """Never return a writable view to existing registration/network consumers."""
+        identity = self._observe_locked(binding, writable=False)
+        return RegistrationViewObservation(
+            identity.binding,
+            identity.observed_at_ms,
+            identity.gateway_id,
+            identity.client_pid,
+            identity.client_start_ticks,
+            identity.mount_namespace,
+            identity.payload_mount_id,
+            identity.device,
+            identity.inode,
+            identity.gateway_pid,
+            identity.gateway_start_ticks,
+        )
+
+
+class WritableViewInspector(_ViewInspector):
+    """Observe a guarded writable kernel view without invoking a transition or any exec."""
+
+    def observe_locked(self, binding: DispatchBinding) -> WritableViewObservation:
+        """Require the immutable operator profile; quota and lifetime authority stay separate."""
+        identity = self._observe_locked(binding, writable=True)
+        profile = self._guarded_profile
+        if not isinstance(profile, GuardedClientProfile):
+            raise Refusal("view_guard_profile_required")
+        return WritableViewObservation(
+            identity.binding,
+            identity.observed_at_ms,
+            identity.gateway_id,
+            identity.client_pid,
+            identity.client_start_ticks,
+            identity.mount_namespace,
+            identity.payload_mount_id,
+            identity.device,
+            identity.inode,
+            identity.gateway_pid,
+            identity.gateway_start_ticks,
+            profile.fingerprint(),
+        )

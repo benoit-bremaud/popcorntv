@@ -251,6 +251,17 @@ scan evidence, verify immutable entrypoint/empty command and require the inherit
 sandbox for every fresh exec. No builds, tests or runtime qualification have been executed.
 These targets supply packaging, not executable retrieval composition or quota qualification.
 
+`RegistrationViewInspector` retains its strict readonly result. With an independently supplied
+`GuardedClientProfile`, it can observe the candidate's initial readonly phase;
+`WritableViewInspector` requires that profile and separately reads the actual writable kernel
+phase. Its sibling `WritableViewObservation` cannot satisfy the existing readonly network gate.
+Both bracket the actual host proc/storage and Docker metadata observations. The candidate must
+be referenced by its exact image ID, keep its guarded entrypoint/empty command and healthcheck,
+and retain inherited no-new-privileges, no capabilities and at least two seccomp filters.
+The qualification digest identifies trusted operator evidence; a label, digest string or filter
+count alone does not qualify its contents. No observer invokes the mount helper or grants
+physical quota, source, network, rate, pin or writer-lifetime authority.
+
 ## Cleanup ownership proof
 
 Stop/removal use inspected immutable container IDs, not Compose service selection. Both

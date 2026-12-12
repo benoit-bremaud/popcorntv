@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import stat
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -15,10 +16,61 @@ import pytest
 from retrieval_config import Refusal, write_private
 from retrieval_dispatch import DispatchBinding
 from retrieval_view import (
+    GuardedClientProfile,
     RegistrationViewInspector,
     RegistrationViewObservation,
+    WritableViewInspector,
+    WritableViewObservation,
     verify_payload_mounts,
 )
+
+
+def writable_inspector(
+    h: Fixture, profile: GuardedClientProfile | None
+) -> WritableViewInspector:
+    return WritableViewInspector(
+        h.root,
+        execute=h.exchange,
+        proc=h.proc,
+        filesystem=lambda _path: os.statvfs_result(
+            (4096, 4096, 1024 * 1024, 0, 0, 0, 0, 0, 0, 255)
+        ),
+        view_stat=h.view_stat,
+        now=lambda: h.now,
+        monotonic=lambda: h.elapsed,
+        guarded_profile=profile,
+    )
+
+
+def guarded_fixture(h: Fixture, *, writable: bool = True) -> GuardedClientProfile:
+    """Set raw image/kernel boundary evidence; no observer, syscall or policy is doubled."""
+    profile = GuardedClientProfile("sha256:" + "1" * 64, "2" * 64)
+    h.client_config.update(
+        Image=profile.image_id,
+        Entrypoint=["/usr/local/bin/client-quota-guard"],
+        Cmd=[],
+        Healthcheck={"Test": ["CMD", "/usr/local/bin/client-health-guard"]},
+    )
+    labels = h.client_config["Labels"]
+    assert isinstance(labels, dict)
+    labels.update(
+        {
+            "io.popcorntv.retrieval.quota-guard.version": "1",
+            "io.popcorntv.retrieval.view-helper.version": "1",
+        }
+    )
+    h.client.update(
+        Image=profile.image_id, Path="/usr/local/bin/client-quota-guard", Args=[]
+    )
+    status = h.proc / "101/status"
+    status.write_text(status.read_text() + "Seccomp:\t2\nSeccomp_filters:\t2\n")
+    fields = list(h.view_info)
+    fields[0], fields[4], fields[5] = stat.S_IFDIR | 0o700, 1000, 1000
+    h.view_info = os.stat_result(fields)
+    if writable:
+        path = h.proc / "101/mountinfo"
+        path.write_text(h.root_mount + h.data_mount.replace(" ro,", " rw,"))
+    return profile
 
 
 def mount_line(
@@ -550,3 +602,272 @@ def test_malformed_mount_paths_refuse_even_outside_payload_tree(
             h.device,
             client=True,
         )
+
+
+def test_writable_result_uses_real_kernel_phase_and_preserves_binding_type(
+    tmp_path: Path,
+) -> None:
+    h = Fixture(tmp_path)
+    profile = guarded_fixture(h)
+    with runtime.locked(h.root):
+        result = writable_inspector(h, profile).observe_locked(h.binding)
+    assert isinstance(result, WritableViewObservation)
+    assert not isinstance(result, RegistrationViewObservation)
+    assert (
+        result.binding is h.binding
+        and result.guard_profile_fingerprint == profile.fingerprint()
+    )
+    assert (result.client_pid, result.client_start_ticks, result.payload_mount_id) == (
+        101,
+        42,
+        2,
+    )
+    assert result.mount_namespace == "mnt:[101]" and result.gateway_id == h.gateway_id
+    assert (result.device, result.inode) == (h.view_info.st_dev, h.view_info.st_ino)
+    assert h.client_mounts[0]["RW"] is False  # Docker metadata is not the kernel phase.
+    assert all(
+        args[0] == "findmnt" or args[:2] == ["docker", "inspect"] for args in h.calls
+    )
+    assert not hasattr(result, "vpn_ready") and not hasattr(result, "quota_qualified")
+    assert "downloads" not in repr(result)
+    with pytest.raises(
+        Refusal, match="view_container_ownership|view_payload_not_private_readonly"
+    ):
+        h.observe()
+
+
+def test_guarded_registration_stays_readonly_and_writable_requires_kernel_change(
+    tmp_path: Path,
+) -> None:
+    h = Fixture(tmp_path)
+    profile = guarded_fixture(h, writable=False)
+    inspector = RegistrationViewInspector(
+        h.root,
+        execute=h.exchange,
+        proc=h.proc,
+        filesystem=lambda _path: os.statvfs_result(
+            (4096, 4096, 1024 * 1024, 0, 0, 0, 0, 0, 0, 255)
+        ),
+        view_stat=h.view_stat,
+        now=lambda: h.now,
+        monotonic=lambda: h.elapsed,
+        guarded_profile=profile,
+    )
+    with runtime.locked(h.root):
+        result = inspector.observe_locked(h.binding)
+        assert (
+            isinstance(result, RegistrationViewObservation)
+            and result.binding is h.binding
+        )
+        assert not isinstance(result, WritableViewObservation)
+        with pytest.raises(Refusal, match="view_payload_not_private_writable"):
+            writable_inspector(h, profile).observe_locked(h.binding)
+        path = h.proc / "101/mountinfo"
+        path.write_text(h.root_mount + h.data_mount.replace(" ro,", " rw,"))
+        with pytest.raises(Refusal, match="view_payload_not_private_readonly"):
+            inspector.observe_locked(h.binding)
+
+
+@pytest.mark.parametrize("kind", ["missing", "mutable-image", "bad-digest"])
+def test_writable_observer_requires_valid_trusted_profile_before_io(
+    tmp_path: Path, kind: str
+) -> None:
+    h = Fixture(tmp_path)
+    profile = (
+        None
+        if kind == "missing"
+        else GuardedClientProfile(
+            "client:latest" if kind == "mutable-image" else "sha256:" + "1" * 64,
+            "not-a-qualification-digest" if kind == "bad-digest" else "2" * 64,
+        )
+    )
+    with runtime.locked(h.root), pytest.raises(Refusal, match="view_guard_profile"):
+        writable_inspector(h, profile).observe_locked(h.binding)
+    assert h.calls == []
+
+
+@pytest.mark.parametrize("late", [False, True])
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "image-id",
+        "image-ref",
+        "entrypoint",
+        "command",
+        "path",
+        "args",
+        "health",
+        "guard-label",
+        "helper-label",
+        "root",
+        "docker-writable",
+    ],
+)
+def test_guarded_image_must_match_before_and_after_observation(
+    tmp_path: Path, kind: str, late: bool
+) -> None:
+    h = Fixture(tmp_path)
+    profile = guarded_fixture(h)
+
+    def mutate(_count: int = 0) -> None:
+        if late and _count != 3:
+            return
+        if kind == "image-id":
+            h.client["Image"] = "sha256:" + "3" * 64
+        elif kind == "image-ref":
+            h.client_config["Image"] = "client:latest"
+        elif kind == "entrypoint":
+            h.client_config["Entrypoint"] = ["/init"]
+        elif kind == "command":
+            h.client_config["Cmd"] = ["/bin/sh"]
+        elif kind == "path":
+            h.client["Path"] = "/init"
+        elif kind == "args":
+            h.client["Args"] = ["/bin/sh"]
+        elif kind == "health":
+            h.client_config["Healthcheck"] = {"Test": ["CMD", "curl"]}
+        elif kind in ("guard-label", "helper-label"):
+            labels = h.client_config["Labels"]
+            assert isinstance(labels, dict)
+            labels[
+                "io.popcorntv.retrieval."
+                + ("quota-guard" if kind == "guard-label" else "view-helper")
+                + ".version"
+            ] = "0"
+        elif kind == "root":
+            h.client_config["User"] = "0:0"
+        else:
+            h.client_mounts[0]["RW"] = True
+
+    if late:
+        h.on_inspect = mutate
+    else:
+        mutate()
+    with (
+        runtime.locked(h.root),
+        pytest.raises(Refusal, match="view_guard|view_bind|view_container"),
+    ):
+        writable_inspector(h, profile).observe_locked(h.binding)
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "single-filter",
+        "missing-filter-count",
+        "no-seccomp",
+        "filter-change",
+        "owner",
+        "mode",
+        "readonly",
+        "gateway-alias",
+        "submount",
+        "noexec",
+        "shared",
+        "namespace",
+        "deadline",
+    ],
+)
+def test_writable_kernel_observation_keeps_existing_confinement(
+    tmp_path: Path, kind: str
+) -> None:
+    h = Fixture(tmp_path)
+    profile = guarded_fixture(h)
+    status = h.proc / "101/status"
+    mounts = h.proc / "101/mountinfo"
+    if kind == "single-filter":
+        status.write_text(
+            status.read_text().replace("Seccomp_filters:\t2", "Seccomp_filters:\t1")
+        )
+    elif kind == "missing-filter-count":
+        status.write_text(status.read_text().replace("Seccomp_filters:\t2\n", ""))
+    elif kind == "no-seccomp":
+        status.write_text(status.read_text().replace("Seccomp:\t2", "Seccomp:\t0"))
+    elif kind == "filter-change":
+
+        def change(count: int) -> None:
+            if count == 3:
+                status.write_text(
+                    status.read_text().replace(
+                        "Seccomp_filters:\t2", "Seccomp_filters:\t1"
+                    )
+                )
+
+        h.on_inspect = change
+    elif kind in ("owner", "mode"):
+        fields = list(h.view_info)
+        fields[4 if kind == "owner" else 0] = (
+            1001 if kind == "owner" else stat.S_IFDIR | 0o777
+        )
+        h.view_info = os.stat_result(fields)
+    elif kind == "readonly":
+        mounts.write_text(h.root_mount + h.data_mount)
+    elif kind == "gateway-alias":
+        (h.proc / "201/mountinfo").write_text(h.root_mount + h.data_mount)
+    elif kind == "submount":
+        mounts.write_text(
+            mounts.read_text() + mount_line(3, "0:998", "/", "/data/subtree")
+        )
+    elif kind == "noexec":
+        mounts.write_text(mounts.read_text().replace(",noexec", ""))
+    elif kind == "shared":
+        mounts.write_text(mounts.read_text().replace(" - ext4", " shared:1 - ext4"))
+    elif kind == "namespace":
+        path = h.proc / "101/ns/net"
+        path.unlink()
+        path.symlink_to("net:[9999]")
+    else:
+        h.on_inspect = lambda _count: setattr(h, "elapsed", 5)
+    with runtime.locked(h.root), pytest.raises(Refusal, match="view_"):
+        writable_inspector(h, profile).observe_locked(h.binding)
+
+
+def test_writable_phase_does_not_allow_gateway_payload_access(tmp_path: Path) -> None:
+    h = Fixture(tmp_path)
+    with pytest.raises(Refusal, match="view_mount_phase_invalid"):
+        verify_payload_mounts(
+            h.root_mount + h.data_mount, h.device, client=False, writable=True
+        )
+
+
+def test_guard_profile_identity_is_stable_and_changes_with_qualification() -> None:
+    profile = GuardedClientProfile("sha256:" + "1" * 64, "2" * 64)
+    assert profile.fingerprint() == replace(profile).fingerprint()
+    assert (
+        profile.fingerprint()
+        != replace(profile, qualification_digest="3" * 64).fingerprint()
+    )
+    assert "sha256" not in repr(profile)
+
+
+@pytest.mark.parametrize("writable", [False, True])
+def test_empty_mount_flag_refuses_in_both_payload_phases(
+    tmp_path: Path, writable: bool
+) -> None:
+    h = Fixture(tmp_path)
+    raw = h.root_mount + h.data_mount.replace(
+        "ro,nosuid", "rw,nosuid" if writable else "ro,nosuid"
+    )
+    with pytest.raises(Refusal, match="view_mount_invalid"):
+        verify_payload_mounts(
+            raw.replace("nosuid,", "nosuid,,"), h.device, client=True, writable=writable
+        )
+
+
+def test_profile_rotation_during_writable_observation_withdraws_result(
+    tmp_path: Path,
+) -> None:
+    h = Fixture(tmp_path)
+    profile = guarded_fixture(h)
+    inspector = writable_inspector(h, profile)
+
+    def rotate(count: int) -> None:
+        if count == 3:
+            inspector._guarded_profile = replace(profile, qualification_digest="3" * 64)
+
+    h.on_inspect = rotate
+    with (
+        runtime.locked(h.root),
+        pytest.raises(Refusal, match="view_observation_changed"),
+    ):
+        inspector.observe_locked(h.binding)

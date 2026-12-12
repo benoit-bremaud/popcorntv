@@ -9,6 +9,7 @@ sequenceDiagram
   participant D as Owner-approved exact container exec
   participant H as Fixed client-view-promote helper
   participant K as Linux kernel
+  participant V as WritableViewInspector
   N->>N: qualify accepted generation, pin, quota, guards and writer lifetime
   N->>N: persist intent before privileged IO
   N->>D: fixed helper, exact immutable client ID, bounded canonical stdin
@@ -19,9 +20,13 @@ sequenceDiagram
   H->>K: mount_setattr(held FD, empty path, clear READONLY only)
   H->>K: reobserve exact writable target and unchanged other restrictions
   H-->>N: bounded receipt followed by actual process exit or unknown outcome
-  N->>N: require separately qualified writable-view proof before finalizing
+  N->>V: exact binding and independently qualified guarded image profile
+  V->>K: bracket fresh process, namespaces, private writable mount and storage identity
+  V-->>N: sibling WritableViewObservation; never a readonly registration proof
+  N->>N: require independent quota, pin and writer authority before finalizing
 ```
 
 The helper performs no network, quota-setting, project-tag mutation, file creation, namespace
 entry or generic exec. It cannot authorize itself; activation and runtime qualification remain
-operator-owned. This diagram does not replace the required durable promotion controller.
+operator-owned. The writable observer is implemented separately and invokes no transition;
+this diagram does not replace the required durable promotion controller or authority composition.

@@ -7,6 +7,7 @@ import subprocess
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from typing import cast
 from uuid import uuid4
 
 import pytest
@@ -18,7 +19,7 @@ from retrieval_network import (
     RegistrationNetworkProfile,
     normalize_firewall,
 )
-from retrieval_view import RegistrationViewObservation
+from retrieval_view import RegistrationViewObservation, WritableViewObservation
 
 FIREWALL = """*filter
 :INPUT DROP [0:0]
@@ -27,6 +28,30 @@ FIREWALL = """*filter
 -A OUTPUT -o lo -j ACCEPT
 -A OUTPUT -o tun0 -j ACCEPT
 COMMIT"""
+
+
+def test_readonly_network_boundary_rejects_writable_sibling_before_egress() -> None:
+    h = Fixture()
+    old = h.view
+    writable = WritableViewObservation(
+        old.binding,
+        old.observed_at_ms,
+        old.gateway_id,
+        old.client_pid,
+        old.client_start_ticks,
+        old.mount_namespace,
+        old.payload_mount_id,
+        old.device,
+        old.inode,
+        old.gateway_pid,
+        old.gateway_start_ticks,
+        "1" * 64,
+    )
+    # Deliberately violate static typing to test the actual runtime boundary.
+    h.view = cast(RegistrationViewObservation, writable)
+    with pytest.raises(Refusal, match="network_view_changed"):
+        h.inspector.observe_locked(h.binding)
+    assert h.calls == []
 
 
 class Fixture:
