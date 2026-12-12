@@ -105,4 +105,4 @@ def source_pin_fixture(
         )
         db.commit()
     database.chmod(0o600)
-    return SourcePinInspector(root, database, now=now), database
+    return SourcePinInspector(root, database, now=now, monotonic=lambda: 0.0), database

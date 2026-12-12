@@ -101,6 +101,9 @@ class SourcePinObservation:
     epoch: str
     pins: tuple[str, ...]
     writer_token: str
+    root_device: int
+    root_inode: int
+    reserved_bytes: int
 
 
 @contextmanager
@@ -169,7 +172,7 @@ class SourcePinInspector:
         binding: DispatchBinding,
         destination: RelocationDestination,
         deadline: float,
-    ) -> tuple[str, str, tuple[str, ...], str]:
+    ) -> tuple[str, str, tuple[str, ...], str, int]:
         self._budget(deadline)
         # Do not use immutable=1: the live WAL and recent unpin/epoch updates must be visible.
         with closing(
@@ -275,7 +278,7 @@ class SourcePinInspector:
                 raise Refusal("source_pin_writer_unavailable")
             _uuid(writer[0])
             self._budget(deadline)
-            return epoch, row[7], tokens, writer[0]
+            return epoch, row[7], tokens, writer[0], row[6]
 
     def observe_locked(
         self, binding: DispatchBinding, destination: RelocationDestination
@@ -361,10 +364,11 @@ class SourcePinInspector:
                     second = self._snapshot(
                         db_parent, original, binding, destination, deadline
                     )
-                    if (first[0], first[1], first[3]) != (
+                    if (first[0], first[1], first[3], first[4]) != (
                         second[0],
                         second[1],
                         second[3],
+                        second[4],
                     ):
                         raise Refusal("source_pin_snapshot_changed")
                     for parent, name, descriptor in (
@@ -411,7 +415,15 @@ class SourcePinInspector:
                     if not stamp <= self._now() <= stamp + 2000:
                         raise Refusal("source_pin_deadline")
                     return SourcePinObservation(
-                        binding, destination, stamp, first[0], second[2], first[3]
+                        binding,
+                        destination,
+                        stamp,
+                        first[0],
+                        second[2],
+                        first[3],
+                        os.fstat(downloads).st_dev,
+                        os.fstat(downloads).st_ino,
+                        first[4],
                     )
         except (OSError, sqlite3.Error, ValueError, UnicodeError, TypeError, KeyError):
             raise Refusal("source_pin_unavailable") from None

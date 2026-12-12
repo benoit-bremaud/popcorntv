@@ -402,6 +402,11 @@ class _ViewInspector:
         self._view_stat = view_stat
         self._guarded_profile = guarded_profile
 
+    @property
+    def installation_root(self) -> Path:
+        """Allow concrete composition to refuse a view reader rooted at another installation."""
+        return self._root.absolute()
+
     def _command(self, args: list[str], deadline: float) -> str:
         if self._monotonic() >= deadline:
             raise Refusal("view_observation_timeout")

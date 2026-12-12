@@ -128,3 +128,31 @@ flowchart LR
 The socket passes no host paths or caller-provided authority. It is not activated by application
 startup. Native authority construction and continuous supervision remain required; local drain or
 unconfirmed withdrawal cannot authorize cache eviction. See the [control sequence](02-sequence-native-transfer-control.md).
+
+
+## Inactive concrete writable runtime measurements
+
+```mermaid
+flowchart LR
+  Native["[component] Native transfer controller"]
+  Policy["[interface] Independent physical qualification and rate grant"]
+  Runtime["[component] Writable runtime inspector (optional composition)"]
+  Writer["[component] Actual settled writer incarnation"]
+  Source["[component] Actual source and retained writer barrier"]
+  Network["[component] Actual writable view and exported network policy"]
+  Quota["[component] Descriptor-bound project quota reader"]
+  Journal["[database] Completed native promotion policy and origin"]
+  Native --> Policy
+  Native --> Runtime
+  Runtime --> Writer
+  Runtime --> Source
+  Runtime --> Network
+  Runtime --> Quota
+  Runtime --> Journal
+```
+
+The runtime inspector constructs its network comparator from a concrete writable-view reader;
+application request proof objects are not accepted. Measurements bind the same immutable guarded
+profile, settled PID/start ticks, original promotion, source generation and filesystem device.
+Quota limits remain inspection-only. Concrete measurements strengthen the independently required
+policy callback; they do not activate the application, create physical enforcement or grant rates.

@@ -34,6 +34,7 @@ from retrieval_registration import (
     _uuid,
 )
 from retrieval_relocation import RelocationDestination
+from retrieval_runtime import WritableRuntimeInspector
 from retrieval_source_pin import SourcePinInspector
 
 
@@ -83,6 +84,7 @@ class NativeTransferController:
         ],
         *,
         source: SourcePinInspector | None = None,
+        runtime_inspector: WritableRuntimeInspector | None = None,
         execute: Executor = bounded_exchange,
         now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
         monotonic: Callable[[], float] = time.monotonic,
@@ -99,7 +101,13 @@ class NativeTransferController:
             or source.installation_root != self._root
         ):
             raise Refusal("control_source_scope_invalid")
-        self._source = source
+        if runtime_inspector is not None and (
+            not isinstance(runtime_inspector, WritableRuntimeInspector)
+            or runtime_inspector.installation_root != self._root
+            or runtime_inspector.source_inspector is not source
+        ):
+            raise Refusal("control_runtime_scope_invalid")
+        self._source, self._runtime = source, runtime_inspector
         self._execute, self._now, self._clock, self._sleep, self._pid = (
             execute,
             now,
@@ -177,9 +185,13 @@ class NativeTransferController:
             attempts.add(job.attempt_id)
             directories.add(job.directory_id)
         if self._source is not None:
-            source = self._source.observe_locked(binding, destination)
+            measured = (
+                self._source.observe_locked(binding, destination)
+                if self._runtime is None
+                else self._runtime.observe_locked(binding, destination)
+            )
             base = replace(
-                base, observed_at_ms=min(base.observed_at_ms, source.observed_at_ms)
+                base, observed_at_ms=min(base.observed_at_ms, measured.observed_at_ms)
             )
             _fresh(base.observed_at_ms, self._now())
             proof = replace(proof, registration=base)

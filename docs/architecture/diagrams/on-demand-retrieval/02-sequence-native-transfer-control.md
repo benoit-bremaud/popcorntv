@@ -13,7 +13,8 @@ sequenceDiagram
   participant P as Native source and pin inspector
   participant D as Existing application SQLite ledger
   participant F as Actual cache descriptors
-  participant A as Independent writable-view and grant authority
+  participant R as Concrete writable runtime inspector
+  participant A as Independent physical qualification and grant authority
   participant J as Existing locked operator journal
   participant Q as Exact immutable client
   E->>D: retain durable writer barrier and temporary operation pin
@@ -22,12 +23,24 @@ sequenceDiagram
   S->>S: peer identity, credential, freshness and canonical schema
   S->>J: read-only resolve completed dispatch and relocation
   S->>N: original native binding and generation, fixed operation
-  N->>A: qualify identity, quota, view, credentials and grant
+  N->>A: require independently qualified physical policy, credentials and grant
+  alt [concrete runtime composition configured]
+    N->>R: original binding and exact generation
+    R->>W: require settled live PID/start identity
+    R->>J: require exact completed promotion policy and origin
+    R->>R: source ownership and first inherited project/quota reading
+    R->>F: actual guarded writable process and mount identity
+    R->>R: compare exported network policy; re-read quota limits
+    R->>W: recheck same writer incarnation
+    R->>R: recheck retained source and promotion history
+    R-->>N: oldest inspection-only observation or refusal
+  else [standalone source inspector]
   N->>P: original binding and exact generation, under lifecycle lock
   P->>D: fresh accepted registration, epoch, retained writer barrier and reservation
   P->>F: readonly no-follow descriptors and actual birth timestamps
   P->>D: separate fresh snapshot; require unchanged source and barrier
   P-->>N: oldest observation time, never continuous lease or quota authority
+  end
   N->>J: require completed dispatch and relocation, no conflicting intent
   N->>Q: bounded complete inventory and exact layout observation
   N->>J: commit started command before IO

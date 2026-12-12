@@ -405,3 +405,26 @@ barrier stays retained. Positive writer fencing is still not transfer/provider r
 This process-local loop neither preempts an in-progress bounded command nor survives its process
 being killed. External lifetime coupling, actual authority construction, physical quota/VPN/image
 qualification and runtime activation remain required. No supervisor or client was launched.
+
+
+## Inactive writable runtime measurement composition
+
+`WritableRuntimeInspector` composes the existing concrete writer, writable view, network, source
+and project-quota readers under the native lifecycle lock. `NativeTransferController` accepts it
+explicitly alongside the identical source-inspector instance. Existing low-level compositions
+still use their independently qualified policy callback; no default runtime authority or main
+application startup is added.
+
+The comparison binds settled PID/start ticks, immutable guarded image/profile, exact completed
+mount-promotion policy/origin, retained generation and the actual writable payload root. Source
+and quota reads bracket exported network comparison; final writer/source/promotion checks must
+remain unchanged. Finite quota limits are checked against the configured owner ceiling, sampled
+volume reserve, minimum inode limit and retained physical reservation. Returned observations
+remain `inspection_only`; they do not establish all-writer isolation or physical enforcement.
+
+The current quota reader performs only GET operations and refuses unavailable kernel access.
+It neither grants privileges nor installs a privileged adapter. The non-root operator runtime
+still needs a separately qualified readonly quota-access path when the kernel requires elevated
+permission. Physical/all-writer qualification, expiring reconciled grants, external process
+lifetime coupling and application runtime activation remain required. No real quota, mount,
+client, tunnel or deployment was changed while implementing this composition.

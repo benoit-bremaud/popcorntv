@@ -223,6 +223,15 @@ def _read(path: Path) -> str:
     return raw.decode("utf-8")
 
 
+@dataclass(frozen=True, repr=False)
+class WriterIncarnation:
+    """Actual live PID/start identity matched to the durable settled writer, not a discovery grant."""
+
+    anchor: WriterAnchor
+    pid: int
+    start_ticks: int
+
+
 class WriterLifecycle:
     """Start a tracked read-only incarnation once and retire it under a persistent parent."""
 
@@ -887,6 +896,10 @@ class WriterLifecycle:
         )
 
     def running_anchor_locked(self, client: str) -> WriterAnchor:
+        """Retain the existing anchor API while observing the exact recorded live process."""
+        return self.running_incarnation_locked(client).anchor
+
+    def running_incarnation_locked(self, client: str) -> WriterIncarnation:
         """Gate future authority on the recorded live incarnation under its caller-held lock."""
         with self._history(client) as (db, manifest):
             anchor, state = self._load(db, manifest, client)
@@ -901,7 +914,7 @@ class WriterLifecycle:
                     raise Refusal("writer_not_running")
                 self._authorize(anchor)
                 self._budget(deadline)
-                return anchor
+                return WriterIncarnation(anchor, process[0], process[1])
 
     def fence(self, client: str) -> WriterExitObservation:
         """Journal before stop; positively observe exit without clearing any pending dispatch."""

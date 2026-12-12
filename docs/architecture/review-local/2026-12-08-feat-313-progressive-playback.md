@@ -920,3 +920,34 @@ operator process dying; external runtime lifetime qualification remains required
 - Added real SQLite/cache cases for durable writer retention, restart/reconciliation, ordinary unpin refusal, reader exclusion, pending/cancelled eviction and terminal-proof-only release. Engine tests cover start/inspect/pause retention. Native tests cover idle supervision without operation pins, VPN/rate/grant/source/credential/unknown-command withdrawal, failure latch and positive exact writer fencing through the actual existing lifecycle with synthetic Docker/kernel boundaries. Source cases cover ordinary reader churn and durable writer identity replacement. Tests remain written and unrun by owner instruction.
 - Ruff, changed TypeScript ESLint/Prettier and whitespace checks passed; existing consolidated recipes already cover affected files. Baseline `32248d2` on `feat/313-progressive-playback`; local implementation only. No real Docker/client/provider/VPN/Pi operation, push/PR/merge/deployment or executable test/typecheck/build/FFmpeg run occurred. The only generator action produced reviewable SQL/schema metadata.
 - Next: actual writable-view/network/writer and qualified physical-quota evidence plus reconciled expiring rate authority, external process lifetime coupling, source locator/destination and stopped-registration/promotion transport, then real media/encryption/caption inspection and application runtime wiring. Consolidated execution and operator physical/VPN/image qualification remain mandatory before a staging candidate.
+
+## Writable runtime measurement design — 2026-12-12
+
+A composes the existing concrete writer/view/network/source/quota readers before native IO;
+B duplicates their raw inspections in the controller; C trusts only the existing policy callback.
+
+| Criterion | Weight | A: compose concrete readers | B: duplicate inspection | C: callback only |
+|---|---:|---|---|---|
+| Exact current process, mount and generation | 45 | 5 — bracketing typed observations | 4 — repeated implementations can drift | 1 — measurement is implicit |
+| Preserve independent physical qualification | 35 | 5 — observation remains inspection-only | 4 — additional proof surface | 4 — caller still responsible |
+| Bounded existing integration | 20 | 4 — existing readers and journal | 1 — duplicate kernel protocols | 5 — no new reader |
+| Total /500 | 100 | **480** | 340 | 285 |
+
+Moving ten points from integration to identity gives A 490, B 370, C 245.
+A follows the approved concrete-observer composition; further analysis remains available.
+The inspector must bind actual PID/start ticks to the settled native writer journal, guarded
+image/profile and exact completed mount promotion origin. Source and quota reads bracket the
+network observation. Current finite limits and inherited project tags are measurements, not
+physical enforcement/all-writer qualification. Existing independent policy/rate/credential
+qualification remains mandatory; no measured boolean replaces it and no runtime starts here.
+
+
+## Writable runtime measurement checkpoint — 2026-12-12
+
+- Added `WritableRuntimeInspector` and inspection-only `WritableRuntimeObservation`. Concrete source, writer and writable-view instances must share the exact installation root; the inspector creates the existing real network comparator internally from that concrete view reader and independently supplied expected policy. It accepts no request authority, paths or client-reported proof objects.
+- `WriterLifecycle.running_incarnation_locked` now returns the exact settled PID/start ticks with the durable anchor after the existing actual process/cgroup checks; `running_anchor_locked` retains its compatibility behavior. Source observations additionally expose descriptor-observed payload-root identity and the retained physical reservation, checked across fresh snapshots.
+- The comparison binds that live process, guarded image/profile and completed native promotion policy/origin to the actual network/view observation. Real project GETXATTR/Q_GETQUOTA inspection brackets the network read; configured owner/volume reserve, finite inode/byte limits and retained reservation must agree. Writer/source/promotion are re-read before publication, the oldest timestamp is preserved and drift/deadlines refuse. Usage may grow within stable finite limits; inspection never claims all-writer or physical enforcement qualification.
+- `NativeTransferController` optionally composes this actual inspector on each authority refresh/private permit and requires its identical source-inspector instance. It still requires the separate independently qualified physical/policy/credential/rate callback. No application main/factory activation was introduced. Current readonly quota GET access can refuse for the unprivileged operator; an independently qualified readonly privileged adapter remains a concrete prerequisite where required, not an implicit escalation or completed physical proof.
+- Added `test_retrieval_writable_runtime.py`, preserving the existing Docker-contract `test_retrieval_runtime.py` unchanged after a filename collision was identified before validation/commit. New cases compose actual guarded launch, source ledger, stopped observation, journaled promotion, network/view/quota readers and native control over synthetic process/kernel/helper/HTTP edges. Cases cover positive exact binding, project/unlimited/exceeded quota, reservation/volume reserve, process/guard/network/source/promotion loss, changes during collection, raw kernel permission refusal, cross-root and cross-instance composition. Only the raw quota syscall adapter is substituted; finite-limit/project/policy comparisons remain real. Tests remain written and unrun.
+- Synthetic source fixtures now use a fixed monotonic clock; explicit production deadline cases retain their own controlled clock. The new reader/test are registered in consolidated Ruff/mypy/pytest/coverage recipes and staged static checks. Ruff lint/format and whitespace checks passed; no executable test, typecheck, build or FFmpeg run occurred by owner instruction. Baseline `a850847` on `feat/313-progressive-playback`; local implementation only, with no real Docker/client/provider/VPN/Pi/privileged storage operation or push/PR/merge/deployment.
+- Next: a qualified readonly quota-access adapter and verified physical/all-writer records, reconciled expiring rate grants and external process lifetime coupling; source locator/destination plus stopped-registration/promotion transport, real media/encryption/caption inspection and application runtime wiring still follow. Consolidated execution and operator physical/VPN/image qualification remain mandatory before a staging candidate.
