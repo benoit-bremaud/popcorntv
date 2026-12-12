@@ -277,6 +277,23 @@ the actual daemon, and the caller must independently verify the supplied qualifi
 Current Compose/container creation still uses the reviewed legacy profile; this support does
 not substitute an image, create a candidate container or activate native authority/private IPC.
 
+## Inactive guarded stopped creation
+
+`GuardedClientCreator` provides a separate operator-only creation boundary, without a CLI or
+current runtime caller. It requires the independently qualified immutable image profile, exact
+installation/storage IDs and gateway, fresh private files, empty native journal/cache, a safe
+canonical bind path and the first candidate's UID/GID 1000 profile. It creates only one stopped
+client under the fixed installation name, with pull disabled, readonly payload, no restart,
+fixed guarded startup/healthcheck and bounded resources. The current legacy Compose is unchanged.
+
+Only a genuine foreground CID followed by fresh exact never-started metadata, storage/permission
+and gateway process/namespace readback returns a creation receipt. No name lookup is adopted;
+uncertainty retains the stopped object without automatic retry, removal, replacement or start.
+The creator latches an issued attempt, and fresh invocations refuse an occupied fixed name.
+There is no second durable journal: a delayed create cannot start a process, and the separate
+existing exact-CID writer anchor/one-way launch remains mandatory. Creation grants no source,
+VPN, quota, writer or playback authority. See the [creation sequence](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-guarded-client-creation.md).
+
 ## Inactive journaled mount promotion
 
 `scripts/retrieval_promotion.py` requires the original completed source dispatch and stopped

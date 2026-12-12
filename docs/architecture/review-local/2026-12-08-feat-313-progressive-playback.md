@@ -767,3 +767,35 @@ launch/replay or replace source, pin, quota and operator policy. No runtime is a
 - Added component cases for actual guarded launch without replay and current-incarnation observation, mutable image/profile and startup/health/image bypass refusal, profile replacement and unsettled execs. Network cases cover the writable sibling result, readonly rejection before gateway IO, guard/PID/phase drift, missing guard identity, policy/handshake failure and deadlines. A combined case retains the actual lifecycle plus bounded view/network inspectors across synthetic kernel phase change, proving the readonly interface refuses that later writable phase. Only raw process/kernel/policy boundaries are substituted; no real client or mount is used.
 - Ruff lint/format and whitespace checks passed; existing consolidated recipes already include all affected modules/tests. Tests, typechecks and builds remain unrun by owner instruction; normal staged hooks remain intact. Baseline before this increment: `6ca86cf` on `feat/313-progressive-playback`. No real Docker/client/provider/VPN/Pi operation, push, merge or deployment occurred.
 - Next: guarded candidate container creation, source locator/destination qualification and actual native authority/private IPC composition, followed by media/caption inspection and executable acquisition-to-playback wiring. Existing Compose/controller creation still selects the legacy reviewed profile; no image pin or active service was replaced. Actual daemon behavior, including quiescent-exec availability, remains operator qualification. The staging candidate is still pending.
+
+## Guarded container creation design — 2026-12-12
+
+A creates one stopped container under the fixed installation name, then reuses the existing
+never-started writer anchor; B adds another durable creation journal; C uses Compose up/start.
+
+| Criterion | Weight | A: stopped create and existing anchor | B: separate creation journal | C: combined start |
+|---|---:|---|---|---|
+| Never start before qualified writer anchor, required | 40 | 5 — create only, no PID | 5 — create only, no PID | 0 — starts early; excluded |
+| Exact identity and uncertain-effect refusal | 35 | 5 — foreground ID, fresh created inspection, fixed name | 5 — foreground ID plus another store | 1 — service/name selection; excluded |
+| Bounded existing integration | 25 | 4 — existing writer journal | 2 — duplicate history protocol | 5 — existing legacy command; excluded |
+| Total /500 | 100 | **475** | 425 | 160 — excluded |
+
+Sensitivity moving ten points from integration to identity gives A 485, B 455, C 120 (excluded).
+A is used within the approved first fresh-installation scope; further analysis remains available.
+Creation cannot launch a process: pull never, no restart, fixed name and immutable guarded image,
+private readonly payload bind, exact gateway ID, non-root UID/GID 1000, bounded resources and
+fixed guard entrypoint/healthcheck. Fresh installation files and an empty native journal/cache
+are mandatory. Unknown creation never retries, adopts a name lookup, removes or starts anything;
+the fixed name excludes another live object with that name. A delayed create cannot become a
+payload writer without the separate exact-CID writer anchoring and one-way launch protocol.
+The operator retains unknown objects for diagnosis. Creation is not VPN/quota/source authority.
+Actual invocation remains operator-owned; implementation and synthetic tests do not activate it.
+
+## Guarded container creation checkpoint — 2026-12-12
+
+- Added `GuardedClientCreator`, `ClientCreationPlan` and metadata-only `ClientCreationReceipt`. The creator validates the exact installation/storage/image/gateway/cgroup plan under the existing lifecycle lock, fresh private credentials/settings, an empty native journal/cache and actual storage identity. The first fixed profile requires operator UID/GID 1000 and a canonical safe bind path. The guarded image and qualification record remain independently supplied trusted operator input.
+- The sole actuator is Docker create with pull never, fixed name, no restart, non-root/no capabilities/no-new-privileges, private cgroup namespace and parent, bounded memory/CPU/PIDs/logs/tmpfs, fixed guarded entrypoint and inherited guarded exec-form healthcheck. Payload/resolver binds remain readonly and private; no generic command, shell source, external download or service launch is exposed. Exact foreground CID and never-started configuration/readback are mandatory; current gateway PID/start/membership/namespace and local permission/state are checked around creation.
+- Unknown effects are returned without automatic retry, name adoption, cleanup or launch. The creator latches an issued attempt; fresh invocations refuse an occupied fixed name. No durable creation-finality claim is made across processes. Creation cannot start a writer, and only the separate existing exact-CID empty-parent anchor and one-way launch can do so. This retains the accepted first fresh-installation scope without another payload-write journal.
+- Added component cases with actual installation files, storage parsing, native history, guarded metadata validation and a receipt-to-real-writer-anchor/launch composition; only Docker/proc/clock boundaries are substituted. Cases cover before/after-effect loss, malformed foreground receipt, occupied-name refusal, no retry/remove/start, nonempty cache/queue/history, foreign installation/storage/profile/gateway membership, resource/startup/health/network/readonly drift, gateway replacement, deadlines, permission withdrawal including the final gateway read and mount-option injection paths. Tests remain written and unrun.
+- Ruff lint/format and whitespace checks passed; new module/tests are included in staged static checks and consolidated retrieval Ruff/mypy/pytest/coverage recipes. Tests/typechecks/builds remain deferred to final validation. [Docker create reference](https://github.com/docker/cli/blob/master/docs/reference/commandline/container_create.md) and option/parser source were consulted read-only; exact daemon/image semantics remain operator qualification. Baseline before this increment: `cf7b71e` on `feat/313-progressive-playback`.
+- No real Docker/client/provider/VPN/Pi operation, push, merge or deployment occurred. Legacy Compose and active images are unchanged. Next: source locator/destination qualification and concrete native authority/private IPC composition, then media/caption inspection and executable acquisition-to-playback wiring. The staging candidate remains pending; creating the stopped candidate during later operator qualification is not itself a delivery claim.

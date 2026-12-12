@@ -33,7 +33,9 @@ from test_retrieval_writer import Fixture as WriterFixture
 class Fixture(WriterFixture):
     """Only process/kernel/time edges are substituted; actual observers remain composed."""
 
-    def __init__(self, base: Path, *, guarded: bool = False) -> None:
+    def __init__(
+        self, base: Path, *, guarded: bool = False, prepare: bool = True
+    ) -> None:
         super().__init__(base)
         if guarded:
             profile = guarded_fixture(self.view, writable=False)
@@ -87,7 +89,8 @@ class Fixture(WriterFixture):
         self.after_network: Callable[
             [RegistrationNetworkObservation], RegistrationNetworkObservation
         ] = lambda value: value
-        self.anchor = self.prepare()
+        if prepare:
+            self.anchor = self.prepare()
 
     def record(self) -> tuple[str, str, int | None, int | None]:
         with closing(sqlite3.connect(self.database)) as db:
