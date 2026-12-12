@@ -354,7 +354,7 @@ not release the cache operation pin while private control IO is draining. Framin
 an absolute application timeout bound the exchange; timeout never proves remote completion.
 
 There is no CLI, automatic listener startup or stale-socket replacement. Independently qualified
-native authority, continuous policy supervision, source/registration/promotion transport and
+native authority, external process lifetime qualification, source/registration/promotion transport and
 application runtime composition are still required. This implementation changes no active
 installation. See the [control sequence](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-native-transfer-control.md)
 and [implementation checkpoint](../../docs/architecture/review-local/2026-12-08-feat-313-progressive-playback.md#native-control-ipc-checkpoint--2026-12-12).
@@ -370,13 +370,38 @@ Live SQLite WAL state must remain readable. Read-only SQLite connections may use
 WAL shared-memory machinery; this is not an immutable/offline database snapshot.
 
 Every native authority refresh checks the original accepted registration, matching generation,
-full linear reservation, current reconciled cache epoch and at least one retained UUID pin,
+full linear reservation, current reconciled cache epoch and a retained UUID writer barrier,
 with no pending eviction. Fresh snapshots bracket actual readonly generation/payload descriptors;
 device, inode and nanosecond birth times must match the existing application ledger. Unsupported
 Linux birth timestamps refuse; ctime is not substituted. Directory/file replacement, hard links,
-unpin/epoch drift or oversized metadata refuse without a native transfer command.
+writer-barrier/epoch drift or oversized metadata refuse without a native transfer command.
 
 This observation is instantaneous. It does not establish physical quota, VPN policy, scheduler
 rate or a continuously retained writer lease. The application still retains each operation pin
-through private drain. Continuous supervision and writer-lifetime pin/retirement composition
-remain required before activation; no running installation was changed.
+through private drain. A separate durable writer barrier now survives those operations until
+exact terminal eviction proof releases it. Ordinary reader-pin churn does not revoke a stable
+writer barrier. No running installation was changed.
+
+
+## Inactive periodic supervision and withdrawal
+
+The generated application migration `0016_retrieval-writer-barrier` adds a per-generation writer
+barrier alongside reader pins. The engine retains it before private generation work. Pause,
+ordinary unpin, caller cancellation, coordinator recovery and local stop never clear it. Reader
+pins still block eviction selection; a writer barrier permits an otherwise idle generation to
+enter the existing retirement protocol. Only matching terminal transfer-removal and descriptor-
+closure proof clears it during successful eviction.
+
+`NativeControlServer` qualifies the recorded native writer before opening its socket and checks
+again between bounded serialized requests, scheduled at one-second intervals while its server
+loop runs. Native journal identity, completed promotion, no unresolved mutation, accepted source,
+writer barrier, credentials, policy and current rate grant must remain qualified. Failure latches
+the channel unavailable and attempts exact owned-client fencing. Later ticks retry withdrawal
+only; restored policy cannot automatically re-enable the channel or replay a transfer command.
+
+Graceful socket close requires local drain and attempts owned-writer fencing. Operator runtime
+composition must check `withdrawal_confirmed is True`; false remains unconfirmed and the cache
+barrier stays retained. Positive writer fencing is still not transfer/provider retirement proof.
+This process-local loop neither preempts an in-progress bounded command nor survives its process
+being killed. External lifetime coupling, actual authority construction, physical quota/VPN/image
+qualification and runtime activation remain required. No supervisor or client was launched.

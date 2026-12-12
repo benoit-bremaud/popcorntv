@@ -500,6 +500,14 @@ export const retrievalCachePins = sqliteTable(
   (t) => [index('retrieval_cache_pins_generation_idx').on(t.generationId)],
 );
 
+/** Durable payload-writer barrier; only exact terminal eviction proof may release it. */
+export const retrievalCacheWriters = sqliteTable('retrieval_cache_writers', {
+  generationId: text('generation_id')
+    .primaryKey()
+    .references(() => retrievalCacheGenerations.id),
+  token: text('token').notNull(),
+});
+
 /** One crash-recoverable deletion intent for the pre-provisioned private quarantine slot. */
 export const retrievalCacheEviction = sqliteTable(
   'retrieval_cache_eviction',

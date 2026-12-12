@@ -64,3 +64,4 @@ Incremental glossary for adaptive wishlist design (#307), signed local gates (#3
 
 | Native control channel | Bounded authenticated Unix-socket exchange resolving application selectors through native durable history; neither a policy grant nor remote finality. | [Control sequence](diagrams/on-demand-retrieval/02-sequence-native-transfer-control.md), REQ-38 |
 | Source/pin observation | Instant native match of accepted application registration, reconciled generation, retained deletion barrier and actual cache identities; not continuous writer authority. | [Control sequence](diagrams/on-demand-retrieval/02-sequence-native-transfer-control.md), REQ-38/REQ-50 |
+| Writer barrier | Durable per-generation ownership claim that survives commands; only exact terminal eviction proof clears it. It is separate from reader pins and does not attest process birth or physical quota. | [Cache ledger](diagrams/on-demand-retrieval/04-class-cache-ledger.md), REQ-53 |

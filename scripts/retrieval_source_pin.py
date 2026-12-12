@@ -100,6 +100,7 @@ class SourcePinObservation:
     observed_at_ms: int
     epoch: str
     pins: tuple[str, ...]
+    writer_token: str
 
 
 @contextmanager
@@ -168,7 +169,7 @@ class SourcePinInspector:
         binding: DispatchBinding,
         destination: RelocationDestination,
         deadline: float,
-    ) -> tuple[str, str, tuple[str, ...]]:
+    ) -> tuple[str, str, tuple[str, ...], str]:
         self._budget(deadline)
         # Do not use immutable=1: the live WAL and recent unpin/epoch updates must be visible.
         with closing(
@@ -259,15 +260,22 @@ class SourcePinInspector:
                 "SELECT token FROM retrieval_cache_pins WHERE generation_id=? ORDER BY token LIMIT 129",
                 (destination.generation_id,),
             ).fetchall()
-            if not 1 <= len(pins) <= 128:
+            if len(pins) > 128:
                 raise Refusal("source_pin_barrier_unavailable")
             tokens: tuple[str, ...] = tuple(item[0] for item in pins)
             for token in tokens:
                 _uuid(token)
             if len(set(tokens)) != len(tokens):
                 raise Refusal("source_pin_barrier_unavailable")
+            writer = db.execute(
+                "SELECT token FROM retrieval_cache_writers WHERE generation_id=?",
+                (destination.generation_id,),
+            ).fetchone()
+            if writer is None or not isinstance(writer[0], str):
+                raise Refusal("source_pin_writer_unavailable")
+            _uuid(writer[0])
             self._budget(deadline)
-            return epoch, row[7], tokens
+            return epoch, row[7], tokens, writer[0]
 
     def observe_locked(
         self, binding: DispatchBinding, destination: RelocationDestination
@@ -353,7 +361,11 @@ class SourcePinInspector:
                     second = self._snapshot(
                         db_parent, original, binding, destination, deadline
                     )
-                    if first != second:
+                    if (first[0], first[1], first[3]) != (
+                        second[0],
+                        second[1],
+                        second[3],
+                    ):
                         raise Refusal("source_pin_snapshot_changed")
                     for parent, name, descriptor in (
                         (root, "downloads", downloads),
@@ -399,7 +411,7 @@ class SourcePinInspector:
                     if not stamp <= self._now() <= stamp + 2000:
                         raise Refusal("source_pin_deadline")
                     return SourcePinObservation(
-                        binding, destination, stamp, first[0], first[2]
+                        binding, destination, stamp, first[0], second[2], first[3]
                     )
         except (OSError, sqlite3.Error, ValueError, UnicodeError, TypeError, KeyError):
             raise Refusal("source_pin_unavailable") from None

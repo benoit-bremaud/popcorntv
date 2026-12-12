@@ -223,6 +223,11 @@ export class RetrievalCache {
       : this.repository.pin(this.epoch, generationId, usage === 'playback');
   }
 
+  /** Survives local commands, cancellation and stop; only terminal eviction can clear it. */
+  retainWriter(generationId: string): boolean {
+    return !this.abort.signal.aborted && this.repository.retainWriter(this.epoch, generationId);
+  }
+
   /** Old exact pins may be released after stop or epoch fencing. */
   unpin(generationId: string, token: string): boolean {
     return this.repository.unpin(generationId, token);

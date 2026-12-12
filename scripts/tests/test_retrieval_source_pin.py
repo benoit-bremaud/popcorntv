@@ -52,7 +52,7 @@ def test_original_accepted_source_retained_pin_and_descriptor_identity(
 @pytest.mark.parametrize(
     "sql",
     [
-        "DELETE FROM retrieval_cache_pins",
+        "DELETE FROM retrieval_cache_writers",
         "UPDATE retrieval_cache_pins SET token='not-a-uuid'",
         "UPDATE retrieval_cache_runtime SET epoch='00000000-0000-4000-8000-000000000001'",
         "UPDATE retrieval_cache_generations SET reconciled_epoch=NULL",
@@ -174,12 +174,12 @@ def test_live_wal_unpin_between_descriptor_observations_is_not_hidden_by_snapsho
             nonlocal called
             if not called:
                 called = True
-                writer.execute("DELETE FROM retrieval_cache_pins")
+                writer.execute("DELETE FROM retrieval_cache_writers")
                 writer.commit()
             return original(fd)
 
         monkeypatch.setattr(pins, "descriptor_birth_ns", birth)
-        with pytest.raises(Refusal, match="source_pin_barrier_unavailable"):
+        with pytest.raises(Refusal, match="source_pin_writer_unavailable"):
             observe(h)
     assert called
 
@@ -196,7 +196,7 @@ def test_native_authority_rechecks_pin_after_actual_private_login(
         result = original(args, data, limit)
         if not changed and b"/auth/login" in data:
             changed = True
-            change(h, "DELETE FROM retrieval_cache_pins")
+            change(h, "DELETE FROM retrieval_cache_writers")
         return result
 
     # Substitute only the raw HTTP executor; admission, native authority and journals remain real.
@@ -321,7 +321,7 @@ def test_concurrent_object_or_barrier_replacement_is_refused(
         if not called:
             called = True
             if kind == "pin-replaced":
-                change(h, "UPDATE retrieval_cache_pins SET token=?", (str(uuid4()),))
+                change(h, "UPDATE retrieval_cache_writers SET token=?", (str(uuid4()),))
             elif kind == "folder-replaced":
                 h.folder.rename(h.folder.with_name("old"))
                 h.folder.mkdir(mode=0o700)
@@ -335,3 +335,31 @@ def test_concurrent_object_or_barrier_replacement_is_refused(
     with pytest.raises(Refusal):
         observe(h)
     assert called
+
+
+def test_writer_barrier_survives_operation_pin_release(tmp_path: Path) -> None:
+    h = Fixture(tmp_path)
+    original = observe(h)
+    change(h, "DELETE FROM retrieval_cache_pins")
+    retained = observe(h)
+    assert retained.pins == () and retained.writer_token == original.writer_token
+    assert h.payload.read_bytes() == b""
+
+
+def test_ordinary_reader_churn_does_not_withdraw_stable_writer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    h = Fixture(tmp_path)
+    original = pins.descriptor_birth_ns
+    called = False
+
+    def birth(fd: int) -> int:
+        nonlocal called
+        if not called:
+            called = True
+            change(h, "DELETE FROM retrieval_cache_pins")
+        return original(fd)
+
+    monkeypatch.setattr(pins, "descriptor_birth_ns", birth)
+    retained = observe(h)
+    assert called and retained.pins == () and len(retained.writer_token) == 36

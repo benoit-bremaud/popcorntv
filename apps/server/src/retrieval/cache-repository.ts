@@ -8,6 +8,7 @@ import {
   retrievalCacheRuntime as runtime,
   retrievalCacheGenerations as generations,
   retrievalCachePins as pins,
+  retrievalCacheWriters as writers,
   retrievalCacheEviction as eviction,
 } from '../db/schema.js';
 import type { CacheFiles, CacheSample } from './cache-files.js';
@@ -396,6 +397,37 @@ export class CacheRepository {
     );
   }
 
+  /** Retain potential writer ownership across commands; ordinary unpin cannot release it. */
+  retainWriter(epoch: string, id: string): boolean {
+    const result = this.db.transaction(
+      () => {
+        const row = this.get(id);
+        if (
+          !this.current(epoch) ||
+          this.eviction()?.generationId === id ||
+          !row?.cacheObject ||
+          row.reconciledEpoch !== epoch ||
+          !this.accepted(row)
+        )
+          return { retained: false, created: false };
+        const created =
+          this.db
+            .insert(writers)
+            .values({ generationId: id, token: randomUUID() })
+            .onConflictDoNothing()
+            .run().changes === 1;
+        return { retained: true, created };
+      },
+      { behavior: 'immediate' },
+    );
+    if (result.created)
+      this.logger?.info(
+        { event: 'retrieval.writer_retained', generationId: id },
+        'Writer barrier retained',
+      );
+    return result.retained;
+  }
+
   /** Exact old reader tokens may close after fencing, but cannot release a newer reader's pin. */
   unpin(id: string, token: string): boolean {
     return this.db.transaction(
@@ -508,7 +540,7 @@ export class CacheRepository {
     );
   }
 
-  /** Removes only a stopped, unpinned owned payload; failure keeps the durable claim and budget. */
+  /** Removes only a terminally retired owned payload without reader pins; failure keeps the durable claim and budget. */
   finishEviction(
     epoch: string,
     token: string,
@@ -532,6 +564,7 @@ export class CacheRepository {
           )
             return { state: 'unconfirmed' as const };
           const releasedPayloadBytes = this.files.removePayload(row.id, row.cacheObject);
+          this.db.delete(writers).where(eq(writers.generationId, row.id)).run();
           this.db.delete(eviction).where(eq(eviction.id, 1)).run();
           this.db.delete(generations).where(eq(generations.id, row.id)).run();
           return {

@@ -79,6 +79,27 @@ def _encode(value: object) -> bytes:
     ).encode("utf-8")
 
 
+def _destination(encoded: str) -> RelocationDestination:
+    raw = _record(_json(encoded))
+    if (
+        set(raw) != {"generation_id", "device", "inode", "directory_inode"}
+        or not isinstance(raw["generation_id"], str)
+        or any(
+            type(raw[key]) is not int for key in ("device", "inode", "directory_inode")
+        )
+    ):
+        raise Refusal("native_binding_unavailable")
+    value = RelocationDestination(
+        raw["generation_id"],
+        cast(int, raw["device"]),
+        cast(int, raw["inode"]),
+        cast(int, raw["directory_inode"]),
+    )
+    if value.encode() != encoded:
+        raise Refusal("native_binding_unavailable")
+    return value
+
+
 class NativeControlService:
     """Resolve existing native history and call the real gated controller, never arbitrary commands."""
 
@@ -105,10 +126,14 @@ class NativeControlService:
             os.getpid(),
         )
         self._writer = writer
+        self._owned_client: str | None = None
 
     def _withdraw(self, binding: DispatchBinding) -> None:
+        self._withdraw_client(binding.client_id)
+
+    def _withdraw_client(self, client: str) -> None:
         try:
-            self._writer.fence(binding.client_id)
+            self._writer.fence(client)
         except (
             Refusal,
             OSError,
@@ -121,6 +146,92 @@ class NativeControlService:
             logging.getLogger("retrieval").warning(
                 "retrieval.native_withdrawal_unconfirmed"
             )
+
+    def withdraw_owned(self) -> bool:
+        """Drain has already completed; require independent permission and positive owned-writer fencing."""
+        try:
+            if self._owned_client is not None:
+                self._writer.fence(self._owned_client)
+            else:
+                anchor = self._writer.pending()
+                if anchor is not None:
+                    self._owned_client = anchor.client_id
+                    self._writer.fence(anchor.client_id)
+            return True
+        except (
+            Refusal,
+            OSError,
+            sqlite3.Error,
+            ValueError,
+            UnicodeError,
+            TypeError,
+            KeyError,
+        ):
+            logging.getLogger("retrieval").warning(
+                "retrieval.native_shutdown_unconfirmed"
+            )
+            return False
+
+    def supervise(self) -> bool:
+        """Derive the sole writable incarnation from private history; never take a caller-selected victim."""
+        selected: str | None = None
+        work: tuple[DispatchBinding, RelocationDestination] | None = None
+        try:
+            root = self._controller.installation_root
+            with runtime.locked(root), operator_database(root, readonly=True) as db:
+                manifest = runtime.installation_manifest(root)
+                if db.execute(
+                    "SELECT version,installation,storage FROM runtime WHERE id=1"
+                ).fetchone() != (1, manifest["identity"], manifest["storage_uuid"]):
+                    raise Refusal("native_supervision_installation_changed")
+                rows = db.execute(
+                    "SELECT client,state,launch_state FROM writer_fences WHERE state NOT IN ('fenced','retired','prepared') LIMIT 2"
+                ).fetchall()
+                if len(rows) > 1:
+                    raise Refusal("native_supervision_inventory_conflict")
+                if rows:
+                    client, state, launch = rows[0]
+                    if (
+                        not isinstance(client, str)
+                        or re.fullmatch(r"[0-9a-f]{64}", client) is None
+                    ):
+                        raise Refusal("native_supervision_identity_invalid")
+                    if self._owned_client is not None and client != self._owned_client:
+                        raise Refusal("native_supervision_replacement_refused")
+                    self._owned_client = selected = client
+                    if (state, launch) != ("running", "settled"):
+                        raise Refusal("native_supervision_writer_unsettled")
+                    row = db.execute(
+                        "SELECT binding,destination,state FROM promotions WHERE client=?",
+                        (client,),
+                    ).fetchone()
+                    if row is None or row[2] != "complete":
+                        raise Refusal("native_supervision_promotion_unsettled")
+                    binding = _decode_binding(row[0])
+                    destination = _destination(row[1])
+                    if binding.client_id != client:
+                        raise Refusal("native_supervision_identity_invalid")
+                    work = binding, destination
+            self._credential.validate(self._now())
+            if work is not None:
+                self._controller.supervise(*work)
+            self._credential.validate(self._now())
+            return True
+        except (
+            Refusal,
+            OSError,
+            sqlite3.Error,
+            ValueError,
+            UnicodeError,
+            TypeError,
+            KeyError,
+        ):
+            if selected is not None:
+                self._withdraw_client(selected)
+            logging.getLogger("retrieval").warning(
+                "retrieval.native_supervision_unavailable"
+            )
+            return False
 
     def _request(self, raw: bytes, mac: bytes) -> dict[str, object]:
         self._credential.validate(self._now())
@@ -377,10 +488,19 @@ class NativeControlServer(socketserver.UnixStreamServer):
 
     request_queue_size = 4
 
-    def __init__(self, path: Path, service: NativeControlService) -> None:
+    def __init__(
+        self,
+        path: Path,
+        service: NativeControlService,
+        *,
+        monotonic: Callable[[], float] = time.monotonic,
+    ) -> None:
         self._path, self._service = path.absolute(), service
         self._lifecycle, self._closed = threading.Lock(), False
         self._identity: tuple[int, int] | None = None
+        self._clock, self._next_check, self._qualified = monotonic, 0.0, False
+        self._monitor_started = False
+        self.withdrawal_confirmed: bool | None = None
         if (
             os.getuid() != 1000
             or os.geteuid() != 1000
@@ -406,10 +526,29 @@ class NativeControlServer(socketserver.UnixStreamServer):
             info = path.lstat()
             self._identity = (info.st_dev, info.st_ino)
             path.chmod(0o600)
+            self.service_actions()
+            if not self._qualified:
+                raise Refusal("native_supervision_unavailable")
             self.server_activate()
         except BaseException:
             self.server_close()
             raise
+
+    def service_actions(self) -> None:
+        """Periodic checks run between serialized bounded requests, even without application traffic."""
+        if self._closed or self._clock() < self._next_check:
+            return
+        if not self._lifecycle.acquire(blocking=False):
+            return
+        try:
+            if not self._monitor_started or self._qualified:
+                self._qualified = self._service.supervise()
+                self._monitor_started = True
+            elif self.withdrawal_confirmed is not True:
+                self.withdrawal_confirmed = self._service.withdraw_owned()
+            self._next_check = self._clock() + 1.0
+        finally:
+            self._lifecycle.release()
 
     def verify_request(self, request: socket.socket, client_address: object) -> bool:
         try:
@@ -418,7 +557,9 @@ class NativeControlServer(socketserver.UnixStreamServer):
                 "=3i", request.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
             )
             return (
-                pid > 0
+                self._qualified
+                and not self._closed
+                and pid > 0
                 and uid == 1000
                 and gid == 1000
                 and (parent.st_dev, parent.st_ino) == self._parent
@@ -438,8 +579,12 @@ class NativeControlServer(socketserver.UnixStreamServer):
         if not self._lifecycle.acquire(blocking=False):
             raise Refusal("native_socket_drain_required")
         try:
+            was_closed = self._closed
             self._closed = True
+            self._qualified = False
             super().server_close()
+            if not was_closed and self._monitor_started:
+                self.withdrawal_confirmed = self._service.withdraw_owned()
             if self._identity is not None:
                 try:
                     info = self._path.lstat()

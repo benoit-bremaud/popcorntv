@@ -16,6 +16,7 @@ sequenceDiagram
   participant A as Independent writable-view and grant authority
   participant J as Existing locked operator journal
   participant Q as Exact immutable client
+  E->>D: retain durable writer barrier and temporary operation pin
   E->>T: immutable selectors and fixed operation; retain cache pin
   T->>S: bounded half-closed frame, request UUID and HMAC
   S->>S: peer identity, credential, freshness and canonical schema
@@ -23,7 +24,7 @@ sequenceDiagram
   S->>N: original native binding and generation, fixed operation
   N->>A: qualify identity, quota, view, credentials and grant
   N->>P: original binding and exact generation, under lifecycle lock
-  P->>D: fresh accepted registration, epoch, retained pin and reservation
+  P->>D: fresh accepted registration, epoch, retained writer barrier and reservation
   P->>F: readonly no-follow descriptors and actual birth timestamps
   P->>D: separate fresh snapshot; require unchanged source and barrier
   P-->>N: oldest observation time, never continuous lease or quota authority
@@ -51,5 +52,10 @@ A repeated completed request performs read-only observation. An incomplete reque
 replayed or completed from a matching client state. Readback is telemetry; cache hashing alone
 determines which bytes may be decoded. The application cannot send a pathname, mount identity or quota/policy proof. Disconnects do not
 cancel a native journal transition; unknown withdrawal grants no cache eviction authority.
-Independent ongoing policy supervision, native authority composition and IPC activation remain
-separate implementation and operator qualification steps.
+Periodic native supervision now runs between bounded serialized requests, independently of
+application traffic. It checks recorded writer/promotion identity, source/barrier and current
+policy/rate authority. Failure latches the channel unavailable and attempts independent writer
+fencing; only withdrawal is retried after that latch. Graceful close drains and attempts owned
+writer fencing, exposing confirmation separately. No shutdown result grants cache eviction.
+External process-death/lifetime qualification, native authority construction and IPC activation
+remain separate implementation and operator qualification steps.

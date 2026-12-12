@@ -336,6 +336,46 @@ class NativeTransferController:
             self._history(db, binding, destination)
             return self._collect(binding, destination, deadline)
 
+    def supervise(
+        self, binding: DispatchBinding, destination: RelocationDestination
+    ) -> None:
+        """Requalify the idle writable client without an application request or any transfer mutation."""
+        deadline = self._clock() + 10
+        with self._scope(binding, destination, deadline) as db:
+            self._history(db, binding, destination, mutation=True)
+            if any(
+                db.execute(
+                    f"SELECT 1 FROM {table} WHERE state='started' LIMIT 1"
+                ).fetchone()
+                is not None
+                for table in ("dispatches", "relocations", "promotions", "controls")
+            ):
+                raise Refusal("control_supervision_unsettled")
+            packet = self._collect(binding, destination, deadline)
+            proof = self._authority(binding, destination, deadline)
+            info = self._info(packet)
+            properties = _record(_record(json.loads(packet)).get("properties"))
+            stopped = info.get("state") in ("stoppedDL", "stoppedUP")
+            running = info.get("state") in (
+                "downloading",
+                "stalledDL",
+                "uploading",
+                "stalledUP",
+            )
+            if (
+                proof.registration.vpn_ready is not True
+                or proof.registration.rate_policy_enforced is not True
+                or not (stopped or running)
+                or (
+                    running
+                    and (
+                        not 0 < _integer(info.get("dl_limit"), -1) <= proof.maximum_rate
+                        or properties.get("dl_limit") != info.get("dl_limit")
+                    )
+                )
+            ):
+                raise Refusal("control_supervision_withdrawn")
+
     @staticmethod
     def _info(packet: bytes) -> dict[str, object]:
         value: object = json.loads(packet)

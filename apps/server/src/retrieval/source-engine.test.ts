@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { openDatabase } from '../db/index.js';
-import { retrievalCachePins, retrievalRegistrations } from '../db/schema.js';
+import { retrievalCachePins, retrievalCacheWriters, retrievalRegistrations } from '../db/schema.js';
 import { PreparationRequestRepository } from '../discover/preparation-request-repository.js';
 import { SourceSearchRepository } from '../discover/source-search-repository.js';
 import { openCacheFiles } from './cache-files.js';
@@ -508,4 +508,17 @@ it('validates the whole batch before IO and refuses unmeasured physical budgets'
   expect(h.repository.list()).toEqual([]);
   expect(h.relocate).not.toHaveBeenCalled();
   expect(h.post).not.toHaveBeenCalled();
+});
+
+it('retains the writer barrier between start, inspection and pause', async () => {
+  const h = fixture();
+  const engine = h.make();
+  await engine.apply([h.command], signal());
+  const retained = h.db.select().from(retrievalCacheWriters).all();
+  expect(retained).toHaveLength(1);
+  expect(h.db.select().from(retrievalCachePins).all()).toEqual([]);
+  await engine.inspect(signal());
+  await engine.apply([{ ...h.command, running: false }], signal());
+  expect(h.db.select().from(retrievalCacheWriters).all()).toEqual(retained);
+  expect(h.db.select().from(retrievalCachePins).all()).toEqual([]);
 });

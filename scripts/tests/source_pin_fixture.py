@@ -99,6 +99,10 @@ def source_pin_fixture(
             "INSERT INTO retrieval_cache_pins(token,generation_id) VALUES (?,?)",
             (pin, destination.generation_id),
         )
+        db.execute(
+            "INSERT INTO retrieval_cache_writers(generation_id,token) VALUES (?,?)",
+            (destination.generation_id, str(uuid4())),
+        )
         db.commit()
     database.chmod(0o600)
     return SourcePinInspector(root, database, now=now), database

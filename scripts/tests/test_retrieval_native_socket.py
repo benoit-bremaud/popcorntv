@@ -9,6 +9,7 @@ import sqlite3
 import struct
 import tempfile
 import threading
+from dataclasses import replace
 from pathlib import Path
 from typing import cast
 from uuid import uuid4
@@ -328,7 +329,10 @@ def test_credential_expiry_after_native_completion_cannot_publish_authority(
     assert h.calls.count("control/start") == 1
 
 
-def test_withdrawn_native_policy_fences_actual_owned_writer(tmp_path: Path) -> None:
+@pytest.mark.parametrize("mode", ["exchange", "supervision", "shutdown"])
+def test_withdrawn_native_policy_fences_actual_owned_writer(
+    tmp_path: Path, mode: str
+) -> None:
     h = WriterFixture(tmp_path)
     h.prepare()
     h.running()
@@ -403,11 +407,16 @@ def test_withdrawn_native_policy_fences_actual_owned_writer(tmp_path: Path) -> N
             "version": 1,
         }
     )
-    assert decode(endpoint.exchange(raw, mac(raw)), identity) == {
-        "kind": "unavailable",
-        "requestId": identity,
-        "version": 1,
-    }
+    if mode == "shutdown":
+        assert endpoint.withdraw_owned() is True
+    elif mode == "supervision":
+        assert endpoint.supervise() is False
+    else:
+        assert decode(endpoint.exchange(raw, mac(raw)), identity) == {
+            "kind": "unavailable",
+            "requestId": identity,
+            "version": 1,
+        }
     assert h.state() == "fenced"
     assert sum(args[:2] == ["docker", "stop"] for args in h.calls) == 1
 
@@ -421,3 +430,94 @@ def test_writer_from_another_installation_is_refused(tmp_path: Path) -> None:
             WriterLifecycle(tmp_path / "foreign", lambda _client: False),
             now=lambda: h.now,
         )
+
+
+def test_periodic_supervision_uses_retained_writer_without_application_traffic(
+    tmp_path: Path,
+) -> None:
+    h = Fixture(tmp_path)
+    with sqlite3.connect(h.app_database) as db:
+        db.execute("DELETE FROM retrieval_cache_pins")
+    before = len([call for call in h.calls if call.startswith("control/")])
+    assert service(h).supervise() is True
+    assert len([call for call in h.calls if call.startswith("control/")]) == before
+
+
+@pytest.mark.parametrize(
+    "kind",
+    ["vpn", "rate-policy", "grant", "writer-barrier", "credential", "unknown-command"],
+)
+def test_supervision_withdrawal_never_mutates_or_replays_a_torrent(
+    tmp_path: Path, kind: str
+) -> None:
+    h = Fixture(tmp_path)
+    endpoint = service(h)
+    if kind == "vpn":
+        h.authority = replace(h.authority, vpn_ready=False)
+    elif kind == "rate-policy":
+        h.authority = replace(h.authority, rate_policy_enforced=False)
+    elif kind == "grant":
+        h.native.apply(str(uuid4()), h.binding, h.destination, "set_rate", 500)
+        h.native.apply(str(uuid4()), h.binding, h.destination, "start")
+        h.maximum_rate = 100
+    elif kind == "writer-barrier":
+        with sqlite3.connect(h.app_database) as db:
+            db.execute("DELETE FROM retrieval_cache_writers")
+    elif kind == "credential":
+        h.now += 60_000
+    else:
+        h.control_failure = "after"
+        with pytest.raises(Refusal):
+            h.native.apply(str(uuid4()), h.binding, h.destination, "start")
+    writes = [call for call in h.calls if call.startswith("control/")]
+    assert endpoint.supervise() is False
+    assert [call for call in h.calls if call.startswith("control/")] == writes
+
+
+def test_server_periodic_failure_latches_unavailable_after_policy_returns(
+    tmp_path: Path,
+) -> None:
+    h = Fixture(tmp_path)
+    clock = [0.0]
+    with tempfile.TemporaryDirectory(prefix="pctv-native-") as directory:
+        endpoint = NativeControlServer(
+            Path(directory) / "control.sock", service(h), monotonic=lambda: clock[0]
+        )
+        try:
+            assert endpoint._qualified
+            h.authority = replace(h.authority, vpn_ready=False)
+            clock[0] = 2.0
+            endpoint.service_actions()
+            assert not endpoint._qualified
+            calls = list(h.calls)
+            h.authority = replace(h.authority, vpn_ready=True)
+            clock[0] = 4.0
+            endpoint.service_actions()
+            assert not endpoint._qualified and h.calls == calls
+        finally:
+            endpoint.server_close()
+
+
+def test_supervision_does_not_adopt_a_replacement_client(tmp_path: Path) -> None:
+    h = Fixture(tmp_path)
+    endpoint = service(h)
+    assert endpoint.supervise() is True
+    original = endpoint._owned_client
+    with runtime.locked(h.root), operator_database(h.root) as db:
+        db.execute("UPDATE writer_fences SET client=?", ("f" * 64,))
+    calls = list(h.calls)
+    assert endpoint.supervise() is False
+    assert endpoint._owned_client == original and h.calls == calls
+
+
+def test_initial_supervision_failure_removes_only_its_new_socket(
+    tmp_path: Path,
+) -> None:
+    h = Fixture(tmp_path)
+    h.authority = replace(h.authority, vpn_ready=False)
+    with tempfile.TemporaryDirectory(prefix="pctv-native-") as directory:
+        path = Path(directory) / "control.sock"
+        with pytest.raises(Refusal, match="native_supervision_unavailable"):
+            NativeControlServer(path, service(h))
+        assert not path.exists()
+    assert not any(call.startswith("control/") for call in h.calls)

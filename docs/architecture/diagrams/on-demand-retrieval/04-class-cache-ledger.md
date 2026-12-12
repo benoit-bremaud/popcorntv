@@ -15,6 +15,7 @@ classDiagram
     +reconcile(epoch, observation)
     +pin(epoch, id)
     +unpin(id, token) boolean
+    +retainWriter(epoch, id) boolean
     +claimEviction(epoch, id, demand)
     +resumeEviction(epoch)
     +finishEviction(epoch, token, proof)
@@ -48,6 +49,9 @@ classDiagram
   class CachePin {
     +token string
   }
+  class CacheWriterBarrier {
+    +token string
+  }
   class CacheRuntime {
     +epoch string
   }
@@ -56,9 +60,11 @@ classDiagram
   CacheRepository ..> CacheRuntime : compares epoch
   CacheGeneration "0..1" --> "1" PreparationAttempt : accepted binding
   CacheGeneration "1" *-- "0..1" CacheFileIdentity : persisted ownership
-  CacheGeneration "1" -- "0..*" CachePin : deletion barrier
+  CacheGeneration "1" -- "0..*" CachePin : reader deletion barrier
+  CacheGeneration "1" -- "0..1" CacheWriterBarrier : terminal retirement required
 ```
 
-CachePin and CacheRuntime denote database records, not additional service classes. The
+CachePin, CacheWriterBarrier and CacheRuntime denote database records, not additional service classes.
+Ordinary unpin cannot release a writer barrier; only exact terminal eviction proof can do so. The
 generation's logical length and physical reservation are independent. Ownership observations
 and coverage metadata do not authorize a later playback read.

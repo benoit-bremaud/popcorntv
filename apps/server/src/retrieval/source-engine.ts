@@ -20,7 +20,7 @@ export interface MovieRetrievalEngineOptions {
   readonly repository: Pick<CacheRepository, 'list'>;
   readonly cache: Pick<
     RetrievalCache,
-    'admit' | 'refresh' | 'isCurrent' | 'pin' | 'unpin' | 'touch'
+    'admit' | 'refresh' | 'isCurrent' | 'pin' | 'unpin' | 'touch' | 'retainWriter'
   >;
   readonly control: Pick<QbittorrentControl, 'observe' | 'apply' | 'waitForIdle'>;
   /** Excludes unknown/uncertain writers and jobs against independent private durable history. */
@@ -332,6 +332,8 @@ export class MovieRetrievalEngine implements SchedulerEngine {
 
   private async pinned<T>(row: CacheGeneration, work: () => Promise<T>): Promise<T> {
     this.binding(row);
+    if (!this.options.cache.retainWriter(row.id))
+      throw new Error('Owned writer barrier unavailable');
     const pin = this.options.cache.pin(row.id, 'operation');
     if (pin === undefined) throw new Error('Owned generation pin unavailable');
     let outcome: { readonly value: T } | { readonly error: unknown };

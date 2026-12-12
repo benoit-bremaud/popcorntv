@@ -882,3 +882,41 @@ its operation pin through private drain, and each native authority refresh repea
 - Tests use actual application SQL migrations and real private SQLite/WAL/cache files together with the existing actual native controller/journal fixture. Added acceptance/binding/state/epoch/reservation/pin/eviction refusals, malformed/oversized identity and pin budgets, actual file/folder/database replacement, symlink/hardlink/mode/size refusal, fresh WAL unpin and concurrent barrier/root replacement, deadline, missing kernel birth support and source withdrawal after actual private login. The cross-language socket case now compares Python statx identities to real Node bigint stat birth timestamps. Only external OS/HTTP boundary behavior is substituted where fault injection is needed; no real client/provider is contacted. Tests remain written and unrun.
 - Ruff lint/format, changed TypeScript ESLint/Prettier and whitespace checks passed. New module/test/helper are included in consolidated recipes and staged static checks. Executable tests, typechecks/builds and FFmpeg remain deferred to final validation by owner instruction. Baseline `d18812a` on `feat/313-progressive-playback`; local implementation only, with no push/PR/merge/deployment or Docker/client/provider/VPN/Pi operation.
 - Next: connect actual writable network/writer and qualified physical-quota evidence plus reconciled rate authority. Continuous supervision must compose writer lifetime and generation pin/retirement correctly: an operation pin is released after private drain and cannot be advertised as an idle writer lease. Then complete source locator/destination and stopped-registration/promotion transport, real media/encryption/caption inspection and application runtime wiring. Operator physical/VPN/image qualification and consolidated execution remain required before a staging candidate.
+
+## Writer lifetime and periodic supervision design — 2026-12-12
+
+A adds a dedicated durable per-generation writer barrier alongside existing reader pins; B adds
+writer roles to every reader pin; C retains only short operation pins.
+
+| Criterion | Weight | A: separate writer barrier | B: typed reader pins | C: operation pins only |
+|---|---:|---|---|---|
+| Writer lifetime and terminal release, required | 45 | 5 — survives commands; exact terminal proof | 5 — survives commands with role checks | 0 — disappears while writer lives; excluded |
+| Reader safety and eviction progress | 35 | 5 — readers block selection; writer requires retirement | 4 — every pin operation becomes role-aware | 2 — idle writer not protected; excluded |
+| Bounded existing integration | 20 | 4 — one small table and fixed methods | 2 — reader API/migration changes | 5 — no extra state; excluded |
+| Total /500 | 100 | **480** | 405 | 170 — excluded |
+
+Moving ten points from integration to reader safety gives A 490, B 425, C 140 (excluded).
+A follows the approved durable cache/terminal-retirement design; further analysis remains available.
+The barrier is not process-birth or payload authority. Reader pins still block eviction selection;
+a writer barrier permits claiming an otherwise idle generation, but only the existing exact
+transfer-removal/descriptor-closure proof may release it during successful eviction. Ordinary
+unpin, pause, cancellation, recovery and local drain cannot clear it.
+
+Native source inspection requires that retained writer barrier even when operation pins are
+absent. The native server checks the recorded owned writable client periodically between bounded
+serialized requests, independently of application traffic. It refuses unresolved mutation
+histories, lost source/barrier/credentials or withdrawn policy/rate grants and independently
+attempts exact-client fencing. Failed supervision latches the listener unavailable. This is
+process-local periodic supervision, not a hard real-time deadline or protection against the
+operator process dying; external runtime lifetime qualification remains required before activation.
+
+
+## Writer lifetime and periodic supervision checkpoint — 2026-12-12
+
+- Generated migration `0016_retrieval-writer-barrier` with the pinned Drizzle Kit generator; no database was migrated and no build/test ran. A separate `retrieval_cache_writers` row retains potential writer ownership per generation. Engine private generation work retains it before temporary operation pins. Ordinary unpin/pause/cancellation/local drain/recovery cannot delete it; existing terminal eviction proof is required before successful payload removal clears it. Reader protection and eviction selection remain unchanged. No token is exposed to browser requests or treated as process-birth authority.
+- Native source inspection now requires the durable writer barrier, even with no temporary reader/operation pins. Fresh snapshots compare source/object/epoch/writer identity; legitimate ordinary reader churn does not revoke a stable writer. The existing physical reservation, actual descriptor/birth identities and no-eviction requirements remain intact.
+- `NativeTransferController.supervise` reuses actual source, policy, inventory and client observation, requires completed promotion and no unresolved native mutation, refuses withdrawn VPN/rate authority or a running unlimited/excessive rate. `NativeControlService.supervise` derives the sole incarnation from private native history without application selectors, releases the installation lock before independent writer fencing and never replays a torrent command. The actual configured authority provider is still independently required; this loop cannot create quota/network/grant evidence.
+- The socket qualifies before activation and performs periodic checks between bounded serialized requests, independent of application traffic. Failure latches new connections unavailable; later ticks retry withdrawal only. Graceful close requires private drain, attempts independent owned-writer fencing and records `withdrawal_confirmed`; operator runtime must treat false as uncertain. The durable writer barrier remains until full terminal retirement, including after positive fencing. This loop cannot preempt a bounded native operation or survive process death; external lifetime coupling remains operator/runtime qualification.
+- Added real SQLite/cache cases for durable writer retention, restart/reconciliation, ordinary unpin refusal, reader exclusion, pending/cancelled eviction and terminal-proof-only release. Engine tests cover start/inspect/pause retention. Native tests cover idle supervision without operation pins, VPN/rate/grant/source/credential/unknown-command withdrawal, failure latch and positive exact writer fencing through the actual existing lifecycle with synthetic Docker/kernel boundaries. Source cases cover ordinary reader churn and durable writer identity replacement. Tests remain written and unrun by owner instruction.
+- Ruff, changed TypeScript ESLint/Prettier and whitespace checks passed; existing consolidated recipes already cover affected files. Baseline `32248d2` on `feat/313-progressive-playback`; local implementation only. No real Docker/client/provider/VPN/Pi operation, push/PR/merge/deployment or executable test/typecheck/build/FFmpeg run occurred. The only generator action produced reviewable SQL/schema metadata.
+- Next: actual writable-view/network/writer and qualified physical-quota evidence plus reconciled expiring rate authority, external process lifetime coupling, source locator/destination and stopped-registration/promotion transport, then real media/encryption/caption inspection and application runtime wiring. Consolidated execution and operator physical/VPN/image qualification remain mandatory before a staging candidate.
