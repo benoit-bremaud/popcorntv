@@ -16,7 +16,6 @@ from cache_quota_inspection import (
     QuotaRefusal,
     cache_quota_ceiling,
     check_quota_limits,
-    inspect_project_quota,
 )
 from retrieval_client import Executor, bounded_exchange
 from retrieval_config import Refusal
@@ -27,6 +26,7 @@ from retrieval_network import (
     WritableNetworkObservation,
 )
 from retrieval_promotion import _origin
+from retrieval_quota_reader import ClientQuotaReader
 from retrieval_registration import _fresh
 from retrieval_relocation import RelocationDestination
 from retrieval_source_pin import SourcePinInspector, SourcePinObservation
@@ -61,6 +61,7 @@ class WritableRuntimeInspector:
         owner_limit_bytes: int,
         minimum_inodes: int,
         execute: Executor = bounded_exchange,
+        quota_execute: Executor = bounded_exchange,
         filesystem: Callable[[Path], os.statvfs_result] = os.statvfs,
         now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
         monotonic: Callable[[], float] = time.monotonic,
@@ -93,6 +94,9 @@ class WritableRuntimeInspector:
             now,
             monotonic,
             os.getpid(),
+        )
+        self._quota_reader = ClientQuotaReader(
+            root, writer, view, profile, execute=quota_execute, now=now
         )
         self._network = WritableNetworkInspector(
             view.observe_locked,
@@ -158,9 +162,11 @@ class WritableRuntimeInspector:
             raise Refusal("runtime_promotion_changed")
         return value[1], row[3]
 
-    def _quota(self, project: int, source: SourcePinObservation) -> ProjectQuotaReading:
+    def _quota(
+        self, binding: DispatchBinding, project: int, source: SourcePinObservation
+    ) -> ProjectQuotaReading:
         root = self._root / "downloads"
-        reading = inspect_project_quota(root, project)
+        reading = self._quota_reader.read_locked(binding, project)
         fs = self._filesystem(root)
         if (
             reading.inspection_only is not True
@@ -195,7 +201,7 @@ class WritableRuntimeInspector:
             writer = self._writer.running_incarnation_locked(binding.client_id)
             project, origin = self._project(binding, destination, writer)
             self._budget(deadline)
-            quota = self._quota(project, source)
+            quota = self._quota(binding, project, source)
             self._budget(deadline)
             network = self._network.observe_locked(binding)
             view = network.view
@@ -208,7 +214,7 @@ class WritableRuntimeInspector:
             ):
                 raise Refusal("runtime_view_changed")
             self._budget(deadline)
-            current_quota = self._quota(project, source)
+            current_quota = self._quota(binding, project, source)
             if (
                 quota.device,
                 quota.project_id,

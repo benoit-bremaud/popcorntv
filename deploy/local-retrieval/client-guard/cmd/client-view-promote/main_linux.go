@@ -21,6 +21,8 @@ import (
 )
 
 // Sorted fields make the bounded cross-language request and receipt canonical.
+var operation = "promote"
+
 type grant struct {
 	Device           string `json:"device"`
 	Inode            string `json:"inode"`
@@ -29,6 +31,7 @@ type grant struct {
 	MountNamespace   string `json:"mountNamespace"`
 	NetworkNamespace string `json:"networkNamespace"`
 	ProjectID        uint32 `json:"projectId"`
+	RequestID        string `json:"requestId,omitempty"`
 	UID              uint32 `json:"uid"`
 	ValidUntilMS     int64  `json:"validUntilMs"`
 	Version          int    `json:"version"`
@@ -210,6 +213,9 @@ func promote(args []string, uid, euid int, arch string, raw []byte, system kerne
 	if err != nil {
 		return nil, err
 	}
+	if expected.RequestID != "" {
+		return nil, errors.New("view_helper_role_invalid")
+	}
 	valid := func() bool { now := system.nowMS(); return expected.IssuedAtMS <= now && now < expected.ValidUntilMS }
 	if !valid() {
 		return nil, errors.New("view_helper_grant_expired")
@@ -368,7 +374,14 @@ func main() {
 	raw, err := io.ReadAll(io.LimitReader(os.Stdin, 2049))
 	if err == nil {
 		var result []byte
-		result, err = promote(os.Args[1:], os.Getuid(), os.Geteuid(), runtime.GOARCH, raw, nativeKernel())
+		switch operation {
+		case "promote":
+			result, err = promote(os.Args[1:], os.Getuid(), os.Geteuid(), runtime.GOARCH, raw, nativeKernel())
+		case "quota-read":
+			result, err = readQuota(os.Args[1:], os.Getuid(), os.Geteuid(), runtime.GOARCH, raw, nativeKernel())
+		default:
+			err = errors.New("view_helper_role_invalid")
+		}
 		if err == nil {
 			if _, err = os.Stdout.Write(result); err == nil {
 				return

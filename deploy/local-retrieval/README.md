@@ -219,7 +219,7 @@ image, guard entrypoint and empty command, qualified actual init/client compatib
 inheritance, and the independent physical project-quota and writer-lifetime checks. A later
 Docker exec process is outside guard inheritance and receives no writer authority from it.
 
-The inactive `5.3.0-guard.3` artifact also contains `/usr/local/bin/client-view-promote`.
+The inactive `5.3.0-guard.4` artifact also contains `/usr/local/bin/client-view-promote`.
 This separate non-setuid helper accepts only a bounded canonical stdin grant, no arguments,
 and a five-second validity window. It holds the fixed `/data` descriptor, checks namespace,
 mount, directory ownership and inherited project identity, and clears only the mount's
@@ -422,9 +422,34 @@ remain unchanged. Finite quota limits are checked against the configured owner c
 volume reserve, minimum inode limit and retained physical reservation. Returned observations
 remain `inspection_only`; they do not establish all-writer isolation or physical enforcement.
 
-The current quota reader performs only GET operations and refuses unavailable kernel access.
-It neither grants privileges nor installs a privileged adapter. The non-root operator runtime
-still needs a separately qualified readonly quota-access path when the kernel requires elevated
-permission. Physical/all-writer qualification, expiring reconciled grants, external process
+The runtime now uses a fixed readonly client helper for quota GET operations; no host quota
+capability is added to the controller. The standalone host inspection command still refuses
+unavailable kernel access. The helper artifact/privileged exec boundary needs independent
+operator qualification before activation. Physical/all-writer qualification, expiring reconciled grants, external process
 lifetime coupling and application runtime activation remain required. No real quota, mount,
 client, tunnel or deployment was changed while implementing this composition.
+
+
+## Inactive readonly quota helper
+
+Candidate `5.3.0-guard.4` adds `/usr/local/bin/client-quota-read`, a separately compiled fixed
+readonly role sharing the existing promotion helper's bounded mount/descriptor identity parser.
+The readonly role accepts no argv/path/command. It opens `/data` readonly, requires the exact
+writable mount, namespaces, owner, inherited project and descriptor identity, performs only
+`Q_GETQUOTA` through `quotactl_fd`, rechecks identity/expiry and returns inspection-only values.
+It exposes no quota/project setter or mount transition. The promotion and quota request shapes
+are distinct; neither role accepts the other's request.
+
+`ClientQuotaReader` invokes that fixed helper on the immutable owned client with the existing
+finite `docker exec --privileged --user 0:0` exception. It brackets execution with actual settled
+writer and guarded writable-view observations. A fresh request UUID, canonical bounded response,
+exact request echo, identity and expiry are mandatory. Failures are not retried or adopted;
+unknown helper lifetime remains unqualified and the existing supervision can withdraw the client.
+The application/controller process receives no persistent quota capability, helper path option,
+shell command or browser-facing privileged endpoint.
+
+The runtime inspector now uses this adapter by default; the ordinary standalone host inspection
+remains unchanged. The candidate includes a new quota-reader label; active runtime image pins,
+entrypoints and deployments are unchanged. No image was built or helper executed. The new
+immutable artifact, privileged role, physical/all-writer enforcement and external lifetime still
+require independent qualification before activation. GET results remain inspection-only.

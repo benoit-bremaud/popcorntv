@@ -214,30 +214,44 @@ class Fixture(LaunchFixture):
 
 
 class Kernel:
-    """Only GETXATTR/Q_GETQUOTA syscall adapter output is synthetic; policy/unit checks stay real."""
+    """Synthetic fixed-helper foreground output; actual Python identity and limit checks remain real."""
 
     def __init__(self, h: Fixture, monkeypatch: pytest.MonkeyPatch) -> None:
         self.h, self.reads, self.project, self.hard, self.used = h, 0, 101, 4, 0
         self.after_read: Callable[[int], None] = lambda _count: None
-        monkeypatch.setattr(quota.fcntl, "ioctl", self.attributes)
-        monkeypatch.setattr(quota, "_read_limits", self.limits)
+        monkeypatch.setattr(h.reader._quota_reader, "_execute", self.exchange)
 
-    def attributes(self, fd: int, operation: int, buffer: bytes) -> bytes:
-        assert (
-            operation == quota.GET_FS_ATTRIBUTES
-            and len(buffer) == quota.ATTRIBUTES.size
-        )
-        assert os.fstat(fd).st_ino == (self.h.root / "downloads").stat().st_ino
-        return quota.ATTRIBUTES.pack(
-            quota.PROJECT_INHERIT, 0, 0, self.project, 0, bytes(8)
-        )
-
-    def limits(self, fd: int, project: int) -> quota._Quota:
-        assert project == 101 and os.fstat(fd).st_dev == self.h.payload.stat().st_dev
+    def exchange(self, args: list[str], data: bytes, limit: int) -> bytes:
+        assert args == [
+            "docker",
+            "exec",
+            "--privileged",
+            "--user",
+            "0:0",
+            "-i",
+            self.h.client,
+            "/usr/local/bin/client-quota-read",
+        ]
+        assert limit == 4096
+        request = json.loads(data)
         self.reads += 1
-        value = quota._Quota(self.hard, self.hard, self.used, 100, 100, 2, 0, 0, 15)
+        value = {
+            "inspectionOnly": True,
+            "request": request,
+            "reading": {
+                "device": request["device"],
+                "projectId": self.project,
+                "inspectionOnly": True,
+                "hardBytes": str(self.hard * 1024),
+                "softBytes": str(self.hard * 1024),
+                "hardInodes": "100",
+                "softInodes": "100",
+                "usedBytes": str(self.used),
+                "usedInodes": "2",
+            },
+        }
         self.after_read(self.reads)
-        return value
+        return json.dumps(value, sort_keys=True, separators=(",", ":")).encode("ascii")
 
 
 def test_exact_live_writer_network_source_and_finite_quota_are_bound(
@@ -357,13 +371,13 @@ def test_raw_quota_permission_failure_cannot_become_physical_authority(
     h = Fixture(tmp_path)
     kernel = Kernel(h, monkeypatch)
 
-    def denied(_fd: int, _project: int) -> quota._Quota:
+    def denied(_args: list[str], _data: bytes, _limit: int) -> bytes:
         raise PermissionError("synthetic kernel denial")
 
-    monkeypatch.setattr(quota, "_read_limits", denied)
+    monkeypatch.setattr(h.reader._quota_reader, "_execute", denied)
     with (
         runtime.locked(h.root),
-        pytest.raises(Refusal, match="runtime_quota_unavailable"),
+        pytest.raises(Refusal, match="quota_reader_unavailable"),
     ):
         h.reader.observe_locked(h.binding, h.destination)
     assert kernel.reads == 0

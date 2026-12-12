@@ -951,3 +951,31 @@ qualification remains mandatory; no measured boolean replaces it and no runtime 
 - Added `test_retrieval_writable_runtime.py`, preserving the existing Docker-contract `test_retrieval_runtime.py` unchanged after a filename collision was identified before validation/commit. New cases compose actual guarded launch, source ledger, stopped observation, journaled promotion, network/view/quota readers and native control over synthetic process/kernel/helper/HTTP edges. Cases cover positive exact binding, project/unlimited/exceeded quota, reservation/volume reserve, process/guard/network/source/promotion loss, changes during collection, raw kernel permission refusal, cross-root and cross-instance composition. Only the raw quota syscall adapter is substituted; finite-limit/project/policy comparisons remain real. Tests remain written and unrun.
 - Synthetic source fixtures now use a fixed monotonic clock; explicit production deadline cases retain their own controlled clock. The new reader/test are registered in consolidated Ruff/mypy/pytest/coverage recipes and staged static checks. Ruff lint/format and whitespace checks passed; no executable test, typecheck, build or FFmpeg run occurred by owner instruction. Baseline `a850847` on `feat/313-progressive-playback`; local implementation only, with no real Docker/client/provider/VPN/Pi/privileged storage operation or push/PR/merge/deployment.
 - Next: a qualified readonly quota-access adapter and verified physical/all-writer records, reconciled expiring rate grants and external process lifetime coupling; source locator/destination plus stopped-registration/promotion transport, real media/encryption/caption inspection and application runtime wiring still follow. Consolidated execution and operator physical/VPN/image qualification remain mandatory before a staging candidate.
+
+## Readonly quota helper design — 2026-12-12
+
+A compiles a fixed readonly role from the existing descriptor-bound helper package; B duplicates
+its mount/identity parser in a separate program; C grants host quota privileges to the controller.
+
+| Criterion | Weight | A: fixed readonly helper role | B: duplicated parser | C: host capability |
+|---|---:|---|---|---|
+| Finite GET-only privilege boundary | 50 | 5 — fixed descriptor and GET command | 5 — same restriction | 1 — broader controller authority |
+| Exact existing identity checks | 30 | 5 — shared bounded parser | 3 — duplicate drift | 2 — host path selection |
+| Implementation scope | 20 | 4 — fixed role and adapter | 2 — duplicate program | 4 — external privilege setup |
+| Total /500 | 100 | **480** | 380 | 190 |
+
+Moving ten points from implementation to identity gives A 490, B 390, C 170.
+A follows the approved finite-helper boundary; further analysis remains available. The readonly
+role accepts no argv/path/command, binds a fresh request UUID to the exact descriptor/mount/
+namespace/project identity and performs Q_GETQUOTA only. It cannot invoke the promotion operation.
+The candidate artifact changes; active image pins and runtime remain unchanged. Actual privileged
+exec and physical qualification remain operator-owned and are not executed during implementation.
+
+
+## Readonly quota helper checkpoint — 2026-12-12
+
+- Added a separately compiled `quota-read` role from the existing finite descriptor helper package, reusing its strict canonical grant and mount/namespace/project topology checks. It accepts no arguments/path/command, opens fixed `/data` readonly, uses only `Q_GETQUOTA` through `quotactl_fd` on that captured descriptor, validates ABI/units/integer bounds and rechecks identity/expiry before a canonical inspection-only receipt. Its kernel interface has no setter or mount-transition method. The existing five-second helper process deadline applies. Promotion rejects quota nonces; quota reading requires one and cannot accept a promotion request.
+- Added `ClientQuotaReader` around the existing bounded exact-CID Docker executor and concrete writer/view inspectors. A UUID4 nonce, exact request echo, canonical bounded JSON, strict quantity strings and fresh matching process/mount identity are mandatory. No retries, user-supplied helper path, shell or host quota capability is introduced. `WritableRuntimeInspector` uses it by default; the direct standalone host inspector remains unchanged. The existing finite privileged-exec exception is reused without launching it during implementation.
+- Packaged `client-quota-read` and its label in inactive candidate `5.3.0-guard.4`; active image pins/services are unchanged. No image build, Go test/vet, typecheck or runtime command ran. Go pure cases cover exact readonly GET/receipt, role separation, root/argument/architecture/schema/expiry refusals, kernel failure, identity drift and overflow without any promotion call. Python cases use real writer/view/source/promotion readers with a synthetic fixed-helper executor and cover nonce/identity/type/budget/expiry/process mismatch. Existing quota policy comparisons remain real; host quota syscall unit cases are preserved separately.
+- Ruff lint/format, pinned gofmt, pinned Hadolint and whitespace checks passed. New Python module/tests are registered in consolidated recipes and staged checks; existing Go Docker check stage automatically includes the new package tests. Executable validation remains deferred by owner instruction. Baseline `2cc3f34` on `feat/313-progressive-playback`; local implementation only, with no Docker/client/provider/VPN/Pi/privileged-storage operation, push/PR/merge or deployment.
+- Next: verify pinned physical/all-writer qualification records, reconciled expiring rate grants and external process lifetime coupling; finish source locator/destination and stopped-registration/promotion transport, real media/encryption/caption inspection and application runtime wiring. New helper image/privileged-role semantics and physical enforcement still require operator qualification and consolidated execution before a staging candidate.

@@ -140,7 +140,8 @@ flowchart LR
   Writer["[component] Actual settled writer incarnation"]
   Source["[component] Actual source and retained writer barrier"]
   Network["[component] Actual writable view and exported network policy"]
-  Quota["[component] Descriptor-bound project quota reader"]
+  Quota["[component] Fixed readonly quota transport"]
+  Helper["[component] Finite root GET-only client helper"]
   Journal["[database] Completed native promotion policy and origin"]
   Native --> Policy
   Native --> Runtime
@@ -148,6 +149,7 @@ flowchart LR
   Runtime --> Source
   Runtime --> Network
   Runtime --> Quota
+  Quota -->|"fresh exact identity, fixed helper only"| Helper
   Runtime --> Journal
 ```
 
