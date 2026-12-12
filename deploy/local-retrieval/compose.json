@@ -2,7 +2,7 @@
   "name": "popcorntv-retrieval",
   "services": {
     "gluetun": {
-      "image": "sha256:1d2c6d22e99e230e09e02768736fc4aa985594a148f6ca851f85364f60fce535",
+      "image": "sha256:22695624d044d8a72bd7ab6c144d34133abeede114d61992e618282d3072d218",
       "user": "0:0",
       "read_only": true,
       "cap_drop": ["ALL"],
