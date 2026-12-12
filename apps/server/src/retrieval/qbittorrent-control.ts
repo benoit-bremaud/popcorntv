@@ -359,6 +359,15 @@ export class QbittorrentControl {
     }, caller);
   }
 
+  /** Wait for current private IO without withdrawing the channel or granting remote finality. */
+  async waitForIdle(): Promise<void> {
+    try {
+      await this.active;
+    } catch {
+      // log: n/a — the public operation already records uncertainty; this only retains local lifetime.
+    }
+  }
+
   /** Fences this control channel and drains its IO; this is never transfer-removal proof. */
   async drain(): Promise<boolean> {
     this.abort.abort();

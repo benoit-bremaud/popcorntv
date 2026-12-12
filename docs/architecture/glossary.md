@@ -61,3 +61,5 @@ Incremental glossary for adaptive wishlist design (#307), signed local gates (#3
 | Writable network observation | Fresh exported gateway policy matched against independently reviewed expectations, bracketed by actual writable views with stable guarded image identity. It grants no readonly launch, source or quota authority. | [Implementation boundaries](specs/on-demand-retrieval.md#code-map), REQ-38 |
 | Client creation receipt | Exact foreground container ID with fresh guarded never-started metadata and unchanged gateway identity; separate from the durable writer anchor and launch authorization. | [Creation sequence](diagrams/on-demand-retrieval/02-sequence-guarded-client-creation.md), REQ-38 |
 | Egress canary | Owned endpoint observing attempted bypass traffic, bracketed by successful positive controls. | #328 designed cases |
+
+| Native control channel | Bounded authenticated Unix-socket exchange resolving application selectors through native durable history; neither a policy grant nor remote finality. | [Control sequence](diagrams/on-demand-retrieval/02-sequence-native-transfer-control.md), REQ-38 |

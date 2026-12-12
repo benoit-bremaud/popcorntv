@@ -1,0 +1,412 @@
+"""Exercise authenticated local IPC against the real native journal/controller on synthetic IO."""
+
+from __future__ import annotations
+
+import hmac
+import json
+import socket
+import sqlite3
+import struct
+import tempfile
+import threading
+from pathlib import Path
+from typing import cast
+from uuid import uuid4
+
+import local_retrieval as runtime
+import pytest
+import retrieval_native_socket as wire
+from retrieval_config import Refusal
+from retrieval_control import NativeControlAuthority, NativeTransferController
+from retrieval_dispatch import DispatchBinding, operator_database
+from retrieval_native_socket import (
+    NativeControlServer,
+    NativeControlService,
+    NativeSocketCredential,
+)
+from retrieval_relocation import RelocationDestination
+from retrieval_writer import WriterLifecycle
+from test_retrieval_control import Fixture
+from test_retrieval_writer import Fixture as WriterFixture
+
+KEY = bytes(range(32))
+
+
+def request(
+    h: Fixture,
+    operation: str = "read",
+    *,
+    rate: object = None,
+    identity: str | None = None,
+) -> dict[str, object]:
+    b = h.binding
+    return {
+        "binding": {
+            "attemptId": b.attempt_id,
+            "backend": "qbittorrent",
+            "expectedBytes": b.expected_bytes,
+            "generationId": h.destination.generation_id,
+            "layoutFingerprint": b.layout_fingerprint,
+            "sourceId": b.source_id,
+            "upstreamReference": b.reference,
+        },
+        "client": {
+            "clientId": b.client_id,
+            "installationId": b.installation_id,
+            "namespaceId": b.namespace_id,
+            "storageId": b.storage_id,
+        },
+        "issuedAtMs": h.now,
+        "operation": operation,
+        "rate": rate,
+        "requestId": identity or str(uuid4()),
+        "validUntilMs": h.now + 5000,
+        "version": 1,
+    }
+
+
+def encode(value: object) -> bytes:
+    return json.dumps(
+        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode()
+
+
+def mac(raw: bytes) -> bytes:
+    return hmac.digest(KEY, b"pctv-native-request-v1\n" + raw, "sha256")
+
+
+def service(h: Fixture) -> NativeControlService:
+    return NativeControlService(
+        h.native,
+        NativeSocketCredential("retrieval-control-test", KEY, h.now + 60_000),
+        WriterLifecycle(h.root, lambda _client: False),
+        now=lambda: h.now,
+    )
+
+
+def decode(frame: bytes, identity: str) -> dict[str, object]:
+    size = struct.unpack("!I", frame[:4])[0]
+    assert 1 <= size <= 4 * 1024 * 1024 and len(frame) == size + 36
+    body = frame[4:-32]
+    assert hmac.compare_digest(
+        frame[-32:],
+        hmac.digest(
+            KEY,
+            b"pctv-native-response-v1\n" + identity.encode() + b"\n" + body,
+            "sha256",
+        ),
+    )
+    value: dict[str, object] = json.loads(body)
+    assert value["requestId"] == identity and value["version"] == 1
+    return value
+
+
+def test_authenticated_read_and_durable_control_use_actual_native_history(
+    tmp_path: Path,
+) -> None:
+    h = Fixture(tmp_path)
+    endpoint = service(h)
+    value = request(h, "set_rate", rate=500)
+    raw = encode(value)
+    reply = decode(endpoint.exchange(raw, mac(raw)), str(value["requestId"]))
+    assert reply["kind"] == "snapshot" and h.calls.count("control/set_rate") == 1
+    decode(endpoint.exchange(raw, mac(raw)), str(value["requestId"]))
+    assert (
+        h.calls.count("control/set_rate") == 1
+    )  # Completed UUID lookup never repeats its POST.
+    value = request(h, "start")
+    raw = encode(value)
+    assert (
+        decode(endpoint.exchange(raw, mac(raw)), str(value["requestId"]))["kind"]
+        == "snapshot"
+    )
+    assert h.calls.count("control/start") == 1
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "mac",
+        "duplicate",
+        "extra-proof",
+        "expired",
+        "future",
+        "rate-bool",
+        "unknown-op",
+        "version-bool",
+    ],
+)
+def test_bad_authentication_or_envelope_never_reaches_native_io(
+    tmp_path: Path, kind: str
+) -> None:
+    h = Fixture(tmp_path)
+    value = request(h)
+    if kind == "extra-proof":
+        value["quotaQualified"] = True
+    elif kind == "expired":
+        value["validUntilMs"] = h.now
+    elif kind == "future":
+        value["issuedAtMs"] = h.now + 1
+    elif kind == "rate-bool":
+        value.update(operation="set_rate", rate=True)
+    elif kind == "unknown-op":
+        value["operation"] = "docker-exec"
+    elif kind == "version-bool":
+        value["version"] = True
+    raw = encode(value)
+    if kind == "duplicate":
+        raw = raw[:-1] + b',"version":1}'
+    signed = b"x" * 32 if kind == "mac" else mac(raw)
+    before = list(h.calls)
+    with pytest.raises(Refusal):
+        service(h).exchange(raw, signed)
+    assert h.calls == before
+
+
+@pytest.mark.parametrize(
+    "field", ["generationId", "sourceId", "upstreamReference", "expectedBytes"]
+)
+def test_authenticated_foreign_selectors_do_not_supply_native_identity(
+    tmp_path: Path, field: str
+) -> None:
+    h = Fixture(tmp_path)
+    value = request(h, "start")
+    selected = value["binding"]
+    assert isinstance(selected, dict)
+    selected[field] = {
+        "generationId": str(uuid4()),
+        "sourceId": "foreign",
+        "upstreamReference": "e" * 40,
+        "expectedBytes": 100,
+    }[field]
+    raw = encode(value)
+    before = list(h.calls)
+    assert (
+        decode(service(h).exchange(raw, mac(raw)), str(value["requestId"]))["kind"]
+        == "unavailable"
+    )
+    assert h.calls == before
+
+
+def test_remote_unknown_write_stays_fenced_across_new_socket_services(
+    tmp_path: Path,
+) -> None:
+    h = Fixture(tmp_path)
+    h.control_failure = "after"
+    value = request(h, "start")
+    raw = encode(value)
+    assert (
+        decode(service(h).exchange(raw, mac(raw)), str(value["requestId"]))["kind"]
+        == "unavailable"
+    )
+    assert h.control_state(str(value["requestId"])) == "started"
+    h.control_failure = ""
+    assert (
+        decode(service(h).exchange(raw, mac(raw)), str(value["requestId"]))["kind"]
+        == "unavailable"
+    )
+    assert h.calls.count("control/start") == 1
+
+
+def test_readonly_resolution_cannot_mutate_the_operator_journal(tmp_path: Path) -> None:
+    h = Fixture(tmp_path)
+    with runtime.locked(h.root), operator_database(h.root, readonly=True) as db:
+        assert db.execute("SELECT state FROM promotions").fetchone() == ("complete",)
+        with pytest.raises(sqlite3.OperationalError):
+            db.execute("DELETE FROM promotions")
+
+
+def test_actual_unix_socket_frame_and_peer_permissions_with_synthetic_native_io(
+    tmp_path: Path,
+) -> None:
+    h = Fixture(tmp_path)
+    value = request(h)
+    raw = encode(value)
+    with tempfile.TemporaryDirectory(prefix="pctv-native-") as directory:
+        path = Path(directory) / "control.sock"
+        endpoint = NativeControlServer(path, service(h))
+        thread = threading.Thread(target=endpoint.serve_forever)
+        thread.start()
+        try:
+            assert path.stat().st_mode & 0o777 == 0o600
+            with socket.socket(socket.AF_UNIX) as client:
+                client.settimeout(3)
+                client.connect(str(path))
+                client.sendall(struct.pack("!I", len(raw)) + raw + mac(raw))
+                client.shutdown(socket.SHUT_WR)
+                parts = bytearray()
+                while part := client.recv(65536):
+                    parts.extend(part)
+            assert decode(bytes(parts), str(value["requestId"]))["kind"] == "snapshot"
+        finally:
+            endpoint.shutdown()
+            thread.join(3)
+            assert not thread.is_alive()
+            endpoint.server_close()
+        assert not path.exists()
+
+
+def test_existing_socket_path_is_never_replaced_or_unlinked(tmp_path: Path) -> None:
+    h = Fixture(tmp_path)
+    with tempfile.TemporaryDirectory(prefix="pctv-native-") as directory:
+        path = Path(directory) / "control.sock"
+        path.write_text("retained")
+        with pytest.raises(Refusal, match="native_socket_path_invalid"):
+            NativeControlServer(path, service(h))
+        assert path.read_text() == "retained"
+
+
+def test_framing_has_an_absolute_deadline_not_a_resettable_idle_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    values = iter([0.0, 1.9, 2.1])
+    monkeypatch.setattr(wire.time, "monotonic", lambda: next(values, 2.1))
+    timeouts: list[float] = []
+
+    class Boundary:
+        def settimeout(self, value: float) -> None:
+            timeouts.append(value)
+
+        def recv(self, _size: int) -> bytes:
+            return b"x"
+
+    with pytest.raises(Refusal, match="native_frame_deadline"):
+        wire._receive(cast(socket.socket, Boundary()), 10, 2)
+    assert len(timeouts) == 2 and timeouts[0] == 2 and 0 < timeouts[1] < 0.11
+
+
+def test_active_service_must_drain_before_socket_cleanup(tmp_path: Path) -> None:
+    h = Fixture(tmp_path)
+    with tempfile.TemporaryDirectory(prefix="pctv-native-") as directory:
+        path = Path(directory) / "control.sock"
+        endpoint = NativeControlServer(path, service(h))
+        endpoint._lifecycle.acquire()
+        try:
+            with pytest.raises(Refusal, match="native_socket_drain_required"):
+                endpoint.server_close()
+            assert path.exists()
+        finally:
+            endpoint._lifecycle.release()
+            endpoint.server_close()
+        assert not path.exists()
+
+
+def test_wrong_kernel_peer_uid_cannot_use_an_authenticated_service(
+    tmp_path: Path,
+) -> None:
+    h = Fixture(tmp_path)
+
+    class Peer:
+        def getsockopt(self, _level: int, _option: int, _size: int) -> bytes:
+            return struct.pack("=3i", 123, 1001, 1000)
+
+    with tempfile.TemporaryDirectory(prefix="pctv-native-") as directory:
+        endpoint = NativeControlServer(Path(directory) / "control.sock", service(h))
+        try:
+            assert endpoint.verify_request(cast(socket.socket, Peer()), "") is False
+        finally:
+            endpoint.server_close()
+
+
+def test_credential_expiry_after_native_completion_cannot_publish_authority(
+    tmp_path: Path,
+) -> None:
+    h = Fixture(tmp_path)
+    moments = iter([h.now, h.now, h.now, h.now + 2])
+    endpoint = NativeControlService(
+        h.native,
+        NativeSocketCredential("retrieval-control-test", KEY, h.now + 1),
+        WriterLifecycle(h.root, lambda _client: False),
+        now=lambda: next(moments, h.now + 2),
+    )
+    value = request(h, "start")
+    raw = encode(value)
+    with pytest.raises(Refusal, match="native_credential_unavailable"):
+        endpoint.exchange(raw, mac(raw))
+    assert h.control_state(str(value["requestId"])) == "complete"
+    assert h.calls.count("control/start") == 1
+
+
+def test_withdrawn_native_policy_fences_actual_owned_writer(tmp_path: Path) -> None:
+    h = WriterFixture(tmp_path)
+    h.prepare()
+    h.running()
+    binding = h.view.binding
+    destination = RelocationDestination(str(uuid4()), 1, 2, 3)
+    with runtime.locked(h.root), operator_database(h.root) as db:
+        db.execute(
+            "INSERT INTO dispatches(attempt,binding,state) VALUES (?,?,'complete')",
+            (binding.attempt_id, binding.encode()),
+        )
+        db.execute(
+            "INSERT INTO relocations(attempt,binding,destination,state) VALUES (?,?,?,'complete')",
+            (binding.attempt_id, binding.encode(), destination.encode()),
+        )
+
+    def withdrawn(
+        _binding: DispatchBinding, _destination: RelocationDestination
+    ) -> NativeControlAuthority:
+        raise Refusal("synthetic_policy_withdrawn")
+
+    def forbidden(_args: list[str], _data: bytes, _limit: int) -> bytes:
+        pytest.fail("Withdrawn authority must refuse before any private HTTP command")
+
+    controller = NativeTransferController(
+        h.root,
+        withdrawn,
+        lambda: "synthetic-password",
+        lambda *_args: True,
+        execute=forbidden,
+        now=lambda: h.now,
+        monotonic=lambda: h.elapsed,
+    )
+    endpoint = NativeControlService(
+        controller,
+        NativeSocketCredential("retrieval-control-test", KEY, h.now + 60_000),
+        h.service,
+        now=lambda: h.now,
+    )
+    identity = str(uuid4())
+    raw = encode(
+        {
+            "binding": {
+                "attemptId": binding.attempt_id,
+                "backend": "qbittorrent",
+                "expectedBytes": binding.expected_bytes,
+                "generationId": destination.generation_id,
+                "layoutFingerprint": binding.layout_fingerprint,
+                "sourceId": binding.source_id,
+                "upstreamReference": binding.reference,
+            },
+            "client": {
+                "clientId": binding.client_id,
+                "installationId": binding.installation_id,
+                "namespaceId": binding.namespace_id,
+                "storageId": binding.storage_id,
+            },
+            "issuedAtMs": h.now,
+            "operation": "read",
+            "rate": None,
+            "requestId": identity,
+            "validUntilMs": h.now + 5000,
+            "version": 1,
+        }
+    )
+    assert decode(endpoint.exchange(raw, mac(raw)), identity) == {
+        "kind": "unavailable",
+        "requestId": identity,
+        "version": 1,
+    }
+    assert h.state() == "fenced"
+    assert sum(args[:2] == ["docker", "stop"] for args in h.calls) == 1
+
+
+def test_writer_from_another_installation_is_refused(tmp_path: Path) -> None:
+    h = Fixture(tmp_path)
+    with pytest.raises(Refusal, match="native_controller_unqualified"):
+        NativeControlService(
+            h.native,
+            NativeSocketCredential("retrieval-control-test", KEY, h.now + 60_000),
+            WriterLifecycle(tmp_path / "foreign", lambda _client: False),
+            now=lambda: h.now,
+        )

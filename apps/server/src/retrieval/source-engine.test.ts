@@ -424,6 +424,34 @@ it('retains the slot and operation pin through cancelled underlying relocation',
   expect(h.db.select().from(retrievalCachePins).all()).toEqual([]);
 });
 
+it('retains the operation pin until a cancelled private control actually drains', async () => {
+  const h = fixture();
+  let entered: () => void = () => undefined;
+  let finish: () => void = () => undefined;
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  h.post.mockImplementationOnce(async () => {
+    entered();
+    await pending;
+  });
+  const engine = h.make();
+  const abort = new AbortController();
+  const applied = engine.apply([h.command], abort.signal);
+  const refused = expect(applied).rejects.toThrow();
+  await started;
+  abort.abort();
+  await Promise.resolve();
+  expect(h.db.select().from(retrievalCachePins).all()).toHaveLength(1);
+  await expect(engine.inspect(signal())).rejects.toThrow('busy');
+  finish();
+  await refused;
+  expect(h.db.select().from(retrievalCachePins).all()).toEqual([]);
+});
+
 it('does not replay an incomplete relocation or register another source on retry', async () => {
   const h = fixture();
   h.relocate.mockResolvedValue(false);

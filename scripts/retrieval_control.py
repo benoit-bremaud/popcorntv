@@ -54,6 +54,11 @@ class NativeControlAuthority:
 class NativeTransferController:
     """Actual private wire/journal composition; listener and native proof construction stay separate."""
 
+    @property
+    def installation_root(self) -> Path:
+        """Bind private transport resolution to the controller's exact local installation."""
+        return self._root.absolute()
+
     def __init__(
         self,
         root: Path,

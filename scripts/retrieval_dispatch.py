@@ -283,7 +283,9 @@ def _sync_directory(path: Path) -> None:
 
 
 @contextmanager
-def operator_database(root: Path) -> Iterator[sqlite3.Connection]:
+def operator_database(
+    root: Path, *, readonly: bool = False
+) -> Iterator[sqlite3.Connection]:
     """Open bounded private operator state; the caller must hold the lifecycle lock."""
     directory = root / JOURNAL_DIRECTORY
     _directory(directory)
@@ -305,7 +307,9 @@ def operator_database(root: Path) -> Iterator[sqlite3.Connection]:
         ):
             raise Refusal("dispatch_database_unsafe")
     path = directory / DATABASE
-    fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK)
+    fd = os.open(
+        path, (os.O_RDONLY if readonly else os.O_RDWR) | os.O_NOFOLLOW | os.O_NONBLOCK
+    )
     try:
         info = os.fstat(fd)
         if (
@@ -318,7 +322,7 @@ def operator_database(root: Path) -> Iterator[sqlite3.Connection]:
             raise Refusal("dispatch_database_unsafe")
         with closing(
             sqlite3.connect(
-                path.as_uri() + "?mode=rw",
+                path.as_uri() + ("?mode=ro" if readonly else "?mode=rw"),
                 uri=True,
                 timeout=0,
                 isolation_level=None,
@@ -328,15 +332,22 @@ def operator_database(root: Path) -> Iterator[sqlite3.Connection]:
             current = path.stat(follow_symlinks=False)
             if (info.st_dev, info.st_ino) != (current.st_dev, current.st_ino):
                 raise Refusal("dispatch_database_changed")
-            if db.execute("PRAGMA journal_mode=DELETE").fetchone() != ("delete",):
+            if db.execute(
+                "PRAGMA journal_mode" if readonly else "PRAGMA journal_mode=DELETE"
+            ).fetchone() != ("delete",):
                 raise Refusal("dispatch_durability_unavailable")
-            db.execute("PRAGMA synchronous=EXTRA")
-            if db.execute("PRAGMA synchronous").fetchone() != (3,):
-                raise Refusal("dispatch_durability_unavailable")
-            if db.execute("PRAGMA page_size").fetchone() != (4096,) or db.execute(
-                f"PRAGMA max_page_count={MAX_PAGES}"
-            ).fetchone() != (MAX_PAGES,):
+            if db.execute("PRAGMA page_size").fetchone() != (4096,):
                 raise Refusal("dispatch_database_budget")
+            if readonly:
+                db.execute("PRAGMA query_only=ON")
+            else:
+                db.execute("PRAGMA synchronous=EXTRA")
+                if db.execute("PRAGMA synchronous").fetchone() != (3,):
+                    raise Refusal("dispatch_durability_unavailable")
+                if db.execute(f"PRAGMA max_page_count={MAX_PAGES}").fetchone() != (
+                    MAX_PAGES,
+                ):
+                    raise Refusal("dispatch_database_budget")
             if db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
                 raise Refusal("dispatch_database_invalid")
             yield db

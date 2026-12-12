@@ -5,12 +5,19 @@ SEQ-native-transfer-control preserves exact-job control uncertainty across appli
 ```mermaid
 sequenceDiagram
   title sd — UC40 Apply one native transfer command
-  participant T as Private control transport
+  participant E as Movie retrieval engine and pinned generation
+  participant T as TypeScript private Unix transport
+  participant S as Authenticated native socket service
+  participant W as Independent owned writer lifecycle
   participant N as Native transfer controller
   participant A as Independent writable-view and grant authority
   participant J as Existing locked operator journal
   participant Q as Exact immutable client
-  T->>N: immutable request ID, original binding, generation, fixed operation
+  E->>T: immutable selectors and fixed operation; retain cache pin
+  T->>S: bounded half-closed frame, request UUID and HMAC
+  S->>S: peer identity, credential, freshness and canonical schema
+  S->>J: read-only resolve completed dispatch and relocation
+  S->>N: original native binding and generation, fixed operation
   N->>A: qualify identity, pin, quota, view, credentials and grant
   N->>J: require completed dispatch and relocation, no conflicting intent
   N->>Q: bounded complete inventory and exact layout observation
@@ -21,13 +28,20 @@ sequenceDiagram
   N->>N: revoke retained permit on every outcome
   alt [known foreground success and bounded fresh desired-state readback]
     N->>J: commit complete
-    N-->>T: fresh exact transfer snapshot
+    N-->>S: fresh exact transfer snapshot
   else [unknown receipt or readback]
-    N-->>T: refusal; durable started command remains
+    N-->>S: refusal; durable started command remains
+    S->>W: fence exact owned client after releasing controller lock
+    W-->>S: positively observed exit or unconfirmed withdrawal
   end
+  S-->>T: authenticated snapshot or unavailable; response EOF
+  T-->>E: settle private operation after socket close
+  E->>E: release cache operation pin only after private idle
 ```
 
 A repeated completed request performs read-only observation. An incomplete request cannot be
 replayed or completed from a matching client state. Readback is telemetry; cache hashing alone
-determines which bytes may be decoded. Native authority composition and IPC activation remain
+determines which bytes may be decoded. The application cannot send a pathname, mount identity or quota/policy proof. Disconnects do not
+cancel a native journal transition; unknown withdrawal grants no cache eviction authority.
+Independent ongoing policy supervision, native authority composition and IPC activation remain
 separate implementation and operator qualification steps.

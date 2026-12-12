@@ -335,3 +335,26 @@ and unit tests perform no live fault. The 300-second budget includes a 60-second
 stop reserve, and failed/uncertain recovery remains red. No retry, transfer, host-route or
 Pi action is included; F02 installs and removes one exact packet rule for the owned
 endpoint only.
+
+
+## Inactive native control socket
+
+The application-side `createNativeControlTransport` and operator-side `NativeControlServer`
+connect the existing transfer coordinator to the actual native journal/controller. The private
+Unix socket accepts only read/start/stop/set-rate selectors: no host paths, Docker commands or
+caller-supplied policy proofs. Its separately named 32-byte credential expires within 90 days;
+credentials belong in independently provisioned private memory/files, never argv or environment.
+The parent directory is owner UID 1000 mode 0700, and `control.sock` mode 0600, with Linux peer
+UID/GID verification. One bounded authenticated frame is exchanged per connection.
+
+The native service independently resolves completed source/generation history, revalidates native
+authority and attempts exact owned-client withdrawal on control failure or withdrawn policy.
+Unconfirmed withdrawal remains uncertain and cannot authorize deletion. Public cancellation does
+not release the cache operation pin while private control IO is draining. Framing deadlines and
+an absolute application timeout bound the exchange; timeout never proves remote completion.
+
+There is no CLI, automatic listener startup or stale-socket replacement. Independently qualified
+native authority, continuous policy supervision, source/registration/promotion transport and
+application runtime composition are still required. This implementation changes no active
+installation. See the [control sequence](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-native-transfer-control.md)
+and [implementation checkpoint](../../docs/architecture/review-local/2026-12-08-feat-313-progressive-playback.md#native-control-ipc-checkpoint--2026-12-12).

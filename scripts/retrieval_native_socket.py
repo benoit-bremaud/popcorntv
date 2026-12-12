@@ -1,0 +1,451 @@
+"""Authenticated local control bridge; caller selectors never become native authority."""
+
+from __future__ import annotations
+
+import hmac
+import json
+import logging
+import os
+import re
+import socket
+import socketserver
+import sqlite3
+import stat
+import struct
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal, cast
+
+import local_retrieval as runtime
+from retrieval_config import Refusal
+from retrieval_control import NativeTransferController
+from retrieval_dispatch import DispatchBinding, _decode_binding, operator_database
+from retrieval_registration import _record, _uuid
+from retrieval_relocation import RelocationDestination
+from retrieval_view import _json
+from retrieval_writer import WriterLifecycle
+
+MAX_REQUEST = 16 * 1024
+MAX_RESPONSE = 4 * 1024 * 1024
+REQUEST_DOMAIN = b"pctv-native-request-v1\n"
+RESPONSE_DOMAIN = b"pctv-native-response-v1\n"
+CLIENT_KEYS = {"clientId", "installationId", "namespaceId", "storageId"}
+BINDING_KEYS = {
+    "attemptId",
+    "backend",
+    "expectedBytes",
+    "generationId",
+    "layoutFingerprint",
+    "sourceId",
+    "upstreamReference",
+}
+
+
+@dataclass(frozen=True, repr=False)
+class NativeSocketCredential:
+    """Independent named application credential; never a source or native policy grant."""
+
+    name: str
+    key: bytes
+    expires_at_ms: int
+
+    def validate(self, now: int) -> None:
+        if (
+            not isinstance(self.name, str)
+            or re.fullmatch(r"[a-z][a-z0-9-]{0,63}", self.name) is None
+            or type(self.key) is not bytes
+            or len(self.key) != 32
+            or type(now) is not int
+            or type(self.expires_at_ms) is not int
+            or not 0
+            <= now
+            < self.expires_at_ms
+            <= min(now + 90 * 86_400_000, 9007199254740991)
+        ):
+            raise Refusal("native_credential_unavailable")
+
+
+def _encode(value: object) -> bytes:
+    return json.dumps(
+        value,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    ).encode("utf-8")
+
+
+class NativeControlService:
+    """Resolve existing native history and call the real gated controller, never arbitrary commands."""
+
+    def __init__(
+        self,
+        controller: NativeTransferController,
+        credential: NativeSocketCredential,
+        writer: WriterLifecycle,
+        *,
+        now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
+    ) -> None:
+        self._now = now
+        if (
+            not isinstance(controller, NativeTransferController)
+            or not isinstance(writer, WriterLifecycle)
+            or writer.installation_root != controller.installation_root
+        ):
+            raise Refusal("native_controller_unqualified")
+        credential.validate(self._now())
+        self._controller, self._credential, self._pid = (
+            controller,
+            credential,
+            os.getpid(),
+        )
+        self._writer = writer
+
+    def _withdraw(self, binding: DispatchBinding) -> None:
+        try:
+            self._writer.fence(binding.client_id)
+        except (
+            Refusal,
+            OSError,
+            sqlite3.Error,
+            ValueError,
+            UnicodeError,
+            TypeError,
+            KeyError,
+        ):
+            logging.getLogger("retrieval").warning(
+                "retrieval.native_withdrawal_unconfirmed"
+            )
+
+    def _request(self, raw: bytes, mac: bytes) -> dict[str, object]:
+        self._credential.validate(self._now())
+        if (
+            os.getpid() != self._pid
+            or not 1 <= len(raw) <= MAX_REQUEST
+            or len(mac) != 32
+            or not hmac.compare_digest(
+                mac, hmac.digest(self._credential.key, REQUEST_DOMAIN + raw, "sha256")
+            )
+        ):
+            raise Refusal("native_request_unavailable")
+        value = _record(_json(raw.decode("utf-8", errors="strict")))
+        if (
+            set(value)
+            != {
+                "binding",
+                "client",
+                "issuedAtMs",
+                "operation",
+                "rate",
+                "requestId",
+                "validUntilMs",
+                "version",
+            }
+            or _encode(value) != raw
+        ):
+            raise Refusal("native_request_invalid")
+        _uuid(value.get("requestId"))
+        issued, expiry, now = (
+            value.get("issuedAtMs"),
+            value.get("validUntilMs"),
+            self._now(),
+        )
+        if (
+            type(issued) is not int
+            or type(expiry) is not int
+            or not 0 <= issued <= now < expiry <= issued + 5000
+            or expiry > 9007199254740991
+            or value.get("version") != 1
+            or type(value.get("version")) is not int
+        ):
+            raise Refusal("native_request_stale")
+        operation, rate = value.get("operation"), value.get("rate")
+        if (
+            operation not in ("read", "start", "stop", "set_rate")
+            or (
+                operation == "set_rate"
+                and (type(rate) is not int or not 1 <= rate <= 2147483647)
+            )
+            or (operation != "set_rate" and rate is not None)
+        ):
+            raise Refusal("native_operation_invalid")
+        client, binding = _record(value.get("client")), _record(value.get("binding"))
+        if (
+            set(client) != CLIENT_KEYS
+            or any(
+                not isinstance(item, str) or not 1 <= len(item) <= 128
+                for item in client.values()
+            )
+            or set(binding) != BINDING_KEYS
+        ):
+            raise Refusal("native_selector_invalid")
+        _uuid(binding.get("attemptId"))
+        _uuid(binding.get("generationId"))
+        if (
+            binding.get("backend") != "qbittorrent"
+            or type(binding.get("expectedBytes")) is not int
+            or not 1 <= cast(int, binding["expectedBytes"]) <= 9007199254740991
+            or any(
+                not isinstance(binding.get(key), str)
+                for key in ("layoutFingerprint", "sourceId", "upstreamReference")
+            )
+            or re.fullmatch(r"[0-9a-f]{64}", str(binding["layoutFingerprint"])) is None
+            or re.fullmatch(r"[0-9a-f]{40}", str(binding["upstreamReference"])) is None
+            or not 1 <= len(str(binding["sourceId"])) <= 256
+            or any(
+                ord(char) < 32 or 127 <= ord(char) <= 159
+                for char in str(binding["sourceId"])
+            )
+        ):
+            raise Refusal("native_selector_invalid")
+        return value
+
+    def _resolve(
+        self, value: dict[str, object]
+    ) -> tuple[DispatchBinding, RelocationDestination]:
+        root = self._controller.installation_root
+        selected, client = _record(value["binding"]), _record(value["client"])
+        with runtime.locked(root), operator_database(root, readonly=True) as db:
+            row = db.execute(
+                "SELECT d.binding,r.destination FROM dispatches d JOIN relocations r ON r.attempt=d.attempt WHERE d.attempt=? AND d.state='complete' AND r.state='complete' AND d.binding=r.binding",
+                (selected["attemptId"],),
+            ).fetchone()
+            if row is None:
+                raise Refusal("native_binding_unavailable")
+            binding = _decode_binding(row[0])
+            raw = _record(_json(row[1]))
+            if (
+                set(raw) != {"generation_id", "device", "inode", "directory_inode"}
+                or not isinstance(raw["generation_id"], str)
+                or any(
+                    type(raw[key]) is not int
+                    for key in ("device", "inode", "directory_inode")
+                )
+            ):
+                raise Refusal("native_binding_unavailable")
+            destination = RelocationDestination(
+                raw["generation_id"],
+                cast(int, raw["device"]),
+                cast(int, raw["inode"]),
+                cast(int, raw["directory_inode"]),
+            )
+            if (
+                destination.encode() != row[1]
+                or client
+                != {
+                    "clientId": binding.client_id,
+                    "installationId": binding.installation_id,
+                    "namespaceId": binding.namespace_id,
+                    "storageId": binding.storage_id,
+                }
+                or selected
+                != {
+                    "attemptId": binding.attempt_id,
+                    "backend": "qbittorrent",
+                    "expectedBytes": binding.expected_bytes,
+                    "generationId": destination.generation_id,
+                    "layoutFingerprint": binding.layout_fingerprint,
+                    "sourceId": binding.source_id,
+                    "upstreamReference": binding.reference,
+                }
+            ):
+                raise Refusal("native_binding_unavailable")
+        return binding, destination
+
+    def exchange(self, raw: bytes, mac: bytes) -> bytes:
+        """Authenticate before parsing/resolution; retain controller completion after disconnect."""
+        value = self._request(raw, mac)
+        request = str(value["requestId"])
+        resolved: DispatchBinding | None = None
+        try:
+            binding, destination = self._resolve(value)
+            resolved = binding
+            if value["operation"] == "read":
+                packet = self._controller.observe(binding, destination)
+            else:
+                packet = self._controller.apply(
+                    request,
+                    binding,
+                    destination,
+                    cast(Literal["start", "stop", "set_rate"], value["operation"]),
+                    cast(int | None, value["rate"]),
+                )
+            if not 1 <= len(packet) <= MAX_RESPONSE:
+                raise Refusal("native_response_budget")
+            snapshot = _record(_json(packet.decode("utf-8")))
+            authority = _record(snapshot.get("authority"))
+            if (
+                authority.get("vpnReady") is not True
+                or authority.get("ratePolicyEnforced") is not True
+            ):
+                raise Refusal("native_policy_withdrawn")
+            result = {
+                "kind": "snapshot",
+                "requestId": request,
+                "snapshot": snapshot,
+                "version": 1,
+            }
+        except (
+            Refusal,
+            OSError,
+            sqlite3.Error,
+            ValueError,
+            UnicodeError,
+            TypeError,
+            KeyError,
+        ):
+            if resolved is not None:
+                self._withdraw(resolved)
+            result = {"kind": "unavailable", "requestId": request, "version": 1}
+        try:
+            self._credential.validate(self._now())
+        except Refusal:
+            if resolved is not None:
+                self._withdraw(resolved)
+            raise
+        body = _encode(result)
+        if len(body) > MAX_RESPONSE:
+            raise Refusal("native_response_budget")
+        signature = hmac.digest(
+            self._credential.key,
+            RESPONSE_DOMAIN + request.encode("ascii") + b"\n" + body,
+            "sha256",
+        )
+        return struct.pack("!I", len(body)) + body + signature
+
+
+def _receive(connection: socket.socket, size: int, deadline: float) -> bytes:
+    data = bytearray()
+    while len(data) < size:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise Refusal("native_frame_deadline")
+        connection.settimeout(remaining)
+        part = connection.recv(size - len(data))
+        if not part:
+            raise Refusal("native_frame_incomplete")
+        data.extend(part)
+    return bytes(data)
+
+
+class _Handler(socketserver.BaseRequestHandler):
+    request: socket.socket
+
+    def handle(self) -> None:
+        server = self.server
+        if not isinstance(server, NativeControlServer) or not server._lifecycle.acquire(
+            blocking=False
+        ):
+            return
+        try:
+            if server._closed:
+                return
+            deadline = time.monotonic() + 2
+            length = struct.unpack("!I", _receive(self.request, 4, deadline))[0]
+            if not 1 <= length <= MAX_REQUEST:
+                return
+            raw, mac = (
+                _receive(self.request, length, deadline),
+                _receive(self.request, 32, deadline),
+            )
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return
+            self.request.settimeout(remaining)
+            if self.request.recv(1) != b"":
+                return
+            response = server._service.exchange(raw, mac)
+            self.request.settimeout(2)
+            self.request.sendall(response)
+        except (Refusal, OSError, UnicodeError, ValueError):
+            return  # log: n/a — malformed/local disconnected requests grant no remote finality.
+        finally:
+            server._lifecycle.release()
+
+
+class NativeControlServer(socketserver.UnixStreamServer):
+    """Private Linux socket, one native operation at a time; shutdown/drain precedes close.
+
+    Construction is operator-owned and requires an already independently qualified controller.
+    No main/CLI, TCP listener, automatic startup or stale-socket replacement is provided.
+    """
+
+    request_queue_size = 4
+
+    def __init__(self, path: Path, service: NativeControlService) -> None:
+        self._path, self._service = path.absolute(), service
+        self._lifecycle, self._closed = threading.Lock(), False
+        self._identity: tuple[int, int] | None = None
+        if (
+            os.getuid() != 1000
+            or os.geteuid() != 1000
+            or path != path.absolute()
+            or path.name != "control.sock"
+            or len(os.fsencode(path)) > 103
+            or path.parent.resolve() != path.parent
+        ):
+            raise Refusal("native_socket_path_invalid")
+        parent = path.parent.lstat()
+        if (
+            not stat.S_ISDIR(parent.st_mode)
+            or parent.st_uid != 1000
+            or stat.S_IMODE(parent.st_mode) != 0o700
+            or path.exists()
+            or path.is_symlink()
+        ):
+            raise Refusal("native_socket_path_invalid")
+        self._parent = (parent.st_dev, parent.st_ino)
+        super().__init__(str(path), _Handler, bind_and_activate=False)
+        try:
+            self.server_bind()
+            info = path.lstat()
+            self._identity = (info.st_dev, info.st_ino)
+            path.chmod(0o600)
+            self.server_activate()
+        except BaseException:
+            self.server_close()
+            raise
+
+    def verify_request(self, request: socket.socket, client_address: object) -> bool:
+        try:
+            parent, info = self._path.parent.lstat(), self._path.lstat()
+            pid, uid, gid = struct.unpack(
+                "=3i", request.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
+            )
+            return (
+                pid > 0
+                and uid == 1000
+                and gid == 1000
+                and (parent.st_dev, parent.st_ino) == self._parent
+                and stat.S_IMODE(parent.st_mode) == 0o700
+                and (info.st_dev, info.st_ino) == self._identity
+                and stat.S_ISSOCK(info.st_mode)
+                and info.st_uid == 1000
+                and stat.S_IMODE(info.st_mode) == 0o600
+            )
+        except OSError:
+            return False
+
+    def handle_error(self, request: socket.socket, client_address: object) -> None:
+        logging.getLogger("retrieval").warning("retrieval.native_control_unavailable")
+
+    def server_close(self) -> None:
+        if not self._lifecycle.acquire(blocking=False):
+            raise Refusal("native_socket_drain_required")
+        try:
+            self._closed = True
+            super().server_close()
+            if self._identity is not None:
+                try:
+                    info = self._path.lstat()
+                except FileNotFoundError:
+                    return
+                if (info.st_dev, info.st_ino) == self._identity and stat.S_ISSOCK(
+                    info.st_mode
+                ):
+                    self._path.unlink()
+        finally:
+            self._lifecycle.release()

@@ -102,3 +102,29 @@ flowchart LR
 - Server/media descendants inherit the startup filter. Fresh health/private execs install it independently.
 - The finite root mount-transition helper is separate, never a payload writer and not an authority provider.
 - Actual native image/profile validation, physical quota and runtime inheritance qualification remain pending.
+
+
+## Inactive native control channel
+
+```mermaid
+flowchart LR
+  Engine["[component] Movie retrieval engine / retained cache pin"]
+  Control["[component] Transfer coordinator"]
+  Transport["[component] TypeScript native control transport"]
+  Socket["[component] Python authenticated Unix socket service"]
+  History["[database] Completed native source/generation history"]
+  Native["[component] Native transfer controller"]
+  Authority["[interface] Independent writable and policy authority"]
+  Writer["[component] Independent owned writer lifecycle"]
+  Engine --> Control
+  Control --> Transport
+  Transport -->|"bounded authenticated selectors"| Socket
+  Socket -->|"resolve read-only"| History
+  Socket --> Native
+  Native --> Authority
+  Socket -->|"withdraw on resolved native failure"| Writer
+```
+
+The socket passes no host paths or caller-provided authority. It is not activated by application
+startup. Native authority construction and continuous supervision remain required; local drain or
+unconfirmed withdrawal cannot authorize cache eviction. See the [control sequence](02-sequence-native-transfer-control.md).

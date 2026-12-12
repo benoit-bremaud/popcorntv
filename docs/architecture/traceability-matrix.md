@@ -181,6 +181,13 @@ automated cases use synthetic or local fixtures (NFR-17).
 | NFR-18 egress and privacy | DFD | ADR-0047 | T-NFR-18: network test, no profile data to sources or channels | 1, 3 | accepted design |
 | NFR-19 retention | UC44 | — | T-NFR-19: retention sweep | 4 | accepted design |
 
+The inactive [native control channel](diagrams/on-demand-retrieval/02-sequence-native-transfer-control.md)
+adds actual application-to-native IPC for fixed commands, authenticated native history resolution,
+independent owned-writer withdrawal on control failure and cache pin retention through private
+cancellation. Component and cross-language integration tests are written and unrun. This advances
+REQ-38/REQ-50 implementation only: continuous policy supervision, authority/runtime composition,
+source phases and operator qualification remain pending; no deployment or coverage credit is claimed.
+
 ## Persistent VPN retrieval — #328, 2026-11-26
 
 UC34 and REQ-38–42 are defined in [the contract](specs/nordvpn-retrieval.md); test IDs refer

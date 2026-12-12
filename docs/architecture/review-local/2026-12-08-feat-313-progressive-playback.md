@@ -799,3 +799,52 @@ Actual invocation remains operator-owned; implementation and synthetic tests do 
 - Added component cases with actual installation files, storage parsing, native history, guarded metadata validation and a receipt-to-real-writer-anchor/launch composition; only Docker/proc/clock boundaries are substituted. Cases cover before/after-effect loss, malformed foreground receipt, occupied-name refusal, no retry/remove/start, nonempty cache/queue/history, foreign installation/storage/profile/gateway membership, resource/startup/health/network/readonly drift, gateway replacement, deadlines, permission withdrawal including the final gateway read and mount-option injection paths. Tests remain written and unrun.
 - Ruff lint/format and whitespace checks passed; new module/tests are included in staged static checks and consolidated retrieval Ruff/mypy/pytest/coverage recipes. Tests/typechecks/builds remain deferred to final validation. [Docker create reference](https://github.com/docker/cli/blob/master/docs/reference/commandline/container_create.md) and option/parser source were consulted read-only; exact daemon/image semantics remain operator qualification. Baseline before this increment: `cf7b71e` on `feat/313-progressive-playback`.
 - No real Docker/client/provider/VPN/Pi operation, push, merge or deployment occurred. Legacy Compose and active images are unchanged. Next: source locator/destination qualification and concrete native authority/private IPC composition, then media/caption inspection and executable acquisition-to-playback wiring. The staging candidate remains pending; creating the stopped candidate during later operator qualification is not itself a delivery claim.
+
+## Native control IPC design — 2026-12-12
+
+IPC means inter-process communication. Connect the existing TypeScript control transport directly
+to the native controller through an authenticated local channel. A uses one length-prefixed Unix
+socket message per connection; B adds HTTP over that socket; C launches privileged host commands
+from the application container, which violates the accepted privilege boundary.
+
+| Criterion | Weight | A: framed Unix socket | B: HTTP Unix socket | C: application child process |
+|---|---:|---|---|---|
+| Independent native trust and identity, required | 40 | 5 — native history resolves selectors | 5 — same resolver | 0 — host authority in application; excluded |
+| Bounded cancellation and remote drain | 35 | 5 — one half-close exchange | 4 — extra HTTP lifecycle | 4 — child drain only; excluded |
+| Small interoperable protocol | 25 | 4 — fixed frame and standard HMAC | 3 — additional parser surface | 4 — existing process API; excluded |
+| Total /500 | 100 | **475** | 415 | 240 — excluded |
+
+Sensitivity moving ten points from protocol effort to drain gives A 485, B 425, C 240 (excluded).
+A is used within the approved implementation scope; further analysis remains available.
+HMAC is a keyed message authentication code: SHA-256 authenticates requests and replies under
+distinct versioned domains, with replies bound to the request UUID. A separate named 32-byte
+credential has an explicit expiry of at most 90 days. The socket directory/file require owner
+UID 1000 and modes 0700/0600; Linux peer credentials add a server-side UID/GID check. No TCP,
+HTTP endpoint, caller-provided path, authority boolean or Docker command is accepted.
+
+Frame: four-byte big-endian byte length, UTF-8 JSON, 32-byte HMAC. Request JSON is canonical,
+versioned, limited to 16 KiB, valid for at most five seconds and half-closed before dispatch;
+trailing bytes refuse. Replies are limited to 4 MiB. Read/start/stop/set-rate are the sole
+operations; exact client/binding selectors are resolved against completed native dispatch and
+relocation history through a read-only database connection, then independently revalidated by
+the actual native controller. Mutation UUIDs use its existing durable journal; no retry is added.
+Native proof objects are never accepted from the application.
+
+Caller cancellation before connection prevents dispatch. After dispatch, the TypeScript private
+operation retains its slot until response EOF and socket close, even after public cancellation;
+an absolute 45-second bound produces uncertainty, never remote finality. Server serialization,
+short framing deadlines, bounded backlog and existing native lifetimes bound work. Disconnected
+callers do not cancel a native journal transition. Credential/identity/freshness are rechecked
+before publication. This control-only bridge is inactive until independently qualified native
+authority/configuration is constructed; it does not yet expose source preparation or playback.
+
+
+## Native control IPC checkpoint — 2026-12-12
+
+- Implemented actual TypeScript Unix transport and Python service/server around the existing native controller. Frames have fixed versioned HMAC domains, a request UUID, canonical request JSON, explicit credential expiry, strict field/size limits and a private authentication key supplied outside application requests. Replies are bound to their request. Linux socket identity uses private owner modes and peer credentials ([Unix socket reference](https://man7.org/linux/man-pages/man7/unix.7.html)). The actual socket is inactive; no runtime listener was launched.
+- Native source/client/generation selectors resolve only against completed dispatch and relocation history through a read-only database connection. Requests carry no local paths, inode identities, authority flags or generic HTTP/host commands. Existing native mutation intent/receipt/readback and replay refusal remain the only effect protocol. Read/start/stop/set-rate are the sole operations.
+- The service requires an independent `WriterLifecycle` rooted at the same installation. After resolved native failure or withdrawn VPN/rate authority, it attempts exact-client fencing outside controller locks. Unconfirmed withdrawal is logged categorically and remains uncertainty; replies grant no cache eviction/finality proof. Credential expiry after native work also attempts withdrawal before refusing publication. Continuous independent policy supervision is still required before activation.
+- Server framing has an absolute two-second deadline, bounded backlog and one native handler. Application exchange has an absolute bounded deadline, retains dispatched IO through public cancellation and publishes only after response EOF and socket close. Source-engine cancellation now retains its owned generation pin until actual private control idle; local timeout/disconnect still does not establish remote finality.
+- Added real Unix socket component cases, native journal/controller integration, canonical authentication/identity/expiry/bounds/refusal cases, completed-command replay protection, unknown-effect fencing, peer/mode/drain cases and actual writer-lifecycle withdrawal under synthetic OS boundaries. Added a TypeScript-to-Python integration actor using the real socket/controller/journal and only synthetic Docker/policy edges, plus a real-cache pin-lifetime regression. Test actor refuses withdrawal before any real Docker execution on unexpected failure. Tests are written and unrun.
+- New native code/test/actor are registered in consolidated static/typecheck/test recipes as appropriate. Python lint/format, TypeScript lint/format and whitespace checks passed; executable tests, typechecks and builds remain deferred by owner instruction. Baseline `c8b316a` on `feat/313-progressive-playback`; local checkpoint only, no push/PR/merge/deployment or real Docker/client/provider/VPN/Pi operation.
+- Next: independently constructed native authority and ongoing withdrawal supervision, source locator/destination qualification and private stopped-registration/mount-promotion transport, then real media/encryption/caption inspection and application runtime wiring. Consolidated validation and operator physical/VPN/image qualification remain mandatory before a staging candidate. The bridge alone does not make a retrieved movie playable.

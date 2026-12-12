@@ -22,7 +22,7 @@ export interface MovieRetrievalEngineOptions {
     RetrievalCache,
     'admit' | 'refresh' | 'isCurrent' | 'pin' | 'unpin' | 'touch'
   >;
-  readonly control: Pick<QbittorrentControl, 'observe' | 'apply'>;
+  readonly control: Pick<QbittorrentControl, 'observe' | 'apply' | 'waitForIdle'>;
   /** Excludes unknown/uncertain writers and jobs against independent private durable history. */
   readonly inventory: (
     bindings: readonly QbittorrentBinding[],
@@ -340,6 +340,7 @@ export class MovieRetrievalEngine implements SchedulerEngine {
     } catch (error) {
       outcome = { error };
     }
+    await this.options.control.waitForIdle();
     if (!this.options.cache.unpin(row.id, pin))
       throw new Error('Owned generation pin release unconfirmed');
     if ('error' in outcome) throw outcome.error;
