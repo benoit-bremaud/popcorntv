@@ -6,8 +6,8 @@ ENV CGO_ENABLED=0 GOMAXPROCS=2 GOTOOLCHAIN=local
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 COPY deploy/local-retrieval/client-guard/go.mod deploy/local-retrieval/client-guard/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
-COPY deploy/local-retrieval/client-guard/*.go ./
-# Pure instruction/startup tests never install a live filter or execute the client.
+COPY deploy/local-retrieval/client-guard/ ./
+# Pure instruction/startup/mount-policy tests never install a live filter, mount or client.
 RUN --network=none --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     test -z "$(gofmt -l .)" && go vet -mod=readonly ./... && \
@@ -17,10 +17,14 @@ RUN --network=none --mount=type=cache,target=/go/pkg/mod \
 FROM guard-check AS guard-build
 RUN --network=none --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" -o /out/client-quota-guard .
+    go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" -o /out/client-quota-guard . && \
+    go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" -o /out/client-view-promote ./cmd/client-view-promote
 
 FROM lscr.io/linuxserver/qbittorrent:5.3.0_v2.1.2-ls487@sha256:3d4c4545d51a690a0df15a2ff99038823a88a9822df8e794526447b9afbd7384
 COPY --from=guard-build --chmod=0555 /out/client-quota-guard /usr/local/bin/client-quota-guard
+COPY --from=guard-build --chmod=0555 /out/client-view-promote /usr/local/bin/client-view-promote
+LABEL io.popcorntv.retrieval.quota-guard.version="1" \
+    io.popcorntv.retrieval.view-helper.version="1"
 # Operator-owned config and tmpfs mounts must already belong to the selected non-root UID.
 USER 1000:1000
 HEALTHCHECK --interval=5s --timeout=3s --start-period=10s --retries=12 CMD ["curl", "--fail", "--silent", "--output", "/dev/null", "http://127.0.0.1:8080/"]

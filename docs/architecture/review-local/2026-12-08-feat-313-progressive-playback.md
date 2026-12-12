@@ -595,3 +595,68 @@ does not attest encryption absence, complete captions, playback readiness or ver
 - Added process-boundary cases for stdin isolation, fixed arguments/budgets, delayed close, cancellation during drain, malformed/oversized output, missing input, early metadata EPIPE versus real input failure, and box-framing edge cases. Integration cases retain actual SQLite/cache/owned descriptors/piece hashing and verify partial/corrupt prefixes, refusal to stitch across an unverified middle piece, wrong source/layout, cancellation pin lifetime, epoch withdrawal and failed-release fencing. A separate opt-in real FFmpeg/FFprobe synthetic-MP4 case is included in the existing FFMPEG_IT=1 consolidated suite; it has not been run.
 - Static inspection found cancellation could arrive while process close was still pending after JSON decode; publication now checks again after actual drain, with a focused regression. Prettier, ESLint and whitespace checks passed; intact staged checks apply. Tests/typechecks/builds/FFmpeg remain unrun by owner instruction. [Node 22 process documentation](https://nodejs.org/docs/latest-v22.x/api/child_process.html) was consulted for the promisified child handle, stdin and close lifecycle; exact runtime validation remains in the final gate.
 - Branch remains dedicated to #313; no push, merge, runtime/client operation or staging deployment. Next: actual guarded writable-view transition/private IPC, caption/encryption evidence and executable composition, followed by consolidated validation and concrete operator/ARM64 qualification. The metadata component is not a staging-candidate claim.
+
+## Writable mount primitive design — 2026-12-11
+
+The accepted generation still needs a real kernel transition before payload writes. A changes
+only MOUNT_ATTR_RDONLY on an independently captured /data descriptor; B uses legacy bind remount
+flags; C recreates a writable client and adopts saved state. All options require operator-qualified
+authority; this design does not authorize running a privileged operation.
+
+| Criterion | Weight | A: descriptor mount_setattr | B: legacy remount | C: replace client |
+|---|---:|---|---|---|
+| Exact mount identity | 35 | 5 — held FD and mount ID | 3 — resolve a path again | 2 — new process and mount identity |
+| Preserve unrelated restrictions | 30 | 5 — clear only readonly | 3 — reconstruct all flags | 3 — requalify a new view |
+| Existing lifetime/registration fit | 20 | 5 — retain immutable client | 5 — retain immutable client | 1 — saved-state adoption policy |
+| Implementation/qualification effort | 15 | 4 — fixed helper and kernel prerequisite | 4 — older syscall | 1 — new launch and adoption protocol |
+| Total /500 | 100 | **485** | 355 | 195 |
+
+Sensitivity moving ten points from preservation to effort gives A 475, B 365, C 175. A is the
+implementation recommendation within the approved scope; further analysis remains available.
+The [Linux mount_setattr interface](https://man7.org/linux/man-pages/man2/mount_setattr.2.html)
+supports descriptor targeting with AT_EMPTY_PATH and independent flag clearing. Unsupported
+kernels or denied capabilities fail closed, without a legacy or privileged generic-command fallback.
+
+Build a separate fixed helper inside the inactive derivative client image. It accepts no command
+line arguments or arbitrary paths, runs only as an explicitly privileged root exec after future
+operator approval and exits on a five-second independent deadline. It opens only fixed /data,
+matches namespaces, owner, device/inode and held descriptor mount ID, requires a private ext4/XFS
+view without aliases/submounts, verifies existing project inheritance and preserves root readonly
+and all unrelated mount options. It neither creates quota nor changes project tags or files.
+The [Linux fs attribute ABI](https://raw.githubusercontent.com/torvalds/linux/v7.0/include/uapi/linux/fs.h)
+defines the read-only project query used here. Root helper execution is outside the startup guard's
+descendant tree; it never becomes a payload writer. Normal client startup stays non-root.
+
+Actual use still requires a write-ahead promotion journal, genuine helper-exit evidence and a
+fresh separately typed writable-view observation. Uncertain transitions may not be replayed or
+adopted. The physical quota qualification must cover every payload-capable writer: the application
+and its media children need the same inherited project-tag guard before a candidate can activate;
+the client guard alone is insufficient. Neither current staging nor default application images
+are changed by this inactive primitive.
+
+## Writable mount primitive checkpoint — 2026-12-12
+
+- Added the fixed non-setuid `client-view-promote` helper to the separate inactive client artifact. The helper uses a held descriptor, canonical bounded grant, independent five-second exit deadline and expiry checks before effects, immediately before mutation and before its receipt. It verifies project inheritance, UID/mode, namespaces, mount ID and complete topology, clearing only readonly with `mount_setattr`. No generic executable, path, namespace entry, file creation or project-tag mutation is accepted.
+- Added synthetic boundary tests for request canonicality/budgets, expiry at each stage, OS failures, identity changes, unsupported topology/aliases/submounts, bounded proc reads and post-transition drift. Existing pinned builder checks include the new package. Actual privileged syscall behavior and cross-process mount visibility remain unqualified; no runtime command has invoked the helper.
+- The helper does not replace the required write-ahead promoter, independent typed writable observation or operator qualification. Server descendants, healthchecks and private Docker execs also require project-tag protection before activation. Tests/vet/builds remain deferred to consolidated validation. Current staging, image pins and Compose remain unchanged.
+
+## Payload writer entrypoint design — 2026-12-12
+
+Docker healthchecks/private execs do not descend from container PID 1; startup inheritance alone
+cannot cover every writer. A reuses the supplemental guard with fixed build-time roles; B replaces
+the daemon's default seccomp profile for the whole container; C guards only the main client.
+
+| Criterion | Weight | A: fixed guarded roles | B: replacement profile | C: startup only |
+|---|---:|---|---|---|
+| Cover every payload-capable entrypoint, required | 45 | 5 — explicit startup and fresh-exec roles | 5 — container-wide policy | 0 — fresh processes escape; excluded |
+| Retain existing sandbox | 30 | 5 — supplemental filter | 2 — version-coupled policy replacement | 5 — unchanged |
+| Bounded implementation and qualification | 25 | 4 — same filter, fixed argv | 2 — whole syscall profile | 5 — existing code; excluded |
+| Total /500 | 100 | **475** | 335 | 275 — excluded |
+
+Sensitivity moving ten points from preservation to coverage gives A 475, B 365, C 225 (excluded).
+A is used within the approved implementation scope; further analysis remains available. Each
+role has a fixed executable and argv selected when building the artifact, never by process
+arguments or environment. Unknown roles, extra args and missing inherited sandbox fail before
+exec. The initial extension covers server init and both healthchecks; private HTTP/metainfo/upload
+roles and their native dispatchers must follow before writable activation. The default application
+target remains unchanged; a separate inactive retrieval runtime selects the guarded entrypoint.

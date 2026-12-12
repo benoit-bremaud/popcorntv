@@ -219,6 +219,20 @@ image, guard entrypoint and empty command, qualified actual init/client compatib
 inheritance, and the independent physical project-quota and writer-lifetime checks. A later
 Docker exec process is outside guard inheritance and receives no writer authority from it.
 
+The inactive `5.3.0-guard.2` artifact also contains `/usr/local/bin/client-view-promote`.
+This separate non-setuid helper accepts only a bounded canonical stdin grant, no arguments,
+and a five-second validity window. It holds the fixed `/data` descriptor, checks namespace,
+mount, directory ownership and inherited project identity, and clears only the mount's
+read-only flag with `mount_setattr(AT_EMPTY_PATH)`. It rechecks identity, complete topology
+and grant expiry before issuing its receipt. A receipt is not independent writable-view or
+quota qualification. Unsupported kernels, denied capabilities and uncertain effects fail closed.
+
+No controller calls this helper yet. Activation still needs a durable promotion intent,
+foreground-exit reconciliation, an independently observed writable view and operator approval.
+Every payload-capable process must be guarded, including the server/media descendants and
+fresh healthcheck/private exec processes; guarding client startup alone is insufficient.
+See the [transition sequence](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-writable-mount-primitive.md).
+
 ## Cleanup ownership proof
 
 Stop/removal use inspected immutable container IDs, not Compose service selection. Both
