@@ -60,6 +60,19 @@ spacing / typography, tests with every feature (Vitest unit, Playwright e2e late
   2026-10-15; Public Release Checklist in the global `CLAUDE.md`).
 - Default labels only until a label triptych is adopted in a dedicated PR.
 
+## Penpot (skill penpot)
+
+- Instance: the homelab Penpot, `https://penpot.bb-homelab.local` (tailnet only). The laptop
+  instance on `localhost:9001` is retired.
+- Account: the owner's single account; the MCP server `penpot` is registered in the user scope
+  with the owner's key. No Penpot server and no key in this repository.
+- Team: `PopCornTV`, id `9a379255-0d06-801d-8009-1358ba8a5cee`. Never write in another team.
+- Projects of the team (tree of skill `design-study` § 1, each created when a step needs it):
+  - `50_work`, id `9a379255-0d06-801d-8009-14f6552a82bb` — the step being drawn: file
+    `04_wireframes`, id `9a379255-0d06-801d-8009-14f65534239a`
+  - `90_archive`, id `9a379255-0d06-801d-8009-1358bad02178` — closed steps: files
+    `02_art-direction` (style tiles A, B, C) and `99_spikes`
+
 ## Useful commands
 
 - `pnpm install` — install the workspace (`better-sqlite3` and `esbuild` builds allowed).
