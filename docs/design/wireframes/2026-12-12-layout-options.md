@@ -47,6 +47,24 @@ Grey boards on the same Penpot page, drawn 2026-12-12; awaiting the owner's revi
   no hover-only control.
 - Trailer states of S09 are drawn with S11 in lot 3.
 
+## Lot 2 — entry, profiles, browse and search
+
+Grey boards on the same Penpot page, drawn 2026-12-12; awaiting the owner's review.
+
+| Screen | Breakpoints | States (1440) |
+|---|---|---|
+| S01 Sign in | 390, 1440, TV 1920 | wrong credentials, rate-limited, TV offer of S17 |
+| S02 First-run setup | 390, 1440 | expired link |
+| S03 Redeem a link | 390, 1440 | used or expired link, password rules |
+| S04 Who's watching | 390, 1440, TV 1920 | one profile, many profiles with child badge |
+| S05 Manage profiles | 390, 1440, TV 1920 | rename, delete confirmation, last profile undeletable |
+| S07 Type list | 390, 1440, TV 1920 | one item, empty type, genre filter |
+| S08 Search | 390, 1440, TV 1920 (results) | empty query with recent searches, no result with a Discover link, people results |
+
+- S07: genre and A–Z chips above a poster grid; the chip row is the first focus stop on TV.
+- S08: the search page drops the header search field; the page field takes focus first.
+- The *Kids profile* label stays provisional until the French strings pass (X6).
+
 ## Sensitivity
 
 - S06: with direction weight 35 and task weight 15, A leads (410 against 400).
