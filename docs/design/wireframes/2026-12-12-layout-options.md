@@ -33,6 +33,20 @@ Scores 0–5, totals out of 500.
 - S10 B: large centred transport targets, audio, subtitles and next episode as chips in a
   bottom sheet. Final player controls stay decision D5 in #399.
 
+## Lot 1 — chosen layouts across breakpoints and states
+
+Grey boards on the same Penpot page, drawn 2026-12-12; awaiting the owner's review.
+
+| Screen | Breakpoints | States (1440) |
+|---|---|---|
+| S06 Home | 390, 768, TV 1920 | empty catalog (owner, viewer), no continue watching + suggestions slot (C2), child account, loading |
+| S09 Title | 390, 768, TV 1920 | film with several copies, watched, not in library, owner override (C3) + own link |
+| S10 Player | phone landscape 844, 1024 × 768, TV 1920 | starting, controls hidden, track panel open, buffering, error, end + next episode offer, child end without chaining |
+
+- TV template: thick black outline on the focused element (not colour-only), larger type,
+  no hover-only control.
+- Trailer states of S09 are drawn with S11 in lot 3.
+
 ## Sensitivity
 
 - S06: with direction weight 35 and task weight 15, A leads (410 against 400).
