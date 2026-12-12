@@ -253,12 +253,28 @@ def test_local_authority_is_mandatory_before_contact(
     tmp_path: Path, field: str
 ) -> None:
     h = Fixture(tmp_path)
-    value: object = False
-    if field == "observed_at_ms":
-        value = h.now - 5001
-    if field == "binding":
-        value = replace(h.binding, client_id="e" * 64)
-    h.authority = replace(h.authority, **{field: value})
+    h.authority = replace(
+        h.authority,
+        vpn_ready=False if field == "vpn_ready" else h.authority.vpn_ready,
+        rate_policy_enforced=False
+        if field == "rate_policy_enforced"
+        else h.authority.rate_policy_enforced,
+        payload_writes_blocked=False
+        if field == "payload_writes_blocked"
+        else h.authority.payload_writes_blocked,
+        source_policy_enforced=False
+        if field == "source_policy_enforced"
+        else h.authority.source_policy_enforced,
+        credentials_current=False
+        if field == "credentials_current"
+        else h.authority.credentials_current,
+        observed_at_ms=h.now - 5001
+        if field == "observed_at_ms"
+        else h.authority.observed_at_ms,
+        binding=replace(h.binding, client_id="e" * 64)
+        if field == "binding"
+        else h.authority.binding,
+    )
     with pytest.raises(Refusal, match="authority"):
         h.register()
     assert h.calls == [] and h.journal.pending() is None

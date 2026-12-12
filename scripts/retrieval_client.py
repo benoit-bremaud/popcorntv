@@ -136,9 +136,9 @@ def bounded_exchange(arguments: list[str], data: bytes, limit: int) -> bytes:
         except subprocess.TimeoutExpired:
             raise Refusal("client_local_cleanup_unconfirmed") from None
         finally:
-            for stream in (child.stdin, child.stdout, child.stderr):
-                if stream is not None:
-                    stream.close()
+            for owned_stream in (child.stdin, child.stdout, child.stderr):
+                if owned_stream is not None:
+                    owned_stream.close()
 
 
 def _response(raw: bytes) -> tuple[list[bytes], bytes]:

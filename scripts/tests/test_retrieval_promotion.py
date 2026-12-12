@@ -223,7 +223,21 @@ def test_each_independent_gate_is_required_before_and_after_effect(
     h = Fixture(tmp_path)
 
     def withdraw() -> None:
-        h.proof = replace(h.proof, **{field: False})
+        h.proof = replace(
+            h.proof,
+            source_and_pin_qualified=False
+            if field == "source_and_pin_qualified"
+            else h.proof.source_and_pin_qualified,
+            physical_quota_qualified=False
+            if field == "physical_quota_qualified"
+            else h.proof.physical_quota_qualified,
+            all_writers_guarded=False
+            if field == "all_writers_guarded"
+            else h.proof.all_writers_guarded,
+            network_policy_qualified=False
+            if field == "network_policy_qualified"
+            else h.proof.network_policy_qualified,
+        )
 
     if when == "before":
         withdraw()

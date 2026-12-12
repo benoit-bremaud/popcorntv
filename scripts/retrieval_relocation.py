@@ -264,13 +264,16 @@ class StoppedRelocationController:
                             self._check(binding, destination, deadline)
                             self._reader.authority_locked(binding)
                             self._original(db, binding)
-                            return active and db.execute(
-                                "SELECT binding,destination,state FROM relocations WHERE attempt=?",
-                                (binding.attempt_id,),
-                            ).fetchone() == (
-                                binding.encode(),
-                                destination.encode(),
-                                "started",
+                            return active and bool(
+                                db.execute(
+                                    "SELECT binding,destination,state FROM relocations WHERE attempt=?",
+                                    (binding.attempt_id,),
+                                ).fetchone()
+                                == (
+                                    binding.encode(),
+                                    destination.encode(),
+                                    "started",
+                                )
                             )
 
                         client = PrivateClientSession(

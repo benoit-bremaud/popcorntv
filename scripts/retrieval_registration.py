@@ -123,7 +123,7 @@ def _quantity(value: object) -> float:
     return float(value)
 
 
-def _uuid(value: str) -> None:
+def _uuid(value: object) -> None:
     if not isinstance(value, str):
         raise Refusal("registration_inventory_invalid")
     try:
@@ -404,6 +404,7 @@ class StoppedRegistrationController:
         monotonic: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
+        self._root = root.absolute()
         self._authority_provider = authority
         self._password = password
         self._execute = execute
@@ -413,6 +414,10 @@ class StoppedRegistrationController:
         self._journal = DispatchJournal(
             root, lambda binding: self._authority(binding) is not None, now
         )
+
+    @property
+    def installation_root(self) -> Path:
+        return self._root
 
     def _authority(self, binding: DispatchBinding) -> RegistrationAuthority:
         binding.validate()

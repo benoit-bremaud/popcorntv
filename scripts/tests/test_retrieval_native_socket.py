@@ -9,6 +9,7 @@ import sqlite3
 import struct
 import tempfile
 import threading
+import time
 from dataclasses import replace
 from pathlib import Path
 from typing import cast
@@ -86,7 +87,7 @@ def service(h: Fixture) -> NativeControlService:
     )
 
 
-def decode(frame: bytes, identity: str) -> dict[str, object]:
+def decode(frame: bytes, identity: str, version: int = 1) -> dict[str, object]:
     size = struct.unpack("!I", frame[:4])[0]
     assert 1 <= size <= 4 * 1024 * 1024 and len(frame) == size + 36
     body = frame[4:-32]
@@ -99,7 +100,7 @@ def decode(frame: bytes, identity: str) -> dict[str, object]:
         ),
     )
     value: dict[str, object] = json.loads(body)
-    assert value["requestId"] == identity and value["version"] == 1
+    assert value["requestId"] == identity and value["version"] == version
     return value
 
 
@@ -262,7 +263,7 @@ def test_framing_has_an_absolute_deadline_not_a_resettable_idle_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     values = iter([0.0, 1.9, 2.1])
-    monkeypatch.setattr(wire.time, "monotonic", lambda: next(values, 2.1))
+    monkeypatch.setattr(time, "monotonic", lambda: next(values, 2.1))
     timeouts: list[float] = []
 
     class Boundary:

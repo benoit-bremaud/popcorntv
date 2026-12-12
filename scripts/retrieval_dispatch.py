@@ -326,7 +326,6 @@ def operator_database(
                 uri=True,
                 timeout=0,
                 isolation_level=None,
-                autocommit=sqlite3.LEGACY_TRANSACTION_CONTROL,
             )
         ) as db:
             current = path.stat(follow_symlinks=False)

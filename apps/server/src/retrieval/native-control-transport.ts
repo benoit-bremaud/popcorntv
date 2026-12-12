@@ -9,8 +9,13 @@ import type {
   QbittorrentControlTransport,
   QbittorrentSnapshot,
 } from './qbittorrent-control.js';
+import type {
+  StoppedRegistrationSnapshot,
+  StoppedRegistrationTransport,
+} from './qbittorrent-registration.js';
+import type { RegistrationPlan } from './registration-repository.js';
 
-const MAX_REQUEST = 16 * 1024;
+const MAX_REQUEST = 3 * 1024 * 1024;
 const MAX_RESPONSE = 4 * 1024 * 1024;
 const REQUEST_DOMAIN = 'pctv-native-request-v1\n';
 const RESPONSE_DOMAIN = 'pctv-native-response-v1\n';
@@ -47,6 +52,14 @@ export interface NativeControlTransportOptions {
 export function createNativeControlTransport(
   options: NativeControlTransportOptions,
 ): QbittorrentControlTransport {
+  return createNativeMovieTransports(options).control;
+}
+
+/** One serialized authenticated channel for registration and already-owned transfer control. */
+export function createNativeMovieTransports(options: NativeControlTransportOptions): {
+  readonly control: QbittorrentControlTransport;
+  readonly register: StoppedRegistrationTransport;
+} {
   const path = options.socketPath;
   const client = Object.freeze({
     clientId: options.client.clientId,
@@ -140,7 +153,7 @@ export function createNativeControlTransport(
       throw new Error('Private native socket unavailable');
   }
 
-  function exchange(frame: Buffer, signal: AbortSignal): Promise<Buffer> {
+  function exchange(frame: Buffer, signal: AbortSignal, permit?: () => boolean): Promise<Buffer> {
     return new Promise((accept, reject) => {
       const socket = createConnection({ path, allowHalfOpen: true });
       const header = Buffer.alloc(4);
@@ -160,7 +173,12 @@ export function createNativeControlTransport(
       const timer = setTimeout(fail, timeoutMs);
       signal.addEventListener('abort', cancel, { once: true });
       socket.once('connect', () => {
-        if (signal.aborted) {
+        try {
+          if (signal.aborted || (permit && !permit())) {
+            fail();
+            return;
+          }
+        } catch {
           fail();
           return;
         }
@@ -214,7 +232,7 @@ export function createNativeControlTransport(
       !exact(value, ['authority', 'info', 'properties', 'files', 'pieceHashes', 'pieceStates']) ||
       !record(value.authority)
     )
-      throw new Error('Private native snapshot invalid');
+      throw new Error('Private native control unconfirmed');
     const proof = value.authority;
     const stamp = now();
     if (
@@ -228,7 +246,7 @@ export function createNativeControlTransport(
       typeof proof.vpnReady !== 'boolean' ||
       typeof proof.ratePolicyEnforced !== 'boolean'
     )
-      throw new Error('Private native snapshot unqualified');
+      throw new Error('Private native control unconfirmed');
     return {
       authority: {
         ...client,
@@ -245,13 +263,13 @@ export function createNativeControlTransport(
   }
 
   async function request(
-    binding: QbittorrentBinding,
+    selected: object,
     operation: string,
     rate: number | null,
     signal: AbortSignal,
-  ): Promise<QbittorrentSnapshot | undefined> {
+    registration?: { readonly artifact: string | null; readonly permit?: () => boolean },
+  ): Promise<unknown> {
     if (active) throw new Error('Private native control busy');
-    const selected = capture(binding);
     active = true;
     try {
       credential();
@@ -260,8 +278,12 @@ export function createNativeControlTransport(
       signal.throwIfAborted();
       const stamp = now();
       const requestId = randomUUID();
+      const version = registration ? 2 : 1;
+      if (registration?.permit && !registration.permit())
+        throw new Error('Private registration dispatch withdrawn');
       const body = Buffer.from(
         JSON.stringify({
+          ...(registration ? { artifact: registration.artifact } : {}),
           binding: selected,
           client,
           issuedAtMs: stamp,
@@ -269,16 +291,23 @@ export function createNativeControlTransport(
           rate,
           requestId,
           validUntilMs: stamp + 5000,
-          version: 1,
+          version,
         }),
         'utf8',
       );
-      if (body.length > MAX_REQUEST || stamp + 5000 > Number.MAX_SAFE_INTEGER)
+      if (
+        body.length > (registration ? MAX_REQUEST : 16 * 1024) ||
+        stamp + 5000 > Number.MAX_SAFE_INTEGER
+      )
         throw new Error('Private native request budget');
       const prefix = Buffer.alloc(4);
       prefix.writeUInt32BE(body.length);
       const mac = createHmac('sha256', key).update(REQUEST_DOMAIN).update(body).digest();
-      const response = await exchange(Buffer.concat([prefix, body, mac]), signal);
+      const response = await exchange(
+        Buffer.concat([prefix, body, mac]),
+        signal,
+        registration?.permit,
+      );
       credential();
       signal.throwIfAborted();
       const payload = response.subarray(0, -32);
@@ -292,13 +321,16 @@ export function createNativeControlTransport(
       if (!payload.equals(Buffer.from(text, 'utf8')))
         throw new Error('Private native response encoding');
       const reply: unknown = JSON.parse(text);
-      if (!record(reply) || reply.version !== 1 || reply.requestId !== requestId)
+      if (!record(reply) || reply.version !== version || reply.requestId !== requestId)
         throw new Error('Private native response invalid');
       if (reply.kind === 'unavailable' && exact(reply, ['kind', 'requestId', 'version']))
         return undefined;
-      if (reply.kind !== 'snapshot' || !exact(reply, ['kind', 'requestId', 'snapshot', 'version']))
+      if (
+        reply.kind !== (registration ? 'registration' : 'snapshot') ||
+        !exact(reply, ['kind', 'requestId', 'snapshot', 'version'])
+      )
         throw new Error('Private native response invalid');
-      return snapshot(reply.snapshot);
+      return reply.snapshot;
     } catch {
       // log: n/a — the control coordinator records sanitized uncertainty; no local path or key escapes.
       throw new Error('Private native control unconfirmed');
@@ -307,8 +339,11 @@ export function createNativeControlTransport(
     }
   }
 
-  return {
-    read: (binding, signal) => request(binding, 'read', null, signal),
+  const control: QbittorrentControlTransport = {
+    async read(binding, signal) {
+      const raw = await request(capture(binding), 'read', null, signal);
+      return raw === undefined ? undefined : snapshot(raw);
+    },
     async post(command, signal) {
       const binding = capture(command.binding);
       const fields = Object.freeze({ ...command.fields });
@@ -337,8 +372,117 @@ export function createNativeControlTransport(
             rate > 2_147_483_647))
       )
         throw new RangeError('Invalid private native command');
-      if (!(await request(binding, operation, rate, signal)))
-        throw new Error('Private native command unavailable');
+      const raw = await request(binding, operation, rate, signal);
+      if (raw === undefined) throw new Error('Private native command unavailable');
+      snapshot(raw);
     },
   };
+
+  function registrationBinding(plan: RegistrationPlan) {
+    const value = Object.freeze({
+      attemptId: plan.attemptId,
+      dispatchedAtMs: plan.dispatchedAtMs,
+      expectedBytes: plan.expectedBytes,
+      layoutFingerprint: plan.layoutFingerprint,
+      reference: plan.reference,
+      sourceId: plan.sourceId,
+      sourceName: plan.sourceName,
+      targetId: plan.targetId,
+    });
+    if (
+      !CLIENT_KEYS.every((field) => plan[field] === client[field]) ||
+      !UUID.test(value.attemptId) ||
+      !UUID.test(value.targetId) ||
+      !Number.isSafeInteger(value.dispatchedAtMs) ||
+      value.dispatchedAtMs === null ||
+      value.dispatchedAtMs < 0 ||
+      value.dispatchedAtMs > now() ||
+      !Number.isSafeInteger(value.expectedBytes) ||
+      value.expectedBytes < 1 ||
+      !/^[a-f0-9]{64}$/.test(value.layoutFingerprint) ||
+      !/^[a-f0-9]{40}$/.test(value.reference) ||
+      typeof value.sourceId !== 'string' ||
+      value.sourceId.length < 1 ||
+      value.sourceId.length > 256 ||
+      hasControlChar(value.sourceId) ||
+      typeof value.sourceName !== 'string' ||
+      Buffer.byteLength(value.sourceName) < 1 ||
+      Buffer.byteLength(value.sourceName) > 255 ||
+      hasControlChar(value.sourceName) ||
+      /[\\/:]/.test(value.sourceName) ||
+      ['.', '..'].includes(value.sourceName)
+    )
+      throw new RangeError('Invalid native registration plan');
+    return value;
+  }
+
+  function registrationSnapshot(
+    raw: unknown,
+    plan: Pick<RegistrationPlan, 'attemptId' | 'dispatchedAtMs'>,
+  ): StoppedRegistrationSnapshot | undefined {
+    if (raw === undefined) return undefined;
+    if (!record(raw) || !exact(raw, ['client', 'proof']) || !record(raw.proof))
+      throw new Error('Private registration snapshot invalid');
+    const proof = raw.proof;
+    if (
+      !exact(proof, [
+        ...CLIENT_KEYS,
+        'attemptId',
+        'observedAtMs',
+        'payloadWritesBlocked',
+        'dispatcherFinal',
+        'sourcePolicyEnforced',
+      ]) ||
+      !CLIENT_KEYS.every((field) => proof[field] === client[field]) ||
+      proof.attemptId !== plan.attemptId ||
+      typeof proof.observedAtMs !== 'number' ||
+      !Number.isSafeInteger(proof.observedAtMs) ||
+      proof.observedAtMs < (plan.dispatchedAtMs ?? 0) ||
+      proof.observedAtMs > now() ||
+      now() - proof.observedAtMs > 5000 ||
+      proof.payloadWritesBlocked !== true ||
+      proof.dispatcherFinal !== true ||
+      proof.sourcePolicyEnforced !== true
+    )
+      throw new Error('Private registration snapshot unqualified');
+    return {
+      client: snapshot(raw.client),
+      proof: {
+        ...client,
+        attemptId: plan.attemptId,
+        observedAtMs: proof.observedAtMs,
+        payloadWritesBlocked: true,
+        dispatcherFinal: true,
+        sourcePolicyEnforced: true,
+      },
+    };
+  }
+
+  const register: StoppedRegistrationTransport = {
+    async registerStopped(plan, metainfo, canDispatch, signal) {
+      const selected = registrationBinding(plan);
+      if (
+        plan.state !== 'uncertain' ||
+        metainfo.byteLength < 1 ||
+        metainfo.byteLength > 2 * 1024 * 1024
+      )
+        throw new RangeError('Invalid native registration artifact');
+      const artifact = Buffer.from(metainfo).toString('base64');
+      if (!canDispatch()) throw new Error('Private registration dispatch withdrawn');
+      const result = await request(selected, 'register', null, signal, {
+        artifact,
+        permit: canDispatch,
+      });
+      if (!registrationSnapshot(result, selected))
+        throw new Error('Private registration unavailable');
+    },
+    async read(plan, signal) {
+      const selected = registrationBinding(plan);
+      return registrationSnapshot(
+        await request(selected, 'read_registration', null, signal, { artifact: null }),
+        selected,
+      );
+    },
+  };
+  return { control, register };
 }

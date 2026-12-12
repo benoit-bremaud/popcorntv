@@ -23,13 +23,14 @@ import local_retrieval as runtime
 from retrieval_config import Refusal
 from retrieval_control import NativeTransferController
 from retrieval_dispatch import DispatchBinding, _decode_binding, operator_database
+from retrieval_native_registration import NativeRegistrationBridge
 from retrieval_registration import _record, _uuid
 from retrieval_relocation import RelocationDestination
 from retrieval_source_pin import SourcePinInspector
 from retrieval_view import _json
 from retrieval_writer import WriterLifecycle
 
-MAX_REQUEST = 16 * 1024
+MAX_REQUEST = 3 * 1024 * 1024
 MAX_RESPONSE = 4 * 1024 * 1024
 REQUEST_DOMAIN = b"pctv-native-request-v1\n"
 RESPONSE_DOMAIN = b"pctv-native-response-v1\n"
@@ -110,6 +111,7 @@ class NativeControlService:
         writer: WriterLifecycle,
         *,
         now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
+        registration: NativeRegistrationBridge | None = None,
     ) -> None:
         self._now = now
         if (
@@ -119,6 +121,12 @@ class NativeControlService:
             or not isinstance(controller.source_inspector, SourcePinInspector)
         ):
             raise Refusal("native_controller_unqualified")
+        if registration is not None and (
+            not isinstance(registration, NativeRegistrationBridge)
+            or registration.installation_root != controller.installation_root
+        ):
+            raise Refusal("native_registration_unqualified")
+        self._registration = registration
         credential.validate(self._now())
         self._controller, self._credential, self._pid = (
             controller,
@@ -245,19 +253,25 @@ class NativeControlService:
         ):
             raise Refusal("native_request_unavailable")
         value = _record(_json(raw.decode("utf-8", errors="strict")))
+        version = value.get("version")
+        keys = {
+            "binding",
+            "client",
+            "issuedAtMs",
+            "operation",
+            "rate",
+            "requestId",
+            "validUntilMs",
+            "version",
+        }
+        if version == 2:
+            keys.add("artifact")
         if (
-            set(value)
-            != {
-                "binding",
-                "client",
-                "issuedAtMs",
-                "operation",
-                "rate",
-                "requestId",
-                "validUntilMs",
-                "version",
-            }
+            type(version) is not int
+            or version not in (1, 2)
+            or set(value) != keys
             or _encode(value) != raw
+            or (version == 1 and len(raw) > 16 * 1024)
         ):
             raise Refusal("native_request_invalid")
         _uuid(value.get("requestId"))
@@ -271,11 +285,18 @@ class NativeControlService:
             or type(expiry) is not int
             or not 0 <= issued <= now < expiry <= issued + 5000
             or expiry > 9007199254740991
-            or value.get("version") != 1
             or type(value.get("version")) is not int
         ):
             raise Refusal("native_request_stale")
         operation, rate = value.get("operation"), value.get("rate")
+        if version == 2:
+            if (
+                self._registration is None
+                or operation not in ("register", "read_registration")
+                or rate is not None
+            ):
+                raise Refusal("native_registration_unavailable")
+            return value
         if (
             operation not in ("read", "start", "stop", "set_rate")
             or (
@@ -374,33 +395,27 @@ class NativeControlService:
         request = str(value["requestId"])
         resolved: DispatchBinding | None = None
         try:
-            binding, destination = self._resolve(value)
-            resolved = binding
-            if value["operation"] == "read":
-                packet = self._controller.observe(binding, destination)
+            if value["version"] == 2:
+                if self._registration is None:
+                    raise Refusal("native_registration_unavailable")
+
+                def permit() -> bool:
+                    self._credential.validate(self._now())
+                    return self._now() < cast(int, value["validUntilMs"])
+
+                packet = self._registration.exchange(value, permit)
+                if packet is None:
+                    raise Refusal("native_registration_unavailable")
+                if not 1 <= len(packet) <= MAX_RESPONSE:
+                    raise Refusal("native_response_budget")
+                result = {
+                    "kind": "registration",
+                    "requestId": request,
+                    "snapshot": _record(_json(packet.decode("utf-8"))),
+                    "version": 2,
+                }
             else:
-                packet = self._controller.apply(
-                    request,
-                    binding,
-                    destination,
-                    cast(Literal["start", "stop", "set_rate"], value["operation"]),
-                    cast(int | None, value["rate"]),
-                )
-            if not 1 <= len(packet) <= MAX_RESPONSE:
-                raise Refusal("native_response_budget")
-            snapshot = _record(_json(packet.decode("utf-8")))
-            authority = _record(snapshot.get("authority"))
-            if (
-                authority.get("vpnReady") is not True
-                or authority.get("ratePolicyEnforced") is not True
-            ):
-                raise Refusal("native_policy_withdrawn")
-            result = {
-                "kind": "snapshot",
-                "requestId": request,
-                "snapshot": snapshot,
-                "version": 1,
-            }
+                result, resolved = self._control(value)
         except (
             Refusal,
             OSError,
@@ -412,7 +427,11 @@ class NativeControlService:
         ):
             if resolved is not None:
                 self._withdraw(resolved)
-            result = {"kind": "unavailable", "requestId": request, "version": 1}
+            result = {
+                "kind": "unavailable",
+                "requestId": request,
+                "version": value["version"],
+            }
         try:
             self._credential.validate(self._now())
         except Refusal:
@@ -428,6 +447,48 @@ class NativeControlService:
             "sha256",
         )
         return struct.pack("!I", len(body)) + body + signature
+
+    def _control(
+        self, value: dict[str, object]
+    ) -> tuple[dict[str, object], DispatchBinding]:
+        binding, destination = self._resolve(value)
+        try:
+            if value["operation"] == "read":
+                packet = self._controller.observe(binding, destination)
+            else:
+                packet = self._controller.apply(
+                    str(value["requestId"]),
+                    binding,
+                    destination,
+                    cast(Literal["start", "stop", "set_rate"], value["operation"]),
+                    cast(int | None, value["rate"]),
+                )
+            if not 1 <= len(packet) <= MAX_RESPONSE:
+                raise Refusal("native_response_budget")
+            snapshot = _record(_json(packet.decode("utf-8")))
+            authority = _record(snapshot.get("authority"))
+            if (
+                authority.get("vpnReady") is not True
+                or authority.get("ratePolicyEnforced") is not True
+            ):
+                raise Refusal("native_policy_withdrawn")
+            return {
+                "kind": "snapshot",
+                "requestId": str(value["requestId"]),
+                "snapshot": snapshot,
+                "version": 1,
+            }, binding
+        except (
+            Refusal,
+            OSError,
+            sqlite3.Error,
+            ValueError,
+            UnicodeError,
+            TypeError,
+            KeyError,
+        ):
+            self._withdraw(binding)
+            raise
 
 
 def _receive(connection: socket.socket, size: int, deadline: float) -> bytes:
@@ -550,7 +611,13 @@ class NativeControlServer(socketserver.UnixStreamServer):
         finally:
             self._lifecycle.release()
 
-    def verify_request(self, request: socket.socket, client_address: object) -> bool:
+    def verify_request(
+        self,
+        request: socket.socket | tuple[bytes, socket.socket],
+        client_address: object,
+    ) -> bool:
+        if isinstance(request, tuple):
+            return False
         try:
             parent, info = self._path.parent.lstat(), self._path.lstat()
             pid, uid, gid = struct.unpack(
@@ -572,7 +639,11 @@ class NativeControlServer(socketserver.UnixStreamServer):
         except OSError:
             return False
 
-    def handle_error(self, request: socket.socket, client_address: object) -> None:
+    def handle_error(
+        self,
+        request: socket.socket | tuple[bytes, socket.socket],
+        client_address: object,
+    ) -> None:
         logging.getLogger("retrieval").warning("retrieval.native_control_unavailable")
 
     def server_close(self) -> None:

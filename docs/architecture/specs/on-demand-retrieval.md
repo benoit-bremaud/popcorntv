@@ -1033,6 +1033,33 @@ re-planned issue states what it may reuse after review: the verified-read cache 
 (empty installation and controller; migration and saved-transfer tooling dropped). The daily preparation of every
 wish (#310, #314 A) is dropped.
 
+## Native stopped-registration transport
+
+`createNativeMovieTransports` supplies both the existing control port and the concrete
+`StoppedRegistrationTransport` over one serialized authenticated Unix socket. Version 1 control
+frames keep their 16 KiB request bound. Version 2 registration frames carry at most 2 MiB of
+already-admitted metainfo as canonical base64 inside a 3 MiB authenticated frame. The application
+copies bytes before awaiting and rechecks its dispatch permit after socket identity validation
+and immediately before sending. Dispatched operations retain their slot until actual response
+close; cancellation does not fabricate remote finality.
+
+The optional `NativeRegistrationBridge` reads a fixed operator-configured application database
+in read-only WAL-aware mode. Bounded queries and private descriptor/path identity checks bind
+selectors to the actual attempt, target, client, source, layout and committed dispatch timestamp.
+A new add requires an uncertain plan with fresh missing-file evidence. The existing native
+`StoppedRegistrationController` must still independently qualify source policy, credentials,
+VPN, readonly payload barrier and exact client inventory. The matching application plan alone
+is not native authority or a grant to download.
+
+The native dispatch journal binds copied bytes by digest before the fixed guarded upload and
+rename. Observation resolves an existing exact completed native binding, then performs fresh
+stopped readback; it never adds, renames or reconstructs missing history. Versioned replies retain
+request-bound authentication and are strictly checked before the application can accept them.
+The real TypeScript/Python integration test uses actual migrations, journals and socket framing
+with only private client HTTP responses substituted. This port is available to `createMovieRuntime`;
+source fetching, stopped relocation/promotion transport, native authority construction and startup
+activation remain unfinished. No live service or image changes follow from this implementation.
+
 ## First complete movie inspector
 
 The first local composition (`createMovieRuntime`) joins source preparation, durable stopped
@@ -1100,7 +1127,7 @@ this file.
 | Writable mount promotion | `client-guard/cmd/client-view-promote/`, `scripts/retrieval_promotion.py` | inactive finite descriptor-bound transition with original dispatch/relocation, write-ahead intent, exact foreground receipt and separate writable readback; unknown effects block other native writes across restart; actual authority/IPC and guarded launch integration pending |
 | Scheduler source composition | `MovieRetrievalEngine`, `MovieSourcePreparation`, `RetrievalCache`, `QbittorrentControl` | inactive linear source/cache/rate-before-start composition; actual hash progress, conservative absent media window, mandatory native inventory and writable-view boundaries; private executable wiring pending |
 | Native transfer control | `scripts/retrieval_control.py`, `PrivateClientSession.control` | inactive exact generation and fixed stop/start/rate wire requiring matching completed mount promotion, durable one-shot intent, genuine foreground receipt and observed settlement; unknown effects block later native writes across restart; actual writable-view/authority construction and activation pending |
-| Native control IPC | `scripts/retrieval_native_socket.py`, `apps/server/src/retrieval/native-control-transport.ts` | inactive authenticated bounded Unix-socket bridge to the actual native controller; requires concrete application source/pin inspection and resolves selectors through read-only completed history, drains private IO before releasing cache pins and independently attempts exact-client withdrawal on native failure; periodic native supervision and graceful withdrawal are composed; no source/registration/promotion transport or runtime activation yet |
+| Native control IPC | `scripts/retrieval_native_socket.py`, `apps/server/src/retrieval/native-control-transport.ts` | inactive authenticated bounded Unix-socket bridge to the actual native controller; requires concrete application source/pin inspection and resolves selectors through read-only completed history, drains private IO before releasing cache pins and independently attempts exact-client withdrawal on native failure; periodic native supervision and graceful withdrawal are composed; version 2 registration shares this channel; source fetching, relocation/promotion transport and runtime activation remain pending |
 | Native source and pin inspection | `scripts/retrieval_source_pin.py` | actual accepted application registration, current reconciled epoch, retained writer barrier and non-evicting generation read from two fresh SQLite snapshots around descriptor-bound payload/directory identities and Linux birth timestamps; required by the socket controller, repeated before private IO; no quota, VPN, scheduler grant or continuous writer lease authority |
 | Writable runtime measurements | `scripts/retrieval_runtime.py`, `WriterLifecycle.running_incarnation_locked` | optional concrete native-controller composition binds settled PID/start ticks, exact guarded writable view, completed promotion origin, retained generation, exported network policy and two finite project-quota reads; preserves the oldest timestamp and refuses drift; inspection-only, with independent physical/all-writer/grant qualification and readonly helper artifact qualification still required |
 | Fixed readonly quota transport | `scripts/retrieval_quota_reader.py`, `client-guard/cmd/client-view-promote/quota_linux.go` | runtime-default exact-client GET-only helper role, fixed descriptor/namespace/project, fresh UUID and canonical inspection-only foreground receipt, actual writer/view bracketing; no host quota capability, setters or automatic retries; new inactive artifact requires independent qualification |

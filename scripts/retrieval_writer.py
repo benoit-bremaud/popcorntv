@@ -326,10 +326,13 @@ class WriterLifecycle:
             self._guarded_profile.fingerprint()
             return self._guarded_profile.image_id
         native = runtime.native_retrieval_images()
-        return native.get(
+        image = native.get(
             "client",
             json.loads(runtime.COMPOSE.read_text())["services"]["client"]["image"],
         )
+        if not isinstance(image, str):
+            raise Refusal("writer_image_unavailable")
+        return image
 
     def _boot(self) -> str:
         value = _read(self._proc / "sys/kernel/random/boot_id").strip()

@@ -299,7 +299,8 @@ class _NetworkInspector[View: (RegistrationViewObservation, WritableViewObservat
         now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
-        self._view, self._profile, self._execute = view, profile, execute
+        self._view: Callable[[DispatchBinding], View] = view
+        self._profile, self._execute = profile, execute
         self._now, self._monotonic = now, monotonic
 
     def _observe_locked(self, binding: DispatchBinding) -> _NetworkEvidence[View]:

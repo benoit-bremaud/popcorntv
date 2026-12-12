@@ -1016,3 +1016,39 @@ Consolidated executable validation follows completion of the journey, not each c
 - PASS: `.venv/bin/python -m pytest scripts/tests/test_retrieval_registration.py scripts/tests/test_retrieval_control.py -q` — 70 tests. PASS: shared TypeScript build, server `tsc --noEmit`, changed TypeScript ESLint, Python fixture Ruff; formatting and final staged hooks recorded by the local commit. The tests use temporary fixtures and no real Docker/client/provider/VPN/Pi/privileged storage operation.
 - NOT RUN: complete signed gate, other Python/Go suites, browser playback, actual provider/native integration, ARM64 helper build, physical/all-writer and VPN qualification. No push, PR, merge or deployment. `index.ts` still supplies no retrieval runtime. Current branch changes add no staging capability until native source/registration/relocation/promotion transport, authority/grant construction and startup wiring are complete and qualified.
 - Next priority: finish those native registration and source-to-generation transport edges for this same MP4 journey, then connect startup with explicit qualification. Retain the successful Node media/caption/HLS proof as the regression boundary; do not substitute placeholder authority or provider telemetry for missing native evidence.
+
+
+## Native registration transport design — 2026-12-13
+
+Continue the first movie journey through the existing authenticated private socket. A adds
+versioned registration messages to the same serialized channel; B creates a separate listener;
+C invokes an application shell command for registration.
+
+| Criterion | Weight | A: existing private channel | B: second listener | C: application shell |
+|---|---:|---|---|---|
+| Retain bounded authenticated lifetime | 45 | 5 — one framing/drain implementation | 3 — duplicated protocol/lifecycle | 1 — process permission surface |
+| Independent source and native authority | 40 | 5 — persisted application plan plus existing gated controller | 5 — same proof still needed | 2 — ad-hoc transport proofs |
+| Reach the current movie composition | 15 | 4 — supplies its existing registration port | 2 — another installation endpoint | 3 — quick but wrong boundary |
+| Total /500 | 100 | **485** | 360 | 170 |
+
+Moving ten points from implementation to authority gives A 495, B 390, C 160.
+A continues the approved native boundary; further analysis remains available. Registration
+selectors must match the fixed private application database, uncertain dispatched plan and
+fresh local-resolution evidence before native registration. Actual independent source/policy,
+readonly mount, VPN and credential qualification remains the existing controller's duty.
+A read request only resolves existing exact native dispatch history and never replays add.
+Upload bytes are bounded, canonical base64 in the authenticated frame, copied before awaits
+and bound by digest to the native dispatch. No caller path, controller proof, shell command,
+new listener or runtime activation is introduced. Existing control messages retain version 1;
+registration uses a distinct version 2 schema. Final verification uses synthetic local fixtures.
+
+
+## Native registration transport checkpoint — 2026-12-13
+
+- Baseline `3c1fa55`, same issue/branch. Added version 2 registration/observation to the existing authenticated Unix channel through `createNativeMovieTransports`; both ports share its occupied slot, socket identity, credential and actual-close semantics. The legacy control export/protocol stays compatible. Uploads are copied before awaits, bounded at 2 MiB and checked by a fresh application permit immediately before frame send.
+- `NativeRegistrationBridge` binds the fixed private WAL-aware application database to exact persisted selectors, uncertain committed dispatch and fresh missing-file resolution. Bounded read-only queries and filesystem identity/permission checks never take a caller-selected path or authority flag. Actual native source/policy, VPN, credential, readonly-barrier and inventory proofs remain independently required by `StoppedRegistrationController`. Native journal/digest checks precede guarded upload and rename. Observation only resolves exact existing completed history; no replay or timeout retirement was added. Registration results are versioned, request-authenticated and strictly parsed in TypeScript.
+- PASS: TypeScript/Python socket integration proves an actual dispatched application plan reaches the real native registrar/journal and readback with one add and one rename; withdrawn permits, accepted-add attempts and changed source selectors refuse. External HTTP/process/kernel policy edges are synthetic; no Docker/provider/VPN/Pi operation occurred.
+- PASS: `FFMPEG_IT=1 mise x -- pnpm exec vitest run apps/server/src/retrieval apps/server/src/playback` — 39 files, 645 tests. PASS: Python native registration/socket/registration/control suites — 127 tests. PASS: client/dispatch/network/writer/relocation suites — 205 tests. An old writer fixture initially rolled back its pending-control row on close; explicitly committing the fixture restored the intended refusal assertion. Earlier failing results are superseded by these final runs.
+- PASS: server TypeScript check, changed TypeScript ESLint, Python Ruff and strict mypy for the three registration/socket modules plus their imported dependencies. Five pre-existing dependency typing errors exposed by that check were corrected: optional pipe cleanup variable, redundant legacy SQLite autocommit keyword (pinned Python retains the same default), generic callback annotation, explicit boolean relocation comparison, and refusing a non-string configured writer image. No type-ignore or weakened checker was introduced. Strict fixture-import checking additionally exposed dynamic dataclass replacement types and an implicit imported clock; those test mutations now name their typed fields and patch the clock directly. Their registration/promotion/socket regression suites pass 103 tests. New modules/fixtures are included in the existing local retrieval recipes and staged checks.
+- Full signed gate, other Python/Go suites, browser playback, real provider acquisition, physical/all-writer/VPN qualification, ARM64 helper build and deployment remain NOT RUN. The native registration port is implemented and locally verified; it is not activated in `index.ts` and no image/service changed. No push/PR/merge/deployment or adversarial review occurred.
+- Next: stopped generation relocation and guarded promotion over this same channel, then qualified authority/grant construction, source locator/fetch composition and explicit application startup wiring for the first MP4 journey. Keep provider metadata separate from native source authority and retain operation pins through actual drain.

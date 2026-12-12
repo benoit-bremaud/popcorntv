@@ -427,6 +427,7 @@ def test_pending_transfer_control_blocks_otherwise_admissible_writer_birth(
             "INSERT INTO controls(request,binding,destination,operation,state) VALUES (?,?,?,'start','started')",
             (str(uuid4()), h.view.binding.encode(), "{}"),
         )
+        db.commit()
     with pytest.raises(Refusal, match="writer_history_unsettled"):
         h.prepare()
     assert h.state() is None
