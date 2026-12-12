@@ -263,6 +263,20 @@ The qualification digest identifies trusted operator evidence; a label, digest s
 count alone does not qualify its contents. No observer invokes the mount helper or grants
 physical quota, source, network, rate, pin or writer-lifetime authority.
 
+`WritableNetworkInspector` compares the same independently reviewed exported gateway policy
+around two actual writable views. It retains the oldest evidence timestamp, handshake freshness,
+guard-profile identity and existing five-second budget. Its `WritableNetworkObservation` is a
+sibling of the readonly network result; neither phase can satisfy the other inspector. No policy
+capture automatically approves itself, and no writable network result authorizes client launch.
+
+`WriterLifecycle` can require the same trusted `GuardedClientProfile` before preparation and
+retain its exact immutable image in the writer anchor. Startup/healthcheck metadata are validated
+on tracked observations; guarded running-authority reads refuse unsettled client execs. Launch
+continues to require readonly network evidence. Quiescent-exec availability must be qualified on
+the actual daemon, and the caller must independently verify the supplied qualification record.
+Current Compose/container creation still uses the reviewed legacy profile; this support does
+not substitute an image, create a candidate container or activate native authority/private IPC.
+
 ## Inactive journaled mount promotion
 
 `scripts/retrieval_promotion.py` requires the original completed source dispatch and stopped

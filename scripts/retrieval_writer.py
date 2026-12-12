@@ -32,7 +32,12 @@ from retrieval_removal import (
     parse_daemon_identity,
     parse_destroy_events,
 )
-from retrieval_view import RegistrationViewObservation, validate_view_container
+from retrieval_view import (
+    GuardedClientProfile,
+    RegistrationViewObservation,
+    validate_guarded_client,
+    validate_view_container,
+)
 
 TEXT_FIELDS = (
     "installation_id",
@@ -233,12 +238,18 @@ class WriterLifecycle:
         now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
         monotonic: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
+        guarded_profile: GuardedClientProfile | None = None,
     ) -> None:
         """Use withdrawal permission independent of runtime health; start has a separate gate."""
         self._root, self._authorized, self._execute = root, authorized, execute
         self._proc, self._cgroups, self._stat = proc, cgroups, descriptor_stat
         self._now, self._clock, self._sleep = now, monotonic, sleep
         self._pid = os.getpid()
+        if guarded_profile is not None:
+            if not isinstance(guarded_profile, GuardedClientProfile):
+                raise Refusal("writer_guard_profile_invalid")
+            guarded_profile.fingerprint()
+        self._guarded_profile = guarded_profile
 
     @property
     def installation_root(self) -> Path:
@@ -301,8 +312,10 @@ class WriterLifecycle:
             self._command(["docker", "info", "--format", "{{json .}}"], deadline)
         )
 
-    @staticmethod
-    def _client_image() -> str:
+    def _client_image(self) -> str:
+        if self._guarded_profile is not None:
+            self._guarded_profile.fingerprint()
+            return self._guarded_profile.image_id
         native = runtime.native_retrieval_images()
         return native.get(
             "client",
@@ -426,6 +439,10 @@ class WriterLifecycle:
         item = raw[0]
         host, state = item["HostConfig"], item["State"]
         image = anchor.client_image
+        if self._guarded_profile is not None:
+            if image != self._client_image():
+                raise Refusal("writer_guard_profile_changed")
+            validate_guarded_client(item, self._guarded_profile)
         selected: Literal["created", "running", "stopped", "retiring"] = (
             "created"
             if phase == "created"
@@ -451,6 +468,11 @@ class WriterLifecycle:
         ):
             raise Refusal("writer_container_confinement")
         if selected == "running":
+            if self._guarded_profile is not None and item.get("ExecIDs") not in (
+                None,
+                [],
+            ):
+                raise Refusal("writer_exec_unsettled")
             if expected is not None:
                 process_stat = _read(self._proc / str(process.pid) / "stat")
                 fields = process_stat.rsplit(") ", 1)[-1].split()

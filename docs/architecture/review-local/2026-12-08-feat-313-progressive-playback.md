@@ -733,3 +733,37 @@ Only code and synthetic-boundary tests are authorized here; no real privileged e
 - Added component cases with actual files, SQLite, stopped inventory and private wire, substituting only policy/view/process boundaries. Cases include intent visibility on a separate connection before effects, positive completion, read-only durable lookup, before/after-effect loss, malformed/expired receipt, missing actual effect, independent gate withdrawal before/after, post-effect process/mount/policy/deadline drift, original source/writer mismatch, cross-component pending barriers, missing/foreign promotion refusal for controls, bounded history and old-schema preservation. A separate composition case retains both real bounded view inspectors over raw synthetic Docker/proc observations; no privileged or network operation is executed by these tests.
 - Ruff lint/format and whitespace checks passed. The new module and tests are included in staged static checks and consolidated retrieval Ruff/mypy/pytest/coverage recipes. Tests/typechecks/builds remain unrun by owner instruction; normal commit hooks remain intact. [Docker exec documentation](https://github.com/docker/cli/blob/master/docs/reference/commandline/exec.md) was consulted for the fixed foreground command boundary; exact daemon/kernel/image behavior remains operator qualification.
 - Current implementation baseline before this increment: `d581f9c` on `feat/313-progressive-playback`. No real Docker/client/provider/VPN/Pi operation, push, merge or deployment occurred. Next: guarded launch/writer profile integration and independently typed writable network observation, source locator/destination qualification and actual native authority/private IPC, then media/caption inspection and executable acquisition-to-playback wiring. The first staging candidate remains pending; default images/staging were not activated.
+
+## Guarded writer and writable network design — 2026-12-12
+
+Preserve the accepted sibling-phase proof decision for network observations. A shares the
+bounded comparator behind statically typed readonly/writable facades; B duplicates its policy
+algorithm; C casts an existing readonly result to writable.
+
+| Criterion | Weight | A: shared typed comparator | B: duplicated comparator | C: cast result |
+|---|---:|---|---|---|
+| Keep phase consumers strict, required | 45 | 5 — sibling view/result types | 5 — separate types | 0 — wrong proof; excluded |
+| Fresh independent exported policy, required | 35 | 5 — actual bounded comparison | 5 — actual bounded comparison | 0 — no new observation; excluded |
+| Avoid policy drift | 20 | 4 — one algorithm, typed facades | 3 — two algorithms to maintain | 5 — no implementation; excluded |
+| Total /500 | 100 | **480** | 460 | 100 — excluded |
+
+Sensitivity moving ten points from drift to strict phases gives A 490, B 480, C 50 (excluded).
+A is used within the approved implementation scope; further analysis remains available. The
+writable facade must reject readonly evidence before gateway IO, retain guard-profile identity
+through both observations and keep the existing policy/handshake/deadline rules. The readonly
+facade remains strict and cannot authorize a writable phase.
+
+The writer lifecycle optionally requires the existing independently qualified guarded image
+profile, binding its exact image ID before preparation and retaining fixed startup/healthcheck
+validation for every tracked observation. Guarded running-authority reads refuse unsettled
+client execs; this is a fail-closed availability constraint to qualify on the actual daemon.
+Launch still requires readonly network evidence. A writable network result does not authorize
+launch/replay or replace source, pin, quota and operator policy. No runtime is activated.
+
+## Guarded writer and writable network checkpoint — 2026-12-12
+
+- Added sibling `RegistrationNetworkObservation` / `WritableNetworkObservation` results and statically specialized public inspectors over one private generic comparator. The readonly interface remains strict; the writable interface requires actual writable views with a valid stable guard-profile identity. Both retain the existing independently reviewed firewall/routes/resolver/peer comparison, two exported observations, oldest evidence timestamp, fresh handshake and five-second budget. No writable result is cast from a readonly proof.
+- `WriterLifecycle` optionally accepts the existing trusted immutable guarded client profile, selects its exact image ID for preparation and records it in the writer anchor. The common guarded startup/healthcheck validator is shared with the view inspector. Tracked observations require matching image, guard entrypoint, empty command/arguments, startup path and guarded healthcheck. Guarded live-authority reads also refuse unsettled client execs. Actual record validation remains the caller's independent responsibility; these checks do not qualify physical enforcement.
+- Added component cases for actual guarded launch without replay and current-incarnation observation, mutable image/profile and startup/health/image bypass refusal, profile replacement and unsettled execs. Network cases cover the writable sibling result, readonly rejection before gateway IO, guard/PID/phase drift, missing guard identity, policy/handshake failure and deadlines. A combined case retains the actual lifecycle plus bounded view/network inspectors across synthetic kernel phase change, proving the readonly interface refuses that later writable phase. Only raw process/kernel/policy boundaries are substituted; no real client or mount is used.
+- Ruff lint/format and whitespace checks passed; existing consolidated recipes already include all affected modules/tests. Tests, typechecks and builds remain unrun by owner instruction; normal staged hooks remain intact. Baseline before this increment: `6ca86cf` on `feat/313-progressive-playback`. No real Docker/client/provider/VPN/Pi operation, push, merge or deployment occurred.
+- Next: guarded candidate container creation, source locator/destination qualification and actual native authority/private IPC composition, followed by media/caption inspection and executable acquisition-to-playback wiring. Existing Compose/controller creation still selects the legacy reviewed profile; no image pin or active service was replaced. Actual daemon behavior, including quiescent-exec availability, remains operator qualification. The staging candidate is still pending.

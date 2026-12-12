@@ -17,6 +17,8 @@ from retrieval_network import (
     RegistrationNetworkInspector,
     RegistrationNetworkObservation,
     RegistrationNetworkProfile,
+    WritableNetworkInspector,
+    WritableNetworkObservation,
     normalize_firewall,
 )
 from retrieval_view import RegistrationViewObservation, WritableViewObservation
@@ -28,6 +30,105 @@ FIREWALL = """*filter
 -A OUTPUT -o lo -j ACCEPT
 -A OUTPUT -o tun0 -j ACCEPT
 COMMIT"""
+
+
+class WritableFixture:
+    """Keep the shared comparator and exported policy real; substitute process/view input only."""
+
+    def __init__(self) -> None:
+        self.raw = Fixture()
+        old = self.raw.view
+        self.view = WritableViewObservation(
+            old.binding,
+            old.observed_at_ms,
+            old.gateway_id,
+            old.client_pid,
+            old.client_start_ticks,
+            old.mount_namespace,
+            old.payload_mount_id,
+            old.device,
+            old.inode,
+            old.gateway_pid,
+            old.gateway_start_ticks,
+            "1" * 64,
+        )
+        self.inspector = WritableNetworkInspector(
+            self.observe_view,
+            self.raw.expected,
+            execute=self.raw.exchange,
+            now=lambda: self.raw.now,
+            monotonic=lambda: self.raw.elapsed,
+        )
+
+    def observe_view(self, binding: DispatchBinding) -> WritableViewObservation:
+        assert binding == self.raw.binding
+        self.raw.view_calls += 1
+        self.raw.on_view(self.raw.view_calls)
+        return replace(self.view, observed_at_ms=self.raw.now)
+
+
+def test_writable_network_compares_real_policy_without_becoming_readonly_proof() -> (
+    None
+):
+    h = WritableFixture()
+    result = h.inspector.observe_locked(h.raw.binding)
+    assert isinstance(result, WritableNetworkObservation)
+    assert not isinstance(result, RegistrationNetworkObservation)
+    assert result.view == h.view and result.binding is h.raw.binding
+    assert result.profile_fingerprint == h.raw.profile.fingerprint()
+    assert result.handshake_at_ms == 990_000
+    assert result.view.guard_profile_fingerprint == "1" * 64
+    assert len(h.raw.calls) == 2 and h.raw.view_calls == 2
+    assert all(
+        call[:3] == ["docker", "exec", h.raw.profile.gateway_id] for call in h.raw.calls
+    )
+
+
+def test_writable_network_refuses_readonly_sibling_before_gateway_io() -> None:
+    h = WritableFixture()
+    h.view = cast(WritableViewObservation, h.raw.view)
+    with pytest.raises(Refusal, match="network_view_changed"):
+        h.inspector.observe_locked(h.raw.binding)
+    assert h.raw.calls == []
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "policy",
+        "handshake",
+        "guard-identity",
+        "pid",
+        "phase",
+        "deadline",
+        "missing-guard",
+    ],
+)
+def test_writable_network_keeps_policy_freshness_and_phase_fences(kind: str) -> None:
+    h = WritableFixture()
+    if kind == "policy":
+        h.raw.frames[7] = FIREWALL.replace(":OUTPUT DROP", ":OUTPUT ACCEPT")
+    elif kind == "handshake":
+        h.raw.frames[3] = h.raw.peer_key + "\t1"
+    elif kind == "missing-guard":
+        h.view = replace(h.view, guard_profile_fingerprint="")
+    elif kind == "deadline":
+        h.raw.on_exchange = lambda _count: setattr(h.raw, "elapsed", 5)
+    else:
+
+        def change(count: int) -> None:
+            if count != 2:
+                return
+            if kind == "guard-identity":
+                h.view = replace(h.view, guard_profile_fingerprint="2" * 64)
+            elif kind == "pid":
+                h.view = replace(h.view, client_start_ticks=43)
+            else:
+                h.view = cast(WritableViewObservation, h.raw.view)
+
+        h.raw.on_view = change
+    with pytest.raises(Refusal, match="network_"):
+        h.inspector.observe_locked(h.raw.binding)
 
 
 def test_readonly_network_boundary_rejects_writable_sibling_before_egress() -> None:

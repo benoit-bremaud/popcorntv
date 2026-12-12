@@ -42,6 +42,23 @@ def writable_inspector(
     )
 
 
+def readonly_inspector(
+    h: Fixture, profile: GuardedClientProfile
+) -> RegistrationViewInspector:
+    return RegistrationViewInspector(
+        h.root,
+        execute=h.exchange,
+        proc=h.proc,
+        filesystem=lambda _path: os.statvfs_result(
+            (4096, 4096, 1024 * 1024, 0, 0, 0, 0, 0, 0, 255)
+        ),
+        view_stat=h.view_stat,
+        now=lambda: h.now,
+        monotonic=lambda: h.elapsed,
+        guarded_profile=profile,
+    )
+
+
 def guarded_fixture(h: Fixture, *, writable: bool = True) -> GuardedClientProfile:
     """Set raw image/kernel boundary evidence; no observer, syscall or policy is doubled."""
     profile = GuardedClientProfile("sha256:" + "1" * 64, "2" * 64)

@@ -357,7 +357,9 @@ def validate_view_container(
     return _Process(identifier, pid, started, uid, gid)
 
 
-def _guarded_container(raw: object, profile: GuardedClientProfile) -> None:
+def validate_guarded_client(raw: object, profile: GuardedClientProfile) -> None:
+    """Check immutable guarded startup metadata; this is not live guard qualification."""
+    profile.fingerprint()
     value = _record(raw)
     config = _record(value.get("Config"))
     labels = _record(config.get("Labels"))
@@ -468,7 +470,7 @@ class _ViewInspector:
         if gateway_id is None:
             row = _record(raw[0])
             if self._guarded_profile is not None:
-                _guarded_container(row, self._guarded_profile)
+                validate_guarded_client(row, self._guarded_profile)
             client = validate_view_container(
                 row,
                 "client",
@@ -490,7 +492,7 @@ class _ViewInspector:
         if set(rows) != {binding.client_id, gateway_id}:
             raise Refusal("view_container_ownership")
         if self._guarded_profile is not None:
-            _guarded_container(rows[binding.client_id], self._guarded_profile)
+            validate_guarded_client(rows[binding.client_id], self._guarded_profile)
         client = validate_view_container(
             rows[binding.client_id],
             "client",

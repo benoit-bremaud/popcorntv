@@ -20,17 +20,25 @@ from retrieval_config import Refusal, client_settings, wireguard_text, write_pri
 from retrieval_network import (
     RegistrationNetworkInspector,
     RegistrationNetworkObservation,
+    WritableNetworkInspector,
+    WritableNetworkObservation,
 )
+from retrieval_view import GuardedClientProfile
 from retrieval_writer import WriterAnchor, WriterRunningObservation
 from test_retrieval_network import Fixture as NetworkFixture
+from test_retrieval_view import guarded_fixture, readonly_inspector, writable_inspector
 from test_retrieval_writer import Fixture as WriterFixture
 
 
 class Fixture(WriterFixture):
     """Only process/kernel/time edges are substituted; actual observers remain composed."""
 
-    def __init__(self, base: Path) -> None:
+    def __init__(self, base: Path, *, guarded: bool = False) -> None:
         super().__init__(base)
+        if guarded:
+            profile = guarded_fixture(self.view, writable=False)
+            self.view.inspector = readonly_inspector(self.view, profile)
+            self.service = self.fresh_service(profile)
         self.net = NetworkFixture()
         self.net.binding = self.view.binding
         self.net.profile = replace(self.net.profile, binding=self.view.binding)
@@ -432,3 +440,93 @@ def test_changed_birth_config_is_not_launched(tmp_path: Path) -> None:
     assert not any(
         call[:2] in (["docker", "start"], ["docker", "stop"]) for call in h.calls
     )
+
+
+def test_guarded_image_launch_binds_actual_profile_and_still_never_replays(
+    tmp_path: Path,
+) -> None:
+    h = Fixture(tmp_path, guarded=True)
+    assert h.anchor.client_image == "sha256:" + "1" * 64
+    result = h.launch()
+    assert result.anchor == h.anchor and result.network.view.binding == h.view.binding
+    assert h.record() == ("running", "settled", 101, 42)
+    assert h.launch().anchor == h.anchor and h.count("start") == 1
+    with runtime.locked(h.root):
+        assert h.service.running_anchor_locked(h.client) == h.anchor
+
+
+@pytest.mark.parametrize(
+    "kind", ["entrypoint", "command", "health", "image", "startup-path"]
+)
+def test_guarded_preparation_rejects_profile_bypass_before_launch(
+    tmp_path: Path, kind: str
+) -> None:
+    h = Fixture(tmp_path, guarded=True)
+    if kind == "entrypoint":
+        h.view.client_config["Entrypoint"] = ["/init"]
+    elif kind == "command":
+        h.view.client_config["Cmd"] = ["/bin/sh"]
+    elif kind == "health":
+        h.view.client_config["Healthcheck"] = {"Test": ["CMD", "curl"]}
+    elif kind == "image":
+        h.view.client["Image"] = "sha256:" + "3" * 64
+    else:
+        h.view.client["Path"] = "/init"
+    with pytest.raises(Refusal, match="view_guard_container_unqualified"):
+        h.prepare()
+    assert h.record() == ("prepared", "unissued", None, None)
+    assert h.count("start") == 0
+
+
+@pytest.mark.parametrize("kind", ["exec", "entrypoint", "profile"])
+def test_guarded_running_authority_refuses_unsettled_exec_or_startup_drift(
+    tmp_path: Path, kind: str
+) -> None:
+    h = Fixture(tmp_path, guarded=True)
+    h.launch()
+    if kind == "exec":
+        h.view.client["ExecIDs"] = ["a" * 64]
+    elif kind == "entrypoint":
+        h.view.client_config["Entrypoint"] = ["/init"]
+    else:
+        h.service = h.fresh_service(
+            GuardedClientProfile("sha256:" + "3" * 64, "2" * 64)
+        )
+    with (
+        runtime.locked(h.root),
+        pytest.raises(
+            Refusal,
+            match="writer_exec_unsettled|view_guard_container_unqualified|writer_guard_profile_changed",
+        ),
+    ):
+        h.service.running_anchor_locked(h.client)
+    assert h.count("start") == 1
+
+
+def test_guarded_running_incarnation_composes_actual_writable_network_inspection(
+    tmp_path: Path,
+) -> None:
+    h = Fixture(tmp_path, guarded=True)
+    h.launch()
+    # Kernel observations are synthetic; no actual mount or client command is executed.
+    mount = h.view.proc / "101/mountinfo"
+    mount.write_text(h.view.root_mount + h.view.data_mount.replace(" ro,", " rw,"))
+    profile = GuardedClientProfile(h.anchor.client_image, "2" * 64)
+    view = writable_inspector(h.view, profile)
+    network = WritableNetworkInspector(
+        view.observe_locked,
+        h.net.expected,
+        execute=h.net.exchange,
+        now=lambda: h.now,
+        monotonic=lambda: h.elapsed,
+    )
+    with runtime.locked(h.root):
+        anchor = h.service.running_anchor_locked(h.client)
+        evidence = network.observe_locked(h.view.binding)
+        assert isinstance(evidence, WritableNetworkObservation)
+        assert evidence.view.client_start_ticks == 42
+        assert anchor == h.anchor and evidence.view.binding == h.view.binding
+        assert evidence.view.guard_profile_fingerprint == profile.fingerprint()
+        with pytest.raises(Refusal, match="view_payload_not_private_readonly"):
+            h.network.observe_locked(h.view.binding)
+    assert h.count("start") == 1

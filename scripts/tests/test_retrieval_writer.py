@@ -14,6 +14,7 @@ import local_retrieval as runtime
 import pytest
 from retrieval_config import Refusal
 from retrieval_dispatch import DispatchJournal, initialize_dispatch_journal
+from retrieval_view import GuardedClientProfile
 from retrieval_writer import WriterAnchor, WriterExitObservation, WriterLifecycle
 from test_retrieval_view import Fixture as ViewFixture
 
@@ -58,7 +59,9 @@ class Fixture:
         initialize_dispatch_journal(self.root, lambda: True)
         self.service = self.fresh_service()
 
-    def fresh_service(self) -> WriterLifecycle:
+    def fresh_service(
+        self, guarded_profile: GuardedClientProfile | None = None
+    ) -> WriterLifecycle:
         return WriterLifecycle(
             self.root,
             lambda client: self.allowed and client == self.client,
@@ -69,6 +72,7 @@ class Fixture:
             now=lambda: self.now,
             monotonic=lambda: self.elapsed,
             sleep=self.sleep,
+            guarded_profile=guarded_profile,
         )
 
     def kernel_stat(self, fd: int) -> os.stat_result:
@@ -531,3 +535,13 @@ def test_legacy_entry_point_refuses_before_preflight_or_automatic_cleanup(
     monkeypatch.setattr(runtime, "stop", forbidden)
     with pytest.raises(Refusal, match="tracked_controller_lifecycle_required"):
         runtime.lifecycle(operation, h.root)
+
+
+def test_guarded_writer_rejects_mutable_profile_before_native_io(
+    tmp_path: Path,
+) -> None:
+    h = Fixture(tmp_path)
+    before = len(h.calls)
+    with pytest.raises(Refusal, match="view_guard_profile_invalid"):
+        h.fresh_service(GuardedClientProfile("client:latest", "1" * 64))
+    assert len(h.calls) == before

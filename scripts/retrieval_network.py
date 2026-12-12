@@ -15,7 +15,7 @@ from pathlib import Path
 from retrieval_client import Executor, bounded_exchange
 from retrieval_config import Refusal
 from retrieval_dispatch import DispatchBinding
-from retrieval_view import RegistrationViewObservation
+from retrieval_view import RegistrationViewObservation, WritableViewObservation
 
 MAX_BYTES = 1024 * 1024
 MAX_LINES = 2048
@@ -204,7 +204,7 @@ class RegistrationNetworkProfile:
 
 
 @dataclass(frozen=True, repr=False)
-class RegistrationNetworkObservation:
+class _NetworkEvidence[View: (RegistrationViewObservation, WritableViewObservation)]:
     """Fresh matched exported state; no complete VPN, policy or writer-finality grant."""
 
     binding: DispatchBinding
@@ -212,7 +212,17 @@ class RegistrationNetworkObservation:
     profile_fingerprint: str
     handshake_at_ms: int
     maximum_handshake_age_ms: int
-    view: RegistrationViewObservation
+    view: View
+
+
+@dataclass(frozen=True, repr=False)
+class RegistrationNetworkObservation(_NetworkEvidence[RegistrationViewObservation]):
+    """Fresh readonly registration network evidence; no activation authority."""
+
+
+@dataclass(frozen=True, repr=False)
+class WritableNetworkObservation(_NetworkEvidence[WritableViewObservation]):
+    """Fresh writable network evidence; never a readonly launch/registration proof."""
 
 
 def _fresh(stamp: int, now: int) -> None:
@@ -275,12 +285,14 @@ def _inspect_frames(raw: bytes, profile: RegistrationNetworkProfile, now: int) -
     return stamp
 
 
-class RegistrationNetworkInspector:
+class _NetworkInspector[View: (RegistrationViewObservation, WritableViewObservation)]:
     """Compare fixed observations under the caller's held lifecycle lock; never mutate policy."""
+
+    _view_type: type[View]
 
     def __init__(
         self,
-        view: Callable[[DispatchBinding], RegistrationViewObservation],
+        view: Callable[[DispatchBinding], View],
         profile: Callable[[DispatchBinding], RegistrationNetworkProfile],
         *,
         execute: Executor = bounded_exchange,
@@ -290,9 +302,7 @@ class RegistrationNetworkInspector:
         self._view, self._profile, self._execute = view, profile, execute
         self._now, self._monotonic = now, monotonic
 
-    def observe_locked(
-        self, binding: DispatchBinding
-    ) -> RegistrationNetworkObservation:
+    def _observe_locked(self, binding: DispatchBinding) -> _NetworkEvidence[View]:
         """Retain the oldest evidence timestamp; no listener or normal-runtime wiring exists."""
         binding.validate()
         started, stamp = self._monotonic(), self._now()
@@ -345,7 +355,7 @@ class RegistrationNetworkInspector:
         oldest = min(stamp, before.observed_at_ms, after.observed_at_ms)
         _fresh(oldest, now)
         self._budget(started)
-        return RegistrationNetworkObservation(
+        return _NetworkEvidence(
             binding,
             oldest,
             fingerprint,
@@ -358,14 +368,54 @@ class RegistrationNetworkInspector:
         if self._monotonic() - started >= 5:
             raise Refusal("network_observation_timeout")
 
-    @staticmethod
     def _check_view(
-        view: RegistrationViewObservation, profile: RegistrationNetworkProfile, now: int
+        self, view: View, profile: RegistrationNetworkProfile, now: int
     ) -> None:
         if (
-            not isinstance(view, RegistrationViewObservation)
+            not isinstance(view, self._view_type)
             or view.binding != profile.binding
             or view.gateway_id != profile.gateway_id
+            or (
+                isinstance(view, WritableViewObservation)
+                and re.fullmatch(r"[0-9a-f]{64}", view.guard_profile_fingerprint)
+                is None
+            )
         ):
             raise Refusal("network_view_changed")
         _fresh(view.observed_at_ms, now)
+
+
+class RegistrationNetworkInspector(_NetworkInspector[RegistrationViewObservation]):
+    """Compare only readonly registration views under the caller's lifecycle lock."""
+
+    _view_type = RegistrationViewObservation
+
+    def observe_locked(
+        self, binding: DispatchBinding
+    ) -> RegistrationNetworkObservation:
+        evidence = self._observe_locked(binding)
+        return RegistrationNetworkObservation(
+            evidence.binding,
+            evidence.observed_at_ms,
+            evidence.profile_fingerprint,
+            evidence.handshake_at_ms,
+            evidence.maximum_handshake_age_ms,
+            evidence.view,
+        )
+
+
+class WritableNetworkInspector(_NetworkInspector[WritableViewObservation]):
+    """Independently compare exported policy around actual writable views; never mutate it."""
+
+    _view_type = WritableViewObservation
+
+    def observe_locked(self, binding: DispatchBinding) -> WritableNetworkObservation:
+        evidence = self._observe_locked(binding)
+        return WritableNetworkObservation(
+            evidence.binding,
+            evidence.observed_at_ms,
+            evidence.profile_fingerprint,
+            evidence.handshake_at_ms,
+            evidence.maximum_handshake_age_ms,
+            evidence.view,
+        )
