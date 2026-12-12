@@ -65,6 +65,39 @@ Grey boards on the same Penpot page, drawn 2026-12-12; awaiting the owner's revi
 - S08: the search page drops the header search field; the page field takes focus first.
 - The *Kids profile* label stays provisional until the French strings pass (X6).
 
+## Lot 3 — trailer, discover, panels, administration, TV pairing, remote, cross-cutting states
+
+Grey boards on the same Penpot page, drawn 2026-12-12; awaiting the owner's review.
+
+| Screen | Breakpoints | States |
+|---|---|---|
+| S11 Trailer | local playing at 390, 1440, TV 1920 | remote link (W), remote QR (T), none, loading, error, child account |
+| S12 Discover | lists at 390, 1440, TV 1920 | search, TMDB unavailable, TMDB not configured (owner) |
+| S13 Discover title sheet | where to watch at 390, 1440, TV 1920 | wished, available in my library, my providers |
+| S14 Notifications panel | unread at 390, 1440, TV 1920 | none, read |
+| S15 Account menu | owner at 390, 1440, TV 1920 | viewer; version in every state |
+| S16 Administration | libraries at 390, 1440; accounts, devices, links, events at 1440 | each tab empty, confirm delete library, confirm revoke device, last owner protected |
+| S17 Connect this TV | code shown, TV 1920 | expired, connected |
+| S18 Pair a phone | code and QR, TV 1920 | paired, refused |
+| R1 Remote — pair | scan, 390 | type the code, refused, paired |
+| R2 Remote — browse | rows, 390 | search, title, now on the TV |
+| R3 Remote — control | playing, 390 | paused, tracks, D-pad mode, TV offline |
+| S19 Not found | server page at 390, 1440 | in-app fallback to Home with a notice |
+| X2 Error | 1440, TV 1920 | — |
+| X3 Server unreachable | 390, 1440, TV 1920 | — |
+| X6 French strings | S06 Home and S09 actions at 1440 | — |
+
+- S11: the trailer plays inline under the actions, muted until the viewer turns the sound on;
+  a remote trailer opens a new tab on the web and a QR code on the TV, never inside the TV app.
+- S13: a dot on a streaming logo marks one of my providers; only those raise wishlist alerts.
+- S16 on a phone: a tab select replaces the tab bar and cards replace the table.
+- R3 D-pad mode enlarges the pad for menu navigation; offline dims every control under a
+  reconnect banner.
+- X1 loading is drawn on S06 (lot 1); X4 focus on every TV board; X8 roles on S06, S15 and S16.
+  X5 reduced motion is behaviour only (no preview on focus, fades only) and is not drawn.
+- S17 needs a web page to type the TV code (`/link`); it is missing from the inventory and is
+  filed as #478.
+
 ## Sensitivity
 
 - S06: with direction weight 35 and task weight 15, A leads (410 against 400).
