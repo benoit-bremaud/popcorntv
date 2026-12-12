@@ -184,7 +184,9 @@ automated cases use synthetic or local fixtures (NFR-17).
 The inactive [native control channel](diagrams/on-demand-retrieval/02-sequence-native-transfer-control.md)
 adds actual application-to-native IPC for fixed commands, authenticated native history resolution,
 independent owned-writer withdrawal on control failure and cache pin retention through private
-cancellation. Component and cross-language integration tests are written and unrun. This advances
+cancellation. The socket now requires native reads of original accepted registration, current
+reconciled epoch, retained pin and actual descriptor/birth identities from the existing application
+ledger, with fresh WAL snapshots bracketing the filesystem observation. Component and cross-language integration tests are written and unrun. This advances
 REQ-38/REQ-50 implementation only: continuous policy supervision, authority/runtime composition,
 source phases and operator qualification remain pending; no deployment or coverage credit is claimed.
 

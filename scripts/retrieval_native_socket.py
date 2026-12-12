@@ -25,6 +25,7 @@ from retrieval_control import NativeTransferController
 from retrieval_dispatch import DispatchBinding, _decode_binding, operator_database
 from retrieval_registration import _record, _uuid
 from retrieval_relocation import RelocationDestination
+from retrieval_source_pin import SourcePinInspector
 from retrieval_view import _json
 from retrieval_writer import WriterLifecycle
 
@@ -94,6 +95,7 @@ class NativeControlService:
             not isinstance(controller, NativeTransferController)
             or not isinstance(writer, WriterLifecycle)
             or writer.installation_root != controller.installation_root
+            or not isinstance(controller.source_inspector, SourcePinInspector)
         ):
             raise Refusal("native_controller_unqualified")
         credential.validate(self._now())

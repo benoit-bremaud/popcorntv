@@ -848,3 +848,37 @@ authority/configuration is constructed; it does not yet expose source preparatio
 - Added real Unix socket component cases, native journal/controller integration, canonical authentication/identity/expiry/bounds/refusal cases, completed-command replay protection, unknown-effect fencing, peer/mode/drain cases and actual writer-lifecycle withdrawal under synthetic OS boundaries. Added a TypeScript-to-Python integration actor using the real socket/controller/journal and only synthetic Docker/policy edges, plus a real-cache pin-lifetime regression. Test actor refuses withdrawal before any real Docker execution on unexpected failure. Tests are written and unrun.
 - New native code/test/actor are registered in consolidated static/typecheck/test recipes as appropriate. Python lint/format, TypeScript lint/format and whitespace checks passed; executable tests, typechecks and builds remain deferred by owner instruction. Baseline `c8b316a` on `feat/313-progressive-playback`; local checkpoint only, no push/PR/merge/deployment or real Docker/client/provider/VPN/Pi operation.
 - Next: independently constructed native authority and ongoing withdrawal supervision, source locator/destination qualification and private stopped-registration/mount-promotion transport, then real media/encryption/caption inspection and application runtime wiring. Consolidated validation and operator physical/VPN/image qualification remain mandatory before a staging candidate. The bridge alone does not make a retrieved movie playable.
+
+## Native source/pin inspection design — 2026-12-12
+
+The native bridge must independently read accepted source and retained generation ownership.
+A reads the existing application SQLite ledger and descriptor-bound cache identity; B mirrors a
+second source/pin ledger in native state; C accepts application request attestations.
+
+| Criterion | Weight | A: existing ledger and descriptors | B: mirrored ledger | C: request attestations |
+|---|---:|---|---|---|
+| Original source and actual retained object, required | 45 | 5 — exact durable joins and kernel identity | 4 — reconcile two stores | 0 — caller selects proof; excluded |
+| Freshness and restart refusal | 35 | 5 — fresh snapshots and current epoch | 3 — cross-store uncertainty | 1 — request freshness only; excluded |
+| Bounded existing integration | 20 | 4 — fixed read-only queries | 2 — new write protocol | 5 — smaller request; excluded |
+| Total /500 | 100 | **480** | 325 | 135 — excluded |
+
+Moving ten points from integration to freshness gives A 490, B 335, C 95 (excluded).
+A follows the approved existing-ledger design; further analysis remains available.
+The independently configured application database path is never supplied by a socket request.
+Native authority brackets actual generation/payload descriptors with separate fresh SQLite
+snapshots. Accepted original registration, current reconciled epoch, a retained UUID pin,
+non-evicting generation, reservation and exact file identities must agree. Birth timestamps
+are read with descriptor-bound Linux statx and compared in nanoseconds with the existing Node
+ledger; unsupported birth timestamps refuse. This observation grants no source fetch, physical
+quota, VPN, scheduler rate, active process lease or eviction finality. The application must keep
+its operation pin through private drain, and each native authority refresh repeats inspection.
+
+
+## Native source/pin inspection checkpoint — 2026-12-12
+
+- Added `SourcePinInspector` and point-in-time `SourcePinObservation`, with operator-configured absolute paths, private UID 1000 ownership/modes, readonly SQLite connections, two independently fresh WAL-aware snapshots, bounded SQLite row/SQL/instruction/elapsed budgets and no application schema mutation. Exact accepted registration and original native binding, full first-scope linear reservation, reconciled current UUID epoch, retained UUID pins and absent eviction intent are required. No filepath/proof is accepted from a socket caller.
+- Generation/payload descriptors are opened without following symlinks, with same-volume device/inode, owner/modes, single-link regular-file and size checks. Linux statx reads actual descriptor-bound birth timestamps matching the existing Node nanosecond ledger; missing support refuses without ctime substitution. Named entries and private configured roots/database are revalidated before publication. Source observation is not payload verification, a live process lease, quota, VPN, scheduler grant or eviction finality. [Linux statx reference](https://man7.org/linux/man-pages/man2/statx.2.html) and pinned Python sqlite3/ctypes documentation were consulted read-only.
+- `NativeTransferController` can compose this concrete inspector and retains the oldest source/policy timestamp on each authority refresh, including private wire permits. The application socket requires that concrete composition; a standalone native controller still accepts its existing independently constructed authority callback. Source loss therefore refuses before subsequent private transfer IO, and the existing bridge independently attempts writer withdrawal. Actual writable/quota/network/grant construction is still unfinished.
+- Tests use actual application SQL migrations and real private SQLite/WAL/cache files together with the existing actual native controller/journal fixture. Added acceptance/binding/state/epoch/reservation/pin/eviction refusals, malformed/oversized identity and pin budgets, actual file/folder/database replacement, symlink/hardlink/mode/size refusal, fresh WAL unpin and concurrent barrier/root replacement, deadline, missing kernel birth support and source withdrawal after actual private login. The cross-language socket case now compares Python statx identities to real Node bigint stat birth timestamps. Only external OS/HTTP boundary behavior is substituted where fault injection is needed; no real client/provider is contacted. Tests remain written and unrun.
+- Ruff lint/format, changed TypeScript ESLint/Prettier and whitespace checks passed. New module/test/helper are included in consolidated recipes and staged static checks. Executable tests, typechecks/builds and FFmpeg remain deferred to final validation by owner instruction. Baseline `d18812a` on `feat/313-progressive-playback`; local implementation only, with no push/PR/merge/deployment or Docker/client/provider/VPN/Pi operation.
+- Next: connect actual writable network/writer and qualified physical-quota evidence plus reconciled rate authority. Continuous supervision must compose writer lifetime and generation pin/retirement correctly: an operation pin is released after private drain and cannot be advertised as an idle writer lease. Then complete source locator/destination and stopped-registration/promotion transport, real media/encryption/caption inspection and application runtime wiring. Operator physical/VPN/image qualification and consolidated execution remain required before a staging candidate.

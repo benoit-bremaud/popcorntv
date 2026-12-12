@@ -17,6 +17,7 @@ from retrieval_client import ControlWireReceipt, PrivateClientSession
 from retrieval_config import Refusal
 from retrieval_control import NativeControlAuthority, NativeTransferController
 from retrieval_dispatch import DispatchJournal
+from source_pin_fixture import source_pin_fixture
 from test_retrieval_promotion import Fixture as PromotionFixture
 
 
@@ -31,6 +32,9 @@ class Fixture(PromotionFixture):
         self.control_failure = ""
         self.skip_effect = False
         self.after_command: Callable[[], None] = lambda: None
+        self.source, self.app_database = source_pin_fixture(
+            self.root, self.binding, self.destination, lambda: self.now
+        )
         self.native = self.fresh_native()
 
     def fresh_native(self) -> NativeTransferController:
@@ -43,6 +47,7 @@ class Fixture(PromotionFixture):
             lambda _binding, _destination, operation, _rate: (
                 self.allowed and (operation is None or self.command_allowed)
             ),
+            source=self.source,
             execute=self.exchange,
             now=lambda: self.now,
             monotonic=lambda: self.elapsed,

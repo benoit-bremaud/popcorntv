@@ -10,6 +10,9 @@ sequenceDiagram
   participant S as Authenticated native socket service
   participant W as Independent owned writer lifecycle
   participant N as Native transfer controller
+  participant P as Native source and pin inspector
+  participant D as Existing application SQLite ledger
+  participant F as Actual cache descriptors
   participant A as Independent writable-view and grant authority
   participant J as Existing locked operator journal
   participant Q as Exact immutable client
@@ -18,7 +21,12 @@ sequenceDiagram
   S->>S: peer identity, credential, freshness and canonical schema
   S->>J: read-only resolve completed dispatch and relocation
   S->>N: original native binding and generation, fixed operation
-  N->>A: qualify identity, pin, quota, view, credentials and grant
+  N->>A: qualify identity, quota, view, credentials and grant
+  N->>P: original binding and exact generation, under lifecycle lock
+  P->>D: fresh accepted registration, epoch, retained pin and reservation
+  P->>F: readonly no-follow descriptors and actual birth timestamps
+  P->>D: separate fresh snapshot; require unchanged source and barrier
+  P-->>N: oldest observation time, never continuous lease or quota authority
   N->>J: require completed dispatch and relocation, no conflicting intent
   N->>Q: bounded complete inventory and exact layout observation
   N->>J: commit started command before IO

@@ -8,7 +8,7 @@ import sqlite3
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import local_retrieval as runtime
@@ -34,6 +34,7 @@ from retrieval_registration import (
     _uuid,
 )
 from retrieval_relocation import RelocationDestination
+from retrieval_source_pin import SourcePinInspector
 
 
 @dataclass(frozen=True, repr=False)
@@ -59,6 +60,11 @@ class NativeTransferController:
         """Bind private transport resolution to the controller's exact local installation."""
         return self._root.absolute()
 
+    @property
+    def source_inspector(self) -> SourcePinInspector | None:
+        """Concrete ledger inspection is mandatory for the application socket composition."""
+        return self._source
+
     def __init__(
         self,
         root: Path,
@@ -76,6 +82,7 @@ class NativeTransferController:
             bool,
         ],
         *,
+        source: SourcePinInspector | None = None,
         execute: Executor = bounded_exchange,
         now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
         monotonic: Callable[[], float] = time.monotonic,
@@ -87,6 +94,12 @@ class NativeTransferController:
             password,
             permit,
         )
+        if source is not None and (
+            not isinstance(source, SourcePinInspector)
+            or source.installation_root != self._root
+        ):
+            raise Refusal("control_source_scope_invalid")
+        self._source = source
         self._execute, self._now, self._clock, self._sleep, self._pid = (
             execute,
             now,
@@ -163,6 +176,13 @@ class NativeTransferController:
             references.add(job.reference)
             attempts.add(job.attempt_id)
             directories.add(job.directory_id)
+        if self._source is not None:
+            source = self._source.observe_locked(binding, destination)
+            base = replace(
+                base, observed_at_ms=min(base.observed_at_ms, source.observed_at_ms)
+            )
+            _fresh(base.observed_at_ms, self._now())
+            proof = replace(proof, registration=base)
         manifest = runtime.installation_manifest(self._root)
         if (manifest["identity"], manifest["storage_uuid"]) != (
             binding.installation_id,

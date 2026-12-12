@@ -1,9 +1,9 @@
 import { createHmac } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { chmod, mkdtemp, rm } from 'node:fs/promises';
+import { chmod, mkdtemp, rm, stat } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import type { Socket } from 'node:net';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createNativeControlTransport } from './native-control-transport.js';
@@ -323,6 +323,14 @@ it('joins the actual TypeScript control to the actual Python socket and durable 
   );
   interface Bootstrap {
     readonly socketPath: string;
+    readonly payloadPath: string;
+    readonly cacheObject: {
+      readonly device: string;
+      readonly inode: string;
+      readonly birthtimeNs: string;
+      readonly directoryInode: string;
+      readonly directoryBirthtimeNs: string;
+    };
     readonly now: number;
     readonly client: QbittorrentClientIdentity;
     readonly binding: QbittorrentBinding;
@@ -372,6 +380,15 @@ it('joins the actual TypeScript control to the actual Python socket and durable 
   child.stdin.on('error', () => undefined);
   try {
     const info = await bootstrap;
+    const payload = await stat(info.payloadPath, { bigint: true });
+    const folder = await stat(dirname(info.payloadPath), { bigint: true });
+    expect(info.cacheObject).toEqual({
+      device: payload.dev.toString(),
+      inode: payload.ino.toString(),
+      birthtimeNs: payload.birthtimeNs.toString(),
+      directoryInode: folder.ino.toString(),
+      directoryBirthtimeNs: folder.birthtimeNs.toString(),
+    });
     const transport = createNativeControlTransport({
       socketPath: info.socketPath,
       client: info.client,

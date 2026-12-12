@@ -38,11 +38,19 @@ def main() -> None:
         thread = threading.Thread(target=endpoint.serve_forever)
         thread.start()
         b = h.binding
+        with closing(sqlite3.connect(h.app_database)) as application:
+            cache_object = json.loads(
+                application.execute(
+                    "SELECT cache_object FROM retrieval_cache_generations"
+                ).fetchone()[0]
+            )
         print(
             json.dumps(
                 {
                     "socketPath": str(root / "control.sock"),
                     "now": h.now,
+                    "payloadPath": str(h.payload),
+                    "cacheObject": cache_object,
                     "client": {
                         "installationId": b.installation_id,
                         "clientId": b.client_id,

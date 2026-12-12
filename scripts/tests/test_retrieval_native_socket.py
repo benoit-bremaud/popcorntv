@@ -26,6 +26,7 @@ from retrieval_native_socket import (
 )
 from retrieval_relocation import RelocationDestination
 from retrieval_writer import WriterLifecycle
+from source_pin_fixture import source_pin_fixture
 from test_retrieval_control import Fixture
 from test_retrieval_writer import Fixture as WriterFixture
 
@@ -332,7 +333,16 @@ def test_withdrawn_native_policy_fences_actual_owned_writer(tmp_path: Path) -> N
     h.prepare()
     h.running()
     binding = h.view.binding
-    destination = RelocationDestination(str(uuid4()), 1, 2, 3)
+    generation = str(uuid4())
+    folder = h.root / "downloads" / generation
+    folder.mkdir(mode=0o700)
+    payload = folder / "payload"
+    payload.touch(mode=0o600)
+    info = payload.stat()
+    destination = RelocationDestination(
+        generation, info.st_dev, info.st_ino, folder.stat().st_ino
+    )
+    source, _database = source_pin_fixture(h.root, binding, destination, lambda: h.now)
     with runtime.locked(h.root), operator_database(h.root) as db:
         db.execute(
             "INSERT INTO dispatches(attempt,binding,state) VALUES (?,?,'complete')",
@@ -356,6 +366,7 @@ def test_withdrawn_native_policy_fences_actual_owned_writer(tmp_path: Path) -> N
         withdrawn,
         lambda: "synthetic-password",
         lambda *_args: True,
+        source=source,
         execute=forbidden,
         now=lambda: h.now,
         monotonic=lambda: h.elapsed,

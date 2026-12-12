@@ -358,3 +358,25 @@ native authority, continuous policy supervision, source/registration/promotion t
 application runtime composition are still required. This implementation changes no active
 installation. See the [control sequence](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-native-transfer-control.md)
 and [implementation checkpoint](../../docs/architecture/review-local/2026-12-08-feat-313-progressive-playback.md#native-control-ipc-checkpoint--2026-12-12).
+
+
+## Native source and pin inspection
+
+The inactive socket composition now requires a concrete `SourcePinInspector` on its native
+controller. Its application database path is supplied by operator composition, never by a socket
+request. The existing database and parent directory must be owned by UID 1000 with modes
+0600/0700; this component neither changes their modes nor migrates the application schema.
+Live SQLite WAL state must remain readable. Read-only SQLite connections may use the existing
+WAL shared-memory machinery; this is not an immutable/offline database snapshot.
+
+Every native authority refresh checks the original accepted registration, matching generation,
+full linear reservation, current reconciled cache epoch and at least one retained UUID pin,
+with no pending eviction. Fresh snapshots bracket actual readonly generation/payload descriptors;
+device, inode and nanosecond birth times must match the existing application ledger. Unsupported
+Linux birth timestamps refuse; ctime is not substituted. Directory/file replacement, hard links,
+unpin/epoch drift or oversized metadata refuse without a native transfer command.
+
+This observation is instantaneous. It does not establish physical quota, VPN policy, scheduler
+rate or a continuously retained writer lease. The application still retains each operation pin
+through private drain. Continuous supervision and writer-lifetime pin/retirement composition
+remain required before activation; no running installation was changed.

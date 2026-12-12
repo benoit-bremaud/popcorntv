@@ -63,3 +63,4 @@ Incremental glossary for adaptive wishlist design (#307), signed local gates (#3
 | Egress canary | Owned endpoint observing attempted bypass traffic, bracketed by successful positive controls. | #328 designed cases |
 
 | Native control channel | Bounded authenticated Unix-socket exchange resolving application selectors through native durable history; neither a policy grant nor remote finality. | [Control sequence](diagrams/on-demand-retrieval/02-sequence-native-transfer-control.md), REQ-38 |
+| Source/pin observation | Instant native match of accepted application registration, reconciled generation, retained deletion barrier and actual cache identities; not continuous writer authority. | [Control sequence](diagrams/on-demand-retrieval/02-sequence-native-transfer-control.md), REQ-38/REQ-50 |
