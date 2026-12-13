@@ -1052,3 +1052,39 @@ registration uses a distinct version 2 schema. Final verification uses synthetic
 - PASS: server TypeScript check, changed TypeScript ESLint, Python Ruff and strict mypy for the three registration/socket modules plus their imported dependencies. Five pre-existing dependency typing errors exposed by that check were corrected: optional pipe cleanup variable, redundant legacy SQLite autocommit keyword (pinned Python retains the same default), generic callback annotation, explicit boolean relocation comparison, and refusing a non-string configured writer image. No type-ignore or weakened checker was introduced. Strict fixture-import checking additionally exposed dynamic dataclass replacement types and an implicit imported clock; those test mutations now name their typed fields and patch the clock directly. Their registration/promotion/socket regression suites pass 103 tests. New modules/fixtures are included in the existing local retrieval recipes and staged checks.
 - Full signed gate, other Python/Go suites, browser playback, real provider acquisition, physical/all-writer/VPN qualification, ARM64 helper build and deployment remain NOT RUN. The native registration port is implemented and locally verified; it is not activated in `index.ts` and no image/service changed. No push/PR/merge/deployment or adversarial review occurred.
 - Next: stopped generation relocation and guarded promotion over this same channel, then qualified authority/grant construction, source locator/fetch composition and explicit application startup wiring for the first MP4 journey. Keep provider metadata separate from native source authority and retain operation pins through actual drain.
+
+
+## Native generation preparation design — 2026-12-13
+
+Milestone 1 binds an accepted stopped registration to its allocated cache generation and guarded
+writable view. A composes existing relocation/promotion controllers over two private messages;
+B duplicates their journals in a combined command; C trusts an application success flag.
+
+| Criterion | Weight | A: compose existing controllers | B: combined duplicate | C: application flag |
+|---|---:|---|---|---|
+| Exact source, pin and native transition | 50 | 5 — actual descriptor checks and journals | 3 — repeated transition rules | 0 — no native proof |
+| Bound each private operation | 30 | 5 — separate existing 30-second budgets | 2 — combined lifetime exceeds channel budget | 1 — no remote drain proof |
+| Integrate the current engine | 20 | 4 — supplies its existing relocation port | 2 — new native implementation | 5 — trivial but excluded |
+| Total /500 | 100 | **480** | 250 | 130 — excluded |
+
+Moving ten points from integration to source/pin identity gives A 490, B 260, C 80 (excluded).
+A continues the approved first jalon; further analysis remains available. The engine already
+retains its durable writer barrier and operation pin before relocation. Reuse its actual
+`SourcePinInspector` for accepted plan, epoch, reservation, pin and birth-time descriptor checks
+inside every native controller permit. Independent physical/all-writer/network qualification
+remains mandatory; no source observation replaces it. Separate relocation and promotion messages
+retain existing per-operation deadlines; final native control read must observe the exact paused
+writable job. Completed native transitions reobserve, uncertain history never replays effects.
+Native startup/readonly-phase supervision construction remains in the third activation jalon;
+this transport adds no running service or physical qualification.
+
+
+## Native generation preparation checkpoint — 2026-12-13
+
+- Baseline `80e0af1`, same issue/branch. Implemented the first staging milestone's local transport: `NativePreparationBridge` resolves actual completed native registration, compares exact request selectors and composes the existing stopped relocation and mount promotion journals. `createNativeMovieTransports.relocate` now supplies the movie engine's existing port with separate version 3 exchanges and a final exact paused native control read. No request path, native authority flag or transfer-start permission is accepted.
+- Both controllers can now compose the same actual `SourcePinInspector`; the private bridge requires identical concrete instances across relocation, promotion and transfer control. Their internal permits recheck actual accepted source/epoch/reservation, retained writer barrier, nonempty pin set and birth-time-bound cache descriptor. Independent physical/all-writer/network/writer qualification remains required. The existing engine already retains its writer barrier and operation pin throughout this call, including underlying cancellation drain.
+- Separate per-transition deadlines retain the existing bounded native lifecycle. One preparation slot excludes concurrent registration/control between exchanges. Completed writable history is freshly reobserved through the promotion controller, rather than replaying a readonly move; uncertain promotion history refuses. Failure after exact native binding resolution invokes existing withdrawal. The final client snapshot/layout/policy is required beside authenticated transition receipts.
+- PASS: real native protocol cases exercise a new stopped move, new mount promotion, repeated completed lookup without new effects, source/epoch/writer-barrier/pin loss, descriptor mismatch, independent physical qualification failure and pin loss during/after IO. The TypeScript/Python socket actor starts from completed writable preparation to satisfy the existing supervisor and proves current readback, shared-slot exclusion, pre-cancellation and no replay; it does not prove cold readonly startup. All external HTTP/helper/kernel policy edges are synthetic.
+- PASS: `FFMPEG_IT=1 mise x -- pnpm exec vitest run apps/server/src/retrieval apps/server/src/playback` — 40 files, 646 tests. PASS: Python native preparation/socket/registration/relocation/promotion/source-pin/control suites — 210 tests. PASS: server TypeScript, changed ESLint, Ruff and strict mypy on the four touched native modules plus the integration fixture and imported dependencies. New module/tests/fixture are registered in local retrieval recipes and staged checks.
+- No real Docker/client/provider/VPN/Pi/privileged storage operation, image build, browser playback, push/PR/merge/deployment or adversarial review occurred. Full signed gate and independent physical/ARM64 qualification remain pending. No runtime is enabled in `index.ts`.
+- Remaining staging milestones: (2) actual selected-source locator/metainfo acquisition, (3) qualified native authority/grant construction, cold readonly-phase supervision and application startup activation, (4) complete local/ARM64/operator staging qualification and explicit replacement approval. The first preparation transport milestone is implemented and locally verified; it does not itself qualify the deployed environment.

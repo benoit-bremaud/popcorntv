@@ -2,6 +2,8 @@ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { lstat, realpath } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { basename, dirname, isAbsolute, resolve } from 'node:path';
+import type { CacheGeneration } from './cache-repository.js';
+import { observeQbittorrentTransfer } from './qbittorrent-control.js';
 import { hasControlChar } from '../library/path-guard.js';
 import type {
   QbittorrentBinding,
@@ -59,6 +61,11 @@ export function createNativeControlTransport(
 export function createNativeMovieTransports(options: NativeControlTransportOptions): {
   readonly control: QbittorrentControlTransport;
   readonly register: StoppedRegistrationTransport;
+  readonly relocate: (
+    plan: RegistrationPlan,
+    generation: CacheGeneration,
+    signal: AbortSignal,
+  ) => Promise<boolean>;
 } {
   const path = options.socketPath;
   const client = Object.freeze({
@@ -73,6 +80,7 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
   const now = options.now ?? Date.now;
   const timeoutMs = options.timeoutMs ?? 45_000;
   let active = false;
+  let preparing = false;
 
   function credential(): void {
     const stamp = now();
@@ -268,8 +276,12 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
     rate: number | null,
     signal: AbortSignal,
     registration?: { readonly artifact: string | null; readonly permit?: () => boolean },
+    preparation?: {
+      readonly destination: Readonly<{ device: string; directoryInode: string; inode: string }>;
+    },
+    internal = false,
   ): Promise<unknown> {
-    if (active) throw new Error('Private native control busy');
+    if (active || (preparing && !internal)) throw new Error('Private native control busy');
     active = true;
     try {
       credential();
@@ -278,7 +290,7 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
       signal.throwIfAborted();
       const stamp = now();
       const requestId = randomUUID();
-      const version = registration ? 2 : 1;
+      const version = registration ? 2 : preparation ? 3 : 1;
       if (registration?.permit && !registration.permit())
         throw new Error('Private registration dispatch withdrawn');
       const body = Buffer.from(
@@ -286,6 +298,7 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
           ...(registration ? { artifact: registration.artifact } : {}),
           binding: selected,
           client,
+          ...(preparation ? { destination: preparation.destination } : {}),
           issuedAtMs: stamp,
           operation,
           rate,
@@ -326,7 +339,7 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
       if (reply.kind === 'unavailable' && exact(reply, ['kind', 'requestId', 'version']))
         return undefined;
       if (
-        reply.kind !== (registration ? 'registration' : 'snapshot') ||
+        reply.kind !== (registration ? 'registration' : preparation ? 'preparation' : 'snapshot') ||
         !exact(reply, ['kind', 'requestId', 'snapshot', 'version'])
       )
         throw new Error('Private native response invalid');
@@ -484,5 +497,81 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
       );
     },
   };
-  return { control, register };
+  async function relocate(
+    plan: RegistrationPlan,
+    row: CacheGeneration,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    if (active || preparing) throw new Error('Private native preparation busy');
+    registrationBinding(plan);
+    const binding = capture({
+      attemptId: row.attemptId,
+      backend: row.backend,
+      expectedBytes: row.expectedBytes,
+      generationId: row.id,
+      layoutFingerprint: row.layoutFingerprint,
+      sourceId: row.sourceId,
+      upstreamReference: row.upstreamReference,
+    });
+    if (
+      plan.state !== 'accepted' ||
+      !row.cacheObject ||
+      row.reconciledEpoch === null ||
+      plan.attemptId !== binding.attemptId ||
+      plan.reference !== binding.upstreamReference ||
+      plan.sourceId !== binding.sourceId ||
+      plan.expectedBytes !== binding.expectedBytes ||
+      plan.layoutFingerprint !== binding.layoutFingerprint
+    )
+      throw new RangeError('Invalid native preparation binding');
+    const destination = Object.freeze({
+      device: row.cacheObject.device,
+      directoryInode: row.cacheObject.directoryInode,
+      inode: row.cacheObject.inode,
+    });
+    for (const identity of Object.values(destination)) {
+      if (!/^[1-9][0-9]{0,19}$/.test(identity) || BigInt(identity) >= 2n ** 64n)
+        throw new RangeError('Invalid native preparation identity');
+    }
+    preparing = true;
+    try {
+      for (const operation of ['relocate', 'promote'] as const) {
+        const raw = await request(
+          binding,
+          operation,
+          null,
+          signal,
+          undefined,
+          { destination },
+          true,
+        );
+        if (raw === undefined) return false;
+        if (
+          !record(raw) ||
+          !exact(raw, ['generationId', 'observedAtMs', 'operation']) ||
+          raw.generationId !== binding.generationId ||
+          raw.operation !== operation ||
+          typeof raw.observedAtMs !== 'number' ||
+          !Number.isSafeInteger(raw.observedAtMs) ||
+          raw.observedAtMs < 0 ||
+          raw.observedAtMs > now() ||
+          now() - raw.observedAtMs > 5000
+        )
+          throw new Error('Private native preparation unconfirmed');
+      }
+      const raw = await request(binding, 'read', null, signal, undefined, undefined, true);
+      if (raw === undefined) return false;
+      const observed = observeQbittorrentTransfer(binding, client, snapshot(raw), now());
+      return (
+        observed !== undefined &&
+        observed.phase === 'paused' &&
+        observed.vpnReady &&
+        observed.ratePolicyEnforced &&
+        observed.sequential
+      );
+    } finally {
+      preparing = false;
+    }
+  }
+  return { control, register, relocate };
 }

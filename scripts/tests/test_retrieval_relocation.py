@@ -18,6 +18,7 @@ from retrieval_config import Refusal
 from retrieval_dispatch import DispatchJournal
 from retrieval_registration import KnownRegistrationJob
 from retrieval_relocation import RelocationDestination, StoppedRelocationController
+from retrieval_source_pin import SourcePinInspector
 from retrieval_writer import WriterLifecycle
 from test_retrieval_registration import Fixture as RegistrationFixture
 
@@ -42,12 +43,15 @@ class Fixture(RegistrationFixture):
         self.relocator = self.fresh_relocator()
         assert self.register() is not None
 
-    def fresh_relocator(self) -> StoppedRelocationController:
+    def fresh_relocator(
+        self, source: SourcePinInspector | None = None
+    ) -> StoppedRelocationController:
         return StoppedRelocationController(
             self.root,
             lambda _binding: self.authority,
             lambda: "synthetic-password",
             lambda _binding, _destination: self.allowed,
+            source=source,
             execute=self.exchange,
             now=lambda: self.now,
             monotonic=lambda: self.elapsed,

@@ -1057,8 +1057,40 @@ stopped readback; it never adds, renames or reconstructs missing history. Versio
 request-bound authentication and are strictly checked before the application can accept them.
 The real TypeScript/Python integration test uses actual migrations, journals and socket framing
 with only private client HTTP responses substituted. This port is available to `createMovieRuntime`;
-source fetching, stopped relocation/promotion transport, native authority construction and startup
-activation remain unfinished. No live service or image changes follow from this implementation.
+source fetching, native authority construction and startup activation remain unfinished.
+The generation preparation transport below supplies stopped relocation and promotion. No live service or image changes follow from this implementation.
+
+## Native generation preparation transport
+
+`createNativeMovieTransports.relocate` supplies the existing movie engine port. It captures the
+accepted plan and cache generation, sends separate version 3 relocation and promotion frames,
+then obtains an actual native transfer snapshot. A successful response requires the exact
+paused job, matching piece layout, sequential mode and current VPN/rate policy. All three
+exchanges share one occupied preparation slot. Preflight cancellation dispatches nothing;
+a dispatched private exchange retains its slot until actual response close. The engine retains
+its durable writer barrier and operation pin through the entire awaited port, including failure.
+
+`NativePreparationBridge` resolves the original completed dispatch from private native history.
+The request contains only exact selectors and canonical descriptor identity strings. Its
+relocation and promotion controllers must share the identical concrete `SourcePinInspector`
+with the transfer controller. Every transition permit rechecks the accepted application source,
+current epoch, retained reservation, durable writer barrier, nonempty pin set and actual
+birth-time-bound payload descriptor. A matching path or caller receipt grants nothing.
+Independent physical quota, all-writer, network and writer-incarnation qualification remains
+mandatory inside the existing controllers.
+
+Each transition retains its own existing native deadline and journal. Completed writable
+preparation is freshly reobserved through the promotion controller, including repeated relocation
+lookups, so no read-only move is replayed after mount promotion. An uncertain promotion blocks
+later effects. Version 3 receipts identify the generation, operation and actual observation time;
+these receipts precede a separate native control read and never authorize transfer start or
+playback themselves. Failures after exact resolution trigger the existing exact-client withdrawal.
+
+The local protocol tests execute fresh relocation and promotion with real application/cache
+files and native journals over synthetic external IO. The cross-language socket actor starts
+from completed writable preparation, as required by the existing writable supervisor, and proves
+fresh readback, occupied-slot exclusion and no replay. Cold readonly-phase service supervision
+and native startup construction remain in the activation milestone; no live runtime is enabled.
 
 ## First complete movie inspector
 
@@ -1127,7 +1159,7 @@ this file.
 | Writable mount promotion | `client-guard/cmd/client-view-promote/`, `scripts/retrieval_promotion.py` | inactive finite descriptor-bound transition with original dispatch/relocation, write-ahead intent, exact foreground receipt and separate writable readback; unknown effects block other native writes across restart; actual authority/IPC and guarded launch integration pending |
 | Scheduler source composition | `MovieRetrievalEngine`, `MovieSourcePreparation`, `RetrievalCache`, `QbittorrentControl` | inactive linear source/cache/rate-before-start composition; actual hash progress, conservative absent media window, mandatory native inventory and writable-view boundaries; private executable wiring pending |
 | Native transfer control | `scripts/retrieval_control.py`, `PrivateClientSession.control` | inactive exact generation and fixed stop/start/rate wire requiring matching completed mount promotion, durable one-shot intent, genuine foreground receipt and observed settlement; unknown effects block later native writes across restart; actual writable-view/authority construction and activation pending |
-| Native control IPC | `scripts/retrieval_native_socket.py`, `apps/server/src/retrieval/native-control-transport.ts` | inactive authenticated bounded Unix-socket bridge to the actual native controller; requires concrete application source/pin inspection and resolves selectors through read-only completed history, drains private IO before releasing cache pins and independently attempts exact-client withdrawal on native failure; periodic native supervision and graceful withdrawal are composed; version 2 registration shares this channel; source fetching, relocation/promotion transport and runtime activation remain pending |
+| Native control IPC | `scripts/retrieval_native_socket.py`, `apps/server/src/retrieval/native-control-transport.ts` | inactive authenticated bounded Unix-socket bridge to the actual native controller; requires concrete application source/pin inspection and resolves selectors through read-only completed history, drains private IO before releasing cache pins and independently attempts exact-client withdrawal on native failure; periodic native supervision and graceful withdrawal are composed; version 2 registration shares this channel; version 3 generation preparation also shares it; source fetching and runtime activation remain pending |
 | Native source and pin inspection | `scripts/retrieval_source_pin.py` | actual accepted application registration, current reconciled epoch, retained writer barrier and non-evicting generation read from two fresh SQLite snapshots around descriptor-bound payload/directory identities and Linux birth timestamps; required by the socket controller, repeated before private IO; no quota, VPN, scheduler grant or continuous writer lease authority |
 | Writable runtime measurements | `scripts/retrieval_runtime.py`, `WriterLifecycle.running_incarnation_locked` | optional concrete native-controller composition binds settled PID/start ticks, exact guarded writable view, completed promotion origin, retained generation, exported network policy and two finite project-quota reads; preserves the oldest timestamp and refuses drift; inspection-only, with independent physical/all-writer/grant qualification and readonly helper artifact qualification still required |
 | Fixed readonly quota transport | `scripts/retrieval_quota_reader.py`, `client-guard/cmd/client-view-promote/quota_linux.go` | runtime-default exact-client GET-only helper role, fixed descriptor/namespace/project, fresh UUID and canonical inspection-only foreground receipt, actual writer/view bracketing; no host quota capability, setters or automatic retries; new inactive artifact requires independent qualification |

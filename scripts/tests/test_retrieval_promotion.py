@@ -16,6 +16,7 @@ import pytest
 from retrieval_config import Refusal
 from retrieval_control import NativeControlAuthority, NativeTransferController
 from retrieval_promotion import MountPromotionController, PromotionAuthority
+from retrieval_source_pin import SourcePinInspector
 from retrieval_view import (
     GuardedClientProfile,
     RegistrationViewInspector,
@@ -89,7 +90,9 @@ class Fixture(RelocationFixture):
             ).fetchone()
         return None if row is None else str(row[0])
 
-    def fresh_promoter(self) -> MountPromotionController:
+    def fresh_promoter(
+        self, source: SourcePinInspector | None = None
+    ) -> MountPromotionController:
         return MountPromotionController(
             self.root,
             lambda _binding, _destination: replace(self.proof, observed_at_ms=self.now),
@@ -100,6 +103,7 @@ class Fixture(RelocationFixture):
                 self.allowed
                 and not (self.deny_after_intent and self.promotion_state() == "started")
             ),
+            source=source,
             execute=self.helper_exchange,
             now=lambda: self.now,
             monotonic=lambda: self.elapsed,

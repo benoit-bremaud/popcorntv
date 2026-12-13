@@ -23,6 +23,7 @@ import local_retrieval as runtime
 from retrieval_config import Refusal
 from retrieval_control import NativeTransferController
 from retrieval_dispatch import DispatchBinding, _decode_binding, operator_database
+from retrieval_native_preparation import NativePreparationBridge
 from retrieval_native_registration import NativeRegistrationBridge
 from retrieval_registration import _record, _uuid
 from retrieval_relocation import RelocationDestination
@@ -112,6 +113,7 @@ class NativeControlService:
         *,
         now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
         registration: NativeRegistrationBridge | None = None,
+        preparation: NativePreparationBridge | None = None,
     ) -> None:
         self._now = now
         if (
@@ -126,6 +128,13 @@ class NativeControlService:
             or registration.installation_root != controller.installation_root
         ):
             raise Refusal("native_registration_unqualified")
+        if preparation is not None and (
+            not isinstance(preparation, NativePreparationBridge)
+            or preparation.installation_root != controller.installation_root
+            or preparation.source_inspector is not controller.source_inspector
+        ):
+            raise Refusal("native_preparation_unqualified")
+        self._preparation = preparation
         self._registration = registration
         credential.validate(self._now())
         self._controller, self._credential, self._pid = (
@@ -266,12 +275,14 @@ class NativeControlService:
         }
         if version == 2:
             keys.add("artifact")
+        elif version == 3:
+            keys.add("destination")
         if (
             type(version) is not int
-            or version not in (1, 2)
+            or version not in (1, 2, 3)
             or set(value) != keys
             or _encode(value) != raw
-            or (version == 1 and len(raw) > 16 * 1024)
+            or (version != 2 and len(raw) > 16 * 1024)
         ):
             raise Refusal("native_request_invalid")
         _uuid(value.get("requestId"))
@@ -298,7 +309,13 @@ class NativeControlService:
                 raise Refusal("native_registration_unavailable")
             return value
         if (
-            operation not in ("read", "start", "stop", "set_rate")
+            operation
+            not in (
+                ("relocate", "promote")
+                if version == 3
+                else ("read", "start", "stop", "set_rate")
+            )
+            or (version == 3 and self._preparation is None)
             or (
                 operation == "set_rate"
                 and (type(rate) is not int or not 1 <= rate <= 2147483647)
@@ -413,6 +430,24 @@ class NativeControlService:
                     "requestId": request,
                     "snapshot": _record(_json(packet.decode("utf-8"))),
                     "version": 2,
+                }
+            elif value["version"] == 3:
+                if self._preparation is None:
+                    raise Refusal("native_preparation_unavailable")
+                binding, destination = self._preparation.resolve(value)
+                resolved = binding
+                observed = self._preparation.apply(
+                    str(value["operation"]), binding, destination
+                )
+                result = {
+                    "kind": "preparation",
+                    "requestId": request,
+                    "version": 3,
+                    "snapshot": {
+                        "generationId": destination.generation_id,
+                        "observedAtMs": observed,
+                        "operation": value["operation"],
+                    },
                 }
             else:
                 result, resolved = self._control(value)

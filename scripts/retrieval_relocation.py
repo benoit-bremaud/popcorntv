@@ -11,6 +11,7 @@ import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import local_retrieval as runtime
 from retrieval_client import (
@@ -26,6 +27,9 @@ from retrieval_registration import (
     StoppedRegistrationController,
     StoppedRegistrationObservation,
 )
+
+if TYPE_CHECKING:
+    from retrieval_source_pin import SourcePinInspector
 
 
 @dataclass(frozen=True, repr=False)
@@ -73,6 +77,7 @@ class StoppedRelocationController:
         password: Callable[[], str],
         permit: Callable[[DispatchBinding, RelocationDestination], bool],
         *,
+        source: SourcePinInspector | None = None,
         execute: Executor = bounded_exchange,
         now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
         monotonic: Callable[[], float] = time.monotonic,
@@ -90,6 +95,14 @@ class StoppedRelocationController:
             password,
             permit,
         )
+        from retrieval_source_pin import SourcePinInspector
+
+        if source is not None and (
+            not isinstance(source, SourcePinInspector)
+            or source.installation_root != self._root
+        ):
+            raise Refusal("preparation_source_scope_invalid")
+        self._source = source
         self._execute, self._now, self._clock, self._pid = (
             execute,
             now,
@@ -105,6 +118,14 @@ class StoppedRelocationController:
             monotonic=monotonic,
             sleep=sleep,
         )
+
+    @property
+    def installation_root(self) -> Path:
+        return self._root
+
+    @property
+    def source_inspector(self) -> SourcePinInspector | None:
+        return self._source
 
     def _check(
         self,
@@ -124,6 +145,10 @@ class StoppedRelocationController:
             or runtime.installation_manifest(self._root) != manifest
         ):
             raise Refusal("relocation_unqualified")
+        if self._source is not None:
+            measured = self._source.observe_locked(binding, destination)
+            if not measured.pins:
+                raise Refusal("preparation_source_pin_unavailable")
         proof = self._reader.authority_locked(binding)
         if destination.generation_id in {job.directory_id for job in proof.other_jobs}:
             raise Refusal("relocation_destination_occupied")

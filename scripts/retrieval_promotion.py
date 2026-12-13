@@ -10,6 +10,7 @@ import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import local_retrieval as runtime
 from retrieval_client import Executor, bounded_exchange
@@ -23,6 +24,9 @@ from retrieval_view import (
     WritableViewObservation,
 )
 from retrieval_writer import WriterAnchor
+
+if TYPE_CHECKING:
+    from retrieval_source_pin import SourcePinInspector
 
 
 @dataclass(frozen=True, repr=False)
@@ -119,6 +123,7 @@ class MountPromotionController:
         stopped: StoppedRegistrationController,
         permit: Callable[[DispatchBinding, RelocationDestination], bool],
         *,
+        source: SourcePinInspector | None = None,
         execute: Executor = bounded_exchange,
         now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
         monotonic: Callable[[], float] = time.monotonic,
@@ -129,8 +134,24 @@ class MountPromotionController:
             readonly,
             writable,
         )
+        from retrieval_source_pin import SourcePinInspector
+
+        if source is not None and (
+            not isinstance(source, SourcePinInspector)
+            or source.installation_root != self._root
+        ):
+            raise Refusal("preparation_source_scope_invalid")
+        self._source = source
         self._stopped, self._permit, self._execute = stopped, permit, execute
         self._now, self._clock, self._pid = now, monotonic, os.getpid()
+
+    @property
+    def installation_root(self) -> Path:
+        return self._root
+
+    @property
+    def source_inspector(self) -> SourcePinInspector | None:
+        return self._source
 
     def _authority(
         self,
@@ -184,6 +205,12 @@ class MountPromotionController:
             or self._clock() >= deadline
         ):
             raise Refusal("promotion_authority_unqualified")
+        if self._source is not None:
+            measured = self._source.observe_locked(binding, destination)
+            if not measured.pins:
+                raise Refusal("preparation_source_pin_unavailable")
+        if self._clock() >= deadline:
+            raise Refusal("promotion_scope_unavailable")
         return proof
 
     def _view(
