@@ -22,6 +22,7 @@ from retrieval_archive import configuration_identity
 from retrieval_client import Executor, bounded_exchange
 from retrieval_config import Refusal, client_settings, private_file
 from retrieval_dispatch import DispatchBinding, operator_database
+from retrieval_lifetime import LifetimeRefusal, generation_path
 from retrieval_network import RegistrationNetworkObservation
 from retrieval_removal import (
     ContainerRemovalEvidence,
@@ -59,6 +60,16 @@ def _parent_names(installation: str, parent: str, path: str) -> None:
         or len(path) > 1024
     ):
         raise Refusal("writer_anchor_invalid")
+    if parent.startswith("retrieval-writer-"):
+        token = parent.removeprefix("retrieval-writer-").removesuffix(".slice")
+        try:
+            if parent != f"retrieval-writer-{token}.slice" or path != generation_path(
+                token
+            ):
+                raise LifetimeRefusal("lifetime_generation_invalid")
+        except LifetimeRefusal:
+            raise Refusal("writer_anchor_invalid") from None
+        return
     parsed = PurePosixPath(path)
     prefix = "pctv-writer-" + installation + "-"
     if (

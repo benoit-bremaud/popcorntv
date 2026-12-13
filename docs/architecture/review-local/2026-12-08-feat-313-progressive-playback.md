@@ -1293,3 +1293,57 @@ the disposable fixture or replaced with default boolean grants.
 - Updated the older source-search threat-model wording to link the already implemented private locator capture; search itself still fetches no source. This is documentation/research only; no new API, source/backend change or production configuration is introduced. Existing native service checkpoint `d4b9cbf` and its 516 native/913 TypeScript results remain the implementation baseline; those tests were not rerun for prose. Continue the production enforcement/lifetime/Prowlarr observer and startup work without assuming UI configuration supplies native authority.
 
 - Documentation verification: one top-level guide heading, 3 local guide references resolved, added README/spec targets exist and `git diff --check` passes. Markdown is explicitly excluded by the repository Prettier configuration, so its successful invocation is not claimed as a Markdown lint pass. No runtime tests were added or rerun for this prose-only change.
+
+## External lifetime withdrawal design — 2026-12-13
+
+Native authority cannot infer external lifetime from quota readings. Official systemd/Docker
+research confirmed slice/scoped dependency propagation, but unit start-limit counters can be
+lost during garbage collection. Current upstream runc uses delegated transient scopes; the actual
+daemon/scope stop policy still needs independent qualification. No host/unit/daemon was queried
+or changed by that research.
+
+| Criterion | Weight | A: fixed root cgroup withdrawal role | B: dependency-only scope shutdown | C: native-process cleanup only |
+|---|---:|---|---|---|
+| Exact recursive writer withdrawal after native death | 40 | 5 — kernel operation on pinned owned group | 4 — depends on effective scope stop policy | 1 — process is already dead |
+| Reject stale or aliased withdrawal targets | 30 | 5 — boot/device/inode/generation binding | 3 — unit identity without an explicit retained kernel descriptor | 1 — caller identity disappears with process |
+| Reuse current Docker/kernel contract | 20 | 4 — existing dedicated parent and cgroup v2 | 5 — built-in units, target behavior unqualified | 5 — existing cleanup but excluded |
+| Privileged surface | 10 | 3 — one fixed bounded root operation | 5 — no new helper executable | 5 — no new helper but excluded |
+| Total /500 | 100 | **460** | 400 | 220 — excluded |
+
+Moving twenty points from reuse to privileged surface gives A 440, B 400, C 220 (excluded).
+Scores are engineering judgments, not proof of target behavior. B remains the fallback if actual
+scope policies satisfy the same withdrawal/admission contract without a new helper. Further
+analysis remains available. A constructs the missing bounded primitive; neither A nor rendering
+unit dependencies authorizes installation, privileged execution or a positive lifetime grant.
+
+The root-only withdrawal role accepts only a UUID-derived generation token, never a caller path,
+PID, arbitrary command or client selector. A root-owned, non-writable metadata file binds the
+installation/storage/client, current boot and the already provisioned parent device/inode. The
+parent must be the exact cgroup-v2 root/path, no symlinks or writable aliases. Open a retained
+no-follow directory, validate `domain`, issue one fixed `cgroup.kill` write and require actual
+`populated=0` within a finite wait. Missing parent, stale identity or uncertain kernel outcome
+refuses; no absence-based tombstone, SQLite mutation, provider retirement or cache-release grant.
+
+Construction uses synthetic filesystem/kernel boundaries only. The default CLI is a plan;
+withdrawal requires real UID/EUID 0 and an explicit flag. New systemd-compatible generation names
+stay below the owner's 64-character tool-name limit; old writer anchors remain readable, with no
+implicit migration. Future native unit admission must use a root-owned consumed-once latch, not
+start limiting alone, and the actual unit/scope/helper/image/late-command behavior must be
+operator-qualified before the production enforcement reader can report lifetime qualification.
+
+Primary sources checked: https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html,
+https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html,
+https://docs.docker.com/reference/cli/dockerd/#cgroup-parent,
+https://github.com/opencontainers/cgroups/blob/main/systemd/v2.go,
+https://docs.kernel.org/admin-guide/cgroup-v2.html. These are upstream contracts, not actual host
+acceptance or an authorization to stop any existing container.
+
+
+## Fixed external withdrawal role checkpoint — 2026-12-13
+
+- Baseline `83b89e5`, same issue/branch. Added standalone `retrieval_lifetime.py`: default read-only plan; explicit root-only withdrawal accepts one canonical UUID4 token, derives a fixed systemd hierarchy and reads a root-owned bounded canonical ownership record. No arbitrary path/PID/command, Docker operation, quota setter, credential, app-state mutation or qualification default exists.
+- Actual production implementation walks no-follow directory descriptors, checks current boot/mount/cgroup namespaces against process 1, exact cgroup-v2 root/mount device, root ownership/non-writability, retained parent device/inode and domain type. It refuses to kill its own subtree. One fixed `cgroup.kill` write is followed by bounded `populated=0` observation and path/namespace/boot rechecks. Missing groups and uncertain outcomes refuse; positive emptiness grants neither runtime authorization nor cache retirement. It does not prevent later admission by itself.
+- Added strict support for shorter generation slice names in `WriterAnchor`, retaining every old anchor format without automatic migration. Added the [sequence diagram](../diagrams/on-demand-retrieval/02-sequence-external-withdrawal.md), [fixed-role contract](../../../deploy/local-retrieval/external-writer-withdrawal.md), and registration in existing Ruff/mypy/pytest/coverage/local-gate source lists.
+- PASS: 58 focused synthetic tests; 99% targeted coverage including branches (uncovered script-entry line and nonmatching mount-row continuation). Happy path uses actual temporary descriptor/file I/O; only root identity/ownership, proc/cgroup fixtures and clock are substituted. Covered malformed/duplicate/oversized/non-ASCII/wrong-type records, stale boot/device/inode, links/hard links/FIFO/writable ancestors, missing/duplicate/subtree/legacy mounts, namespace mismatch, self-targeting, threaded groups, malformed events, short writes, live-tree timeout, parent replacement and post-write boot change. The first run exposed fixture directories inheriting group-write permissions; corrected fixture permissions rather than weakening the production ownership rule.
+- PASS: consolidated native regression — **610 tests**, no warnings. PASS: Ruff lint/format, strict mypy and whitespace. The isolated default CLI prints only a plan. TypeScript/Go/runtime images/full signed gate/deployed browser were not rerun for this Python-only role. Prior TypeScript/Go evidence remains historical and separate.
+- No privileged role execution, cgroup mutation, unit installation, real client/provider/VPN, Pi/SSH, push/PR/merge or deployment occurred. The root-owned immutable installation/provisioning, external service wiring, consumed-once admission latch, real target qualification and production enforcement reader remain incomplete. Application startup remains inactive; no staging candidate is claimed. Next: construct the fixed external admission/service package and couple its measured state to the production reader, then continue source-instance/egress composition and application startup.

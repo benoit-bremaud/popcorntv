@@ -1,0 +1,75 @@
+# External writer withdrawal role
+
+The inactive #313 root role stops only a previously provisioned writer generation and returns an empty-tree observation, without enabling acquisition or cache release.
+
+## Implementation boundary
+
+`scripts/retrieval_lifetime.py` is standalone Python using only the standard library. Its default
+command prints a plan and reads no host state. `--withdraw GENERATION` is the sole mutating CLI;
+it requires both real and effective UID 0 before opening any file. No caller path, process ID,
+Docker command, client ID or quota setter is accepted. Its filesystem/clock substitutions are
+private unit-test boundaries, not CLI options.
+
+The role is not installed, connected to systemd or invoked by application startup. Never run a
+mutable checkout as a privileged service. Installation must first provide an exact, root-owned
+immutable bundle/interpreter identity and the external lifetime/admission contract below.
+The ordinary empty retrieval controller retains its root-execution refusal.
+
+## Fixed ownership record
+
+The only record location is `/etc/popcorntv/retrieval-lifetime/GENERATION.json`. Every directory
+component must be root-owned and not group/other writable. The file must be regular, root-owned,
+not group/other writable, singly linked, no-follow opened and at most 8192 bytes. Its contents are
+canonical sorted compact ASCII JSON with one trailing newline and exactly these string fields:
+
+| Field | Contract |
+|---|---|
+| `kind` | `popcorntv-writer-withdrawal-v1` |
+| `generation` | 32 lowercase hexadecimal characters encoding a version-4 UUID |
+| `installation_id` | 16 lowercase hexadecimal characters |
+| `storage_id`, `boot_id` | Canonical nonzero UUIDs, with the current boot matching |
+| `client_id` | 64 lowercase hexadecimal characters identifying the pre-owned client |
+| `device`, `inode` | Canonical positive decimal identities of the already provisioned parent |
+
+This record authorizes withdrawal of an exact owned group. It is not a physical-quota, guard,
+source, rate or lifetime qualification certificate. A disposable quota report is not this record.
+No code in this role creates, updates or repairs records.
+
+## Kernel operation
+
+A token derives the exact systemd hierarchy
+`/retrieval.slice/retrieval-writer.slice/retrieval-writer-GENERATION.slice`. The Docker parent is
+the final slice name. Existing `pctv-writer-...` anchors remain readable by `WriterLifecycle`;
+this new role does not target or migrate them.
+
+The helper requires its mount and cgroup namespaces to match process 1, an unre-rooted cgroup-v2
+mount at `/sys/fs/cgroup`, the matching mount device, and a helper process outside the target
+subtree. It walks retained directory descriptors without following symlinks, verifies the recorded
+parent device/inode and `domain` type, and checks a well-formed `cgroup.events` before mutation.
+Each kernel file must be regular, root-owned, singly linked and on the same cgroup device.
+
+It opens `cgroup.kill` without create/truncate and performs one exact write of `1`. It then waits
+up to five seconds for `populated 0`, rechecks the path's device/inode and namespace/boot facts,
+and returns an observation with `runtime_authorized: false` and
+`cache_retirement_authorized: false`. Missing/stale/aliased targets, uncertain writes, malformed
+kernel readings and timeouts refuse categorically. There is no retry or absence-based success.
+
+The [kernel contract](https://docs.kernel.org/admin-guide/cgroup-v2.html) covers recursive killing,
+including concurrent forks and migration protection during that operation. An empty observation
+does not exclude a later new process joining the group. It cannot settle an uncertain daemon
+command, release accepted cache content or prove provider retirement.
+
+## Remaining integration and qualification
+
+External service wiring must execute the role outside the writer tree even after native
+SIGKILL, prevent a delayed Docker request from restarting the native service, and retain an
+independently root-owned consumed-once admission latch. Start-limit counters alone are
+insufficient because systemd garbage collection may clear them. The exact service, daemon,
+image, kernel, cgroup permissions, latch and late-command behavior need explicit target
+qualification before any production lifetime reader may grant authority.
+
+Synthetic tests cover actual parsing, descriptor operations and bounded polling on temporary
+ordinary files, with only UID/ownership and kernel/process fixtures substituted. They never write
+host cgroups, start clients or install services. No privileged experiment or Pi command is part of
+this implementation checkpoint. See the [sequence diagram](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-external-withdrawal.md)
+and [task handoff](../../docs/architecture/review-local/2026-12-08-feat-313-progressive-playback.md).

@@ -47,7 +47,9 @@ It starts an immutable client ID once. A lost start reply remains uncertain afte
 stopped/empty observations alone cannot exclude a late daemon start.
 Retirement requires positive recursive kernel exit evidence and preserves pending registration
 history. Parent provisioning, start-policy/lifetime qualification and existing-history migration
-remain prerequisites.
+remain prerequisites. The [external withdrawal role](external-writer-withdrawal.md)
+implements a fixed kernel stop primitive; external service wiring and late-admission exclusion
+remain unqualified and inactive.
 
 The inactive `retire_object` API now records exact-ID removal intent and requires genuine
 foreground completion or a matching positive destroy event, plus fresh empty-parent evidence.
