@@ -75,6 +75,14 @@ class ReadonlyRuntimeInspector:
     def writer(self) -> WriterLifecycle:
         return self._writer
 
+    @property
+    def view(self) -> RegistrationViewInspector:
+        return self._view
+
+    @property
+    def profile(self) -> GuardedClientProfile:
+        return self._profile
+
     def observe_locked(self, client: str) -> ReadonlyRuntimeObservation:
         """Caller holds the lifecycle lock; neither starts, promotes nor adopts another process."""
         if (

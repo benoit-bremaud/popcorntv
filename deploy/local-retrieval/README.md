@@ -472,3 +472,23 @@ close still requires confirmed withdrawal separately from provider/cache retirem
 This completes the local readonly supervision path, not its operator authority construction or
 activation. Independent image/policy qualification, process-death coupling and application startup
 remain required. No runtime, image or deployment is changed by this addition.
+
+
+## Inactive pre-promotion quota measurement
+
+Candidate `5.3.0-guard.5` adds `/usr/local/bin/client-quota-readonly`, a fixed GET-only role that
+requires the actual readonly payload topology. The existing `client-quota-read` still requires
+writable topology. Neither request accepts a phase, path or quota command; the binary build role
+selects the phase. Both retain bounded canonical nonce-bound requests, identity/expiry bracketing
+and inspection-only receipts. The default runtime pins remain unchanged.
+
+`ClientQuotaReader(readonly=True)` requires the actual typed readonly view and matching immutable
+guard profile. `ReadonlyPreparationInspector` composes it with the tracked readonly runtime and
+actual accepted source/pin/epoch inspection. Two quota reads must retain limits/device/project;
+reservations and sampled volume reserve must fit. Source/writer/network identity must remain
+unchanged. No observation grants physical enforcement or all-writer authority by itself.
+
+The local guarded disposable quota experiment passed on 2026-12-13; see the
+[qualification record](../../docs/testing/cache-quota-qualification.md). It does not qualify
+this new image, privileged helper role or the actual Pi installation. Startup authority
+construction, external process lifetime and application activation remain pending.

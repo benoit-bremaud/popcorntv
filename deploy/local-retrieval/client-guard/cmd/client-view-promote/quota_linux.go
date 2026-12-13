@@ -65,6 +65,15 @@ func (linuxKernel) projectQuota(fd int, project uint32) (quotaValues, error) {
 }
 
 func readQuota(args []string, uid, euid int, arch string, raw []byte, system quotaKernel) ([]byte, error) {
+	return readQuotaForView(args, uid, euid, arch, raw, system, false)
+}
+
+func readReadonlyQuota(args []string, uid, euid int, arch string, raw []byte, system quotaKernel) ([]byte, error) {
+	return readQuotaForView(args, uid, euid, arch, raw, system, true)
+}
+
+// The binary's fixed build role selects phase; the wire request cannot select or change it.
+func readQuotaForView(args []string, uid, euid int, arch string, raw []byte, system quotaKernel, readonly bool) ([]byte, error) {
 	if len(args) != 0 || uid != 0 || euid != 0 || (arch != "amd64" && arch != "arm64") {
 		return nil, errors.New("quota_helper_preflight_refused")
 	}
@@ -91,7 +100,7 @@ func readQuota(args []string, uid, euid int, arch string, raw []byte, system quo
 	if err != nil {
 		return nil, errors.New("quota_helper_observation_failed")
 	}
-	previous, err := check(before, expected, false)
+	previous, err := check(before, expected, readonly)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +119,7 @@ func readQuota(args []string, uid, euid int, arch string, raw []byte, system quo
 	if err != nil {
 		return nil, errors.New("quota_helper_observation_failed")
 	}
-	current, err := check(after, expected, false)
+	current, err := check(after, expected, readonly)
 	if err != nil {
 		return nil, err
 	}

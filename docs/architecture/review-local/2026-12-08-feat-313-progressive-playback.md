@@ -1215,3 +1215,37 @@ must supply independently qualified expectations; no matching recorded image/pol
 - PASS: system Python loaded the supplemental process-local seccomp filter in its isolated child invocation and emitted the guarded plan with `runtime_authorized: false`; no image/mount/quota experiment was run. PASS: 96 guard/qualification synthetic and unprivileged child tests. This is separate from the 464 native and 913 TypeScript tests above; it does not prove actual project quota enforcement.
 - The next physical qualification action is the already prepared `--run-disposable --guarded` operator experiment, using one fresh 256 MiB image and private mount/empty network namespaces. The exact chosen-host privileged experiment still needs owner approval under `docs/testing/cache-quota-qualification.md`; prior unguarded approval is not reused as a guarded-run override. Existing storage, sources, VPN, Docker and staging remain untouched. Its success would qualify only that fixture/host, not the actual Pi/container/all-writer installation.
 - No staging candidate is declared. Native independent authority/physical/source construction, external process-death coupling and application activation remain unfinished; qualifying the guarded enforcement contract can change that construction and must not be replaced with asserted booleans. Continue from `823419e`, preserve every worktree/evidence directory, then construct the qualified startup path and complete artifact/operator acceptance before requesting any concrete staging replacement.
+
+## Guarded disposable quota result — 2026-12-13
+
+- Owner ran the approved guarded command locally after the agent's noninteractive sudo attempt was refused. Reported fixture `/var/tmp/pctv-quota-2i3vuhdh`, UUID `3d583652-1081-4553-837b-3341a013f502`, `guard: supplemental-seccomp`, `qualification_only: true`, `runtime_authorized: false`, `unmounted: true`.
+- PASS (operator-supplied report): writes/preallocation/files/directories made positive progress then returned EDQUOT (122); project retag, outside writes and clearing inheritance were denied. The 4 MiB open/unlinked payload remained charged (4,210,688 bytes total) until descriptor close (16,384 bytes). Changed hard limit 8 MiB was observed; remount recovered the original 16 MiB/128-inode limits and UUID. Retain the fixture and all earlier evidence; no cleanup is authorized.
+- This supersedes the guarded-run approval hold for this exact local experiment only. It does not qualify the actual Pi, container helper/image, real project/binds, all writers or external lifetime. No runtime is enabled by the report.
+
+## Pre-promotion quota read design — 2026-12-13
+
+The existing fixed quota GET helper requires a writable mount. Actual startup needs the kernel
+limits before the one-way promotion, so writable-only inspection cannot construct that gate.
+
+| Criterion | Weight | A: separate fixed readonly role | B: privileged host reader | C: promote before reading |
+|---|---:|---|---|---|
+| Observe the required pre-promotion phase | 40 | 5 — strict readonly mount | 4 — host identity transport needed | 0 — wrong order; excluded |
+| Preserve finite privilege and fixed paths | 40 | 5 — same exact-client GET-only boundary | 1 — host quota capability | 2 — existing helper but gap |
+| Reuse actual parser and validation | 20 | 4 — shared implementation, distinct role | 3 — another transport | 5 — little code but excluded |
+| Total /500 | 100 | **480** | 260 | 180 — excluded |
+
+Moving ten points from reuse to privilege gives A 490, B 240, C 150 (excluded). A continues the
+accepted startup plan; further analysis remains available. The new immutable helper role must
+require readonly kernel topology, use only GET quota operations, bind a fresh request UUID and
+recheck identities/expiry. Existing writable reads keep their strict phase. Python brackets both
+with actual typed views and the tracked incarnation. Neither returned reading is enforcement or
+all-writer authority; the operator's fixture report cannot be reused as image qualification.
+
+## Pre-promotion quota read checkpoint — 2026-12-13
+
+- Baseline `d826de6`, same issue/branch. Added a distinct immutable `quota-readonly` Go build role and `/usr/local/bin/client-quota-readonly`. Its fixed GET-only interface cannot remount or change quota/project state. Shared validation now checks the phase selected by the binary role: the new role requires readonly topology; existing `quota-read` still requires writable topology. Both bind canonical fresh UUID requests, descriptors/namespaces/project and expiry before/after the GET. Added inactive candidate tags `5.3.0-guard.5`; deployed/runtime pins and entrypoints remain unchanged.
+- `ClientQuotaReader(readonly=True)` requires the actual typed readonly observer and matching immutable guard profile, brackets the fixed helper with the settled tracked incarnation and accepts only exact canonical inspection receipts. `ReadonlyPreparationInspector` composes actual accepted source/pin/epoch, readonly runtime/network and two finite quota readings before promotion. It checks retained reservations, owner ceiling and sampled volume reserve, unchanged limit/project/device/source/writer identities and total operation deadline. The common quota-limit validation is shared with the existing writable inspector. No observation becomes physical/all-writer enforcement authority.
+- PASS: 484 consolidated native tests including new before-promotion measurement, quota drift/unlimited, pin/barrier/epoch loss and deadline cases, alongside the existing socket/registration/relocation/promotion/readers. PASS: Go 1.27.4 formatting/vet/tests and the pinned Docker `guard-check` build (aggregate coverage gate passed); Hadolint on the changed Dockerfile. PASS: strict mypy and Ruff on changed Python. The initial local socket run was sandbox-refused and the Go dependency fetch lacked network access; both were rerun with approved tool escalation and passed. No tests were waived.
+- PASS: final consolidated Discover/retrieval/playback regression with generated-media FFmpeg integration — 54 files, 913 tests.
+- PASS: cross-compilation of the new fixed helper to statically linked Linux ARM64. Preserved binary and SHA-256 metadata under ignored `data/build-artifacts/313-staging-readiness/`. ARM64 execution, full runtime image build/scans and actual Pi/helper/container qualification remain NOT RUN. The Docker operation built the pure-check builder target only; no actual client, gateway, provider, VPN or staging service was started or modified. No privileged experiment beyond the owner-reported approved local fixture was executed.
+- Preserved the operator-supplied guarded report as `operator-guarded-report.json` in that evidence directory and updated the qualification protocol's current status. This result is independent from any future native policy/physical authority record. The staging candidate remains blocked by actual native authority/process lifetime/Prowlarr qualification construction and application startup activation, then exact ARM64 artifact/operator acceptance. No push, PR, merge, deployed/browser acceptance or adversarial review occurred. Continue the accepted milestone 3 without substituting asserted proof flags; no further approval is needed for authorized local implementation.

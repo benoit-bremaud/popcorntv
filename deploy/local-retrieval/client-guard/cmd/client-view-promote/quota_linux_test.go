@@ -110,3 +110,54 @@ func TestQuotaReadPreflightAndFailureNeverPromote(t *testing.T) {
 		})
 	}
 }
+
+func TestQuotaReadonlyPhaseNeverPromotesAndRefusesWritableView(t *testing.T) {
+	system := quotaFixture()
+	system.before.mounts = mounts
+	system.after.mounts = mounts
+	raw, err := readReadonlyQuota(nil, 0, 0, "arm64", []byte(quotaPacket), system)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result quotaReceipt
+	if json.Unmarshal(raw, &result) != nil || !result.InspectionOnly || result.Reading.HardBytes != "4096" {
+		t.Fatalf("invalid readonly receipt: %s", raw)
+	}
+	if !reflect.DeepEqual(system.calls, []string{"nnp", "open", "before", "get-quota", "after", "close"}) {
+		t.Fatal(system.calls)
+	}
+	if _, err = readQuota(nil, 0, 0, "amd64", []byte(quotaPacket), quotaFixture()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = readReadonlyQuota(nil, 0, 0, "amd64", []byte(quotaPacket), quotaFixture()); err == nil {
+		t.Fatal("readonly role accepted writable topology")
+	}
+}
+
+func TestQuotaReadonlyPhaseAndLifetimeMustRemainUnchanged(t *testing.T) {
+	for _, kind := range []string{"phase", "get", "late", "nonce"} {
+		t.Run(kind, func(t *testing.T) {
+			system := quotaFixture()
+			system.before.mounts, system.after.mounts = mounts, mounts
+			raw := quotaPacket
+			switch kind {
+			case "phase":
+				system.after.mounts = strings.ReplaceAll(mounts, " ro,", " rw,")
+			case "get":
+				system.deny = true
+			case "late":
+				system.change = func() { system.clock = 6000 }
+			case "nonce":
+				raw = packet
+			}
+			if _, err := readReadonlyQuota(nil, 0, 0, "amd64", []byte(raw), system); err == nil {
+				t.Fatal("invalid readonly quota read accepted")
+			}
+			for _, call := range system.calls {
+				if call == "promote" {
+					t.Fatal("quota reader attempted promotion")
+				}
+			}
+		})
+	}
+}

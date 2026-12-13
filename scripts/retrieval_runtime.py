@@ -7,7 +7,7 @@ import os
 import sqlite3
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
@@ -27,11 +27,42 @@ from retrieval_network import (
 )
 from retrieval_promotion import _origin
 from retrieval_quota_reader import ClientQuotaReader
+from retrieval_readonly_runtime import (
+    ReadonlyRuntimeInspector,
+    ReadonlyRuntimeObservation,
+)
 from retrieval_registration import _fresh
 from retrieval_relocation import RelocationDestination
 from retrieval_source_pin import SourcePinInspector, SourcePinObservation
 from retrieval_view import GuardedClientProfile, WritableViewInspector
 from retrieval_writer import WriterIncarnation, WriterLifecycle
+
+
+def _checked_quota(
+    reading: ProjectQuotaReading,
+    fs: os.statvfs_result,
+    source: SourcePinObservation,
+    owner_limit: int,
+    minimum_inodes: int,
+) -> ProjectQuotaReading:
+    if (
+        reading.inspection_only is not True
+        or reading.device != source.root_device
+        or any(
+            type(value) is not int or value < 0
+            for value in (fs.f_frsize, fs.f_blocks, fs.f_bfree)
+        )
+        or fs.f_frsize == 0
+        or fs.f_bfree > fs.f_blocks
+    ):
+        raise Refusal("runtime_quota_changed")
+    volume = fs.f_frsize * fs.f_blocks
+    outside = max(0, fs.f_frsize * (fs.f_blocks - fs.f_bfree) - reading.used_bytes)
+    ceiling = cache_quota_ceiling(volume, owner_limit, outside)
+    check_quota_limits(reading, ceiling, minimum_inodes)
+    if source.reserved_bytes > reading.hard_bytes:
+        raise Refusal("runtime_reservation_exceeds_quota")
+    return reading
 
 
 @dataclass(frozen=True, repr=False)
@@ -167,25 +198,13 @@ class WritableRuntimeInspector:
     ) -> ProjectQuotaReading:
         root = self._root / "downloads"
         reading = self._quota_reader.read_locked(binding, project)
-        fs = self._filesystem(root)
-        if (
-            reading.inspection_only is not True
-            or reading.device != source.root_device
-            or any(
-                type(value) is not int or value < 0
-                for value in (fs.f_frsize, fs.f_blocks, fs.f_bfree)
-            )
-            or fs.f_frsize == 0
-            or fs.f_bfree > fs.f_blocks
-        ):
-            raise Refusal("runtime_quota_changed")
-        volume = fs.f_frsize * fs.f_blocks
-        outside = max(0, fs.f_frsize * (fs.f_blocks - fs.f_bfree) - reading.used_bytes)
-        ceiling = cache_quota_ceiling(volume, self._owner_limit, outside)
-        check_quota_limits(reading, ceiling, self._minimum_inodes)
-        if source.reserved_bytes > reading.hard_bytes:
-            raise Refusal("runtime_reservation_exceeds_quota")
-        return reading
+        return _checked_quota(
+            reading,
+            self._filesystem(root),
+            source,
+            self._owner_limit,
+            self._minimum_inodes,
+        )
 
     def observe_locked(
         self, binding: DispatchBinding, destination: RelocationDestination
@@ -268,3 +287,144 @@ class WritableRuntimeInspector:
             raise Refusal("runtime_quota_unavailable") from None
         except (OSError, sqlite3.Error, ValueError, UnicodeError, TypeError, KeyError):
             raise Refusal("runtime_observation_unavailable") from None
+
+
+@dataclass(frozen=True, repr=False)
+class ReadonlyPreparationObservation:
+    """Concrete pre-promotion measurements; no physical/all-writer enforcement grant."""
+
+    source: SourcePinObservation
+    runtime: ReadonlyRuntimeObservation
+    quota: ProjectQuotaReading
+    observed_at_ms: int
+    inspection_only: Literal[True] = True
+
+
+class ReadonlyPreparationInspector:
+    """Join actual accepted pinned source, readonly runtime and finite quota limits before promotion."""
+
+    def __init__(
+        self,
+        runtime_inspector: ReadonlyRuntimeInspector,
+        source: SourcePinInspector,
+        project_id: int,
+        *,
+        owner_limit_bytes: int,
+        minimum_inodes: int,
+        execute: Executor = bounded_exchange,
+        filesystem: Callable[[Path], os.statvfs_result] = os.statvfs,
+        now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
+        monotonic: Callable[[], float] = time.monotonic,
+    ) -> None:
+        if (
+            not isinstance(runtime_inspector, ReadonlyRuntimeInspector)
+            or not isinstance(source, SourcePinInspector)
+            or runtime_inspector.installation_root != source.installation_root
+            or type(project_id) is not int
+            or not 1 <= project_id <= 0xFFFFFFFF
+            or type(owner_limit_bytes) is not int
+            or not 1 <= owner_limit_bytes <= 100 * 1024**3
+            or type(minimum_inodes) is not int
+            or not 1 <= minimum_inodes <= 2**63 - 1
+        ):
+            raise Refusal("readonly_preparation_configuration")
+        self._runtime, self._source, self._project = (
+            runtime_inspector,
+            source,
+            project_id,
+        )
+        self._limit, self._inodes = owner_limit_bytes, minimum_inodes
+        self._filesystem, self._now, self._clock = filesystem, now, monotonic
+        self._quota_reader = ClientQuotaReader(
+            source.installation_root,
+            runtime_inspector.writer,
+            runtime_inspector.view,
+            runtime_inspector.profile,
+            readonly=True,
+            execute=execute,
+            now=now,
+        )
+
+    def observe_locked(
+        self, binding: DispatchBinding, destination: RelocationDestination
+    ) -> ReadonlyPreparationObservation:
+        """Hold the native lifecycle lock; a reading never replaces independent enforcement qualification."""
+        binding.validate()
+        destination.encode()
+        started, stamp = self._clock(), self._now()
+        _fresh(stamp, stamp)
+        try:
+            first = self._runtime.observe_locked(binding.client_id)
+            self._budget(started)
+            source = self._source.observe_locked(binding, destination)
+            self._budget(started)
+            if not source.pins or (
+                first.network.view.device,
+                first.network.view.inode,
+            ) != (source.root_device, source.root_inode):
+                raise Refusal("readonly_preparation_source_changed")
+            quota = self._quota_reader.read_locked(binding, self._project)
+            self._budget(started)
+            _checked_quota(
+                quota,
+                self._filesystem(self._source.installation_root / "downloads"),
+                source,
+                self._limit,
+                self._inodes,
+            )
+            self._budget(started)
+            current_quota = self._quota_reader.read_locked(binding, self._project)
+            self._budget(started)
+            current_source = self._source.observe_locked(binding, destination)
+            self._budget(started)
+            last = self._runtime.observe_locked(binding.client_id)
+            if (
+                not current_source.pins
+                or replace(current_source, observed_at_ms=source.observed_at_ms)
+                != source
+                or first.writer != last.writer
+                or first.network.profile_fingerprint != last.network.profile_fingerprint
+                or replace(
+                    last.network.view, observed_at_ms=first.network.view.observed_at_ms
+                )
+                != first.network.view
+                or any(
+                    getattr(quota, field) != getattr(current_quota, field)
+                    for field in (
+                        "device",
+                        "project_id",
+                        "hard_bytes",
+                        "soft_bytes",
+                        "hard_inodes",
+                        "soft_inodes",
+                    )
+                )
+                or self._clock() - started >= 5
+            ):
+                raise Refusal("readonly_preparation_changed")
+            _checked_quota(
+                current_quota,
+                self._filesystem(self._source.installation_root / "downloads"),
+                current_source,
+                self._limit,
+                self._inodes,
+            )
+            observed = min(
+                stamp,
+                first.observed_at_ms,
+                source.observed_at_ms,
+                last.observed_at_ms,
+                current_source.observed_at_ms,
+            )
+            _fresh(observed, self._now())
+            return ReadonlyPreparationObservation(
+                current_source, last, current_quota, observed
+            )
+        except QuotaRefusal:
+            raise Refusal("readonly_preparation_quota_unavailable") from None
+        except (OSError, sqlite3.Error, ValueError, UnicodeError, TypeError, KeyError):
+            raise Refusal("readonly_preparation_unavailable") from None
+
+    def _budget(self, started: float) -> None:
+        if self._clock() - started >= 5:
+            raise Refusal("readonly_preparation_deadline")

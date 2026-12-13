@@ -12,6 +12,8 @@ sequenceDiagram
   participant M as MountPromotionController
   participant L as Installation lifecycle lock
   participant P as Independent source, pin and quota policy (pending)
+  participant Q as ReadonlyPreparationInspector (startup composition pending)
+  participant H as Fixed client-quota-readonly helper
   participant J as Private operator SQLite history
   participant S as StoppedRegistrationController
   participant C as Exact confined read-only client
@@ -54,6 +56,14 @@ sequenceDiagram
   B->>M: promote(exact native binding and generation)
   M->>I: Recheck source, reservation, pin and descriptor at every permit
   M->>P: Require independent physical, writer and network gates
+  opt [concrete pre-promotion reader configured by qualified composition]
+    P->>Q: Observe exact accepted generation before writable promotion
+    Q->>I: Bracket current source, epoch, nonempty pin and descriptor
+    Q->>H: Two fixed GET-only quota reads through tracked readonly client
+    H-->>Q: Nonce-bound finite limits, strict readonly topology
+    Q->>Q: Compare limits, reservation, volume reserve and unchanged runtime
+    Q-->>P: Inspection-only measurements; no enforcement or all-writer grant
+  end
   M->>J: Commit sole mount-transition intent before fixed helper
   M->>M: Observe actual guarded writable view
   M-->>B: Writable-view observation or uncertain refusal

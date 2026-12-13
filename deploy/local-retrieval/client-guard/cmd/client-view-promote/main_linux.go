@@ -377,6 +377,8 @@ func main() {
 		switch operation {
 		case "promote":
 			result, err = promote(os.Args[1:], os.Getuid(), os.Geteuid(), runtime.GOARCH, raw, nativeKernel())
+		case "quota-readonly":
+			result, err = readReadonlyQuota(os.Args[1:], os.Getuid(), os.Geteuid(), runtime.GOARCH, raw, nativeKernel())
 		case "quota-read":
 			result, err = readQuota(os.Args[1:], os.Getuid(), os.Geteuid(), runtime.GOARCH, raw, nativeKernel())
 		default:

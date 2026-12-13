@@ -16,7 +16,13 @@ from retrieval_client import Executor, bounded_exchange
 from retrieval_config import Refusal
 from retrieval_dispatch import DispatchBinding
 from retrieval_registration import _fresh, _record
-from retrieval_view import GuardedClientProfile, WritableViewInspector, _json
+from retrieval_view import (
+    GuardedClientProfile,
+    RegistrationViewInspector,
+    WritableViewInspector,
+    WritableViewObservation,
+    _json,
+)
 from retrieval_writer import WriterLifecycle
 
 
@@ -27,20 +33,26 @@ class ClientQuotaReader:
         self,
         root: Path,
         writer: WriterLifecycle,
-        view: WritableViewInspector,
+        view: WritableViewInspector | RegistrationViewInspector,
         profile: GuardedClientProfile,
         *,
+        readonly: bool = False,
         execute: Executor = bounded_exchange,
         now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
     ) -> None:
         if (
             not isinstance(writer, WriterLifecycle)
-            or not isinstance(view, WritableViewInspector)
+            or type(readonly) is not bool
+            or not isinstance(
+                view, RegistrationViewInspector if readonly else WritableViewInspector
+            )
             or not isinstance(profile, GuardedClientProfile)
             or any(reader.installation_root != root for reader in (writer, view))
         ):
             raise Refusal("quota_reader_scope_invalid")
-        profile.fingerprint()
+        if view.guard_profile_fingerprint != profile.fingerprint():
+            raise Refusal("quota_reader_scope_invalid")
+        self._readonly = readonly
         self._root, self._writer, self._view, self._profile = (
             root,
             writer,
@@ -63,7 +75,11 @@ class ClientQuotaReader:
         before_writer = self._writer.running_incarnation_locked(binding.client_id)
         before = self._view.observe_locked(binding)
         if (
-            before.guard_profile_fingerprint != self._profile.fingerprint()
+            self._view.guard_profile_fingerprint != self._profile.fingerprint()
+            or (
+                isinstance(before, WritableViewObservation)
+                and before.guard_profile_fingerprint != self._profile.fingerprint()
+            )
             or before_writer.anchor.client_image != self._profile.image_id
             or (before.client_pid, before.client_start_ticks)
             != (before_writer.pid, before_writer.start_ticks)
@@ -100,7 +116,9 @@ class ClientQuotaReader:
                     "0:0",
                     "-i",
                     binding.client_id,
-                    "/usr/local/bin/client-quota-read",
+                    "/usr/local/bin/client-quota-readonly"
+                    if self._readonly
+                    else "/usr/local/bin/client-quota-read",
                 ],
                 encoded,
                 4096,
@@ -154,6 +172,7 @@ class ClientQuotaReader:
             if (
                 replace(after, observed_at_ms=before.observed_at_ms) != before
                 or after_writer != before_writer
+                or self._view.guard_profile_fingerprint != self._profile.fingerprint()
             ):
                 raise Refusal("quota_reader_identity_changed")
             _fresh(min(before.observed_at_ms, after.observed_at_ms, stamp), self._now())
