@@ -25,6 +25,7 @@ from retrieval_control import NativeTransferController
 from retrieval_dispatch import DispatchBinding, _decode_binding, operator_database
 from retrieval_native_preparation import NativePreparationBridge
 from retrieval_native_registration import NativeRegistrationBridge
+from retrieval_readonly_runtime import ReadonlyRuntimeInspector
 from retrieval_registration import _record, _uuid
 from retrieval_relocation import RelocationDestination
 from retrieval_source_pin import SourcePinInspector
@@ -114,6 +115,7 @@ class NativeControlService:
         now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
         registration: NativeRegistrationBridge | None = None,
         preparation: NativePreparationBridge | None = None,
+        readonly_runtime: ReadonlyRuntimeInspector | None = None,
     ) -> None:
         self._now = now
         if (
@@ -134,6 +136,13 @@ class NativeControlService:
             or preparation.source_inspector is not controller.source_inspector
         ):
             raise Refusal("native_preparation_unqualified")
+        if readonly_runtime is not None and (
+            not isinstance(readonly_runtime, ReadonlyRuntimeInspector)
+            or readonly_runtime.installation_root != controller.installation_root
+            or readonly_runtime.writer is not writer
+        ):
+            raise Refusal("native_readonly_runtime_unqualified")
+        self._readonly_runtime = readonly_runtime
         self._preparation = preparation
         self._registration = registration
         credential.validate(self._now())
@@ -190,7 +199,7 @@ class NativeControlService:
             return False
 
     def supervise(self) -> bool:
-        """Derive the sole writable incarnation from private history; never take a caller-selected victim."""
+        """Derive the actual readonly/writable phase from private history; never adopt a caller victim."""
         selected: str | None = None
         work: tuple[DispatchBinding, RelocationDestination] | None = None
         try:
@@ -222,13 +231,18 @@ class NativeControlService:
                         "SELECT binding,destination,state FROM promotions WHERE client=?",
                         (client,),
                     ).fetchone()
-                    if row is None or row[2] != "complete":
-                        raise Refusal("native_supervision_promotion_unsettled")
-                    binding = _decode_binding(row[0])
-                    destination = _destination(row[1])
-                    if binding.client_id != client:
-                        raise Refusal("native_supervision_identity_invalid")
-                    work = binding, destination
+                    if row is None:
+                        if self._readonly_runtime is None:
+                            raise Refusal("native_supervision_readonly_unqualified")
+                        self._readonly_runtime.observe_locked(client)
+                    else:
+                        if row[2] != "complete":
+                            raise Refusal("native_supervision_promotion_unsettled")
+                        binding = _decode_binding(row[0])
+                        destination = _destination(row[1])
+                        if binding.client_id != client:
+                            raise Refusal("native_supervision_identity_invalid")
+                        work = binding, destination
             self._credential.validate(self._now())
             if work is not None:
                 self._controller.supervise(*work)

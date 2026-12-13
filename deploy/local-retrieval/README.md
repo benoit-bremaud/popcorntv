@@ -453,3 +453,22 @@ remains unchanged. The candidate includes a new quota-reader label; active runti
 entrypoints and deployments are unchanged. No image was built or helper executed. The new
 immutable artifact, privileged role, physical/all-writer enforcement and external lifetime still
 require independent qualification before activation. GET results remain inspection-only.
+
+
+## Inactive readonly startup supervision
+
+`ReadonlyRuntimeInspector` observes the settled tracked writer around the actual guarded readonly
+view and reviewed exported network-policy comparison. Its fixed operator inspection binding is
+only a process selector; it never becomes a registered source, cache reservation or download grant.
+No accepted source or writable mount is needed to open the native socket in this phase.
+
+`NativeControlService` derives phase from private history under the existing lifecycle lock. A
+running writer without promotion requires this concrete observer. Pending dispatch, relocation
+or promotion refuses readonly supervision. A completed promotion uses the existing writable
+controller and its source/barrier/grant checks; it cannot fall back to readonly evidence. Failed
+supervision retains the existing unavailable latch and exact-client withdrawal path. Graceful
+close still requires confirmed withdrawal separately from provider/cache retirement.
+
+This completes the local readonly supervision path, not its operator authority construction or
+activation. Independent image/policy qualification, process-death coupling and application startup
+remain required. No runtime, image or deployment is changed by this addition.

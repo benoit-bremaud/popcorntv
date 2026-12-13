@@ -407,6 +407,13 @@ class _ViewInspector:
         """Allow concrete composition to refuse a view reader rooted at another installation."""
         return self._root.absolute()
 
+    @property
+    def guard_profile_fingerprint(self) -> str:
+        """Bind composed observers to the same independently supplied immutable guard profile."""
+        if not isinstance(self._guarded_profile, GuardedClientProfile):
+            raise Refusal("view_guard_profile_required")
+        return self._guarded_profile.fingerprint()
+
     def _command(self, args: list[str], deadline: float) -> str:
         if self._monotonic() >= deadline:
             raise Refusal("view_observation_timeout")

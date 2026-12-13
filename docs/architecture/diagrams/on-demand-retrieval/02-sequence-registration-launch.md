@@ -13,6 +13,8 @@ sequenceDiagram
   participant D as Exact immutable Docker client ID
   participant N as Network/view inspectors
   participant K as Persistent isolated kernel parent
+  participant S as NativeControlService
+  participant R as ReadonlyRuntimeInspector
   O->>W: launch(tracked ID, start permit, locked network observer)
   W->>L: acquire exclusive existing lock
   W->>J: require prepared/unissued and no conflicting pending history
@@ -42,6 +44,17 @@ sequenceDiagram
     W-->>O: categorical refusal
   end
   W->>L: release lock
+  O->>S: construct private control service with concrete readonly inspector
+  S->>L: acquire lifecycle lock before opening socket
+  S->>J: derive sole settled writer and no promotion
+  S->>R: observe recorded client (inspection selectors only)
+  R->>W: bracket exact running PID/start incarnation
+  R->>N: guarded readonly view and reviewed exported policy
+  R->>J: reject pending dispatch/relocation/promotion
+  R-->>S: fresh readonly process/network evidence or refusal
+  S->>L: release lock
+  Note over S,R: Periodic supervision continues; incomplete promotion refuses and withdraws.
+  Note over S,J: Completed promotion switches to the existing writable/source/grant supervisor.
 ```
 
 Existing `starting/settled` history can complete through fresh observation without another

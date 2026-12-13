@@ -1173,3 +1173,37 @@ is activated by adding it. Actual policy construction and readonly-phase startup
 - Added a real cross-language integration: the TypeScript repository writes the same SQLite WAL read by the Python inspector, and actual authenticated Unix-socket control performs rate/start/stop with exact settlement. Native client/kernel policy boundaries remain synthetic. Added repository, engine, scheduler and native refusal/expiry/conservative-budget cases; registered the module and tests in the existing local retrieval checks.
 - PASS: consolidated Discover/retrieval/playback suite with generated-media FFmpeg integration — 54 files, 913 tests. PASS: native grant/control/source/socket/registration/preparation/relocation/promotion suite — 223 tests. PASS: server TypeScript; changed-file ESLint/Prettier; Ruff formatting/lint and strict mypy for the modified native modules/actor; whitespace check. Earlier intermediate test failures recorded in the working session were corrected before these final runs. The full signed gate and other component suites remain NOT RUN.
 - Milestone 3 is still incomplete: independently qualified native authority and Prowlarr instance/egress construction, cold readonly/writable startup supervision, process lifetime coupling and application activation remain. No actual provider, Docker lifecycle, VPN, privileged storage, Pi/SSH, browser QA or deployment was exercised. No push, PR, merge or adversarial review was performed. The next implementation is phase-specific native startup composition; operator physical/image/source qualification remains a separate required boundary before a staging candidate.
+
+## Readonly startup supervision design — 2026-12-13
+
+A adds a concrete readonly observer to the existing native service; B starts a second registration
+socket and hands it off after promotion; C disables supervision until the first promotion.
+
+| Criterion | Weight | A: phase-specific observer | B: separate sockets | C: delayed supervision |
+|---|---:|---|---|---|
+| Continuous exact-client withdrawal | 50 | 5 — same lifecycle latch | 3 — ownership handoff required | 0 — missing before promotion |
+| Preserve source and writable gates | 30 | 5 — typed readonly network/view only | 5 — separate but same checks | 1 — gap before promotion |
+| Existing serialized controller reuse | 20 | 5 — same lock and history | 2 — second listener and drain | 4 — short but excluded |
+| Total /500 | 100 | **500** | 340 | 110 — excluded |
+
+Moving ten points from reuse to withdrawal gives A 500, B 350, C 70 (excluded). A continues the
+accepted activation plan; further analysis remains available. The readonly inspector binds an
+operator-configured inspection identity to the actual tracked writer, immutable guard profile,
+readonly mount and independently reviewed exported network policy. Its source-shaped inspection
+binding supplies process selectors only: it is never registered, admitted, or treated as source,
+cache, physical or rate authority. No synthesized/default binding is constructed.
+
+The native service derives phase from actual private promotion history under the existing lock:
+no promotion requires this concrete readonly inspector, completed promotion keeps the existing
+writable controller, and incomplete/conflicting history refuses and withdraws. Writer incarnation
+is checked before and after the network/view observation. No listener activation, process launch,
+new provider, qualification default or automatic retry is added by this observer. Startup wiring
+must supply independently qualified expectations; no matching recorded image/policy means refusal.
+
+## Readonly startup supervision checkpoint — 2026-12-13
+
+- Baseline `ea28925`, same issue/branch. Added concrete `ReadonlyRuntimeInspector`: actual tracked writer PID/start observations bracket guarded readonly view and exported network-policy comparison. Fixed inspection selectors grant no source/cache/rate authority; no synthetic binding is constructed. Configuration requires the same immutable guard profile on the real view reader and the identical writer instance used by the socket service.
+- Native socket supervision now derives phase from actual private promotion history under the existing lifecycle lock. No promotion requires the concrete readonly inspector; pending dispatch/relocation/promotion refuses and withdraws; completed promotion uses the existing writable/source/grant controller without readonly fallback. The existing unavailable latch, serialized operations and owned-client withdrawal remain active. No launch, listener or application activation was added.
+- Tests exercise opening and closing an actual Unix socket before any registration/promotion, exact-client withdrawal, wrong/mutating process identity, guard-profile mismatch, writable mount, network drift, credential expiry, deadline and uncertain transitions. A completed-promotion integration uses the actual writable runtime/quota/source/controller readers and proves readonly supervision is never substituted. An initial fixture insert omitted required promotion-journal fields; corrected before final validation.
+- PASS: consolidated native readonly/grant/control/source/socket/registration/preparation/relocation/promotion/view/network/launch/writable-runtime suites — 464 tests. PASS: consolidated Discover/retrieval/playback with generated-media FFmpeg integration — 54 files, 913 tests. PASS: Ruff lint/format, strict mypy on changed native modules, Mermaid Markdown formatting and whitespace checks. New module/tests are included in existing retrieval checks. Full signed gate, images, actual source/physical/VPN qualification, browser QA and deployment remain NOT RUN.
+- Local readonly supervision is complete; milestone 3 remains incomplete. Concrete independent policy/physical authority construction, process-death coupling, Prowlarr instance/egress qualification and application activation still block a staging candidate. The existing discovery installation is not itself proof of a configured supported torrent-body source. Source configuration facts have been requested from the owner while independent preparation continues. No real Docker lifecycle, VPN, privileged storage, Pi/SSH, push/PR/merge or adversarial review occurred.
