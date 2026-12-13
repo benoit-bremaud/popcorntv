@@ -67,11 +67,20 @@ spacing / typography, tests with every feature (Vitest unit, Playwright e2e late
 - Account: the owner's single account; the MCP server `penpot` is registered in the user scope
   with the owner's key. No Penpot server and no key in this repository.
 - Team: `PopCornTV`, id `9a379255-0d06-801d-8009-1358ba8a5cee`. Never write in another team.
-- Projects of the team (tree of skill `design-study` § 1, each created when a step needs it):
-  - `50_work`, id `9a379255-0d06-801d-8009-14f6552a82bb` — the step being drawn: file
+- Projects of the team (tree of skill `design-study` § 1; study map `docs/design/README.md`):
+  - `00_readme`, id `9a379255-0d06-801d-8009-16713b26165c` — file `00_readme`, id
+    `9a379255-0d06-801d-8009-167143f0f795` (workspace map)
+  - `01_foundations`, id `9a379255-0d06-801d-8009-16713b418a32` — tokens (from #399)
+  - `10_components`, id `9a379255-0d06-801d-8009-16713b48014d` — components (from #399)
+  - `20_surfaces`, id `9a379255-0d06-801d-8009-16713b5059c9` — validated screens: file
     `04_wireframes`, id `9a379255-0d06-801d-8009-14f65534239a`
-  - `90_archive`, id `9a379255-0d06-801d-8009-1358bad02178` — closed steps: files
-    `02_art-direction` (style tiles A, B, C) and `99_spikes`
+  - `50_work`, id `9a379255-0d06-801d-8009-14f6552a82bb` — the step being drawn (empty between
+    steps)
+  - `90_archive`, id `9a379255-0d06-801d-8009-1358bad02178` — closed or superseded: files
+    `02_art-direction` (style tiles A, B, C; D on page `D · Spatial gallery`) and `99_spikes`
+- Promotion: draw in `50_work`, owner validates, move the file to `20_surfaces` (or
+  `01_foundations` / `10_components`); a superseded file goes to `90_archive`. Project moves go
+  through the Penpot RPC from a signed-in browser page (the plugin has no session cookie).
 
 ## Useful commands
 

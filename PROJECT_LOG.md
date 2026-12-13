@@ -4,6 +4,28 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-13 — #487 Penpot workspace tree and design study map
+
+- Owner decision: apply the full workspace tree of skill `design-study` § 1 in the Penpot team
+  PopCornTV — `00_readme`, `01_foundations`, `10_components`, `20_surfaces`, `50_work`,
+  `90_archive` (ids in `CLAUDE.md` § Penpot). `00_readme` holds a workspace map board.
+- `04_wireframes` (#398, validated) promoted from `50_work` to `20_surfaces`.
+- Direction D (spatial gallery, three.js renders) imported into `90_archive/02_art-direction`,
+  page `D · Spatial gallery`: five raster boards, locked, with a note that ADR-0042 chose C.
+- Repository order: MCDA A 480 / 500 (study map `docs/design/README.md`, no file moved) against
+  relay files 405 and moving every deliverable under `docs/design/` 330 (broken links).
+- Three empty projects outside the tree (`mobile-app`, `remote-control`, `website`) left to the
+  owner.
+
+## 2026-12-13 — #398 low-fidelity wireframes (PR #480, `8c89348`)
+
+- Phase 4 of epic #401: grey wireframes of every inventoried screen (S01–S19, R1–R3, states X2,
+  X3, X6) in Penpot, recorded in `docs/design/wireframes/2026-12-12-layout-options.md`.
+- Owner chose layout B for S06 (Shelves first 420), S09 (Poster column 405) and S10 (Centred
+  controls + bottom sheet 430); each lot validated by the owner.
+- Merged after #482 cleared the Trivy finding that turned the gate red. High-fidelity pass split
+  to #481; follow-ups #478, #479.
+
 ## 2026-12-13 — #482 Gluetun manifests: klauspost/compress raised
 
 - Trivy 0.76.0 refused `github.com/klauspost/compress` v1.18.7 in
