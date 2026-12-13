@@ -927,20 +927,26 @@ it.each([
       sourceRankingBase,
       { ...sourceRankingBase, reference: 'b'.repeat(40), seeders: 20 },
     ],
-    reference: 'b'.repeat(40),
-    indexer: 1,
+    order: [
+      ['b'.repeat(40), 1],
+      ['a'.repeat(40), 1],
+    ],
   },
   {
     name: 'reference tie break',
     candidates: [{ ...sourceRankingBase, reference: 'b'.repeat(40) }, sourceRankingBase],
-    reference: 'a'.repeat(40),
-    indexer: 1,
+    order: [
+      ['a'.repeat(40), 1],
+      ['b'.repeat(40), 1],
+    ],
   },
   {
     name: 'indexer tie break',
     candidates: [{ ...sourceRankingBase, indexerId: 2 }, sourceRankingBase],
-    reference: 'a'.repeat(40),
-    indexer: 1,
+    order: [
+      ['a'.repeat(40), 1],
+      ['a'.repeat(40), 2],
+    ],
   },
   {
     name: 'invalid scalar exclusion',
@@ -950,21 +956,18 @@ it.each([
       { ...sourceRankingBase, expectedBytes: 0, seeders: 99 },
       sourceRankingBase,
     ],
-    reference: 'a'.repeat(40),
-    indexer: 1,
+    order: [['a'.repeat(40), 1]],
   },
-])('selects one deterministic valid source: $name', async (entry) => {
+])('tries supported candidates in deterministic order: $name', async (entry) => {
   const h = setup();
   const p = sourcePreparation(h);
   h.db.update(movieSourceSearches).set({ candidates: entry.candidates }).run();
   p.read.mockResolvedValue(undefined);
   expect((await p.service.prepare(h.targetId, 1)).state).toBe('unavailable');
-  expect(p.read).toHaveBeenCalledOnce();
-  expect(p.read.mock.calls[0]?.[0]).toMatchObject({
-    reference: entry.reference,
-    indexerId: entry.indexer,
-  });
-  expect(p.read.mock.calls[0]?.[1]()).toBe(false);
+  expect(p.read.mock.calls.map(([selected]) => [selected.reference, selected.indexerId])).toEqual(
+    entry.order,
+  );
+  expect(p.read.mock.calls.every(([, canFetch]) => !canFetch())).toBe(true);
   expect(h.registerStopped).not.toHaveBeenCalled();
 });
 

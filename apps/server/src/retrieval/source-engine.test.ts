@@ -4,7 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { openDatabase } from '../db/index.js';
-import { retrievalCachePins, retrievalCacheWriters, retrievalRegistrations } from '../db/schema.js';
+import {
+  movieSourceSearches,
+  retrievalCachePins,
+  retrievalCacheWriters,
+  retrievalRegistrations,
+} from '../db/schema.js';
 import { PreparationRequestRepository } from '../discover/preparation-request-repository.js';
 import { SourceSearchRepository } from '../discover/source-search-repository.js';
 import { openCacheFiles } from './cache-files.js';
@@ -18,6 +23,7 @@ import { DEFAULT_SCHEDULER_SETTINGS, RetrievalScheduler } from './scheduler.js';
 import type { SchedulerControl } from './scheduler.js';
 import { MovieRetrievalEngine } from './source-engine.js';
 import type { MovieRetrievalEngineOptions } from './source-engine.js';
+import type { SelectedMetainfoReader } from './source-preparation.js';
 import { MovieSourcePreparation } from './source-preparation.js';
 import { MovieRetrievalTargetRepository } from './target-repository.js';
 
@@ -154,7 +160,7 @@ function fixture() {
     logger,
     () => now,
   );
-  const metadata = vi.fn(async () => new Uint8Array(metainfo));
+  const metadata = vi.fn<SelectedMetainfoReader>(async () => new Uint8Array(metainfo));
   const sources = new MovieSourcePreparation(
     searches,
     targets,
@@ -529,4 +535,73 @@ it('retains the writer barrier between start, inspection and pause', async () =>
   await engine.apply([{ ...h.command, running: false }], signal());
   expect(h.db.select().from(retrievalCacheWriters).all()).toEqual(retained);
   expect(h.db.select().from(retrievalCachePins).all()).toEqual([]);
+});
+
+it('falls back from unavailable metadata before dispatching one stopped registration', async () => {
+  const h = fixture();
+  h.db
+    .update(movieSourceSearches)
+    .set({
+      candidates: [
+        {
+          reference: 'f'.repeat(40),
+          expectedBytes: 8,
+          indexerId: 2,
+          seeders: 20,
+          originalLanguage: 'fr',
+        },
+        { reference, expectedBytes: 8, indexerId: 1, seeders: 10, originalLanguage: 'fr' },
+      ],
+    })
+    .run();
+  h.metadata.mockResolvedValueOnce(undefined);
+  expect(await h.make().apply([h.command], signal())).toMatchObject([
+    { observation: { running: true } },
+  ]);
+  expect(h.metadata.mock.calls.map(([selected]) => selected.indexerId)).toEqual([2, 1]);
+  expect(h.events.filter((event) => event === 'registered')).toHaveLength(1);
+});
+
+it('bounds metadata fallback to three candidates without creating a registration', async () => {
+  const h = fixture();
+  h.db
+    .update(movieSourceSearches)
+    .set({
+      candidates: [1, 2, 3, 4].map((indexerId) => ({
+        reference,
+        expectedBytes: 8,
+        indexerId,
+        seeders: 10 - indexerId,
+        originalLanguage: 'fr',
+      })),
+    })
+    .run();
+  h.metadata.mockResolvedValue(undefined);
+  await expect(h.make().apply([h.command], signal())).rejects.toThrow(
+    'registration remains unconfirmed',
+  );
+  expect(h.metadata).toHaveBeenCalledTimes(3);
+  expect(h.db.select().from(retrievalRegistrations).all()).toEqual([]);
+});
+
+it('never falls back to another source after uncertain native registration', async () => {
+  const h = fixture();
+  h.db
+    .update(movieSourceSearches)
+    .set({
+      candidates: [1, 2].map((indexerId) => ({
+        reference,
+        expectedBytes: 8,
+        indexerId,
+        seeders: 10 - indexerId,
+        originalLanguage: 'fr',
+      })),
+    })
+    .run();
+  h.vpn(false);
+  await expect(h.make().apply([h.command], signal())).rejects.toThrow(
+    'registration remains unconfirmed',
+  );
+  expect(h.metadata).toHaveBeenCalledTimes(1);
+  expect(h.db.select().from(retrievalRegistrations).all()).toHaveLength(1);
 });

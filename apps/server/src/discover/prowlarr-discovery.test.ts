@@ -310,3 +310,25 @@ it('ignores disabled and non-torrent indexers and caps a search at 16 enabled in
       .map((url) => Number(url.searchParams.get('indexerIds'))),
   ).toEqual(Array.from({ length: 16 }, (_, i) => i + 3));
 });
+
+it('persists only the supported key-free proxy locator and exposes only public source status', async () => {
+  const h = setup([
+    {
+      ...release,
+      downloadUrl:
+        'http://127.0.0.1:19696/1/download?apikey=' +
+        'b'.repeat(32) +
+        '&link=opaque_token&file=A+film',
+    },
+  ]);
+  const coordinator = new MovieSourceSearch(h.backoff, h.search);
+  const result = await coordinator.search(603);
+  expect(h.backoff.candidates(603)).toMatchObject([
+    { metainfoPath: '/1/download?link=opaque_token&file=A+film' },
+  ]);
+  expect(JSON.stringify(h.backoff.candidates(603))).not.toContain('apikey');
+  expect(JSON.stringify(h.backoff.candidates(603))).not.toContain('b'.repeat(32));
+  expect(result).toMatchObject({ state: 'sources_found', candidateCount: 1 });
+  expect(JSON.stringify(result)).not.toContain('opaque_token');
+  expect(JSON.stringify(result)).not.toContain('download');
+});

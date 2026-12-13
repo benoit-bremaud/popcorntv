@@ -15,11 +15,13 @@ export interface MetainfoSelection extends SourceCandidate {
 }
 
 /** Qualified private VPN boundary; check canFetch immediately before source IO after proofs. */
-export type SelectedMetainfoReader = (
+export type SelectedMetainfoReader = ((
   selection: MetainfoSelection,
   canFetch: () => boolean,
   signal: AbortSignal,
-) => Promise<Uint8Array | undefined>;
+) => Promise<Uint8Array | undefined>) & {
+  readonly supports?: (candidate: SourceCandidate) => boolean;
+};
 
 export type SourcePreparationResult =
   | StoppedRegistrationResult
@@ -84,15 +86,18 @@ export class MovieSourcePreparation {
   private candidates(tmdbId: number): readonly SourceCandidate[] {
     const candidates = this.sources.candidates(tmdbId);
     if (!Array.isArray(candidates) || candidates.length > 100) return [];
-    return candidates.filter(valid).map((candidate) =>
-      Object.freeze({
-        reference: candidate.reference,
-        indexerId: candidate.indexerId,
-        expectedBytes: candidate.expectedBytes,
-        seeders: candidate.seeders,
-        originalLanguage: candidate.originalLanguage,
-      }),
-    );
+    return candidates
+      .filter(valid)
+      .filter((candidate) => this.read.supports?.(candidate) ?? true)
+      .map((candidate) =>
+        Object.freeze({
+          reference: candidate.reference,
+          indexerId: candidate.indexerId,
+          expectedBytes: candidate.expectedBytes,
+          seeders: candidate.seeders,
+          originalLanguage: candidate.originalLanguage,
+        }),
+      );
   }
 
   private current(selection: MetainfoSelection, signal: AbortSignal): boolean {
@@ -134,39 +139,41 @@ export class MovieSourcePreparation {
         a.reference.localeCompare(b.reference) ||
         a.indexerId - b.indexerId,
     );
-    const candidate = candidates[0];
-    if (!candidate) return { state: 'no_candidate' };
-    const selection = Object.freeze({
-      ...candidate,
-      targetId,
-      tmdbId,
-      sourceId: `prowlarr:${candidate.indexerId}:${candidate.reference}`,
-    });
-    let reading = true;
-    const canFetch = () => reading && this.current(selection, signal);
-    if (!canFetch()) return { state: 'refused' };
-    let raw: Uint8Array | undefined;
-    try {
-      raw = await this.read(selection, canFetch, signal);
-    } finally {
-      reading = false;
-    }
-    signal.throwIfAborted();
-    const claimed = this.repository.findTarget(targetId);
-    if (claimed) return this.registration.reconcile(claimed.attemptId, signal);
-    if (!this.current(selection, signal)) return { state: 'refused' };
-    if (!raw || raw.byteLength < 1 || raw.byteLength > 2 * 1024 * 1024)
-      return { state: 'unavailable' };
-    return this.registration.submit(
-      {
+    if (!candidates.length) return { state: 'no_candidate' };
+    for (const candidate of candidates.slice(0, 3)) {
+      const selection = Object.freeze({
+        ...candidate,
         targetId,
-        sourceId: selection.sourceId,
-        reference: selection.reference,
-        expectedBytes: selection.expectedBytes,
-        metainfo: new Uint8Array(raw),
-      },
-      signal,
-    );
+        tmdbId,
+        sourceId: `prowlarr:${candidate.indexerId}:${candidate.reference}`,
+      });
+      let reading = true;
+      const canFetch = () => reading && this.current(selection, signal);
+      if (!canFetch()) return { state: 'refused' };
+      let raw: Uint8Array | undefined;
+      try {
+        raw = await this.read(selection, canFetch, signal);
+      } finally {
+        reading = false;
+      }
+      signal.throwIfAborted();
+      const claimed = this.repository.findTarget(targetId);
+      if (claimed) return this.registration.reconcile(claimed.attemptId, signal);
+      if (!this.current(selection, signal)) return { state: 'refused' };
+      if (!raw) continue;
+      if (raw.byteLength < 1 || raw.byteLength > 2 * 1024 * 1024) return { state: 'unavailable' };
+      return this.registration.submit(
+        {
+          targetId,
+          sourceId: selection.sourceId,
+          reference: selection.reference,
+          expectedBytes: selection.expectedBytes,
+          metainfo: new Uint8Array(raw),
+        },
+        signal,
+      );
+    }
+    return { state: 'unavailable' };
   }
 
   private async result(

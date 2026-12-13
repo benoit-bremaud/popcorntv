@@ -1095,3 +1095,48 @@ this transport adds no running service or physical qualification.
 - Primary source inspected: Prowlarr `SearchController.MapReleases` rewrites both download and magnet URLs to proxy links. `NewznabController.GetDownload` may download a torrent body inside Prowlarr or redirect to HTTPS/magnet depending on indexer configuration. The existing public-HTTPS-only native metainfo reader cannot directly consume the normal search response. Sources: https://github.com/Prowlarr/Prowlarr/blob/develop/src/Prowlarr.Api.V1/Search/SearchController.cs and https://github.com/Prowlarr/Prowlarr/blob/develop/src/Prowlarr.Api.V1/Indexers/NewznabController.cs (read through Context7 and raw source; no local service contacted).
 - The current server discards download locators. A private canonical Prowlarr download path must be retained without its API-key query parameter and never returned to the browser. Actual torrent-body retrieval needs an independently qualified Prowlarr proxy instance and its VPN egress, not an inference from the application's local HTTP connection or discovery configuration. Following magnet redirects would require additional metadata acquisition and remains unsupported by the current bounded torrent-bytes admission.
 - Next source-acquisition implementation must preserve that distinction; retaining a URL alone or calling the unqualified existing proxy does not complete milestone 2. No source-acquisition code or running-service change follows from this investigation yet.
+
+
+## Prowlarr torrent-body acquisition design — 2026-12-13
+
+A retains a private key-free proxy locator and reads bounded torrent bodies through an explicitly
+qualified Prowlarr instance; B treats search links as public HTTPS; C implements magnet metadata
+bootstrap before any torrent-body path.
+
+| Criterion | Weight | A: qualified fixed proxy | B: public HTTPS assumption | C: magnet bootstrap first |
+|---|---:|---|---|---|
+| Match the actual search API | 50 | 5 — proxy path retained | 1 — search URLs are rewritten | 5 — relevant but different native protocol |
+| Preserve independent VPN/source qualification | 30 | 5 — mandatory qualified instance observation | 2 — client VPN does not qualify Prowlarr egress | 4 — new stopped metadata phase needed |
+| Reuse current admitted-bytes pipeline | 20 | 4 — feeds existing metainfo admission | 4 — existing fetch but incompatible locator | 1 — additional bootstrap lifecycle |
+| Total /500 | 100 | **480** | 190 | 390 |
+
+Moving ten points from implementation to qualification gives A 490, B 170, C 420.
+A continues the first concrete torrent/MP4 path; further analysis remains available. The private
+locator must match the configured loopback origin and exact indexer download route, retain only
+the opaque protected link and filename, and remove the API-key query parameter. It never becomes
+a public source response. An independently qualified, fresh Prowlarr container/image/namespace
+observation bound to that source is mandatory before and after the request; discovery config
+and a successful local HTTP request alone are insufficient. Native qualification construction
+remains milestone 3 and no permissive observer or live service is added here.
+
+HTTP redirects, including magnets, are refused. Only bounded torrent-body responses proceed to
+existing exact info-hash/layout/tracker admission. A bounded candidate fallback can skip sources
+without a supported locator or whose bytes are unavailable; it never falls back after uncertain
+registration. Qualification/cancellation and fresh source evidence are checked immediately before
+IO and after real underlying work drains. This completes the torrent-body acquisition adapter,
+not magnet metadata support or qualification of the owner's installed sources.
+
+Primary mapping verified: `DownloadMappingService.ConvertToProxyLink` base64url-encodes a protected
+link and generates `/{id}/download?apikey=...&link=...&file=...`; the protected query token is not
+a literal `prowlarr://` URL. Source: https://github.com/Prowlarr/Prowlarr/blob/develop/src/NzbDrone.Core/Download/DownloadMappingService.cs.
+
+
+## Prowlarr torrent-body acquisition checkpoint — 2026-12-13
+
+- Baseline `cdb123a`, same issue/branch. Added canonical private locator capture to Prowlarr discovery and optional server-only candidate JSON. Only the exact configured origin/indexer proxy route, one protected base64url token and one bounded filename survive; the API-key query value is discarded. Existing route/log tests now retain a real supported private path and prove it stays absent from public status and events. No database migration or browser contract change is required.
+- Added `createProwlarrMetainfoReader`, implementing the movie runtime's selected-metainfo port. It resolves fresh exact candidate evidence, requires independently qualified source/proxy/VPN observations before and after HTTP, captures scalar proof values against mutation, checks current fetch permission and key expiry, uses header-only authentication and refuses all redirects. The private twenty-second read caps output at 2 MiB and 4,096 chunks, checks declared length/type/encoding and retains its occupied slot through actual uncooperative fetch/body cleanup after cancellation. No native qualification observer/default is created or activated by this adapter.
+- Source preparation can filter unsupported locators and try at most three deterministically ranked candidates while metainfo is unavailable. Every scoped predicate is revoked at settlement; source/target/demand evidence is rechecked after IO. Once registration is attempted, uncertainty never triggers fallback or redispatch. Three old ranking expectations initially assumed one unavailable attempt; they now explicitly assert the complete deterministic fallback order and revoked permits. The native uncertainty assertions remain intact.
+- The complete generated-MP4 integration journey now uses this real bounded HTTP reader and real private candidate repository before original hash/layout/tracker admission, stopped registration, cache retrieval, actual media/French-caption inspection and authenticated HLS. Only Prowlarr HTTP, native qualification, transfer and physical edges are synthetic; no real Prowlarr instance, provider or VPN was contacted.
+- PASS: `FFMPEG_IT=1 mise x -- pnpm exec vitest run apps/server/src/discover apps/server/src/retrieval apps/server/src/playback` — 52 files, 903 tests. PASS: server TypeScript and changed-file ESLint/Prettier, whitespace checks; intact staged hooks run with the local commit. Cases include malformed/foreign/key-bearing locators, private status/logs, missing/stale/drifting authority, expired key, locator changes, oversized/truncated/encoded/redirect responses, cancellation/private drain, scalar proof mutation, fallback bounds and no fallback after uncertain registration. Earlier failing results are superseded by this final run.
+- This implements the torrent-body acquisition path of milestone 2 locally. HTTPS/magnet redirects and magnet-only metadata bootstrap remain unsupported. The actual independently qualified Prowlarr source/VPN observer, authority/grant construction, cold readonly native supervision and application startup remain in milestone 3. No configured source or staging availability claim follows from local fixtures. Full signed gate, other Python/Go suites, actual image/runtime/physical qualification and browser/deployed acceptance remain NOT RUN; there was no push/PR/merge/deployment or adversarial review.
+- Next: construct the mandatory native authority and Prowlarr instance/egress qualification for this exact supported path, reconcile finite grants, compose readonly/writable startup phases and wire `index.ts` without permissive proof defaults. Preserve explicit refusal for magnet-only sources and qualify a supported torrent-body source before claiming first-film staging readiness.

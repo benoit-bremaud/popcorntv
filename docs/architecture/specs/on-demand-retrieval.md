@@ -1033,6 +1033,40 @@ re-planned issue states what it may reuse after review: the verified-read cache 
 (empty installation and controller; migration and saved-transfer tooling dropped). The daily preparation of every
 wish (#310, #314 A) is dropped.
 
+## Prowlarr torrent-body acquisition
+
+Discovery retains an optional private `metainfoPath` beside server-only candidate evidence.
+The path must target the configured loopback Prowlarr origin and exact indexer download route;
+only one opaque base64url protected link and one bounded filename are retained. The API-key
+query parameter is removed and duplicate, foreign, malformed or ambiguous locators are refused.
+The download path and token never appear in search status, playback responses or event logs.
+Existing candidate JSON can omit the locator; no schema migration grants one retroactively.
+
+`createProwlarrMetainfoReader` implements the existing selected-metainfo port. Its mandatory
+native observer must independently qualify the exact Prowlarr instance, image, namespace,
+source/path and VPN policy with finite metainfo byte/rate limits. The reader compares fresh
+immutable scalar observations before and after HTTP, together with current source evidence,
+fetch permission and the explicit API-key expiry. Discovery configuration alone cannot supply
+that observation. Its real construction remains in the activation milestone; no permissive
+observer is installed in `index.ts`.
+
+The request always targets the fixed local proxy, authenticates only through headers and refuses
+redirects. The private twenty-second HTTP operation bounds response data to 2 MiB and 4,096
+chunks, checks type/encoding/declared length and drains actual fetch/body cleanup before releasing
+its occupied slot. Public cancellation suppresses later submission while retaining that slot
+through uncooperative underlying work. A private locator or proxy identity change withdraws the
+result. Returned bytes remain unadmitted until the existing exact info hash, file geometry and
+tracker checks run before stopped registration.
+
+`MovieSourcePreparation` filters unsupported locators when the reader declares support, ranks
+candidates deterministically and tries at most three while metainfo is unavailable. Each fetch
+predicate is revoked at settlement and current target/demand/candidate evidence is rechecked.
+Once bytes reach registration, an uncertain outcome never triggers another source or replay.
+The conservative initial path accepts torrent-body HTTP 200 responses. HTTPS and magnet
+redirects remain unsupported; this implementation does not prove support for magnet-only
+indexers or the owner's real provider configuration. Prowlarr proxy egress qualification,
+actual source availability and deployed playback still need separate runtime evidence.
+
 ## Native stopped-registration transport
 
 `createNativeMovieTransports` supplies both the existing control port and the concrete
@@ -1150,7 +1184,7 @@ this file.
 | Timers | [`startSerialTimer`](../../../apps/server/src/timer.ts) | deletion and purge sweep |
 | Retrieval scheduler | `apps/server/src/retrieval/scheduler.ts`, `scheduling-policy.ts`, `scheduler-routes.ts` | local priorities, quotas, acknowledged bandwidth and expiring browser demands; engine composed and locally tested; native startup activation pending |
 | Retrieval cache | `apps/server/src/retrieval/cache.ts` | planned: generations, verified ranges, ceiling, eviction (reuses #311 after review) |
-| Retrieval source | `apps/server/src/discover/prowlarr-discovery.ts`, `MovieSourceSearch` | #310 [read-only sheet search](on-demand-source-search.md); version admission (#437), actual retrieval and reviewed VPN wiring remain separate |
+| Retrieval source | `apps/server/src/discover/prowlarr-discovery.ts`, `MovieSourceSearch`, `createProwlarrMetainfoReader` | private key-free proxy locator and bounded qualified torrent-body reader composed locally through metainfo admission/HLS; native Prowlarr qualification and real acquisition remain inactive; magnet redirects unsupported |
 | Payload view observation | `scripts/retrieval_view.py` | separate strict readonly registration and guarded writable kernel observations; immutable operator-supplied image/profile binding; no quota, complete runtime authority or activation |
 | Guarded stopped creation | `scripts/retrieval_creation.py` | inactive first-installation metadata-only create; fixed name, immutable image, readonly payload and exact foreground CID/created readback; existing writer anchoring/launch remains separate; no automatic recovery or runtime activation |
 | Phase-specific network observation | `scripts/retrieval_network.py`, `scripts/retrieval-network-read.sh` | inactive separately typed readonly/writable tunnel/exported-policy comparison against required independently reviewed policy; writable guard identity is retained; no profile-safety or complete authority grant |

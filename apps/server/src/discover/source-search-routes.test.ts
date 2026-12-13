@@ -43,6 +43,10 @@ async function setup(configured = true) {
     return Response.json([
       {
         guid: 'PRIVATE-source',
+        downloadUrl:
+          'http://127.0.0.1:19696/1/download?apikey=' +
+          'b'.repeat(32) +
+          '&link=PRIVATE-token&file=movie',
         indexerId: 1,
         imdbId: 133093,
         tmdbId: 603,
@@ -102,7 +106,9 @@ it('searches a non-wishlisted film through the real application and exposes only
   expect(first.statusCode).toBe(200);
   expect(first.headers['content-type']).toMatch(/^application\/json\b/);
   expect(first.json()).toMatchObject({ state: 'sources_found', candidateCount: 1 });
-  expect(new SourceSearchRepository(h.db).candidates(603)).toHaveLength(1);
+  expect(new SourceSearchRepository(h.db).candidates(603)).toMatchObject([
+    { metainfoPath: '/1/download?link=PRIVATE-token&file=movie' },
+  ]);
   expect(h.db.$client.prepare('SELECT count(*) AS n FROM wishlist').get()).toEqual({ n: 0 });
   expect(h.db.$client.prepare('SELECT count(*) AS n FROM preparation_attempts').get()).toEqual({
     n: 0,

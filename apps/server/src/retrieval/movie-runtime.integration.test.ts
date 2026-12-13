@@ -11,6 +11,7 @@ import { ProfileRepository } from '../profiles/repository.js';
 import { createAccount, testAuthOptions, TEST_PUBLIC_URL } from '../test-fixtures.js';
 import { createTranscoder } from '../playback/transcoder.js';
 import { openCacheFiles } from './cache-files.js';
+import { createProwlarrMetainfoReader } from './prowlarr-metainfo-reader.js';
 import { createMovieRuntime } from './movie-runtime.js';
 import type { QbittorrentSnapshot } from './qbittorrent-control.js';
 import type { RegistrationPlan } from './registration-repository.js';
@@ -179,11 +180,37 @@ describe.runIf(process.env['FFMPEG_IT'] === '1')('first complete MP4 journey', (
         authorizedDemand: () => true,
         trackers: () => [tracker],
         localStatus: async () => 'needs_preparation',
-        metainfo: async (_selection, canFetch) => {
-          expect(canFetch()).toBe(true);
-          events.push('metainfo');
-          return metainfo;
-        },
+        metainfo: createProwlarrMetainfoReader({
+          origin: 'http://127.0.0.1:19696',
+          apiKey: 'b'.repeat(32),
+          apiKeyExpiresAtMs: now + 60_000,
+          metadataRateBytesPerSecond: 100_000,
+          now: () => now,
+          repository: new SourceSearchRepository(db, () => now),
+          // External native qualification is synthetic; source storage, HTTP bounds and admission are real.
+          observe: async (selected) => ({
+            origin: 'http://127.0.0.1:19696',
+            sourceId: selected.sourceId,
+            metainfoPath: selected.metainfoPath,
+            containerId: 'c'.repeat(64),
+            imageId: 'sha256:' + 'd'.repeat(64),
+            networkNamespace: 'net:[1234]',
+            policyFingerprint: 'e'.repeat(64),
+            maximumMetainfoBytes: 2 * 1024 * 1024,
+            maximumBytesPerSecond: 100_000,
+            observedAtMs: now,
+          }),
+          fetch: async (input, init) => {
+            expect(String(input)).toBe(
+              'http://127.0.0.1:19696/1/download?link=private-token&file=movie',
+            );
+            expect(init?.redirect).toBe('error');
+            events.push('metainfo');
+            return new Response(metainfo, {
+              headers: { 'content-type': 'application/x-bittorrent' },
+            });
+          },
+        }),
         register: {
           async registerStopped(value, received, canDispatch) {
             expect(canDispatch()).toBe(true);
@@ -248,6 +275,7 @@ describe.runIf(process.env['FFMPEG_IT'] === '1')('first complete MP4 journey', (
       search.finish(603, lease, 'sources_found', [
         {
           reference,
+          metainfoPath: '/1/download?link=private-token&file=movie',
           indexerId: 1,
           expectedBytes: bytes.length,
           seeders: 1,

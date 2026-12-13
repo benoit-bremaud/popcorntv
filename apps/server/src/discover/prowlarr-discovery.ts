@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { TmdbClient, TmdbTitleDetails } from '../metadata/tmdb-client.js';
 import { createDiscoveryReader, DiscoveryUpstreamError } from './discovery-http.js';
+import { captureProwlarrMetainfoPath } from './prowlarr-metainfo-path.js';
 import type { SourceSearchRepository } from './source-search-repository.js';
 import type { MovieSourceReader, SourceCandidate } from './source-search.js';
 
@@ -23,11 +24,12 @@ const statusesSchema = z
   )
   .max(1000);
 
-// Retained from the trial adapter: exact trusted identity, bounded payload, no source URL reads.
+// Search captures private locators but never fetches a source or grants retrieval authority.
 const releasesSchema = z
   .array(
     z.object({
       guid: z.string().min(1).max(4096),
+      downloadUrl: z.string().max(12_288).nullable().catch(null).optional(),
       indexerId: z.number().int().positive(),
       imdbId: z.number().int().nonnegative().max(9_999_999_999).default(0),
       tmdbId: z.number().int().nonnegative().max(2_147_483_647).default(0),
@@ -46,6 +48,7 @@ function candidateFrom(
   release: z.infer<typeof releasesSchema>[number],
   indexerId: number,
   movie: TmdbTitleDetails,
+  configuration: { readonly origin: string; readonly apiKey: string },
 ): SourceCandidate | undefined {
   if (
     release.indexerId !== indexerId ||
@@ -64,7 +67,16 @@ function candidateFrom(
     if (identities.length !== 1 || identities[0]?.toLowerCase() !== `urn:btih:${reference}`)
       return undefined;
   }
+  const metainfoPath = release.downloadUrl
+    ? captureProwlarrMetainfoPath(
+        release.downloadUrl,
+        indexerId,
+        configuration.origin,
+        configuration.apiKey,
+      )
+    : undefined;
   return {
+    ...(metainfoPath === undefined ? {} : { metainfoPath }),
     reference,
     indexerId,
     expectedBytes: release.size,
@@ -130,7 +142,7 @@ export function createProwlarrDiscovery(options: {
     const conflicts = new Set<string>();
     function collect(releases: z.infer<typeof releasesSchema>, indexerId: number): void {
       for (const release of releases) {
-        const candidate = candidateFrom(release, indexerId, movie);
+        const candidate = candidateFrom(release, indexerId, movie, options);
         if (!candidate || conflicts.has(candidate.reference)) continue;
         const prior = candidates.get(candidate.reference);
         if (prior && prior.expectedBytes !== candidate.expectedBytes) {
