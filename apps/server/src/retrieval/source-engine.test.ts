@@ -9,6 +9,7 @@ import {
   retrievalCachePins,
   retrievalCacheWriters,
   retrievalRegistrations,
+  retrievalRateGrants,
 } from '../db/schema.js';
 import { PreparationRequestRepository } from '../discover/preparation-request-repository.js';
 import { SourceSearchRepository } from '../discover/source-search-repository.js';
@@ -21,6 +22,7 @@ import { QbittorrentRegistration } from './qbittorrent-registration.js';
 import { RegistrationRepository } from './registration-repository.js';
 import { DEFAULT_SCHEDULER_SETTINGS, RetrievalScheduler } from './scheduler.js';
 import type { SchedulerControl } from './scheduler.js';
+import { RateGrantRepository } from './rate-grant-repository.js';
 import { MovieRetrievalEngine } from './source-engine.js';
 import type { MovieRetrievalEngineOptions } from './source-engine.js';
 import type { SelectedMetainfoReader } from './source-preparation.js';
@@ -604,4 +606,108 @@ it('never falls back to another source after uncertain native registration', asy
   );
   expect(h.metadata).toHaveBeenCalledTimes(1);
   expect(h.db.select().from(retrievalRegistrations).all()).toHaveLength(1);
+});
+
+it('publishes, confirms and renews finite grants only for the current authorized source', async () => {
+  const h = fixture();
+  let now = 1_000_000;
+  let allowed = true;
+  const grants = new RateGrantRepository(
+    h.db,
+    () => allowed,
+    100,
+    () => now,
+  );
+  const engine = h.make({ grants });
+  await engine.apply([h.command], signal());
+  const first = h.db.select().from(retrievalRateGrants).get();
+  expect(first).toMatchObject({
+    maximumRate: 100,
+    wantedRate: 100,
+    state: 'confirmed',
+    issuedAtMs: now,
+    expiresAtMs: now + 30_000,
+  });
+  now += 1000;
+  expect(await engine.renew([h.command], signal())).toBe(true);
+  const renewed = h.db.select().from(retrievalRateGrants).get();
+  expect(renewed?.expiresAtMs).toBe(now + 30_000);
+  expect(renewed?.token).not.toBe(first?.token);
+  allowed = false;
+  expect(await engine.renew([h.command], signal())).toBe(false);
+  expect(h.db.select().from(retrievalRateGrants).get()?.token).toBe(renewed?.token);
+  allowed = true;
+  now += 30_000;
+  expect(await engine.renew([h.command], signal())).toBe(false);
+});
+
+it('retains the old bound during native reduction then releases it only after exact readback', async () => {
+  const h = fixture();
+  const grants = new RateGrantRepository(
+    h.db,
+    () => true,
+    100,
+    () => 1_000_000,
+  );
+  const engine = h.make({ grants });
+  await engine.apply([h.command], signal());
+  const post = h.post.getMockImplementation();
+  if (!post) throw new Error('Missing fixture wire');
+  h.post.mockImplementation(async (command, bounded) => {
+    if (command.path.endsWith('/stop'))
+      expect(h.db.select().from(retrievalRateGrants).get()).toMatchObject({
+        maximumRate: 100,
+        wantedRate: 50,
+        state: 'pending',
+      });
+    await post(command, bounded);
+  });
+  const lower = { ...h.command, token: 'lower-grant', downloadLimitBytesPerSecond: 50 };
+  await engine.apply([lower], signal());
+  expect(h.db.select().from(retrievalRateGrants).get()).toMatchObject({
+    maximumRate: 50,
+    wantedRate: 50,
+    state: 'confirmed',
+  });
+  expect(await engine.renew([h.command], signal())).toBe(false);
+  expect(await engine.renew([lower], signal())).toBe(true);
+  h.post.mockImplementation(post);
+  await engine.apply([{ ...lower, running: false }], signal());
+  expect(h.db.select().from(retrievalRateGrants).all()).toEqual([]);
+});
+
+it('does not renew pending writes and never silently discards a running grant from the stable plan', async () => {
+  const h = fixture();
+  const grants = new RateGrantRepository(
+    h.db,
+    () => true,
+    100,
+    () => 1_000_000,
+  );
+  const engine = h.make({ grants });
+  await engine.apply([h.command], signal());
+  expect(await engine.renew([], signal())).toBe(false);
+  h.post.mockRejectedValue(new Error('Uncertain native write'));
+  await expect(
+    engine.apply([{ ...h.command, downloadLimitBytesPerSecond: 50 }], signal()),
+  ).rejects.toThrow('control unconfirmed');
+  expect(h.db.select().from(retrievalRateGrants).get()?.state).toBe('pending');
+  expect(await engine.renew([{ ...h.command, downloadLimitBytesPerSecond: 50 }], signal())).toBe(
+    false,
+  );
+});
+
+it('refuses rates above the independent ceiling before native transfer writes', async () => {
+  const h = fixture();
+  const engine = h.make({
+    grants: new RateGrantRepository(
+      h.db,
+      () => true,
+      99,
+      () => 1_000_000,
+    ),
+  });
+  await expect(engine.apply([h.command], signal())).rejects.toThrow('rate grant refused');
+  expect(h.post).not.toHaveBeenCalled();
+  expect(h.db.select().from(retrievalRateGrants).all()).toEqual([]);
 });

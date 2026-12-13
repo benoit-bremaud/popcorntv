@@ -1140,3 +1140,36 @@ a literal `prowlarr://` URL. Source: https://github.com/Prowlarr/Prowlarr/blob/d
 - PASS: `FFMPEG_IT=1 mise x -- pnpm exec vitest run apps/server/src/discover apps/server/src/retrieval apps/server/src/playback` — 52 files, 903 tests. PASS: server TypeScript and changed-file ESLint/Prettier, whitespace checks; intact staged hooks run with the local commit. Cases include malformed/foreign/key-bearing locators, private status/logs, missing/stale/drifting authority, expired key, locator changes, oversized/truncated/encoded/redirect responses, cancellation/private drain, scalar proof mutation, fallback bounds and no fallback after uncertain registration. Earlier failing results are superseded by this final run.
 - This implements the torrent-body acquisition path of milestone 2 locally. HTTPS/magnet redirects and magnet-only metadata bootstrap remain unsupported. The actual independently qualified Prowlarr source/VPN observer, authority/grant construction, cold readonly native supervision and application startup remain in milestone 3. No configured source or staging availability claim follows from local fixtures. Full signed gate, other Python/Go suites, actual image/runtime/physical qualification and browser/deployed acceptance remain NOT RUN; there was no push/PR/merge/deployment or adversarial review.
 - Next: construct the mandatory native authority and Prowlarr instance/egress qualification for this exact supported path, reconcile finite grants, compose readonly/writable startup phases and wire `index.ts` without permissive proof defaults. Preserve explicit refusal for magnet-only sources and qualify a supported torrent-body source before claiming first-film staging readiness.
+
+
+## Expiring scheduler grant design — 2026-12-13
+
+Milestone 3 needs real scheduler authority before startup wiring. A persists finite grants in
+the private application ledger; B duplicates planning in a new native RPC protocol; C uses a
+permanent configured native rate as permission.
+
+| Criterion | Weight | A: private finite ledger | B: duplicate RPC planner | C: permanent cap |
+|---|---:|---|---|---|
+| Exact current source and cache epoch | 40 | 5 — joins the existing actual ledger | 4 — another binding protocol | 3 — source callback only |
+| Expiry and conservative aggregate budget | 40 | 5 — transactional bound and native expiry | 4 — duplicated planning state | 0 — stale permission; excluded |
+| Integrate existing serial scheduler | 20 | 4 — explicit renew after reconciliation | 2 — extra protocol and persistence | 5 — simple but excluded |
+| Total /500 | 100 | **480** | 360 | 220 — excluded |
+
+Moving ten points from integration to budget gives A 490, B 380, C 170 (excluded).
+A continues the activation milestone; further analysis remains available. Pending native writes
+retain max(previous observed rate, requested rate); only confirmed readback lowers that bound.
+The complete stable plan renews confirmed grants for at most 30 seconds; unsupported/expired/
+unconfirmed work cannot renew itself. Native inspection independently joins actual source,
+cache identity/epoch and the fixed operator ceiling. Expiry withdraws starts and is visible to
+the existing native supervisor even without application traffic. Stop remains ownership-gated.
+No physical/all-writer/VPN qualification is inferred from this ledger and no listener or runtime
+is activated by adding it. Actual policy construction and readonly-phase startup still follow.
+
+## Expiring scheduler grant checkpoint — 2026-12-13
+
+- Baseline `ca69b54`, same issue and branch. Generated Drizzle migration `0017_retrieval-rate-grant` adds the private per-generation grant ledger. `RateGrantRepository` binds actual accepted attempts, current cache identity/epoch and authorized demand; immediate transactions retain old observed bounds during pending reductions, enforce the aggregate fixed ceiling, and renew only a complete confirmed nonexpired plan for 30 seconds. Fresh confirmed pause releases a bound; a mere paused observation cannot clear an uncertain pending write.
+- `MovieRetrievalEngine` publishes before native control, settles only exact readback, and reconciles confirmed pauses under the retained operation pin. The scheduler renews a stable successful cycle without replaying transfer commands; failed inventory or uncertain work cannot renew. The composed movie runtime now requires an explicit payload ceiling and uses the real ledger. `index.ts` remains inactive.
+- `NativeRateGrantInspector` reads the real private WAL-aware SQLite ledger between actual source/pin/descriptor observations, validates finite lifetimes and independent aggregate ceiling, and supplies zero authority for missing/expired grants. Native rate/start writes recheck the grant immediately before the one-shot private operation. Existing native supervision sees expiry without application traffic; ownership-gated stop remains available. This is scheduling intent, not physical, all-writer, image or VPN qualification.
+- Added a real cross-language integration: the TypeScript repository writes the same SQLite WAL read by the Python inspector, and actual authenticated Unix-socket control performs rate/start/stop with exact settlement. Native client/kernel policy boundaries remain synthetic. Added repository, engine, scheduler and native refusal/expiry/conservative-budget cases; registered the module and tests in the existing local retrieval checks.
+- PASS: consolidated Discover/retrieval/playback suite with generated-media FFmpeg integration — 54 files, 913 tests. PASS: native grant/control/source/socket/registration/preparation/relocation/promotion suite — 223 tests. PASS: server TypeScript; changed-file ESLint/Prettier; Ruff formatting/lint and strict mypy for the modified native modules/actor; whitespace check. Earlier intermediate test failures recorded in the working session were corrected before these final runs. The full signed gate and other component suites remain NOT RUN.
+- Milestone 3 is still incomplete: independently qualified native authority and Prowlarr instance/egress construction, cold readonly/writable startup supervision, process lifetime coupling and application activation remain. No actual provider, Docker lifecycle, VPN, privileged storage, Pi/SSH, browser QA or deployment was exercised. No push, PR, merge or adversarial review was performed. The next implementation is phase-specific native startup composition; operator physical/image/source qualification remains a separate required boundary before a staging candidate.

@@ -17,6 +17,7 @@ import type {
 } from './qbittorrent-control.js';
 import { QbittorrentRegistration } from './qbittorrent-registration.js';
 import type { StoppedRegistrationTransport } from './qbittorrent-registration.js';
+import { RateGrantRepository } from './rate-grant-repository.js';
 import { RegistrationRepository } from './registration-repository.js';
 import { MovieRetrievalEngine } from './source-engine.js';
 import type { MovieRetrievalEngineOptions } from './source-engine.js';
@@ -44,6 +45,7 @@ export interface MovieRuntimeOptions {
     signal: AbortSignal,
   ) => Promise<'needs_preparation' | 'already_playable' | 'unresolved'>;
   readonly ownerLimitBytes: number;
+  readonly payloadRateCeilingBytesPerSecond: number;
   readonly ffprobePath: string;
   readonly ffmpegPath: string;
   readonly logger: Pick<FastifyBaseLogger, 'info' | 'warn'>;
@@ -132,6 +134,12 @@ export async function createMovieRuntime(options: MovieRuntimeOptions) {
     hasAuthorizedTransientDemand: options.authorizedDemand,
   });
   const engine = new MovieRetrievalEngine({
+    grants: new RateGrantRepository(
+      options.db,
+      options.authorizedDemand,
+      options.payloadRateCeilingBytesPerSecond,
+      now,
+    ),
     client: options.client,
     registrations: plans,
     targets,

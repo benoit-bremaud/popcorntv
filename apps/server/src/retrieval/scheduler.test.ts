@@ -17,7 +17,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function fixture(maxConcurrent = 3) {
+function fixture(maxConcurrent = 3, renew?: SchedulerEngine['renew']) {
   let time = 1_000_000;
   const jobs = new Map<string, SchedulerObservation>();
   const policies = new Map<string, RetrievalAccountPolicy>();
@@ -51,7 +51,7 @@ function fixture(maxConcurrent = 3) {
   });
   const logger = { warn: vi.fn() };
   const scheduler = new RetrievalScheduler(
-    { inspect, apply },
+    { inspect, apply, ...(renew ? { renew } : {}) },
     (principal) =>
       profiles.get(principal.profileId) === principal.accountId
         ? policies.get(principal.accountId)
@@ -388,4 +388,53 @@ describe('retrieval scheduling control', () => {
     expect(await stop()).toBe(true);
     expect(clear).toHaveBeenCalledWith('timer');
   });
+});
+
+it('renews finite authority on stable reconciled ticks without replaying transfer commands', async () => {
+  const renew = vi.fn<NonNullable<SchedulerEngine['renew']>>(async () => true);
+  const h = fixture(3, renew);
+  const actor = h.principal('owner');
+  await h.scheduler.requestTarget(
+    actor,
+    'sheet',
+    { existingId: 'movie', create: () => 'movie' },
+    'prefetch',
+    true,
+  );
+  expect(renew).toHaveBeenCalledTimes(1);
+  h.apply.mockClear();
+  renew.mockClear();
+  expect(await h.scheduler.tick()).toBe('applied');
+  expect(h.apply).not.toHaveBeenCalled();
+  expect(renew).toHaveBeenCalledExactlyOnceWith(
+    expect.arrayContaining([
+      expect.objectContaining({
+        targetId: 'movie',
+        running: true,
+        downloadLimitBytesPerSecond: 700,
+      }),
+    ]),
+    expect.any(AbortSignal),
+  );
+  h.inspect.mockRejectedValueOnce(new Error('Unconfirmed inventory'));
+  renew.mockClear();
+  expect(await h.scheduler.tick()).toBe('unavailable');
+  expect(renew).not.toHaveBeenCalled();
+});
+
+it('reports failed authority renewal without issuing another transfer command', async () => {
+  const renew = vi.fn<NonNullable<SchedulerEngine['renew']>>(async () => true);
+  const h = fixture(3, renew);
+  const actor = h.principal('owner');
+  await h.scheduler.requestTarget(
+    actor,
+    'sheet',
+    { existingId: 'movie', create: () => 'movie' },
+    'prefetch',
+    true,
+  );
+  renew.mockResolvedValue(false);
+  h.apply.mockClear();
+  expect(await h.scheduler.tick()).toBe('unavailable');
+  expect(h.apply).not.toHaveBeenCalled();
 });

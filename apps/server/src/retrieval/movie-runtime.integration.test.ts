@@ -155,6 +155,7 @@ describe.runIf(process.env['FFMPEG_IT'] === '1')('first complete MP4 journey', (
         db,
         files,
         client,
+        payloadRateCeilingBytesPerSecond: 700_000,
         ownerLimitBytes: 1024 ** 3,
         ffprobePath: 'ffprobe',
         ffmpegPath: 'ffmpeg',

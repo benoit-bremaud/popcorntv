@@ -158,6 +158,11 @@ class SourcePinInspector:
         self._pid = os.getpid()
 
     @property
+    def application_database(self) -> Path:
+        """Fixed operator path shared by qualified readers; never supplied by a socket request."""
+        return self._database
+
+    @property
     def installation_root(self) -> Path:
         return self._root
 

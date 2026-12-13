@@ -17,6 +17,7 @@ from retrieval_client import ControlWireReceipt, PrivateClientSession
 from retrieval_config import Refusal
 from retrieval_control import NativeControlAuthority, NativeTransferController
 from retrieval_dispatch import DispatchJournal
+from retrieval_rate_grant import NativeRateGrantInspector
 from source_pin_fixture import source_pin_fixture
 from test_retrieval_promotion import Fixture as PromotionFixture
 
@@ -37,7 +38,9 @@ class Fixture(PromotionFixture):
         )
         self.native = self.fresh_native()
 
-    def fresh_native(self) -> NativeTransferController:
+    def fresh_native(
+        self, grants: NativeRateGrantInspector | None = None
+    ) -> NativeTransferController:
         return NativeTransferController(
             self.root,
             lambda _binding, _destination: NativeControlAuthority(
@@ -48,6 +51,7 @@ class Fixture(PromotionFixture):
                 self.allowed and (operation is None or self.command_allowed)
             ),
             source=self.source,
+            grants=grants,
             execute=self.exchange,
             now=lambda: self.now,
             monotonic=lambda: self.elapsed,

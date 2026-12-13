@@ -11,7 +11,9 @@ sequenceDiagram
   participant P as MovieSourcePreparation
   participant C as RetrievalCache and repositories
   participant R as Qualified relocation and writable-view boundary
+  participant G as Private finite grant ledger
   participant Q as QbittorrentControl
+  participant N as Native source and grant inspection
   S->>E: apply exact target, goal and positive rate
   E->>I: exclude unknown writers/jobs against durable bindings
   alt [target has no owned generation]
@@ -24,13 +26,21 @@ sequenceDiagram
   else [existing generation]
     E->>C: pin exact still-accepted generation
   end
+  E->>Q: observe exact previous rate and phase
+  E->>G: publish 30-second intent retaining max(old, requested)
   E->>Q: apply rate before start, or confirm pause
+  Q->>N: recheck current source, epoch, descriptor and grant
+  N-->>Q: finite exact permission or refusal
   Q-->>E: exact observed transfer, never POST-only acknowledgement
+  E->>G: settle observed rate or pause before releasing old budget
   E->>C: refresh and hash current payload pieces
   C-->>E: verified ranges or unavailable
   E->>I: revalidate complete native inventory
   E-->>S: token-bound actual running/rate and locally verified progress
   E->>C: release operation pin after underlying work settles
+  S->>E: renew complete stable selected plan
+  E->>G: atomically renew confirmed nonexpired authorized grants
+  Note over G,N: Expiry withdraws rate/start permission independently of application traffic
 ```
 
 The engine does not create native authority. Private inventory, writable-view transition and

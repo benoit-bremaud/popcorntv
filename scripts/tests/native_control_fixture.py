@@ -15,6 +15,7 @@ from retrieval_native_socket import (
     NativeControlService,
     NativeSocketCredential,
 )
+from retrieval_rate_grant import NativeRateGrantInspector
 from retrieval_writer import WriterLifecycle
 from test_retrieval_control import Fixture
 
@@ -26,6 +27,14 @@ def main() -> None:
         data = root / "state"
         data.mkdir(mode=0o700)
         h = Fixture(data)
+        if sys.argv[1:] == ["--rate-grant"]:
+            h.native = h.fresh_native(
+                NativeRateGrantInspector(
+                    h.source, 1000, now=lambda: h.now, monotonic=lambda: h.elapsed
+                )
+            )
+        elif sys.argv[1:]:
+            raise RuntimeError("Synthetic fixture arguments invalid")
         service = NativeControlService(
             h.native,
             NativeSocketCredential(
@@ -47,6 +56,11 @@ def main() -> None:
         print(
             json.dumps(
                 {
+                    **(
+                        {"applicationDatabase": str(h.app_database)}
+                        if sys.argv[1:]
+                        else {}
+                    ),
                     "socketPath": str(root / "control.sock"),
                     "now": h.now,
                     "payloadPath": str(h.payload),

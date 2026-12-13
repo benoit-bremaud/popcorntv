@@ -1,3 +1,4 @@
+import type { RateGrantRepository } from './rate-grant-repository.js';
 import type { CacheGeneration, CacheRepository } from './cache-repository.js';
 import type { RetrievalCache } from './cache.js';
 import type {
@@ -23,6 +24,7 @@ export interface MovieRetrievalEngineOptions {
     'admit' | 'refresh' | 'isCurrent' | 'pin' | 'unpin' | 'touch' | 'retainWriter'
   >;
   readonly control: Pick<QbittorrentControl, 'observe' | 'apply' | 'waitForIdle'>;
+  readonly grants?: Pick<RateGrantRepository, 'publish' | 'settle' | 'renew' | 'reconcilePaused'>;
   /** Excludes unknown/uncertain writers and jobs against independent private durable history. */
   readonly inventory: (
     bindings: readonly QbittorrentBinding[],
@@ -77,6 +79,11 @@ export class MovieRetrievalEngine implements SchedulerEngine {
             const result = await this.options.control.observe(binding, signal);
             if (result.state !== 'confirmed')
               throw new Error('Owned transfer observation unavailable');
+            if (this.options.grants && result.observation.phase === 'paused') {
+              const target = this.options.registrations.find(row.attemptId)?.targetId;
+              if (!target || !this.options.grants.reconcilePaused(row, target, result.observation))
+                throw new Error('Paused rate grant reconciliation unavailable');
+            }
             return this.progress(row, binding, result.observation, signal);
           }),
         );
@@ -136,6 +143,26 @@ export class MovieRetrievalEngine implements SchedulerEngine {
     });
   }
 
+  renew(controls: readonly SchedulerControl[], signal: AbortSignal): Promise<boolean> {
+    return this.serial(async () => {
+      signal.throwIfAborted();
+      if (!this.options.grants) return true;
+      const rows = this.options.repository.list();
+      const entries: Array<{ row: CacheGeneration; control: SchedulerControl }> = [];
+      for (const control of controls) {
+        if (!control.running || !this.supported(control)) return false;
+        const row = rows.find(
+          (candidate) =>
+            this.options.registrations.find(candidate.attemptId)?.targetId === control.targetId,
+        );
+        if (!row) return false;
+        this.binding(row);
+        entries.push({ row, control });
+      }
+      return this.options.grants.renew(entries);
+    });
+  }
+
   private supported(control: SchedulerControl): boolean {
     return (
       ['prefetch', 'early_play', 'playback'].includes(control.intent) &&
@@ -162,6 +189,14 @@ export class MovieRetrievalEngine implements SchedulerEngine {
     return this.pinned(row, async () => {
       if (!this.options.cache.touch(row.id, RETRIEVAL_PRIORITIES[control.intent], row.favourite))
         throw new Error('Owned generation changed');
+      const requested = Object.freeze({ ...control, running: control.running && supported });
+      if (this.options.grants) {
+        const previous = await this.options.control.observe(binding, signal);
+        signal.throwIfAborted();
+        if (previous.state !== 'confirmed') throw new Error('Rate grant observation unavailable');
+        const granted = this.options.grants.publish(row, requested, previous.observation);
+        if (requested.running && !granted) throw new Error('Finite rate grant refused');
+      }
       const result = await this.options.control.apply(
         binding,
         {
@@ -172,6 +207,8 @@ export class MovieRetrievalEngine implements SchedulerEngine {
       );
       signal.throwIfAborted();
       if (result.state !== 'confirmed') throw new Error('Owned transfer control unconfirmed');
+      if (this.options.grants && !this.options.grants.settle(row, requested, result.observation))
+        throw new Error('Finite rate grant reconciliation unavailable');
       const observation = await this.progress(row, binding, result.observation, signal);
       return supported ? observation : { ...observation, failure: 'source' as const };
     });

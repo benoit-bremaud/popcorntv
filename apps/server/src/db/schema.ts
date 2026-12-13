@@ -508,6 +508,37 @@ export const retrievalCacheWriters = sqliteTable('retrieval_cache_writers', {
   token: text('token').notNull(),
 });
 
+/** Finite application scheduling authority; native policy and actual source checks remain separate. */
+export const retrievalRateGrants = sqliteTable(
+  'retrieval_rate_grants',
+  {
+    generationId: text('generation_id')
+      .primaryKey()
+      .references(() => retrievalCacheGenerations.id, { onDelete: 'cascade' }),
+    targetId: text('target_id')
+      .notNull()
+      .references(() => preparationTargets.id),
+    epoch: text('epoch').notNull(),
+    token: text('token').notNull(),
+    issuedAtMs: integer('issued_at_ms').notNull(),
+    expiresAtMs: integer('expires_at_ms').notNull(),
+    maximumRate: integer('maximum_rate').notNull(),
+    wantedRate: integer('wanted_rate').notNull(),
+    state: text('state', { enum: ['pending', 'confirmed'] }).notNull(),
+  },
+  (t) => [
+    check(
+      'retrieval_rate_grant_lifetime',
+      sql`${t.issuedAtMs} >= 0 AND ${t.expiresAtMs} > ${t.issuedAtMs} AND ${t.expiresAtMs} <= ${t.issuedAtMs} + 30000 AND ${t.expiresAtMs} <= 9007199254740991`,
+    ),
+    check(
+      'retrieval_rate_grant_limits',
+      sql`${t.maximumRate} >= 0 AND ${t.maximumRate} <= 2147483647 AND ${t.wantedRate} >= 0 AND ${t.wantedRate} <= ${t.maximumRate}`,
+    ),
+    check('retrieval_rate_grant_state', sql`${t.state} IN ('pending','confirmed')`),
+  ],
+);
+
 /** One crash-recoverable deletion intent for the pre-provisioned private quarantine slot. */
 export const retrievalCacheEviction = sqliteTable(
   'retrieval_cache_eviction',

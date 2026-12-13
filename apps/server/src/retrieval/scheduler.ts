@@ -60,6 +60,8 @@ export interface SchedulerControl {
  * are installed before a transfer starts. Observed progress is locally verified by cache.
  */
 export interface SchedulerEngine {
+  /** Finite grants renew only after the whole cycle has reconciled; uncertain work gets no heartbeat. */
+  renew?(controls: readonly SchedulerControl[], signal: AbortSignal): Promise<boolean>;
   inspect(
     signal: AbortSignal,
   ): Promise<{ readonly complete: true; readonly jobs: readonly SchedulerObservation[] }>;
@@ -481,7 +483,13 @@ export class RetrievalScheduler {
           const job = this.job(entry.targetId);
           return !job.mayRun || job.signature !== this.signature(entry);
         });
-      return !commands.length || (await this.apply(commands, signal)) ? 'applied' : 'unavailable';
+      if (commands.length && !(await this.apply(commands, signal))) return 'unavailable';
+      signal.throwIfAborted();
+      const stable = Object.freeze(
+        plan.selected.map((entry) => this.control(this.job(entry.targetId), entry)),
+      );
+      if (this.engine.renew && !(await this.engine.renew(stable, signal))) return 'unavailable';
+      return 'applied';
     }
     return 'busy';
   }

@@ -21,6 +21,7 @@ from retrieval_client import (
 )
 from retrieval_config import Refusal
 from retrieval_dispatch import DispatchBinding, operator_database
+from retrieval_rate_grant import NativeRateGrantInspector
 from retrieval_registration import (
     KnownRegistrationJob,
     RegistrationAuthority,
@@ -85,6 +86,7 @@ class NativeTransferController:
         *,
         source: SourcePinInspector | None = None,
         runtime_inspector: WritableRuntimeInspector | None = None,
+        grants: NativeRateGrantInspector | None = None,
         execute: Executor = bounded_exchange,
         now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
         monotonic: Callable[[], float] = time.monotonic,
@@ -107,6 +109,13 @@ class NativeTransferController:
             or runtime_inspector.source_inspector is not source
         ):
             raise Refusal("control_runtime_scope_invalid")
+        if grants is not None and (
+            not isinstance(grants, NativeRateGrantInspector)
+            or grants.installation_root != self._root
+            or grants.source_inspector is not source
+        ):
+            raise Refusal("control_rate_grant_scope_invalid")
+        self._grants = grants
         self._source, self._runtime = source, runtime_inspector
         self._execute, self._now, self._clock, self._sleep, self._pid = (
             execute,
@@ -195,6 +204,11 @@ class NativeTransferController:
             )
             _fresh(base.observed_at_ms, self._now())
             proof = replace(proof, registration=base)
+        if self._grants is not None:
+            observed_grant = self._grants.observe_locked(binding, destination)
+            if observed_grant.maximum_rate > proof.maximum_rate:
+                raise Refusal("control_rate_grant_ceiling_changed")
+            proof = replace(proof, maximum_rate=observed_grant.maximum_rate)
         manifest = runtime.installation_manifest(self._root)
         if (manifest["identity"], manifest["storage_uuid"]) != (
             binding.installation_id,
@@ -467,6 +481,11 @@ class NativeTransferController:
                 )
             ):
                 raise Refusal("control_grant_unqualified")
+            current_rate = _integer(info.get("dl_limit"), -1)
+            if self._grants is not None and not self._grants.permits_locked(
+                binding, destination, operation, rate, current_rate
+            ):
+                raise Refusal("control_rate_grant_unqualified")
             if self._permit(binding, destination, operation, rate) is not True:
                 raise Refusal("control_grant_unqualified")
             self._history(db, binding, destination, mutation=True)
@@ -490,6 +509,10 @@ class NativeTransferController:
                     not fresh.registration.vpn_ready
                     or not fresh.registration.rate_policy_enforced
                     or fresh.maximum_rate != proof.maximum_rate
+                ):
+                    return False
+                if self._grants is not None and not self._grants.permits_locked(
+                    binding, destination, operation, rate, current_rate
                 ):
                     return False
                 granted = self._permit(
