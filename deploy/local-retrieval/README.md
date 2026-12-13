@@ -492,3 +492,27 @@ The local guarded disposable quota experiment passed on 2026-12-13; see the
 [qualification record](../../docs/testing/cache-quota-qualification.md). It does not qualify
 this new image, privileged helper role or the actual Pi installation. Startup authority
 construction, external process lifetime and application activation remain pending.
+
+
+## Inactive native authority and service composition
+
+`NativeAuthorityProvider` composes actual readonly/preparation/writable process, view, network,
+source and quota readers. It reads fixed private credentials and derives other jobs from complete
+native dispatch/relocation history plus actual accepted application generations. Unknown,
+unallocated or uncertain other jobs refuse; they never become an assumed empty inventory.
+
+Independent physical enforcement, all guarded writers, external process lifetime and source/rate
+policy remain a mandatory trusted reader (`NativeEnforcementObservation`). The provider binds
+its fresh output to the actual tracked writer, immutable guard profile, payload root and project.
+No production reader, record auto-approval or boolean fallback is supplied. The local disposable
+quota report cannot approve the real image/installation or instantiate that reader by itself.
+
+`create_native_control_service` assembles the actual controllers, registration/preparation bridges,
+shared source inspector, finite grant reader and strict readonly/writable supervision. It opens no
+socket and starts no process. Operator construction, external lifetime coupling, actual enforcement
+reader and application startup wiring remain required.
+
+Preparation-only observations keep measuring during an owned journaled transition. Strict
+supervision still refuses pending history, and ordinary writable transfer reads require completed
+promotion. Only the original controller can settle its genuine foreground operation; observing a
+pending writable state cannot adopt/replay an uncertain promotion after restart.

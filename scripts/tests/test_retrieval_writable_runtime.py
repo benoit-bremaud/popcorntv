@@ -31,7 +31,7 @@ from test_retrieval_view import writable_inspector
 class Fixture(LaunchFixture):
     """All domain readers/controllers/journals remain real; only kernel/process/HTTP facts are supplied."""
 
-    def __init__(self, base: Path) -> None:
+    def __init__(self, base: Path, *, promoted: bool = True) -> None:
         super().__init__(base, guarded=True)
         self.launch()
         self.hashes = [hashlib.sha1(b"film").hexdigest()]
@@ -119,8 +119,10 @@ class Fixture(LaunchFixture):
             now=lambda: self.now,
             monotonic=lambda: self.elapsed,
         )
-        promotion.promote(self.binding, self.destination)
-        self.authority = replace(self.authority, payload_writes_blocked=False)
+        self.promotion = promotion
+        if promoted:
+            promotion.promote(self.binding, self.destination)
+            self.authority = replace(self.authority, payload_writes_blocked=False)
         self.reader = self.fresh_reader()
         self.controller = NativeTransferController(
             self.root,

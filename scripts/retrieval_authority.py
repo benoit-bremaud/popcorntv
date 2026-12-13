@@ -1,0 +1,453 @@
+"""Construct native command authority from real readers and mandatory independent enforcement facts."""
+
+from __future__ import annotations
+
+import os
+import re
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import cast
+
+import local_retrieval as runtime
+from retrieval_client import ControlOperation, Executor, bounded_exchange
+from retrieval_config import Refusal, private_file
+from retrieval_control import NativeControlAuthority, NativeTransferController
+from retrieval_dispatch import DispatchBinding, _decode_binding, operator_database
+from retrieval_native_preparation import NativePreparationBridge
+from retrieval_native_registration import NativeRegistrationBridge
+from retrieval_native_socket import NativeControlService, NativeSocketCredential
+from retrieval_promotion import MountPromotionController, PromotionAuthority
+from retrieval_rate_grant import NativeRateGrantInspector
+from retrieval_readonly_runtime import ReadonlyRuntimeInspector
+from retrieval_registration import (
+    KnownRegistrationJob,
+    RegistrationAuthority,
+    StoppedRegistrationController,
+    _fresh,
+)
+from retrieval_relocation import RelocationDestination, StoppedRelocationController
+from retrieval_runtime import ReadonlyPreparationInspector, WritableRuntimeInspector
+from retrieval_source_pin import SourcePinInspector
+from retrieval_view import (
+    GuardedClientProfile,
+    RegistrationViewObservation,
+    WritableViewObservation,
+    _json,
+    _record,
+)
+from retrieval_writer import WriterIncarnation
+
+
+@dataclass(frozen=True, repr=False)
+class NativeEnforcementObservation:
+    """Trusted independent reader output, never a helper receipt or client-supplied policy.
+
+    This port must qualify the actual immutable images, physical enforcement, every writer
+    and external process lifetime. No production reader/default approval is provided here.
+    The disposable fixture cannot construct this observation for a real installation.
+    """
+
+    observed_at_ms: int
+    writer: WriterIncarnation
+    profile: GuardedClientProfile
+    root_device: int
+    root_inode: int
+    project_id: int
+    physical_quota_qualified: bool
+    all_writers_guarded: bool
+    lifetime_qualified: bool
+    source_policy_enforced: bool
+    rate_policy_enforced: bool
+
+
+class NativeAuthorityProvider:
+    """Use under the native lifecycle lock; observations never bypass each controller's journal."""
+
+    def __init__(
+        self,
+        readonly_runtime: ReadonlyRuntimeInspector,
+        preparation: ReadonlyPreparationInspector,
+        writable_runtime: WritableRuntimeInspector,
+        enforcement: Callable[
+            [DispatchBinding, RelocationDestination | None],
+            NativeEnforcementObservation,
+        ],
+        maximum_rate: int,
+        *,
+        now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
+        monotonic: Callable[[], float] = time.monotonic,
+    ) -> None:
+        if (
+            not isinstance(readonly_runtime, ReadonlyRuntimeInspector)
+            or not isinstance(preparation, ReadonlyPreparationInspector)
+            or not isinstance(writable_runtime, WritableRuntimeInspector)
+            or preparation.runtime_inspector is not readonly_runtime
+            or preparation.source_inspector is not writable_runtime.source_inspector
+            or readonly_runtime.writer is not writable_runtime.writer
+            or readonly_runtime.profile != writable_runtime.profile
+            or readonly_runtime.installation_root != writable_runtime.installation_root
+            or not callable(enforcement)
+            or type(maximum_rate) is not int
+            or not 1 <= maximum_rate <= 2147483647
+        ):
+            raise Refusal("native_authority_configuration")
+        self._readonly, self._preparation, self._writable = (
+            readonly_runtime,
+            preparation,
+            writable_runtime,
+        )
+        self._enforcement, self._maximum = enforcement, maximum_rate
+        self._now, self._clock, self._pid = now, monotonic, os.getpid()
+
+    @property
+    def installation_root(self) -> Path:
+        return self._readonly.installation_root
+
+    @property
+    def source_inspector(self) -> SourcePinInspector:
+        return self._writable.source_inspector
+
+    def _budget(self, started: float) -> None:
+        if self._pid != os.getpid() or self._clock() - started >= 5:
+            raise Refusal("native_authority_deadline")
+
+    def password(self) -> str:
+        """Fixed private installation credentials; never taken from an application request."""
+        try:
+            manifest = runtime.installation_manifest(self.installation_root)
+            runtime.verify_runtime_files(self.installation_root, manifest)
+            password = private_file(self.installation_root / "password", 128)
+            if re.fullmatch(r"[a-f0-9]{64}", password) is None:
+                raise Refusal("native_authority_credentials_invalid")
+            return password
+        except (OSError, ValueError, UnicodeError, TypeError, KeyError):
+            raise Refusal("native_authority_credentials_unavailable") from None
+
+    def _qualify(
+        self,
+        binding: DispatchBinding,
+        destination: RelocationDestination | None,
+        writer: WriterIncarnation,
+        device: int,
+        inode: int,
+    ) -> NativeEnforcementObservation:
+        binding.validate()
+        proof = self._enforcement(binding, destination)
+        if (
+            not isinstance(proof, NativeEnforcementObservation)
+            or not isinstance(proof.writer, WriterIncarnation)
+            or not isinstance(proof.profile, GuardedClientProfile)
+            or any(
+                type(value) is not int or not 0 < value < 2**64
+                for value in (proof.root_device, proof.root_inode)
+            )
+            or type(proof.physical_quota_qualified) is not bool
+            or proof.writer != writer
+            or proof.profile != self._readonly.profile
+            or (proof.root_device, proof.root_inode) != (device, inode)
+            or type(proof.project_id) is not int
+            or proof.project_id != self._preparation.project_id
+            or (
+                writer.anchor.installation_id,
+                writer.anchor.client_id,
+                writer.anchor.storage_id,
+            )
+            != (binding.installation_id, binding.client_id, binding.storage_id)
+            or any(
+                value is not True
+                for value in (
+                    proof.all_writers_guarded,
+                    proof.lifetime_qualified,
+                    proof.source_policy_enforced,
+                    proof.rate_policy_enforced,
+                )
+            )
+            or (destination is not None and proof.physical_quota_qualified is not True)
+        ):
+            raise Refusal("native_enforcement_unqualified")
+        _fresh(proof.observed_at_ms, self._now())
+        return proof
+
+    def _other_jobs(
+        self, binding: DispatchBinding, started: float
+    ) -> tuple[KnownRegistrationJob, ...]:
+        """Join completed native history to actual accepted cache sources; never infer empty inventory."""
+        with operator_database(self.installation_root, readonly=True) as db:
+            rows = db.execute(
+                "SELECT attempt,binding,state FROM dispatches ORDER BY attempt LIMIT 130"
+            ).fetchall()
+            if len(rows) > 129:
+                raise Refusal("native_authority_inventory_budget")
+            known: list[KnownRegistrationJob] = []
+            for attempt, encoded, state in rows:
+                self._budget(started)
+                original = _decode_binding(encoded)
+                if attempt != original.attempt_id:
+                    raise Refusal("native_authority_inventory_changed")
+                if attempt == binding.attempt_id:
+                    if original != binding:
+                        raise Refusal("native_authority_inventory_changed")
+                    # The invoking controller alone checks ownership of its own pending intent.
+                    continue
+                if (original.installation_id, original.storage_id) != (
+                    binding.installation_id,
+                    binding.storage_id,
+                ):
+                    raise Refusal("native_authority_inventory_changed")
+                if original.client_id != binding.client_id:
+                    retired = db.execute(
+                        "SELECT p.binding,p.anchor,p.state,w.anchor,w.state FROM provider_retirements p JOIN writer_fences w ON w.client=p.client WHERE p.client=?",
+                        (original.client_id,),
+                    ).fetchone()
+                    if (
+                        retired is not None
+                        and retired[0] == encoded
+                        and retired[1] == retired[3]
+                        and retired[2] == "complete"
+                        and retired[4] == "retired"
+                    ):
+                        continue
+                    raise Refusal("native_authority_foreign_writer")
+                if state != "complete" or (
+                    original.installation_id,
+                    original.storage_id,
+                    original.namespace_id,
+                ) != (
+                    binding.installation_id,
+                    binding.storage_id,
+                    binding.namespace_id,
+                ):
+                    raise Refusal("native_authority_inventory_unsettled")
+                moved = db.execute(
+                    "SELECT binding,destination,state FROM relocations WHERE attempt=?",
+                    (attempt,),
+                ).fetchone()
+                if moved is None or moved[0] != encoded or moved[2] != "complete":
+                    raise Refusal("native_authority_inventory_unallocated")
+                raw = _record(_json(moved[1]))
+                if set(raw) != {"generation_id", "device", "inode", "directory_inode"}:
+                    raise Refusal("native_authority_inventory_changed")
+                destination = RelocationDestination(
+                    cast(str, raw["generation_id"]),
+                    cast(int, raw["device"]),
+                    cast(int, raw["inode"]),
+                    cast(int, raw["directory_inode"]),
+                )
+                if destination.encode() != moved[1]:
+                    raise Refusal("native_authority_inventory_changed")
+                self.source_inspector.observe_locked(original, destination)
+                self._budget(started)
+                known.append(
+                    KnownRegistrationJob(
+                        original.reference,
+                        original.attempt_id,
+                        destination.generation_id,
+                    )
+                )
+            return tuple(known)
+
+    def registration(self, binding: DispatchBinding) -> RegistrationAuthority:
+        """Concrete readonly process/network plus independent source/rate/lifetime qualification."""
+        started = self._clock()
+        measured = self._readonly.observe_preparation_locked(binding.client_id)
+        self._budget(started)
+        view = measured.network.view
+        if (
+            view.binding.installation_id,
+            view.binding.client_id,
+            view.binding.storage_id,
+            view.binding.namespace_id,
+        ) != (
+            binding.installation_id,
+            binding.client_id,
+            binding.storage_id,
+            binding.namespace_id,
+        ):
+            raise Refusal("native_authority_identity_changed")
+        proof = self._qualify(binding, None, measured.writer, view.device, view.inode)
+        others = self._other_jobs(binding, started)
+        credentials = bool(self.password())
+        self._budget(started)
+        observed = min(measured.observed_at_ms, proof.observed_at_ms)
+        _fresh(observed, self._now())
+        return RegistrationAuthority(
+            binding,
+            observed,
+            measured.network.profile_fingerprint != "",
+            proof.rate_policy_enforced,
+            isinstance(view, RegistrationViewObservation),
+            proof.source_policy_enforced,
+            credentials,
+            others,
+        )
+
+    def promotion(
+        self, binding: DispatchBinding, destination: RelocationDestination
+    ) -> PromotionAuthority:
+        """Measure either strict kernel phase; pending history never grants mutation/replay permission."""
+        started = self._clock()
+        view: RegistrationViewObservation | WritableViewObservation
+        try:
+            measured = self._preparation.observe_locked(binding, destination)
+            writer, view, source, stamp = (
+                measured.runtime.writer,
+                measured.runtime.network.view,
+                measured.source,
+                measured.observed_at_ms,
+            )
+        except Refusal:
+            # A separately strict writable reader must pass every check; no failed readonly fact is reused.
+            self._budget(started)
+            writable = self._writable.observe_preparation_locked(binding, destination)
+            writer, view, source, stamp = (
+                writable.writer,
+                writable.network.view,
+                writable.source,
+                writable.observed_at_ms,
+            )
+        self._budget(started)
+        proof = self._qualify(binding, destination, writer, view.device, view.inode)
+        if not source.pins:
+            raise Refusal("native_authority_pin_unavailable")
+        self.password()
+        self._budget(started)
+        observed = min(stamp, proof.observed_at_ms)
+        _fresh(observed, self._now())
+        return PromotionAuthority(
+            observed,
+            proof.profile,
+            proof.project_id,
+            writer.anchor,
+            bool(source.pins),
+            proof.physical_quota_qualified,
+            proof.all_writers_guarded,
+            proof.source_policy_enforced and proof.rate_policy_enforced,
+        )
+
+    def permit_preparation(
+        self, binding: DispatchBinding, destination: RelocationDestination
+    ) -> bool:
+        return self.promotion(binding, destination).source_and_pin_qualified
+
+    def control(
+        self, binding: DispatchBinding, destination: RelocationDestination
+    ) -> NativeControlAuthority:
+        """Writable control requires completed promotion; finite grants are composed separately."""
+        started = self._clock()
+        measured = self._writable.observe_locked(binding, destination)
+        self._budget(started)
+        view = measured.network.view
+        proof = self._qualify(
+            binding, destination, measured.writer, view.device, view.inode
+        )
+        others = self._other_jobs(binding, started)
+        credentials = bool(self.password())
+        self._budget(started)
+        observed = min(measured.observed_at_ms, proof.observed_at_ms)
+        _fresh(observed, self._now())
+        base = RegistrationAuthority(
+            binding,
+            observed,
+            measured.network.profile_fingerprint != "",
+            proof.rate_policy_enforced,
+            isinstance(view, RegistrationViewObservation),
+            proof.source_policy_enforced,
+            credentials,
+            others,
+        )
+        return NativeControlAuthority(
+            base, isinstance(view, WritableViewObservation), self._maximum
+        )
+
+    def permit_control(
+        self,
+        binding: DispatchBinding,
+        destination: RelocationDestination,
+        operation: ControlOperation | None,
+        rate: int | None,
+    ) -> bool:
+        proof = self.control(binding, destination)
+        return proof.writable_view_qualified and (
+            rate is None or rate <= proof.maximum_rate
+        )
+
+
+def create_native_control_service(
+    provider: NativeAuthorityProvider,
+    credential: NativeSocketCredential,
+    *,
+    execute: Executor = bounded_exchange,
+    promotion_execute: Executor = bounded_exchange,
+    now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
+    monotonic: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> NativeControlService:
+    """Compose actual registration/preparation/control with mandatory finite grants; do not launch anything.
+
+    Independent enforcement qualification remains required in the provider. The returned service
+    has no socket or process lifetime until an independently qualified operator runtime owns it.
+    """
+    if not isinstance(provider, NativeAuthorityProvider):
+        raise Refusal("native_authority_configuration")
+    root, source = provider.installation_root, provider.source_inspector
+    readonly, writable = provider._readonly, provider._writable
+    stopped = StoppedRegistrationController(
+        root,
+        provider.registration,
+        provider.password,
+        execute=execute,
+        now=now,
+        monotonic=monotonic,
+        sleep=sleep,
+    )
+    relocation = StoppedRelocationController(
+        root,
+        provider.registration,
+        provider.password,
+        provider.permit_preparation,
+        source=source,
+        execute=execute,
+        now=now,
+        monotonic=monotonic,
+        sleep=sleep,
+    )
+    promotion = MountPromotionController(
+        root,
+        provider.promotion,
+        readonly.view.observe_locked,
+        writable.view.observe_locked,
+        stopped,
+        provider.permit_preparation,
+        source=source,
+        execute=promotion_execute,
+        now=now,
+        monotonic=monotonic,
+    )
+    control = NativeTransferController(
+        root,
+        provider.control,
+        provider.password,
+        provider.permit_control,
+        source=source,
+        runtime_inspector=writable,
+        grants=NativeRateGrantInspector(
+            source, provider._maximum, now=now, monotonic=monotonic
+        ),
+        execute=execute,
+        now=now,
+        monotonic=monotonic,
+        sleep=sleep,
+    )
+    return NativeControlService(
+        control,
+        credential,
+        readonly.writer,
+        readonly_runtime=readonly,
+        registration=NativeRegistrationBridge(
+            root, source.application_database, stopped, now=now, monotonic=monotonic
+        ),
+        preparation=NativePreparationBridge(source, relocation, promotion),
+        now=now,
+    )

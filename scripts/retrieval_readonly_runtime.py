@@ -84,7 +84,16 @@ class ReadonlyRuntimeInspector:
         return self._profile
 
     def observe_locked(self, client: str) -> ReadonlyRuntimeObservation:
-        """Caller holds the lifecycle lock; neither starts, promotes nor adopts another process."""
+        """Strict supervision: unresolved history always refuses before socket availability."""
+        return self._observe(client, strict_history=True)
+
+    def observe_preparation_locked(self, client: str) -> ReadonlyRuntimeObservation:
+        """Measurements only; each transition controller must still gate its own exact journal intent."""
+        return self._observe(client, strict_history=False)
+
+    def _observe(
+        self, client: str, *, strict_history: bool
+    ) -> ReadonlyRuntimeObservation:
         if (
             self._pid != os.getpid()
             or client != self._binding.client_id
@@ -95,7 +104,7 @@ class ReadonlyRuntimeInspector:
         _fresh(stamp, stamp)
         try:
             with operator_database(self.installation_root, readonly=True) as db:
-                if (
+                if strict_history and (
                     db.execute(
                         "SELECT 1 FROM promotions WHERE client=? LIMIT 1", (client,)
                     ).fetchone()

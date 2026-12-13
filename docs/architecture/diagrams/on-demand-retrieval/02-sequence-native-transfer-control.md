@@ -2,6 +2,18 @@
 
 SEQ-native-transfer-control preserves exact-job control uncertainty across application and provider restarts.
 
+Concrete provider composition is implemented in `NativeAuthorityProvider`. The service factory
+shares the exact source inspector, writer and guard profile across registration, preparation,
+transfer, finite grants and supervision. Independent physical/all-writer/lifetime/source/rate
+qualification remains a mandatory external reader, with no production implementation or default
+approval supplied here. The disposable quota report is not that qualification.
+
+Preparation measurement may observe its controller's pending intent without granting mutation.
+Strict supervision and ordinary writable transfer inspection still require settled history.
+The invoking controller alone checks its exact intent, genuine foreground receipt and replay
+exclusion. Writable preparation readback may inspect a journaled pending promotion's fixed
+project/origin; it cannot settle that promotion or make a restarted uncertain transition eligible.
+
 ```mermaid
 sequenceDiagram
   title sd — UC40 Apply one native transfer command

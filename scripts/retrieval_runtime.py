@@ -113,6 +113,7 @@ class WritableRuntimeInspector:
         ):
             raise Refusal("runtime_inspector_unqualified")
         profile.fingerprint()
+        self._network_view = view
         self._root, self._writer, self._source, self._profile = (
             root,
             writer,
@@ -145,6 +146,18 @@ class WritableRuntimeInspector:
     def source_inspector(self) -> SourcePinInspector:
         return self._source
 
+    @property
+    def writer(self) -> WriterLifecycle:
+        return self._writer
+
+    @property
+    def profile(self) -> GuardedClientProfile:
+        return self._profile
+
+    @property
+    def view(self) -> WritableViewInspector:
+        return self._network_view
+
     def _budget(self, deadline: float) -> None:
         if self._pid != os.getpid() or self._clock() >= deadline:
             raise Refusal("runtime_observation_deadline")
@@ -154,6 +167,8 @@ class WritableRuntimeInspector:
         binding: DispatchBinding,
         destination: RelocationDestination,
         writer: WriterIncarnation,
+        *,
+        allow_pending: bool = False,
     ) -> tuple[int, str]:
         with operator_database(self._root, readonly=True) as db:
             row = db.execute(
@@ -163,7 +178,8 @@ class WritableRuntimeInspector:
         if (
             row is None
             or row[:2] != (binding.encode(), destination.encode())
-            or row[4] != "complete"
+            or row[4]
+            not in (("started", "complete") if allow_pending else ("complete",))
         ):
             raise Refusal("runtime_promotion_unqualified")
         value: object = json.loads(row[2])
@@ -209,7 +225,22 @@ class WritableRuntimeInspector:
     def observe_locked(
         self, binding: DispatchBinding, destination: RelocationDestination
     ) -> WritableRuntimeObservation:
-        """Re-read each concrete boundary; never replace the independent qualification/grant provider."""
+        """Strict transfer/supervision observation requires a completed promotion."""
+        return self._observe(binding, destination, allow_pending=False)
+
+    def observe_preparation_locked(
+        self, binding: DispatchBinding, destination: RelocationDestination
+    ) -> WritableRuntimeObservation:
+        """Measure pending promotion readback only; journal ownership and foreground proof stay external."""
+        return self._observe(binding, destination, allow_pending=True)
+
+    def _observe(
+        self,
+        binding: DispatchBinding,
+        destination: RelocationDestination,
+        *,
+        allow_pending: bool,
+    ) -> WritableRuntimeObservation:
         binding.validate()
         destination.encode()
         stamp, deadline = self._now(), self._clock() + 5
@@ -218,7 +249,9 @@ class WritableRuntimeInspector:
             self._budget(deadline)
             source = self._source.observe_locked(binding, destination)
             writer = self._writer.running_incarnation_locked(binding.client_id)
-            project, origin = self._project(binding, destination, writer)
+            project, origin = self._project(
+                binding, destination, writer, allow_pending=allow_pending
+            )
             self._budget(deadline)
             quota = self._quota(binding, project, source)
             self._budget(deadline)
@@ -268,7 +301,9 @@ class WritableRuntimeInspector:
                     source.root_inode,
                     source.reserved_bytes,
                 )
-                or self._project(binding, destination, current_writer)
+                or self._project(
+                    binding, destination, current_writer, allow_pending=allow_pending
+                )
                 != (project, origin)
             ):
                 raise Refusal("runtime_observation_changed")
@@ -345,6 +380,18 @@ class ReadonlyPreparationInspector:
             now=now,
         )
 
+    @property
+    def source_inspector(self) -> SourcePinInspector:
+        return self._source
+
+    @property
+    def runtime_inspector(self) -> ReadonlyRuntimeInspector:
+        return self._runtime
+
+    @property
+    def project_id(self) -> int:
+        return self._project
+
     def observe_locked(
         self, binding: DispatchBinding, destination: RelocationDestination
     ) -> ReadonlyPreparationObservation:
@@ -354,7 +401,7 @@ class ReadonlyPreparationInspector:
         started, stamp = self._clock(), self._now()
         _fresh(stamp, stamp)
         try:
-            first = self._runtime.observe_locked(binding.client_id)
+            first = self._runtime.observe_preparation_locked(binding.client_id)
             self._budget(started)
             source = self._source.observe_locked(binding, destination)
             self._budget(started)
@@ -377,7 +424,7 @@ class ReadonlyPreparationInspector:
             self._budget(started)
             current_source = self._source.observe_locked(binding, destination)
             self._budget(started)
-            last = self._runtime.observe_locked(binding.client_id)
+            last = self._runtime.observe_preparation_locked(binding.client_id)
             if (
                 not current_source.pins
                 or replace(current_source, observed_at_ms=source.observed_at_ms)
