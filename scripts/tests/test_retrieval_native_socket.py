@@ -458,7 +458,15 @@ def test_periodic_supervision_uses_retained_writer_without_application_traffic(
 
 @pytest.mark.parametrize(
     "kind",
-    ["vpn", "rate-policy", "grant", "writer-barrier", "credential", "unknown-command"],
+    [
+        "vpn",
+        "rate-policy",
+        "upload-drift",
+        "grant",
+        "writer-barrier",
+        "credential",
+        "unknown-command",
+    ],
 )
 def test_supervision_withdrawal_never_mutates_or_replays_a_torrent(
     tmp_path: Path, kind: str
@@ -469,6 +477,9 @@ def test_supervision_withdrawal_never_mutates_or_replays_a_torrent(
         h.authority = replace(h.authority, vpn_ready=False)
     elif kind == "rate-policy":
         h.authority = replace(h.authority, rate_policy_enforced=False)
+    elif kind == "upload-drift":
+        h.native.apply(str(uuid4()), h.binding, h.destination, "start")
+        h.info[0]["up_limit"] = h.properties["up_limit"] = -1
     elif kind == "grant":
         h.native.apply(str(uuid4()), h.binding, h.destination, "set_rate", 500)
         h.native.apply(str(uuid4()), h.binding, h.destination, "start")

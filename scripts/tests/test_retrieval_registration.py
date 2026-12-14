@@ -74,6 +74,7 @@ class Fixture:
             "total_size": 4,
             "piece_size": 4,
             "dl_limit": 1,
+            "up_limit": 16384,
             "total_downloaded": 0,
         }
         self.files: list[dict[str, object]] = [
@@ -127,6 +128,7 @@ class Fixture:
             "state": "stoppedDL",
             "total_size": 4,
             "dl_limit": 1,
+            "up_limit": 16384,
             "downloaded": 0,
             "completed": 0,
             "progress": 0,
@@ -569,3 +571,19 @@ def test_archive_padded_terminal_piece_is_bound_to_the_file(tmp_path: Path) -> N
     h.files.pop()
     with pytest.raises(Refusal):
         h.controller.observe(h.binding)
+
+
+@pytest.mark.parametrize("case", ["missing", "unlimited", "both_changed"])
+def test_stopped_registration_requires_peer_upload_budget(
+    tmp_path: Path, case: str
+) -> None:
+    h = Fixture(tmp_path)
+    if case == "missing":
+        del h.add_row["up_limit"]
+    elif case == "unlimited":
+        h.properties["up_limit"] = -1
+    else:
+        h.properties["up_limit"] = h.add_row["up_limit"] = 32768
+    with pytest.raises(Refusal, match="registration_upload_limit_unconfirmed"):
+        h.register()
+    assert "rename" not in h.calls

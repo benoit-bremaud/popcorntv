@@ -391,6 +391,7 @@ class NativeTransferController:
             if (
                 proof.registration.vpn_ready is not True
                 or proof.registration.rate_policy_enforced is not True
+                or not self._rate_confirmed(packet)
                 or not (stopped or running)
                 or (
                     running
@@ -401,6 +402,15 @@ class NativeTransferController:
                 )
             ):
                 raise Refusal("control_supervision_withdrawn")
+
+    @staticmethod
+    def _rate_confirmed(packet: bytes) -> bool:
+        return (
+            _record(_record(json.loads(packet)).get("authority")).get(
+                "ratePolicyEnforced"
+            )
+            is True
+        )
 
     @staticmethod
     def _info(packet: bytes) -> dict[str, object]:
@@ -417,6 +427,8 @@ class NativeTransferController:
         properties = _record(_record(value).get("properties"))
         if operation == "stop":
             return info["state"] in ("stoppedDL", "stoppedUP")
+        if not NativeTransferController._rate_confirmed(packet):
+            return False
         if operation == "set_rate":
             return info["dl_limit"] == rate and properties["dl_limit"] == rate
         return (
@@ -470,6 +482,7 @@ class NativeTransferController:
             if operation != "stop" and (
                 not proof.registration.vpn_ready
                 or not proof.registration.rate_policy_enforced
+                or not self._rate_confirmed(packet)
                 or info["seq_dl"] is not True
                 or info["state"] in ("error", "missingFiles")
                 or (rate is not None and rate > proof.maximum_rate)

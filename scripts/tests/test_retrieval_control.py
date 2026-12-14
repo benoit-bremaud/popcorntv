@@ -388,3 +388,39 @@ def test_native_writes_require_exact_completed_promotion(
     with pytest.raises(Refusal, match="control_promotion_unqualified"):
         h.native.apply(request, h.binding, h.destination, "start")
     assert h.control_state(request) is None and "control/start" not in h.calls
+
+
+@pytest.mark.parametrize("value", [None, 0, -1, 1, 16384.0, 16385])
+def test_upload_limit_drift_blocks_start_but_permits_stop(
+    tmp_path: Path, value: object
+) -> None:
+    h = Fixture(tmp_path)
+    h.properties["up_limit"] = value
+    assert (
+        json.loads(h.native.observe(h.binding, h.destination))["authority"][
+            "ratePolicyEnforced"
+        ]
+        is False
+    )
+    with pytest.raises(Refusal, match="control_grant_unqualified"):
+        h.native.apply(str(uuid4()), h.binding, h.destination, "start")
+    assert "control/start" not in h.calls
+    h.info[0]["state"] = "downloading"
+    with pytest.raises(Refusal, match="control_supervision_withdrawn"):
+        h.native.supervise(h.binding, h.destination)
+    h.native.apply(str(uuid4()), h.binding, h.destination, "stop")
+    assert h.calls.count("control/stop") == 1
+
+
+def test_upload_limit_lost_after_start_never_confirms_command(tmp_path: Path) -> None:
+    h = Fixture(tmp_path)
+    request = str(uuid4())
+
+    def lose_upload_limit() -> None:
+        del h.info[0]["up_limit"]
+
+    h.after_command = lose_upload_limit
+    with pytest.raises(Refusal, match="control_readback_unconfirmed"):
+        h.native.apply(request, h.binding, h.destination, "start")
+    assert h.control_state(request) == "started"
+    assert h.calls.count("control/start") == 1

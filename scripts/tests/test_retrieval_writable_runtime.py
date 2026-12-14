@@ -70,6 +70,7 @@ class Fixture(LaunchFixture):
                 "state": "stoppedDL",
                 "total_size": 4,
                 "dl_limit": 1,
+                "up_limit": 16384,
                 "downloaded": 0,
                 "completed": 0,
                 "progress": 0,
@@ -80,6 +81,7 @@ class Fixture(LaunchFixture):
             "total_size": 4,
             "piece_size": 4,
             "dl_limit": 1,
+            "up_limit": 16384,
             "total_downloaded": 0,
         }
         self.authority = RegistrationAuthority(

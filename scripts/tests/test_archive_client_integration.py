@@ -415,8 +415,6 @@ def test_archive_transfer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
                 tmp_path, monkeypatch, target, video
             )
             client.control("set_rate", ref, lambda: True, rate=262144)
-            # Test-only allowance for peer requests on the isolated bridge.
-            fixture_post(client, "setUploadLimit", ref, limit="16384")
             jobs = client.read("torrents", ref)
             assert isinstance(jobs, list) and len(jobs) == 1
             assert jobs[0]["up_limit"] == 16384 and jobs[0]["dl_limit"] == 262144

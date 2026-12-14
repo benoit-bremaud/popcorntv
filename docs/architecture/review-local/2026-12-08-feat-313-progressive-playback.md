@@ -1856,3 +1856,22 @@ not resolve the stall. Both successes used a test-only target upload allowance
 of 16,384 bytes/s and a download limit of 262,144 bytes/s. The application
 still needs an authorized running upload budget and readback before live
 qualification. No user media, external provider, tunnel or staging was used.
+
+## Peer upload budget
+
+Weights are confirmed limits 45, transfer viability 40 and simplicity 15.
+A fixed 16 KiB/s per torrent at stopped registration with readback (5/5/5, 500)
+uses the measured isolated allowance without adding a write. B changing it
+at start (5/5/2, 455) needs another journaled mutation. C retaining 1 byte/s
+(5/1/5, 340) stalled in the isolated test. Moving ten points from simplicity
+to viability keeps A first. The cap applies to all peer traffic subject to
+qBittorrent's torrent upload limit, including potential payload uploads.
+
+Both opt-in Docker tests passed with the receiver's test-only upload override
+removed. The actual upload helper set the cap and both client responses confirmed
+it. The decoder matched the first frame from 802,816 verified bytes before
+completion. The selected MP4 matched all 3,905,478 bytes and the siblings stayed
+at zero progress. The seed retains its separate fixture rate. The 265 native
+regressions include missing, conflicting, unlimited and changed limits, stopped
+registration refusal, stop availability and supervision withdrawal. No external
+transfer, browser playback or staging deployment was exercised.

@@ -27,4 +27,4 @@ builtin printf 'cookie = "%s"\n' "$cookie" |
   --form-string 'forced=false' --form-string 'autoTMM=false' \
   --form-string 'useDownloadPath=false' --form-string 'contentLayout=NoSubfolder' \
   --form-string 'sequentialDownload=true' --form-string 'firstLastPiecePrio=false' \
-  --form-string 'dlLimit=1' --form-string 'upLimit=1' 3<&0 0<&4 4<&-
+  --form-string 'dlLimit=1' --form-string 'upLimit=16384' 3<&0 0<&4 4<&-

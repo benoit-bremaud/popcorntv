@@ -463,8 +463,12 @@ environment and explicit interpreter/tool paths prevent startup-file or function
 No shell code, endpoint, filename or form field is supplied by the browser or source.
 
 The fixed qBittorrent 5.3 request uses `stopped=true`, `seedMode=false`, `forced=false`,
-`autoTMM=false`, `useDownloadPath=false`, sequential mode, no subfolder and positive one-byte
-per-second limits as fallback settings. Its destination is only `/data/<attemptId>` in the
+`autoTMM=false`, `useDownloadPath=false`, sequential mode and no subfolder.
+The stopped job starts with a 1 byte/s download fallback and a fixed 16,384 bytes/s
+upload cap per torrent. The upload budget can include file data sent to peers.
+Both torrent info and properties must confirm the cap before registration, rate
+changes and start. Drift invalidates the rate proof during supervision. The native
+controller can still issue a stop. The download destination is only `/data/<attemptId>` in the
 private read-only registration view. No magnet/URL field is sent. A separately permitted
 single-file rename can map the admitted basename to `payload`; it never chooses another
 destination name or directory. For a pinned archive, registration first checks the

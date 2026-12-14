@@ -25,6 +25,7 @@ from retrieval_dispatch import (
     RegistrationDispatch,
 )
 
+PEER_UPLOAD_BYTES_PER_SECOND = 16_384
 MAX_PIECES = 65_536
 MAX_PIECE_BYTES = 4 * 1024 * 1024
 MAX_PACKET_BYTES = 4 * 1024 * 1024
@@ -424,6 +425,14 @@ def _client_bytes(
         raise Refusal("registration_payload_progress")
     if _integer(info.get("dl_limit"), -1) != _integer(props.get("dl_limit"), -1):
         raise Refusal("registration_rate_mismatch")
+    # Preserve the stop path even if a running client lost its upload limit.
+    upload_confirmed = all(
+        type(row.get("up_limit")) is int
+        and row["up_limit"] == PEER_UPLOAD_BYTES_PER_SECOND
+        for row in (info, props)
+    )
+    if stopped_empty and not upload_confirmed:
+        raise Refusal("registration_upload_limit_unconfirmed")
     if not isinstance(files, list) or len(files) != 1:
         raise Refusal("registration_files_invalid")
     file = _record(files[0])
@@ -500,7 +509,8 @@ def _client_bytes(
                 "storageId": binding.storage_id,
                 "observedAtMs": observed,
                 "vpnReady": authority.vpn_ready,
-                "ratePolicyEnforced": authority.rate_policy_enforced,
+                "ratePolicyEnforced": authority.rate_policy_enforced
+                and upload_confirmed,
             },
             "info": [clean_info],
             "properties": clean_properties,

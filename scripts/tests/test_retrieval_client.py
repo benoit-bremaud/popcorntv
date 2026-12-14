@@ -370,7 +370,7 @@ def test_actual_upload_helper_preserves_binary_stdin_and_separate_cookie_descrip
     assert "stopped=true" in fields and "forced=false" in fields
     assert "seedMode=false" in fields and "autoTMM=false" in fields
     assert "useDownloadPath=false" in fields and "contentLayout=NoSubfolder" in fields
-    assert "dlLimit=1" in fields and "upLimit=1" in fields
+    assert "dlLimit=1" in fields and "upLimit=16384" in fields
     assert "urls" not in fields
     assert cookie not in json.dumps(args)
 
