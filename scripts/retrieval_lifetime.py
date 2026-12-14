@@ -1,4 +1,4 @@
-"""Withdraw one pre-owned cgroup generation; never grant lifetime or cache-release authority."""
+"""Consume native admission or withdraw one owned cgroup; never grant acquisition authority."""
 
 from __future__ import annotations
 
@@ -131,7 +131,10 @@ def _read(parent: int, name: str, *, device: int | None = None) -> str:
 
 
 def _record(parent: int, token: str) -> LifetimeBinding:
-    raw = _read(parent, token + ".json")
+    return _decode_record(_read(parent, token + ".json"), token)
+
+
+def _decode_record(raw: str, token: str) -> LifetimeBinding:
     try:
         value = json.loads(raw)
         fields = set(LifetimeBinding.__dataclass_fields__)
@@ -260,14 +263,64 @@ def withdraw(
         raise LifetimeRefusal("lifetime_kernel_or_record_unavailable") from None
 
 
+def consume_admission(token: str, *, _root: Path = Path("/")) -> dict[str, object]:
+    """Spend one root-provisioned native start permit; uncertainty never restores admission.
+
+    This permits only the native service's initial start check, not client start or acquisition.
+    Writer-parent creation/empty-tree checks belong to the separate qualified client lifecycle:
+    requiring that dependent slice here would deadlock native-service bootstrap ordering.
+    Private filesystem substitution exists solely for synthetic tests. No rearm operation exists.
+    """
+    if os.getuid() != 0 or os.geteuid() != 0:
+        raise LifetimeRefusal("lifetime_root_required")
+    path = generation_path(token)
+    try:
+        with (
+            _directory(_root, _RECORD_DIRECTORY) as records,
+            _directory(_root, "run/retrieval-native-" + token) as latch,
+            _directory(_root, _CGROUP_DIRECTORY) as tree,
+        ):
+            binding = _record(records, token)
+            if _decode_record(_read(latch, "admit.json"), token) != binding:
+                raise LifetimeRefusal("lifetime_admission_mismatch")
+            device = os.fstat(tree).st_dev
+            if _kernel_scope(_root, device, path) != binding.boot_id:
+                raise LifetimeRefusal("lifetime_boot_changed")
+            try:
+                os.mkdir("consumed", mode=0o700, dir_fd=latch)
+            except FileExistsError:
+                raise LifetimeRefusal("lifetime_admission_spent") from None
+            # Never undo the exclusive marker, including fsync/readback/namespace failures.
+            os.fsync(latch)
+            if (
+                _record(records, token) != binding
+                or _decode_record(_read(latch, "admit.json"), token) != binding
+            ):
+                raise LifetimeRefusal("lifetime_admission_mismatch")
+            if _kernel_scope(_root, device, path) != binding.boot_id:
+                raise LifetimeRefusal("lifetime_boot_changed")
+        return {
+            "generation": token,
+            "admission_consumed": True,
+            "runtime_authorized": False,
+            "cache_retirement_authorized": False,
+        }
+    except (OSError, ValueError, UnicodeError, IndexError):
+        raise LifetimeRefusal("lifetime_kernel_or_record_unavailable") from None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--withdraw", metavar="GENERATION")
+    operations = parser.add_mutually_exclusive_group()
+    operations.add_argument("--withdraw", metavar="GENERATION")
+    operations.add_argument("--consume-admission", metavar="GENERATION")
     args = parser.parse_args()
     try:
         result = (
             withdraw(args.withdraw)
             if args.withdraw is not None
+            else consume_admission(args.consume_admission)
+            if args.consume_admission is not None
             else {
                 "operation": "plan",
                 "runtime_authorized": False,

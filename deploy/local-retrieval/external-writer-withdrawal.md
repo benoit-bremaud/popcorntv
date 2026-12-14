@@ -1,12 +1,13 @@
 # External writer withdrawal role
 
-The inactive #313 root role stops only a previously provisioned writer generation and returns an empty-tree observation, without enabling acquisition or cache release.
+The inactive #313 root role consumes one explicit native-start permit or stops one previously provisioned writer generation, without enabling acquisition or cache release.
 
 ## Implementation boundary
 
 `scripts/retrieval_lifetime.py` is standalone Python using only the standard library. Its default
-command prints a plan and reads no host state. `--withdraw GENERATION` is the sole mutating CLI;
-it requires both real and effective UID 0 before opening any file. No caller path, process ID,
+command prints a plan and reads no host state. The mutually exclusive operations are
+`--consume-admission GENERATION` and `--withdraw GENERATION`; both require real and effective
+UID 0 before opening any file. No caller path, process ID,
 Docker command, client ID or quota setter is accepted. Its filesystem/clock substitutions are
 private unit-test boundaries, not CLI options.
 
@@ -35,7 +36,27 @@ This record authorizes withdrawal of an exact owned group. It is not a physical-
 source, rate or lifetime qualification certificate. A disposable quota report is not this record.
 No code in this role creates, updates or repairs records.
 
-## Kernel operation
+## Single-use native admission
+
+An owner-provisioned `/run/retrieval-native-GENERATION/admit.json` must contain the identical
+canonical ownership record. Its directories/file meet the same root-ownership and no-alias rules.
+The admission operation checks the current kernel mount, namespaces and boot, creates a fixed
+`consumed` directory exclusively, synchronizes its parent and rechecks the owner records and
+kernel identity. Exactly one concurrent caller may succeed. An existing file, directory, symlink
+or FIFO at `consumed` always refuses; nothing is repaired or removed.
+
+The original permit remains as owner intent. A failed synchronization or readback after marker
+creation leaves admission spent. There is no rearm/reset operation, automatic credential renewal,
+client start, cgroup mutation or privileged arbitrary-command execution. A successful response
+contains `admission_consumed: true`, `runtime_authorized: false` and
+`cache_retirement_authorized: false`.
+
+This permits only initial native-supervisor startup. It does not require the future dependent
+writer slice to exist, adopt a live client or prove an empty writer tree. Those checks remain in
+the separate qualified client lifecycle after native startup. Requiring the dependent slice in
+an earlier native admission check would prevent that startup ordering.
+
+## Kernel withdrawal operation
 
 A token derives the exact systemd hierarchy
 `/retrieval.slice/retrieval-writer.slice/retrieval-writer-GENERATION.slice`. The Docker parent is
@@ -63,12 +84,13 @@ command, release accepted cache content or prove provider retirement.
 
 External service wiring must execute the role outside the writer tree even after native
 SIGKILL, prevent a delayed Docker request from restarting the native service, and retain an
-independently root-owned consumed-once admission latch. Start-limit counters alone are
+implemented root-owned consumed-once admission latch. Start-limit counters alone are
 insufficient because systemd garbage collection may clear them. The exact service, daemon,
 image, kernel, cgroup permissions, latch and late-command behavior need explicit target
 qualification before any production lifetime reader may grant authority.
 
-Synthetic tests cover actual parsing, descriptor operations and bounded polling on temporary
+Synthetic tests cover actual parsing, concurrent admission/retained refusal, descriptor operations
+and bounded polling on temporary
 ordinary files, with only UID/ownership and kernel/process fixtures substituted. They never write
 host cgroups, start clients or install services. No privileged experiment or Pi command is part of
 this implementation checkpoint. See the [sequence diagram](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-external-withdrawal.md)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
@@ -411,3 +412,207 @@ def test_boot_change_after_kill_never_grants_success(
             _sleep=drain_and_change_boot,
         )
     assert (fixture.parent / "cgroup.kill").read_bytes() == b"1"
+
+
+class AdmissionFixture(Fixture):
+    def __init__(self, base: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        super().__init__(base, monkeypatch)
+        self.latch = base / ("run/retrieval-native-" + self.token)
+        self.latch.mkdir(parents=True, mode=0o755)
+        self.latch.parent.chmod(0o755)
+        self.permit = self.latch / "admit.json"
+        self.permit.write_text(self.binding.encode())
+        self.permit.chmod(0o644)
+
+    def consume(self) -> dict[str, object]:
+        return lifetime.consume_admission(self.token, _root=self.root)
+
+
+def test_admission_is_single_use_and_retains_original_owner_intent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = AdmissionFixture(tmp_path, monkeypatch)
+    original = fixture.permit.read_bytes()
+    assert fixture.consume() == {
+        "generation": fixture.token,
+        "admission_consumed": True,
+        "runtime_authorized": False,
+        "cache_retirement_authorized": False,
+    }
+    assert (fixture.latch / "consumed").is_dir()
+    assert (fixture.latch / "consumed").stat().st_mode & 0o777 == 0o700
+    assert fixture.permit.read_bytes() == fixture.record.read_bytes() == original
+    fixture.untouched()
+    with pytest.raises(lifetime.LifetimeRefusal, match="admission_spent"):
+        fixture.consume()
+
+
+def test_concurrent_admission_has_exactly_one_winner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = AdmissionFixture(tmp_path, monkeypatch)
+
+    def attempt(_number: int) -> str:
+        try:
+            fixture.consume()
+            return "consumed"
+        except lifetime.LifetimeRefusal as error:
+            return str(error)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(attempt, range(16)))
+    assert results.count("consumed") == 1
+    assert results.count("lifetime_admission_spent") == 15
+    fixture.untouched()
+
+
+@pytest.mark.parametrize("real,effective", [(1000, 0), (0, 1000)])
+def test_admission_requires_real_and_effective_root_before_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, real: int, effective: int
+) -> None:
+    monkeypatch.setattr(lifetime.os, "getuid", lambda: real)
+    monkeypatch.setattr(lifetime.os, "geteuid", lambda: effective)
+    with pytest.raises(lifetime.LifetimeRefusal, match="root_required"):
+        lifetime.consume_admission(uuid4().hex, _root=tmp_path)
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("kind", ["directory", "file", "symlink", "fifo"])
+def test_any_preexisting_marker_is_spent_not_repaired(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    fixture = AdmissionFixture(tmp_path, monkeypatch)
+    marker = fixture.latch / "consumed"
+    if kind == "directory":
+        marker.mkdir()
+    elif kind == "file":
+        marker.write_text("retained")
+    elif kind == "symlink":
+        marker.symlink_to(tmp_path / "absent")
+    else:
+        os.mkfifo(marker)
+    with pytest.raises(lifetime.LifetimeRefusal, match="admission_spent"):
+        fixture.consume()
+    assert marker.exists() or marker.is_symlink()
+    fixture.untouched()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "absent",
+        "wrong-client",
+        "noncanonical",
+        "symlink",
+        "hardlink",
+        "writable",
+        "writable-parent",
+        "stale-boot",
+    ],
+)
+def test_admission_refuses_bad_permit_without_consuming(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    fixture = AdmissionFixture(tmp_path, monkeypatch)
+    if change == "absent":
+        fixture.permit.unlink()
+    elif change == "wrong-client":
+        fixture.permit.write_text(replace(fixture.binding, client_id="c" * 64).encode())
+    elif change == "noncanonical":
+        fixture.permit.write_text(fixture.permit.read_text().rstrip())
+    elif change == "symlink":
+        fixture.permit.unlink()
+        fixture.permit.symlink_to(fixture.record)
+    elif change == "hardlink":
+        os.link(fixture.permit, tmp_path / "alias")
+    elif change == "writable":
+        fixture.permit.chmod(0o666)
+    elif change == "writable-parent":
+        fixture.latch.chmod(0o777)
+    else:
+        (tmp_path / "proc/sys/kernel/random/boot_id").write_text(str(uuid4()) + "\n")
+    with pytest.raises(lifetime.LifetimeRefusal):
+        fixture.consume()
+    assert not (fixture.latch / "consumed").exists()
+    fixture.untouched()
+
+
+def test_fsync_failure_keeps_admission_spent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = AdmissionFixture(tmp_path, monkeypatch)
+
+    def fail(_fd: int) -> None:
+        raise OSError("synthetic fsync failure")
+
+    monkeypatch.setattr(lifetime.os, "fsync", fail)
+    with pytest.raises(lifetime.LifetimeRefusal, match="kernel_or_record_unavailable"):
+        fixture.consume()
+    assert (fixture.latch / "consumed").is_dir()
+    with pytest.raises(lifetime.LifetimeRefusal, match="admission_spent"):
+        fixture.consume()
+    fixture.untouched()
+
+
+@pytest.mark.parametrize("change", ["permit", "record", "boot"])
+def test_readback_failure_keeps_admission_spent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    fixture = AdmissionFixture(tmp_path, monkeypatch)
+    fsync = lifetime.os.fsync
+
+    def mutate(fd: int) -> None:
+        fsync(fd)
+        if change == "boot":
+            (tmp_path / "proc/sys/kernel/random/boot_id").write_text(
+                str(uuid4()) + "\n"
+            )
+        else:
+            target = fixture.permit if change == "permit" else fixture.record
+            target.write_text(replace(fixture.binding, client_id="c" * 64).encode())
+
+    monkeypatch.setattr(lifetime.os, "fsync", mutate)
+    with pytest.raises(
+        lifetime.LifetimeRefusal, match="admission_mismatch|boot_changed"
+    ):
+        fixture.consume()
+    assert (fixture.latch / "consumed").is_dir()
+    fixture.untouched()
+
+
+def test_native_admission_does_not_need_future_dependent_slice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = AdmissionFixture(tmp_path, monkeypatch)
+    fixture.parent.rename(fixture.parent.with_name("not-created-yet"))
+    assert fixture.consume()["runtime_authorized"] is False
+    assert not fixture.parent.exists()
+
+
+def test_native_admission_does_not_adopt_or_stop_existing_writer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = AdmissionFixture(tmp_path, monkeypatch)
+    fixture.events(True)
+    assert fixture.consume()["runtime_authorized"] is False
+    assert "populated 1" in (fixture.parent / "cgroup.events").read_text()
+    fixture.untouched()
+
+
+def test_admission_cli_returns_categorical_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fixture = AdmissionFixture(tmp_path, monkeypatch)
+    consume = lifetime.consume_admission
+    monkeypatch.setattr(
+        lifetime, "consume_admission", lambda token: consume(token, _root=tmp_path)
+    )
+    monkeypatch.setattr(
+        "sys.argv", ["retrieval_lifetime.py", "--consume-admission", fixture.token]
+    )
+    assert lifetime.main() == 0
+    assert json.loads(capsys.readouterr().out)["admission_consumed"] is True
+    assert lifetime.main() == 1
+    assert json.loads(capsys.readouterr().out) == {
+        "refused": "lifetime_admission_spent"
+    }

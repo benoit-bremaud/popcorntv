@@ -9,6 +9,15 @@ sequenceDiagram
   participant H as Fixed root withdrawal role
   participant R as Root-owned generation record
   participant K as Kernel cgroup v2
+  S->>H: consume fixed UUID generation before native start
+  H->>R: require identical root-owned explicit permit and ownership
+  H->>K: verify namespaces, mount and boot (no writer start)
+  H->>R: exclusive mkdir consumed; fsync parent
+  alt [first winner and stable readback]
+    H-->>S: admission consumed; acquisition still requires qualification
+  else [already spent or uncertain]
+    H-->>S: refuse start; never remove marker
+  end
   S->>H: withdraw fixed UUID generation after native exit
   H->>H: require real/effective root and host namespaces
   H->>R: bounded no-follow read; validate canonical identity
@@ -30,5 +39,5 @@ sequenceDiagram
 ```
 
 A successful result does not prevent later admission or authorize provider retirement, cache
-release, replacement or replay. A separately qualified consumed-once admission latch and actual
-external service wiring remain required. Synthetic tests exercise this role without real cgroups.
+release, replacement or replay. The implemented consumed-once admission latch and actual external service wiring still require
+independent target qualification. Synthetic tests exercise this role without real cgroups.

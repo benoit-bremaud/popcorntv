@@ -1347,3 +1347,38 @@ acceptance or an authorization to stop any existing container.
 - PASS: 58 focused synthetic tests; 99% targeted coverage including branches (uncovered script-entry line and nonmatching mount-row continuation). Happy path uses actual temporary descriptor/file I/O; only root identity/ownership, proc/cgroup fixtures and clock are substituted. Covered malformed/duplicate/oversized/non-ASCII/wrong-type records, stale boot/device/inode, links/hard links/FIFO/writable ancestors, missing/duplicate/subtree/legacy mounts, namespace mismatch, self-targeting, threaded groups, malformed events, short writes, live-tree timeout, parent replacement and post-write boot change. The first run exposed fixture directories inheriting group-write permissions; corrected fixture permissions rather than weakening the production ownership rule.
 - PASS: consolidated native regression — **610 tests**, no warnings. PASS: Ruff lint/format, strict mypy and whitespace. The isolated default CLI prints only a plan. TypeScript/Go/runtime images/full signed gate/deployed browser were not rerun for this Python-only role. Prior TypeScript/Go evidence remains historical and separate.
 - No privileged role execution, cgroup mutation, unit installation, real client/provider/VPN, Pi/SSH, push/PR/merge or deployment occurred. The root-owned immutable installation/provisioning, external service wiring, consumed-once admission latch, real target qualification and production enforcement reader remain incomplete. Application startup remains inactive; no staging candidate is claimed. Next: construct the fixed external admission/service package and couple its measured state to the production reader, then continue source-instance/egress composition and application startup.
+
+
+## Single-use native admission design — 2026-12-14
+
+The owner requested continued implementation. Extend the fixed root role with admission
+consumption, without installing or starting anything. The root-provisioned ownership record and
+an identical explicit permit under `/run/retrieval-native-GENERATION/admit.json` must match the
+current boot, fixed generation and host kernel namespace/mount facts. It deliberately does not
+require the future dependent writer slice to exist: native startup must precede that slice.
+Actual empty-parent, quota and no-adoption checks stay in the separately qualified client launch.
+Admission creates a permanent `consumed` directory atomically and synchronizes its parent before
+acknowledging. Any failure after creation retains that marker.
+No code removes or rearms it; even service garbage collection cannot undo it.
+
+| Criterion | Weight | A: exclusive mkdir marker | B: unlink permit | C: systemd start limiter |
+|---|---:|---|---|---|
+| Exactly one concurrent winner | 40 | 5 — kernel exclusive creation | 4 — unlink needs retained identity care | 2 — not a durable generation admission |
+| Preserve refusal after uncertainty | 30 | 5 — marker survives incomplete acknowledgement | 3 — permit absence loses explicit intent | 1 — garbage collection can clear counters |
+| Auditable retained owner intent | 20 | 5 — permit and consumption retained | 2 — intent removed | 2 — transient counter |
+| Privileged surface | 10 | 4 — one fixed directory creation and fsync | 5 — one unlink | 5 — built-in only |
+| Total /500 | 100 | **490** | 340 | 200 — excluded |
+
+Moving twenty points from auditable intent to privileged surface gives A 470, B 400, C 260
+(excluded). A is recommended. Further analysis remains available. The admission consumes owner
+intent to start a native supervisor, not authority to download. Current native/source/physical/rate
+checks remain mandatory, and real external unit/late-daemon behavior remains unqualified.
+
+
+## Single-use native admission checkpoint — 2026-12-14
+
+- Baseline `a17afe7`, same issue/branch. Added `consume_admission` and a mutually exclusive fixed `--consume-admission GENERATION` CLI. Real/effective root, canonical generation/ownership, the identical explicit root-owned no-follow permit, current boot and process-1 mount/cgroup namespace checks precede exclusive `consumed` directory creation. Parent fsync and ownership/permit/boot readback precede acknowledgement. Any existing marker refuses, regardless of type; failures after creation leave it intact. No reset/rearm/repair exists.
+- The operation permits only native startup and returns acquisition/cache-retirement authorization false. It neither needs nor creates the dependent writer slice, starts/adopts/stops clients, changes cgroups, writes application state nor supplies enforcement facts. Empty-parent/no-adoption/physical/rate/source checks remain separate actual client-launch requirements. This avoids an ordering deadlock between native admission and a slice ordered after native startup.
+- Added 23 focused admission cases, including 16 concurrent attempts with exactly one winner, repeated/restarted invocation, all preexisting marker types, missing/mismatched/aliased/writable permits, stale boot, fsync uncertainty, owner-record/permit/boot changes during acknowledgement, absent future slice, no adoption of an existing populated group, and categorical CLI results. Extended lifetime module targeted coverage remains **99% including branches**; 81 lifetime cases / 117 with the legacy writer suite. No host namespace, cgroup or root identity was actually modified; those kernel/privilege boundaries remain synthetic.
+- PASS: **633 consolidated native tests**, no warnings. PASS: Ruff lint/format, strict mypy and whitespace. Updated the fixed-role contract and sequence diagram. Current systemd documentation confirms fatal pre-start checks and post-stop execution on startup failure, and the full-privilege executable prefix; no service configuration was created from those upstream semantics. Target systemd/daemon behavior and a fixed immutable installed package remain unqualified.
+- No privileged role execution, service installation, actual provider/client/VPN/Pi/SSH, push/PR/merge/deployment or adversarial review occurred. Full signed gate, images/ARM64 and deployed/browser acceptance remain NOT RUN. The production enforcement reader, complete native service/one-shot wiring, source-instance/egress observer and application startup remain incomplete; no staging candidate. Continue the fixed external service/provisioning package and measured enforcement composition, preserving every prior worktree and evidence directory.
