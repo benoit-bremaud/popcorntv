@@ -532,7 +532,9 @@ Before promotion, the provider holds the installation lock and checks the
 readonly client, tunnel, journal, writer lifetime and enforcement evidence.
 It reads the proxy's Docker state and Linux process membership twice. The
 proxy must share the measured gateway's network namespace and keep the same
-container, image, process start and mount namespace. The returned timestamp
-uses the oldest evidence. These checks do not establish listener ownership,
-DNS policy or rate enforcement on their own. Those remain independent
+container, image, process start and mount namespace. Run Prowlarr directly
+as the container process and bind it to the configured IPv4 loopback port.
+The same listening socket must appear in both the namespace TCP table and
+the process descriptors on both reads. The returned timestamp uses the
+oldest evidence. These checks do not establish DNS policy or rate enforcement. Those remain independent
 deployment requirements. No service is activated by this code.

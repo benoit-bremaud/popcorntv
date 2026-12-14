@@ -1982,3 +1982,16 @@ a live VPN or supply a production enforcement reader.
 325 Python tests and 15 TypeScript native transport tests passed.
 Strict type checking passed on the 39 retrieval files checked.
 A broader mypy run reported 538 errors in 13 unchanged scripts and tests.
+
+## Local proxy listener
+
+Weights are endpoint identity 50, compatibility 30 and simplicity 20.
+A match the loopback listening socket to the direct proxy process
+(5/4/4, 450) detects a different listener. B check only the namespace
+(1/5/5, 300) cannot distinguish its services. C accept any container
+descendant (3/5/2, 340) widens ownership. Shifting ten points from
+identity to compatibility keeps A first.
+
+The isolated Prowlarr replay retained the same IPv4 loopback listener
+before and after the 31,719-byte response. 53 authority and 15 transport
+tests passed. The test did not exercise external routing or bandwidth limits.

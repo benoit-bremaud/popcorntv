@@ -48,6 +48,7 @@ from retrieval_view import (
     RegistrationViewObservation,
     WritableViewObservation,
     _json,
+    _read,
     _record,
     process_membership,
 )
@@ -521,9 +522,35 @@ class NativeAuthorityProvider:
         )
 
 
+def _proxy_listener(base: Path, port: int) -> str:
+    """Match the namespace TCP listener to a descriptor held by the direct proxy process."""
+    endpoint = f"0100007F:{port:04X}"
+    sockets = []
+    for line in _read(base / "net/tcp").splitlines()[1:]:
+        fields = line.split()
+        if len(fields) < 10:
+            raise Refusal("native_source_listener")
+        if fields[3] == "0A" and fields[1] == endpoint:
+            sockets.append(fields[9])
+    if len(sockets) != 1 or not re.fullmatch(r"[1-9][0-9]*", sockets[0]):
+        raise Refusal("native_source_listener")
+    target = f"socket:[{sockets[0]}]"
+    with os.scandir(base / "fd") as entries:
+        for index, entry in enumerate(entries):
+            if index >= 4096:
+                break
+            try:
+                if os.readlink(entry.path) == target:
+                    return sockets[0]
+            except FileNotFoundError:
+                # Unrelated descriptors may close during enumeration.
+                continue
+    raise Refusal("native_source_listener")
+
+
 def _proxy_process(
     source: NativeSourceObservation, gateway: str, execute: Executor, proc: Path
-) -> tuple[str, int, str]:
+) -> tuple[str, int, str, str]:
     """Read only container identity fields, never Docker environment or credentials."""
     fields = "{{.Id}} {{.Image}} {{.State.Status}} {{.State.Pid}} {{.State.StartedAt}} {{.HostConfig.NetworkMode}}"
     raw = execute(
@@ -550,7 +577,8 @@ def _proxy_process(
     ticks, mnt = process_membership(
         proc / parts[3], int(parts[3]), source.container_id, source.network_namespace
     )
-    return parts[4], ticks, mnt
+    listener = _proxy_listener(proc / parts[3], int(source.origin.rsplit(":", 1)[1]))
+    return parts[4], ticks, mnt, listener
 
 
 def create_native_control_service(

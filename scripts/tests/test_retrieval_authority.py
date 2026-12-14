@@ -112,6 +112,14 @@ class AuthorityFixture(Fixture):
             self.now,
         )
         self.view.write_proc(301, self.proxy.container_id, self.view.root_mount)
+        base = self.view.proc / "301"
+        (base / "net").mkdir()
+        (base / "fd").mkdir()
+        (base / "fd/4").symlink_to("socket:[12345]")
+        (base / "net/tcp").write_text(
+            "sl local_address rem_address st\n"
+            f"0: 0100007F:{19696:04X} 00000000:0000 0A 0:0 00:0 0 1000 0 12345\n"
+        )
 
     def inspect_proxy(self, args: list[str], data: bytes, limit: int) -> bytes:
         assert self.proxy is not None
@@ -604,4 +612,28 @@ def test_source_refuses_unqualified_proxy(
         elif change == "membership":
             (h.view.proc / "301/cgroup").write_text("0::/other.scope\n")
     with pytest.raises(Refusal):
+        h.provider.observe_source(h.inspect_proxy, h.view.proc)
+
+
+@pytest.mark.parametrize(
+    "change", ["wrong_owner", "duplicate", "wildcard", "connected", "port", "truncated"]
+)
+def test_proxy_requires_its_own_loopback_listener(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    h = AuthorityFixture(tmp_path, monkeypatch)
+    h.install_proxy()
+    tcp = h.view.proc / "301/net/tcp"
+    raw = tcp.read_text()
+    tcp.write_text(
+        {
+            "wrong_owner": raw.replace("12345", "54321"),
+            "duplicate": raw + raw.splitlines(keepends=True)[1],
+            "wildcard": raw.replace("0100007F", "00000000"),
+            "connected": raw.replace(" 0A ", " 01 "),
+            "port": raw.replace(f":{19696:04X}", ":0001"),
+            "truncated": raw[:35],
+        }[change]
+    )
+    with pytest.raises(Refusal, match="native_source_listener"):
         h.provider.observe_source(h.inspect_proxy, h.view.proc)
