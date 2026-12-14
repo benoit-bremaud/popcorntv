@@ -117,6 +117,36 @@ def _read(path: Path) -> str:
     return raw.decode("utf-8", errors="strict")
 
 
+def process_membership(
+    base: Path, pid: int, identifier: str, namespace: str
+) -> tuple[int, str]:
+    """Bind the host PID to its container and expected network namespace."""
+    cgroup = _read(base / "cgroup").splitlines()
+    if (
+        len(cgroup) != 1
+        or not cgroup[0].startswith("0::/")
+        or not (
+            {identifier, "docker-" + identifier + ".scope"}
+            & set(cgroup[0][3:].split("/"))
+        )
+    ):
+        raise Refusal("view_process_membership")
+    process_stat = _read(base / "stat")
+    if not process_stat.startswith(str(pid) + " (") or ") " not in process_stat:
+        raise Refusal("view_process_membership")
+    fields = process_stat.rsplit(") ", 1)[1].split()
+    if len(fields) < 20 or re.fullmatch(r"[1-9][0-9]*", fields[19]) is None:
+        raise Refusal("view_process_membership")
+    net, mnt = ((base / "ns" / kind).readlink().as_posix() for kind in ("net", "mnt"))
+    if (
+        net != namespace
+        or re.fullmatch(r"net:\[[1-9][0-9]*\]", net) is None
+        or re.fullmatch(r"mnt:\[[1-9][0-9]*\]", mnt) is None
+    ):
+        raise Refusal("view_namespace_changed")
+    return int(fields[19]), mnt
+
+
 def _path(raw: str) -> str:
     # mountinfo escapes exactly these characters, including backslash itself.
     replacements = {"040": " ", "011": "\t", "012": "\n", "134": "\\"}
@@ -541,34 +571,9 @@ class _ViewInspector:
         writable: bool = False,
     ) -> tuple[int, str, int, str]:
         base = self._proc / str(process.pid)
-        cgroup = _read(base / "cgroup").splitlines()
-        if (
-            len(cgroup) != 1
-            or not cgroup[0].startswith("0::/")
-            or not (
-                {process.identifier, "docker-" + process.identifier + ".scope"}
-                & set(cgroup[0][3:].split("/"))
-            )
-        ):
-            raise Refusal("view_process_membership")
-        process_stat = _read(base / "stat")
-        if (
-            not process_stat.startswith(str(process.pid) + " (")
-            or ") " not in process_stat
-        ):
-            raise Refusal("view_process_membership")
-        fields = process_stat.rsplit(") ", 1)[1].split()
-        if len(fields) < 20 or re.fullmatch(r"[1-9][0-9]*", fields[19]) is None:
-            raise Refusal("view_process_membership")
-        net, mnt = (
-            (base / "ns" / kind).readlink().as_posix() for kind in ("net", "mnt")
+        ticks, mnt = process_membership(
+            base, process.pid, process.identifier, binding.namespace_id
         )
-        if (
-            net != binding.namespace_id
-            or re.fullmatch(r"net:\[[1-9][0-9]*\]", net) is None
-            or re.fullmatch(r"mnt:\[[1-9][0-9]*\]", mnt) is None
-        ):
-            raise Refusal("view_namespace_changed")
         if client:
             status: dict[str, str] = {}
             for line in _read(base / "status").splitlines():
@@ -608,7 +613,7 @@ class _ViewInspector:
         mount_id = verify_payload_mounts(
             mounts, device, client=client, writable=writable
         )
-        return int(fields[19]), mnt, mount_id, mounts
+        return ticks, mnt, mount_id, mounts
 
     def _observe_locked(
         self, binding: DispatchBinding, *, writable: bool

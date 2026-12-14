@@ -518,3 +518,21 @@ Preparation-only observations keep measuring during an owned journaled transitio
 supervision still refuses pending history, and ordinary writable transfer reads require completed
 promotion. Only the original controller can settle its genuine foreground operation; observing a
 pending writable state cannot adopt/replay an uncertain promotion after restart.
+
+## Acquisition proxy observation
+
+The configured native service handles `observe_source` through
+`NativeAuthorityProvider.observe_source`. The independent enforcement reader
+must supply a fresh `NativeEnforcementObservation.source` covering the exact
+loopback endpoint, proxy container and image, policy fingerprint, two MiB
+metadata limit and enforced byte rate. Missing evidence refuses acquisition.
+The former separate source callback is no longer accepted by the composition.
+
+Before promotion, the provider holds the installation lock and checks the
+readonly client, tunnel, journal, writer lifetime and enforcement evidence.
+It reads the proxy's Docker state and Linux process membership twice. The
+proxy must share the measured gateway's network namespace and keep the same
+container, image, process start and mount namespace. The returned timestamp
+uses the oldest evidence. These checks do not establish listener ownership,
+DNS policy or rate enforcement on their own. Those remain independent
+deployment requirements. No service is activated by this code.

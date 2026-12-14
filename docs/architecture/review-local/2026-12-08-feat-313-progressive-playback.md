@@ -1961,3 +1961,24 @@ before fixture routing had SHA-256
 The empty-string regression failed before the change. All 267 discovery and
 metainfo tests passed afterwards, including rejection of whitespace, oversized
 and non-string identities. The server build and changed-file lint passed.
+
+## Native acquisition proxy identity
+
+Weights are live identity 45, policy continuity 40 and simplicity 15.
+A verify the proxy process against the measured gateway and independent
+enforcement record (5/5/3, 470) retains both checks. B return an independent
+callback directly (2/4/5, 325) misses process changes. C trust Docker state
+alone (4/0/4, 240) loses rate and source policy. Moving ten points from
+identity to simplicity keeps A first.
+
+The configured service now routes the source operation through the
+[native provider](../../../deploy/local-retrieval/README.md#acquisition-proxy-observation).
+The isolated Prowlarr replay used the actual Docker executor and host
+process namespace reads before search and after the matching response.
+The proxy process identity remained stable in the fixture server's
+network namespace. The fixture had no external route. It did not qualify
+a live VPN or supply a production enforcement reader.
+
+325 Python tests and 15 TypeScript native transport tests passed.
+Strict type checking passed on the 39 retrieval files checked.
+A broader mypy run reported 538 errors in 13 unchanged scripts and tests.

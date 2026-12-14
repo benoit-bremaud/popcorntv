@@ -29,7 +29,6 @@ from retrieval_native_service import (
 from retrieval_native_socket import (
     NativeControlService,
     NativeSocketCredential,
-    NativeSourceObservation,
 )
 from source_pin_fixture import source_pin_fixture
 from test_retrieval_authority import AuthorityFixture
@@ -66,7 +65,12 @@ def composed(
     http: Executor | None = None,
     observe: bool = False,
 ) -> NativeControlService:
+    if observe:
+        h.install_proxy()
+
     def exchange(args: list[str], data: bytes, limit: int) -> bytes:
+        if args[:3] == ["docker", "inspect", "--type"]:
+            return h.inspect_proxy(args, data, limit)
         if args[0] == "findmnt":
             target = h.exchange if "--target" in args else h.view.exchange
             return target(args, data, limit)
@@ -92,20 +96,6 @@ def composed(
     return compose_native_service(
         config,
         h.enforcement,
-        source_observer=(
-            lambda: NativeSourceObservation(
-                "http://127.0.0.1:19696",
-                "a" * 64,
-                "sha256:" + "b" * 64,
-                "net:[1234]",
-                "e" * 64,
-                2097152,
-                65536,
-                h.now,
-            )
-        )
-        if observe
-        else None,
         execute=exchange,
         proc=h.view.proc,
         cgroups=h.cgroups,

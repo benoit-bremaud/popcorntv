@@ -27,7 +27,6 @@ from retrieval_native_socket import (
     NativeControlServer,
     NativeControlService,
     NativeSocketCredential,
-    NativeSourceObservation,
 )
 from retrieval_network import RegistrationNetworkProfile
 from retrieval_readonly_runtime import ReadonlyRuntimeInspector
@@ -122,7 +121,6 @@ def compose_native_service(
         [DispatchBinding, RelocationDestination | None], NativeEnforcementObservation
     ],
     *,
-    source_observer: Callable[[], NativeSourceObservation] | None = None,
     execute: Executor = bounded_exchange,
     proc: Path = Path("/proc"),
     cgroups: Path = Path("/sys/fs/cgroup"),
@@ -251,7 +249,7 @@ def compose_native_service(
     return create_native_control_service(
         provider,
         configuration.credential,
-        source_observer=source_observer,
+        proc=proc,
         execute=execute,
         promotion_execute=execute,
         now=now,

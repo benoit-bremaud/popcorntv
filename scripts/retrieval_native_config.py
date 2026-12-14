@@ -19,7 +19,7 @@ from retrieval_native_service import (
     compose_native_service,
     run_native_service,
 )
-from retrieval_native_socket import NativeSocketCredential, NativeSourceObservation
+from retrieval_native_socket import NativeSocketCredential
 from retrieval_network import POLICY_FIELDS, RegistrationNetworkProfile
 from retrieval_relocation import RelocationDestination
 from retrieval_view import GuardedClientProfile
@@ -133,11 +133,8 @@ def run_configured_generation(
     enforcement: Callable[
         [DispatchBinding, RelocationDestination | None], NativeEnforcementObservation
     ],
-    source_observer: Callable[[], NativeSourceObservation] | None = None,
 ) -> None:
     """Start only from the fixed generation file and an independent enforcement reader."""
     configuration = load_native_configuration(generation)
-    service = compose_native_service(
-        configuration, enforcement, source_observer=source_observer
-    )
+    service = compose_native_service(configuration, enforcement)
     run_native_service(service, configuration.socket_path)
