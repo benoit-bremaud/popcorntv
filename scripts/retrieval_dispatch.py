@@ -137,7 +137,12 @@ class RegistrationDispatch:
                 or hashlib.sha256(metainfo).hexdigest() != self._binding.metainfo_digest
             ):
                 raise Refusal("dispatch_metainfo_mismatch")
-            receipt = client.add_stopped(self._binding.attempt_id, metainfo, permit)
+            receipt = client.add_stopped(
+                self._binding.attempt_id,
+                metainfo,
+                permit,
+                reference=self._binding.reference,
+            )
             self._confirm(
                 receipt,
                 "add",

@@ -360,7 +360,7 @@ def test_inherited_capability_cannot_dispatch_under_another_pid(
     def inherited(lease: dispatch.RegistrationDispatch) -> None:
         original = os.getpid()
         with monkeypatch.context() as context:
-            context.setattr(dispatch.os, "getpid", lambda: original + 1)
+            context.setattr(os, "getpid", lambda: original + 1)
             with pytest.raises(Refusal, match="capability_unavailable"):
                 lease.add(h.client, h.blob)
         h.write(lease)
@@ -396,10 +396,11 @@ def test_add_permit_is_not_rearmed_during_rename(
     rename = h.client.rename_registration_file
 
     def capture(
-        attempt: str, data: bytes, permit: Callable[[], bool]
+        attempt: str, data: bytes, permit: Callable[[], bool], *, reference: str
     ) -> RegistrationWireReceipt:
         permits.append(permit)
-        return add(attempt, data, permit)
+        assert reference == h.binding.reference
+        return add(attempt, data, permit, reference=reference)
 
     def checked(
         reference: str, name: str, permit: Callable[[], bool]
@@ -425,10 +426,11 @@ def test_reentrant_authority_cannot_consume_the_same_permit_twice(
     add = h.client.add_stopped
 
     def capture(
-        attempt: str, data: bytes, permit: Callable[[], bool]
+        attempt: str, data: bytes, permit: Callable[[], bool], *, reference: str
     ) -> RegistrationWireReceipt:
         permits.append(permit)
-        return add(attempt, data, permit)
+        assert reference == h.binding.reference
+        return add(attempt, data, permit, reference=reference)
 
     def authority(_binding: dispatch.DispatchBinding) -> bool:
         nonlocal inside

@@ -141,14 +141,44 @@ def bounded_exchange(arguments: list[str], data: bytes, limit: int) -> bytes:
                     owned_stream.close()
 
 
-def _response(raw: bytes) -> tuple[list[bytes], bytes]:
+def _added(body: bytes, reference: str | None) -> bool:
+    """qBittorrent 5.3 returns counts and a digest for the submitted torrent."""
+    if reference is None:
+        return False
+    try:
+        result = json.loads(
+            body.decode("utf-8"), object_pairs_hook=_object, parse_constant=_constant
+        )
+    except (ValueError, RecursionError, Refusal):
+        return False
+    return (
+        isinstance(result, dict)
+        and result
+        == {
+            "added_torrent_ids": [reference],
+            "success_count": 1,
+            "failure_count": 0,
+            "pending_count": 0,
+        }
+        and all(
+            type(result[key]) is int
+            for key in ("success_count", "failure_count", "pending_count")
+        )
+    )
+
+
+def _response(raw: bytes, *, allow_empty: bool = False) -> tuple[list[bytes], bytes]:
     header, separator, body = raw.partition(b"\r\n\r\n")
     if not separator or len(header) > MAX_HEADER:
         raise Refusal("client_http_response")
     lines = header.split(b"\r\n")
-    if (
-        not lines
-        or re.fullmatch(rb"HTTP/1\.[01] 200(?: [\x20-\x7e]*)?", lines[0]) is None
+    if not lines or (
+        re.fullmatch(rb"HTTP/1\.[01] 200(?: [\x20-\x7e]*)?", lines[0]) is None
+        and not (
+            allow_empty
+            and not body
+            and re.fullmatch(rb"HTTP/1\.[01] 204(?: [\x20-\x7e]*)?", lines[0])
+        )
     ):
         raise Refusal("client_http_status")
     if any(
@@ -284,7 +314,12 @@ class PrivateClientSession:
         self._cookie = None
 
     def add_stopped(
-        self, attempt_id: str, metainfo: bytes, permit: Callable[[], bool]
+        self,
+        attempt_id: str,
+        metainfo: bytes,
+        permit: Callable[[], bool],
+        *,
+        reference: str | None = None,
     ) -> RegistrationWireReceipt:
         """Upload already-admitted bytes under a proved read-only view; never acknowledge a job.
 
@@ -303,6 +338,8 @@ class PrivateClientSession:
             raise Refusal("client_attempt_invalid")
         if type(metainfo) is not bytes or not 1 <= len(metainfo) <= MAX_METAINFO:
             raise Refusal("client_metainfo_size")
+        if reference is not None:
+            _reference(reference)
         private_bytes = bytes(metainfo)
         arguments = [
             "docker",
@@ -318,7 +355,7 @@ class PrivateClientSession:
         ]
         data = self._cookie.encode("ascii") + b"\n" + private_bytes
         _, body = self._perform(arguments, data, MAX_HEADER * 2, permit)
-        if body.strip() not in (b"", b"Ok."):
+        if body.strip() not in (b"", b"Ok.") and not _added(body, reference):
             self._cookie = None
             raise Refusal("client_registration_unconfirmed")
         return RegistrationWireReceipt(
@@ -440,7 +477,9 @@ class PrivateClientSession:
         encoded = config.encode("utf-8")
         if len(encoded) > MAX_CONTROL_REQUEST:
             raise Refusal("client_io_budget")
-        return self._perform(arguments, encoded, limit, permit)
+        return self._perform(
+            arguments, encoded, limit, permit, login=path == "/api/v2/auth/login"
+        )
 
     def _perform(
         self,
@@ -448,6 +487,8 @@ class PrivateClientSession:
         data: bytes,
         limit: int,
         permit: Callable[[], bool] | None,
+        *,
+        login: bool = False,
     ) -> tuple[list[bytes], bytes]:
         if self._authority() is not True:
             self._cookie = None
@@ -458,7 +499,7 @@ class PrivateClientSession:
             raw = self._execute(arguments, data, limit)
             if len(raw) > limit:
                 raise Refusal("client_response_too_large")
-            return _response(raw)
+            return _response(raw, allow_empty=login or permit is not None)
         except (Refusal, OSError):
             self._cookie = None
             raise Refusal("client_exchange_unconfirmed") from None

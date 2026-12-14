@@ -8,6 +8,7 @@ import secrets
 import shlex
 import subprocess
 import sys
+import time
 import urllib.parse
 from pathlib import Path
 from uuid import uuid4
@@ -430,7 +431,7 @@ def test_oversized_input_is_refused_before_any_child(
     def forbidden(*_args: object, **_kwargs: object) -> None:
         pytest.fail("No process may start for an oversized input frame")
 
-    monkeypatch.setattr(wire.subprocess, "Popen", forbidden)
+    monkeypatch.setattr(subprocess, "Popen", forbidden)
     with pytest.raises(Refusal, match="io_budget"):
         wire.bounded_exchange(["not-executed"], b"x" * (wire.MAX_REQUEST + 1), 64)
 
@@ -449,8 +450,57 @@ def test_deadline_kills_and_reaps_only_the_owned_local_child(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     ticks = iter([0.0, 13.0])
-    monkeypatch.setattr(wire.time, "monotonic", lambda: next(ticks, 13.0))
+    monkeypatch.setattr(time, "monotonic", lambda: next(ticks, 13.0))
     with pytest.raises(Refusal, match="io_unconfirmed"):
         wire.bounded_exchange(
             [sys.executable, "-E", "-s", "-c", "import time; time.sleep(60)"], b"", 64
         )
+
+
+def test_empty_204_requires_cookie_or_authorized_write_and_no_body() -> None:
+    client, exchange = session()
+    exchange.reply = b"HTTP/1.1 204 \r\n\r\n"
+    client.exclude_registration_files("b" * 40, (1, 3), lambda: True)
+    with pytest.raises(Refusal, match="exchange_unconfirmed"):
+        client.read("torrents")
+    with pytest.raises(Refusal, match="http_status"):
+        wire._response(exchange.reply + b"unexpected", allow_empty=True)
+    no_cookie = wire.PrivateClientSession(
+        "a" * 64, lambda: True, execute=lambda *_: exchange.reply
+    )
+    with pytest.raises(Refusal, match="authentication"):
+        no_cookie.login(secrets.token_urlsafe(24))
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {},
+        {"success_count": True},
+        {"pending_count": 1},
+        {"failure_count": 1},
+        {"added_torrent_ids": ["c" * 40]},
+        {"added_torrent_ids": []},
+    ],
+)
+def test_structured_add_acknowledgement_is_exact(change: dict[str, object]) -> None:
+    client, exchange = session()
+    ref = "b" * 40
+    result = {
+        "success_count": 1,
+        "failure_count": 0,
+        "pending_count": 0,
+        "added_torrent_ids": [ref],
+        **change,
+    }
+    exchange.reply = b"HTTP/1.1 200 OK\r\n\r\n" + json.dumps(result).encode()
+    if not change:
+        assert (
+            client.add_stopped(
+                str(uuid4()), b"fixture", lambda: True, reference=ref
+            ).operation
+            == "add"
+        )
+    else:
+        with pytest.raises(Refusal, match="registration_unconfirmed"):
+            client.add_stopped(str(uuid4()), b"fixture", lambda: True, reference=ref)

@@ -4,7 +4,9 @@ set -euo pipefail
 
 [[ $# == 1 && $1 =~ ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$ ]] || exit 64
 IFS= read -r -n 541 -t 3 cookie || exit 64
-[[ $cookie =~ ^(SID|QBT_SID_[0-9]{1,5})=[a-zA-Z0-9_~.+/=-]{1,512}$ ]] || exit 64
+# Alpine's regex repetition bound is smaller than the protocol's 512-byte limit.
+[[ $cookie =~ ^(SID|QBT_SID_[0-9]{1,5})=([a-zA-Z0-9_~.+/=-]+)$ ]] || exit 64
+(( ${#BASH_REMATCH[2]} <= 512 )) || exit 64
 
 # Preserve the binary pipe, then move the configuration pipe to descriptor 3 in curl.
 [[ -d /proc/self/fd && -L /dev/fd && /dev/fd -ef /proc/self/fd ]] || exit 64

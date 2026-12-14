@@ -1801,3 +1801,28 @@ including nonconsecutive file IDs, failed priority readback, overlap, missing
 files, resume-state rejection, padding and no replay. The pinned client still
 requires isolated verification of its NoSubfolder paths, file list, priorities
 and piece ranges. No live transfer or staging operation was performed.
+
+## Isolated client acceptance
+
+Weights are isolation 50, real wire coverage 35 and simplicity 15.
+A disposable networkless pinned client (5/5/4, 485) exercises actual file priorities.
+B a mock (5/1/5, 360) cannot confirm protocol semantics. C a connected client
+(1/5/2, 255) introduces unnecessary peers. Moving ten points from isolation
+to simplicity keeps A first.
+
+The networkless qBittorrent 5.3.0 test passed on the pinned local LinuxServer
+image. Reproduce with `PCTV_ARCHIVE_CLIENT_IT=1 python -m pytest -q scripts/tests/test_archive_client_integration.py`
+in the project environment with Docker and the image already present. The
+disposable non-root container uses temporary memory filesystems, no network,
+no published port and no host mounts.
+
+The actual stopped registration controller accepted the synthetic three-file
+torrent, excluded both siblings, renamed the MP4 to payload and observed the
+single selected piece with three padding bytes. The client confirmed stoppedDL
+and zero downloaded bytes. Login returned HTTP 204. The upload helper now checks
+the cookie value length outside the Alpine regex. The structured add result
+must match the bound v1 hash and exactly one successful addition.
+
+The test substitutes the operator authority, VPN preference check and guard
+executables. It does not qualify the production image, tunnel, payload writes,
+peer transfer, media playback or ARM64 staging.
