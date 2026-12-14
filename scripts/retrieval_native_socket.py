@@ -26,8 +26,9 @@ from retrieval_dispatch import DispatchBinding, _decode_binding, operator_databa
 from retrieval_native_preparation import NativePreparationBridge
 from retrieval_native_registration import NativeRegistrationBridge
 from retrieval_readonly_runtime import ReadonlyRuntimeInspector
-from retrieval_registration import _record, _uuid
+from retrieval_registration import _fresh, _record, _uuid
 from retrieval_relocation import RelocationDestination
+from retrieval_retirement import observe_cache_retirement
 from retrieval_source_pin import SourcePinInspector
 from retrieval_view import _json
 from retrieval_writer import WriterLifecycle
@@ -297,11 +298,11 @@ class NativeControlService:
         }
         if version == 2:
             keys.add("artifact")
-        elif version == 3:
+        elif version in (3, 5):
             keys.add("destination")
         if (
             type(version) is not int
-            or version not in (1, 2, 3, 4)
+            or version not in (1, 2, 3, 4, 5)
             or set(value) != keys
             or _encode(value) != raw
             or (version != 2 and len(raw) > 16 * 1024)
@@ -345,7 +346,9 @@ class NativeControlService:
         if (
             operation
             not in (
-                ("relocate", "promote")
+                ("read_retirement",)
+                if version == 5
+                else ("relocate", "promote")
                 if version == 3
                 else ("read", "start", "stop", "set_rate")
             )
@@ -395,8 +398,11 @@ class NativeControlService:
         selected, client = _record(value["binding"]), _record(value["client"])
         with runtime.locked(root), operator_database(root, readonly=True) as db:
             row = db.execute(
-                "SELECT d.binding,r.destination FROM dispatches d JOIN relocations r ON r.attempt=d.attempt WHERE d.attempt=? AND d.state='complete' AND r.state='complete' AND d.binding=r.binding",
-                (selected["attemptId"],),
+                "SELECT d.binding,r.destination FROM dispatches d JOIN relocations r ON r.attempt=d.attempt WHERE d.attempt=? AND d.state=? AND r.state='complete' AND d.binding=r.binding",
+                (
+                    selected["attemptId"],
+                    "retired" if value["version"] == 5 else "complete",
+                ),
             ).fetchone()
             if row is None:
                 raise Refusal("native_binding_unavailable")
@@ -446,7 +452,29 @@ class NativeControlService:
         request = str(value["requestId"])
         resolved: DispatchBinding | None = None
         try:
-            if value["version"] == 4:
+            if value["version"] == 5:
+                binding, destination = self._resolve(value)
+                if _record(value["destination"]) != {
+                    "device": str(destination.device),
+                    "directoryInode": str(destination.directory_inode),
+                    "inode": str(destination.inode),
+                }:
+                    raise Refusal("native_retirement_destination")
+                stamp = observe_cache_retirement(self._writer, binding, destination)
+                _fresh(stamp, self._now())
+                result = {
+                    "kind": "retirement",
+                    "requestId": request,
+                    "version": 5,
+                    "snapshot": {
+                        "binding": value["binding"],
+                        "destination": value["destination"],
+                        "observedAtMs": stamp,
+                        "transferRemoved": True,
+                        "descriptorsClosed": True,
+                    },
+                }
+            elif value["version"] == 4:
                 if self._inventory is None:
                     raise Refusal("native_inventory_unavailable")
                 digest = str(value["binding"])

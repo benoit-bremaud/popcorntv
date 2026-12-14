@@ -2,6 +2,7 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto
 import { lstat, realpath } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { basename, dirname, isAbsolute, resolve } from 'node:path';
+import type { CacheTransport } from './cache.js';
 import type { CacheGeneration } from './cache-repository.js';
 import { observeQbittorrentTransfer } from './qbittorrent-control.js';
 import { hasControlChar } from '../library/path-guard.js';
@@ -59,6 +60,7 @@ export function createNativeControlTransport(
 
 /** One serialized authenticated channel for registration and already-owned transfer control. */
 export function createNativeMovieTransports(options: NativeControlTransportOptions): {
+  readonly retire: CacheTransport['retire'];
   readonly inventory: (
     bindings: readonly QbittorrentBinding[],
     signal: AbortSignal,
@@ -294,7 +296,16 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
       signal.throwIfAborted();
       const stamp = now();
       const requestId = randomUUID();
-      const version = operation === 'inventory' ? 4 : registration ? 2 : preparation ? 3 : 1;
+      const version =
+        operation === 'read_retirement'
+          ? 5
+          : operation === 'inventory'
+            ? 4
+            : registration
+              ? 2
+              : preparation
+                ? 3
+                : 1;
       if (registration?.permit && !registration.permit())
         throw new Error('Private registration dispatch withdrawn');
       const body = Buffer.from(
@@ -343,7 +354,8 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
       if (reply.kind === 'unavailable' && exact(reply, ['kind', 'requestId', 'version']))
         return undefined;
       if (
-        reply.kind !== ['snapshot', 'registration', 'preparation', 'inventory'][version - 1] ||
+        reply.kind !==
+          ['snapshot', 'registration', 'preparation', 'inventory', 'retirement'][version - 1] ||
         !exact(reply, ['kind', 'requestId', 'snapshot', 'version'])
       )
         throw new Error('Private native response invalid');
@@ -501,6 +513,48 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
       );
     },
   };
+  function captureDestination(identity: NonNullable<CacheGeneration['cacheObject']>) {
+    const destination = Object.freeze({
+      device: identity.device,
+      directoryInode: identity.directoryInode,
+      inode: identity.inode,
+    });
+    for (const value of Object.values(destination)) {
+      if (!/^[1-9][0-9]{0,19}$/.test(value) || BigInt(value) >= 2n ** 64n)
+        throw new RangeError('Invalid native preparation identity');
+    }
+    return destination;
+  }
+
+  // This read cannot stop or delete a client. Only the cache coordinator owns file release.
+  const retire: CacheTransport['retire'] = async (transfer, signal) => {
+    const binding = capture(transfer);
+    const destination = captureDestination(transfer.cacheObject);
+    const raw = await request(binding, 'read_retirement', null, signal, undefined, { destination });
+    const stamp = now();
+    if (
+      !record(raw) ||
+      !exact(raw, [
+        'binding',
+        'destination',
+        'descriptorsClosed',
+        'transferRemoved',
+        'observedAtMs',
+      ]) ||
+      raw.descriptorsClosed !== true ||
+      raw.transferRemoved !== true ||
+      typeof raw.observedAtMs !== 'number' ||
+      !Number.isSafeInteger(raw.observedAtMs) ||
+      raw.observedAtMs < 0 ||
+      raw.observedAtMs > stamp ||
+      stamp - raw.observedAtMs > 5000 ||
+      JSON.stringify(raw.binding) !== JSON.stringify(binding) ||
+      JSON.stringify(raw.destination) !== JSON.stringify(destination)
+    )
+      return undefined;
+    return { ...binding, transferRemoved: true, descriptorsClosed: true };
+  };
+
   async function relocate(
     plan: RegistrationPlan,
     row: CacheGeneration,
@@ -528,15 +582,7 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
       plan.layoutFingerprint !== binding.layoutFingerprint
     )
       throw new RangeError('Invalid native preparation binding');
-    const destination = Object.freeze({
-      device: row.cacheObject.device,
-      directoryInode: row.cacheObject.directoryInode,
-      inode: row.cacheObject.inode,
-    });
-    for (const identity of Object.values(destination)) {
-      if (!/^[1-9][0-9]{0,19}$/.test(identity) || BigInt(identity) >= 2n ** 64n)
-        throw new RangeError('Invalid native preparation identity');
-    }
+    const destination = captureDestination(row.cacheObject);
     preparing = true;
     try {
       for (const operation of ['relocate', 'promote'] as const) {
@@ -603,5 +649,5 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
       stamp - result.observedAtMs <= 5000
     );
   }
-  return { control, register, relocate, inventory };
+  return { control, register, relocate, inventory, retire };
 }

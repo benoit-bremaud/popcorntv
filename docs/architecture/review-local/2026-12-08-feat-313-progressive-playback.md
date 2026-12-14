@@ -1675,3 +1675,49 @@ Passed 166 Python tests, strict mypy, Ruff, ESLint and server type checking.
 The concurrent server run had one unconfirmed stop in native-rate-grant.
 The isolated retry and all 435 server retrieval tests in serial passed with
 unchanged timeouts and assertions. The intermittent cause is unconfirmed.
+
+## Terminal cache proof — 2026-12-14
+
+Weights: finality 50, compatibility 30, simplicity 20. A fresh observation after
+explicit single-client retirement and preserved configuration (5/3/4, 420) reuses
+the durable rotation and removal barriers. B paused or absent job (0/5/5, 250)
+cannot prove closed descriptors. C automatic client destruction from the socket
+(3/1/2, 220) expands destructive authority. Moving ten points from finality to
+compatibility keeps A first. A is limited to one dedicated retired client.
+
+```mermaid
+sequenceDiagram
+    Operator->>Journal: Explicitly archive a retired single-job writer
+    Cache->>Native: Read terminal proof for the claimed generation
+    Native->>Journal: Match retired dispatch, relocation, archive and writer
+    Native->>Kernel: Reobserve empty writer parent and daemon identity
+    Native-->>Cache: Authenticated exact receipt or unavailable
+    Cache->>Cache: Recheck epoch, intent, pins and file identities before release
+```
+
+The v5 read_retirement operation is read-only. It requires the complete transfer
+selector, exact generation directory and payload device/inodes, retired dispatch,
+completed relocation, matching archived configuration, durable positive container
+removal and fresh daemon and empty-parent checks. An interrupted registration
+cannot use the cache path. A relocated generation cannot use the unaccepted
+registration receipt. Old receipts cannot substitute for a fresh signed reply.
+
+The operator-only archive_cache_transfer path requires an explicitly retired
+dedicated client and independent eviction, alias and archive permissions. It
+preserves the configuration inode and commits the dispatch retirement and
+provider rotation barrier together. It never removes a client from a socket
+request. The runtime cannot retire a job from a shared active client. The
+operator lifecycle, production permit source and fresh client provisioning
+remain outside this adapter.
+
+The cross-language test uses a real temporary payload, application migrations,
+SQLite writer barrier, durable eviction intent and native journal. It rejects
+wrong inode and source selectors, checks that observation preserves the bytes,
+then resumes eviction through RetrievalCache, the private socket and quarantine.
+The test verifies payload removal and transactional release of the generation,
+writer barrier and eviction intent. Only synthetic daemon, kernel and operator
+permissions are used. No live container, staging storage or real media changed.
+
+Passed 141 native tests and 436 server retrieval tests in serial with FFMPEG_IT=1.
+Strict mypy, Ruff lint and format, server type checking, ESLint, Prettier and
+whitespace checks passed. The server entrypoint remains inactive.

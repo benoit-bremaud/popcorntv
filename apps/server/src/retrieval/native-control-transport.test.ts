@@ -5,6 +5,12 @@ import { createServer } from 'node:net';
 import type { Socket } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import Database from 'better-sqlite3';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
+import * as schema from '../db/schema.js';
+import { openCacheFiles } from './cache-files.js';
+import { CacheRepository } from './cache-repository.js';
+import { RetrievalCache } from './cache.js';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   createNativeControlTransport,
@@ -429,59 +435,125 @@ it('joins the actual TypeScript control to the actual Python socket and durable 
   });
 }, 30_000);
 
-it('matches a complete inventory across the real native service socket and refuses omitted or changed jobs', async () => {
-  const root = fileURLToPath(new URL('../../../../', import.meta.url));
-  const child = spawn(
-    join(root, '.venv/bin/python'),
-    ['scripts/tests/native_service_fixture.py', 'inventory'],
-    {
-      cwd: root,
-      shell: false,
-      stdio: ['ignore', 'pipe', 'inherit'],
-      env: { ...process.env, PYTHONPATH: join(root, 'scripts'), PYTHONDONTWRITEBYTECODE: '1' },
-    },
-  );
-  const exited = new Promise<number | null>((resolve) => child.once('close', resolve));
-  const timeout = setTimeout(() => child.kill('SIGKILL'), 20000);
-  try {
-    let line = '';
-    for await (const part of child.stdout.iterator({ destroyOnReturn: false })) {
-      line += String(part);
-      if (line.length > 16384) throw new Error('Invalid inventory bootstrap');
-      if (line.includes('\n')) break;
-    }
-    const ready = JSON.parse(line) as { socket: string; request: string };
-    const request = JSON.parse(Buffer.from(ready.request, 'base64').toString('utf8')) as {
-      client: QbittorrentClientIdentity;
-      binding: QbittorrentBinding;
-      issuedAtMs: number;
-    };
-    const { inventory } = createNativeMovieTransports({
-      socketPath: ready.socket,
-      client: request.client,
-      credential: { name: 'inventory-test', key, expiresAtMs: request.issuedAtMs + 60000 },
-      now: () => request.issuedAtMs,
-    });
-    const job = request.binding;
-    expect(await inventory([job], signal())).toBe(true);
-    expect(await inventory([], signal())).toBe(false);
-    expect(await inventory([{ ...job, expectedBytes: job.expectedBytes + 1 }], signal())).toBe(
-      false,
+it.each(['inventory', 'retirement'])(
+  'checks %s through the native socket and refuses mismatched jobs',
+  async (mode) => {
+    const root = fileURLToPath(new URL('../../../../', import.meta.url));
+    const child = spawn(
+      join(root, '.venv/bin/python'),
+      ['scripts/tests/native_service_fixture.py', mode],
+      {
+        cwd: root,
+        shell: false,
+        stdio: ['ignore', 'pipe', 'inherit'],
+        env: { ...process.env, PYTHONPATH: join(root, 'scripts'), PYTHONDONTWRITEBYTECODE: '1' },
+      },
     );
-    expect(await inventory([job, job], signal())).toBe(false);
-    expect(
-      await inventory(
-        Array.from({ length: 130 }, () => job),
-        signal(),
-      ),
-    ).toBe(false);
-    const abort = new AbortController();
-    abort.abort();
-    await expect(inventory([job], abort.signal)).rejects.toThrow();
-  } finally {
-    child.kill('SIGTERM');
-    const code = await exited;
-    clearTimeout(timeout);
-    expect(code).toBe(0);
-  }
-}, 25000);
+    const exited = new Promise<number | null>((resolve) => child.once('close', resolve));
+    const timeout = setTimeout(() => child.kill('SIGKILL'), 20000);
+    try {
+      let line = '';
+      for await (const part of child.stdout.iterator({ destroyOnReturn: false })) {
+        line += String(part);
+        if (line.length > 16384) throw new Error('Invalid service bootstrap');
+        if (line.includes('\n')) break;
+      }
+      const ready = JSON.parse(line) as {
+        socket: string;
+        request: string;
+        payload: string;
+        applicationDatabase: string;
+        quarantine: string;
+      };
+      const request = JSON.parse(Buffer.from(ready.request, 'base64').toString('utf8')) as {
+        client: QbittorrentClientIdentity;
+        binding: QbittorrentBinding;
+        issuedAtMs: number;
+      };
+      const { inventory, retire } = createNativeMovieTransports({
+        socketPath: ready.socket,
+        client: request.client,
+        credential: { name: 'inventory-test', key, expiresAtMs: request.issuedAtMs + 60000 },
+        now: () => request.issuedAtMs,
+      });
+      const job = request.binding;
+      if (mode === 'retirement') {
+        const payload = await stat(ready.payload, { bigint: true });
+        const directory = await stat(dirname(ready.payload), { bigint: true });
+        const cacheObject = {
+          device: String(payload.dev),
+          inode: String(payload.ino),
+          birthtimeNs: String(payload.birthtimeNs),
+          directoryInode: String(directory.ino),
+          directoryBirthtimeNs: String(directory.birthtimeNs),
+        };
+        expect(
+          await retire(
+            { ...job, cacheObject: { ...cacheObject, inode: String(payload.ino + 1n) } },
+            signal(),
+          ),
+        ).toBeUndefined();
+        expect(
+          await retire({ ...job, sourceId: 'foreign', cacheObject }, signal()),
+        ).toBeUndefined();
+        expect(await retire({ ...job, cacheObject }, signal())).toMatchObject({
+          ...job,
+          transferRemoved: true,
+          descriptorsClosed: true,
+        });
+        expect((await stat(ready.payload, { bigint: true })).ino).toBe(payload.ino);
+        const folder = dirname(dirname(ready.payload));
+        const files = openCacheFiles(folder, null, 65536, {
+          quarantineRoot: ready.quarantine,
+          writerRoots: [folder],
+        });
+        const client = new Database(ready.applicationDatabase, { fileMustExist: true });
+        const db = drizzle({ client, schema });
+        const repository = new CacheRepository(db, files, () => request.issuedAtMs);
+        const cache = new RetrievalCache(
+          repository,
+          { retire, observe: async () => undefined },
+          { warn: vi.fn() },
+        );
+        try {
+          expect(repository.list()).toHaveLength(1);
+          expect(db.select().from(schema.retrievalCacheWriters).all()).toHaveLength(1);
+          expect(await cache.recover()).toMatchObject({ state: 'reconciled', count: 0 });
+          expect(repository.list()).toEqual([]);
+          expect(db.select().from(schema.retrievalCacheWriters).all()).toEqual([]);
+          expect(db.select().from(schema.retrievalCacheEviction).all()).toEqual([]);
+          await expect(stat(ready.payload)).rejects.toMatchObject({ code: 'ENOENT' });
+          await expect(stat(join(ready.quarantine, 'pending', 'payload'))).rejects.toMatchObject({
+            code: 'ENOENT',
+          });
+        } finally {
+          await cache.stop();
+          client.close();
+          files.close();
+        }
+        return;
+      }
+      expect(await inventory([job], signal())).toBe(true);
+      expect(await inventory([], signal())).toBe(false);
+      expect(await inventory([{ ...job, expectedBytes: job.expectedBytes + 1 }], signal())).toBe(
+        false,
+      );
+      expect(await inventory([job, job], signal())).toBe(false);
+      expect(
+        await inventory(
+          Array.from({ length: 130 }, () => job),
+          signal(),
+        ),
+      ).toBe(false);
+      const abort = new AbortController();
+      abort.abort();
+      await expect(inventory([job], abort.signal)).rejects.toThrow();
+    } finally {
+      child.kill('SIGTERM');
+      const code = await exited;
+      clearTimeout(timeout);
+      expect(code).toBe(0);
+    }
+  },
+  25000,
+);

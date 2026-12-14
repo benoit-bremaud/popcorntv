@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
@@ -12,8 +13,10 @@ from uuid import uuid4
 
 import pytest
 import retrieval_retirement as retirement
+from retrieval_archive import archive_configuration
 from retrieval_config import Refusal
-from retrieval_dispatch import DispatchBinding, DispatchJournal
+from retrieval_dispatch import DispatchBinding, DispatchJournal, operator_database
+from retrieval_relocation import RelocationDestination
 from retrieval_retirement import RegistrationRetirement, RetirementApplicationContext
 from retrieval_writer import WriterAnchor, WriterLifecycle
 from test_retrieval_object_retirement import Fixture as ObjectFixture
@@ -142,7 +145,7 @@ def test_lost_archive_reply_recovers_same_inode_without_resetting_intent(
 ) -> None:
     h = Fixture(tmp_path)
     h.ready()
-    original = retirement.archive_configuration
+    original = archive_configuration
     calls = 0
 
     def lost(root: Path, client: str, identity: tuple[int, int]) -> None:
@@ -239,7 +242,7 @@ def test_lost_final_publication_recovers_committed_finality_without_rearchiving(
 ) -> None:
     h = Fixture(tmp_path)
     h.ready()
-    original = retirement.operator_database
+    original = operator_database
 
     @contextmanager
     def traced(root: Path) -> Iterator[sqlite3.Connection]:
@@ -296,16 +299,15 @@ def test_final_transaction_rolls_back_both_states_after_archive(tmp_path: Path) 
 def test_directory_sync_failure_retains_uncertainty_until_archive_requalified(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import retrieval_archive as archive
 
     h = Fixture(tmp_path)
     h.ready()
-    original = archive.os.fsync
+    original = os.fsync
 
     def fail(_fd: int) -> None:
         raise OSError("synthetic directory sync failure")
 
-    monkeypatch.setattr(archive.os, "fsync", fail)
+    monkeypatch.setattr(os, "fsync", fail)
     with pytest.raises(Refusal, match="retirement_state_unavailable"):
         h.finality.reconcile(h.view.binding)
     assert h.states() == ("started", "archiving")
@@ -319,7 +321,7 @@ def test_directory_sync_failure_retains_uncertainty_until_archive_requalified(
     with pytest.raises(Refusal, match="retirement_state_unavailable"):
         h.fresh_finality().reconcile(h.view.binding)
     assert h.states() == ("started", "archiving")
-    monkeypatch.setattr(archive.os, "fsync", original)
+    monkeypatch.setattr(os, "fsync", original)
     assert h.fresh_finality().reconcile(h.view.binding).binding == h.view.binding
 
 
@@ -336,3 +338,102 @@ def test_changed_archive_history_is_not_adopted(tmp_path: Path) -> None:
     with pytest.raises(Refusal, match="retirement_history_invalid"):
         h.finality.reconcile(h.view.binding)
     assert h.settings.is_file() and h.states() == ("started", "archiving")
+
+
+def accepted_transfer(h: Fixture) -> RelocationDestination:
+    h.pending()
+    folder = h.root / "downloads" / str(uuid4())
+    folder.mkdir(mode=0o700)
+    payload = folder / "payload"
+    payload.write_bytes(b"retained movie")
+    dest = RelocationDestination(
+        folder.name, payload.stat().st_dev, payload.stat().st_ino, folder.stat().st_ino
+    )
+    with closing(sqlite3.connect(h.database)) as db, db:
+        db.execute("UPDATE dispatches SET state='complete'")
+        db.execute(
+            "INSERT INTO relocations(attempt,binding,destination,state) SELECT attempt,binding,?,'complete' FROM dispatches",
+            (dest.encode(),),
+        )
+    return dest
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "valid",
+        "alias",
+        "writer",
+        "permit",
+        "pending",
+        "daemon",
+        "history",
+        "destination",
+        "other",
+        "stale",
+    ],
+)
+def test_cache_retirement_is_separate_and_reobserved(tmp_path: Path, case: str) -> None:
+    h = Fixture(tmp_path)
+    b = h.view.binding
+    d = accepted_transfer(h)
+    if case != "writer":
+        h.retire()
+    if case == "pending":
+        with closing(sqlite3.connect(h.database)) as db, db:
+            db.execute("UPDATE relocations SET state='started'")
+    if case == "other":
+        with closing(sqlite3.connect(h.database)) as db, db:
+            db.execute(
+                "INSERT INTO dispatches(attempt,binding,state) VALUES (?,?,'complete')",
+                (str(uuid4()), b.encode()),
+            )
+
+    def archive() -> None:
+        h.finality.archive_cache_transfer(
+            b,
+            d,
+            permit_eviction=lambda selected, target: (
+                case != "permit" and (selected, target) == (b, d)
+            ),
+        )
+
+    with pytest.raises(Refusal):
+        h.finality.reconcile(b)
+    with pytest.raises(Refusal):
+        retirement.observe_cache_retirement(h.service, b, d)
+    if case in {"writer", "permit", "pending", "other"}:
+        with pytest.raises(Refusal):
+            archive()
+        assert h.settings.exists()
+        assert h.states() == ("complete", None)
+        return
+    archive()
+    archive()
+    assert h.states() == ("retired", "complete")
+    with pytest.raises(Refusal):
+        h.finality.reconcile(b)
+    if case == "alias":
+        (h.root / "config").mkdir(mode=0o700)
+    if case == "daemon":
+        h.daemon["ID"] = "other-daemon"
+    if case == "history":
+        with closing(sqlite3.connect(h.database)) as db, db:
+            db.execute("UPDATE provider_retirements SET state='archiving'")
+    if case == "stale":
+        with closing(sqlite3.connect(h.database)) as db, db:
+            db.execute("UPDATE writer_fences SET removal_fingerprint=?", ("0" * 64,))
+    selected = replace(d, inode=d.inode + 1) if case == "destination" else d
+    before = len(h.calls)
+    if case == "valid":
+        assert retirement.observe_cache_retirement(h.service, b, d) == h.now
+    else:
+        with pytest.raises(Refusal):
+            retirement.observe_cache_retirement(h.service, b, selected)
+    assert (
+        h.root / "downloads" / d.generation_id / "payload"
+    ).read_bytes() == b"retained movie"
+    assert all(
+        call[:2] not in (["docker", "rm"], ["docker", "stop"], ["docker", "start"])
+        for call in h.calls[before:]
+    )

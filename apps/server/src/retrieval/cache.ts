@@ -23,7 +23,13 @@ export interface CacheTransfer {
 /** Trusted adapter for existing transfers; both operations must honor cancellation. */
 export interface CacheTransport {
   observe(transfer: CacheTransfer, signal: AbortSignal): Promise<CacheObservation | undefined>;
-  retire(transfer: CacheTransfer, signal: AbortSignal): Promise<CacheEvictionProof | undefined>;
+  retire(
+    transfer: CacheTransfer &
+      Pick<CacheGeneration, 'expectedBytes' | 'layoutFingerprint'> & {
+        readonly cacheObject: NonNullable<CacheGeneration['cacheObject']>;
+      },
+    signal: AbortSignal,
+  ): Promise<CacheEvictionProof | undefined>;
 }
 
 type Unavailable = { readonly state: 'busy' | 'stopped' | 'unavailable' };
@@ -275,7 +281,17 @@ export class RetrievalCache {
 
   private async finish(claim: CacheEvictionClaim, signal: AbortSignal): Promise<boolean> {
     const token = claim.token;
-    const proof = await this.transport.retire(transfer(claim.generation), signal);
+    const { cacheObject, expectedBytes, layoutFingerprint } = claim.generation;
+    if (!cacheObject) return false;
+    const proof = await this.transport.retire(
+      Object.freeze({
+        ...transfer(claim.generation),
+        expectedBytes,
+        layoutFingerprint,
+        cacheObject: Object.freeze({ ...cacheObject }),
+      }),
+      signal,
+    );
     signal.throwIfAborted();
     return (
       proof !== undefined && this.repository.finishEviction(this.epoch, token, proof) === 'evicted'

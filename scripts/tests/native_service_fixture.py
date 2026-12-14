@@ -11,18 +11,25 @@ import sys
 import tempfile
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Never
+from uuid import uuid4
 
 import pytest
 from retrieval_client import Executor
 from retrieval_config import Refusal
+from retrieval_control import NativeTransferController
 from retrieval_native_service import (
     NativeRuntimeConfiguration,
     compose_native_service,
     run_native_service,
 )
 from retrieval_native_socket import NativeControlService, NativeSocketCredential
+from source_pin_fixture import source_pin_fixture
 from test_retrieval_authority import AuthorityFixture
 from test_retrieval_native_socket import encode, request
+from test_retrieval_retirement import Fixture as RetirementFixture
+from test_retrieval_retirement import accepted_transfer
 
 
 def configuration(h: AuthorityFixture, path: Path) -> NativeRuntimeConfiguration:
@@ -90,6 +97,64 @@ def composed(
     )
 
 
+def retired_actor(state: Path, path: Path) -> None:
+    h = RetirementFixture(state)
+    d = accepted_transfer(h)
+    binding = h.view.binding
+    source, database = source_pin_fixture(h.root, binding, d, lambda: h.now)
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("DELETE FROM retrieval_cache_pins")
+        db.execute(
+            "INSERT INTO retrieval_cache_eviction(id,token,generation_id,reason) VALUES (1,?,?,'unplayed_prefetch')",
+            (str(uuid4()), d.generation_id),
+        )
+    quarantine = state / "quarantine"
+    quarantine.mkdir(mode=0o700)
+    (quarantine / "pending").mkdir(mode=0o700)
+    h.retire()
+    h.finality.archive_cache_transfer(
+        binding,
+        d,
+        permit_eviction=lambda selected, dest: (selected, dest) == (binding, d),
+    )
+
+    def forbidden(*args: object) -> Never:
+        raise AssertionError
+
+    controller = NativeTransferController(
+        h.root,
+        forbidden,
+        forbidden,
+        forbidden,
+        source=source,
+    )
+    service = NativeControlService(
+        controller,
+        NativeSocketCredential(
+            "cache-retirement-test", bytes(range(32)), h.now + 60000
+        ),
+        h.service,
+        now=lambda: h.now,
+    )
+
+    def ready() -> None:
+        message = request(SimpleNamespace(binding=binding, destination=d, now=h.now))
+        print(
+            json.dumps(
+                {
+                    "socket": str(path),
+                    "request": base64.b64encode(encode(message)).decode(),
+                    "applicationDatabase": str(database),
+                    "quarantine": str(quarantine),
+                    "payload": str(h.root / "downloads" / d.generation_id / "payload"),
+                }
+            ),
+            flush=True,
+        )
+
+    run_native_service(service, path, on_ready=ready)
+
+
 def main() -> None:
     mode = sys.argv[1]
     with (
@@ -99,6 +164,9 @@ def main() -> None:
         folder = Path(temporary)
         state = folder / "state"
         state.mkdir(mode=0o700)
+        if mode == "retirement":
+            retired_actor(state, folder / "control.sock")
+            return
         h = AuthorityFixture(state, monkeypatch)
         if mode in ("drain", "inventory"):
             h.composed_promotion.promote(h.binding, h.destination)

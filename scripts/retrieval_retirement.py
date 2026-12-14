@@ -16,6 +16,7 @@ import local_retrieval as runtime
 from retrieval_archive import archive_configuration, observe_archived_configuration
 from retrieval_config import Refusal
 from retrieval_dispatch import DispatchBinding, operator_database
+from retrieval_relocation import RelocationDestination
 from retrieval_removal import WriterDaemonIdentity
 from retrieval_writer import (
     WriterAnchor,
@@ -180,7 +181,11 @@ class RegistrationRetirement:
             raise Refusal("retirement_observation_stale")
 
     @staticmethod
-    def _history(db: sqlite3.Connection, binding: DispatchBinding) -> str:
+    def _history(
+        db: sqlite3.Connection,
+        binding: DispatchBinding,
+        destination: RelocationDestination | None = None,
+    ) -> str:
         if db.execute(
             "SELECT version,installation,storage FROM runtime WHERE id=1"
         ).fetchone() != (1, binding.installation_id, binding.storage_id):
@@ -189,7 +194,26 @@ class RegistrationRetirement:
             "SELECT binding,state FROM dispatches WHERE attempt=?",
             (binding.attempt_id,),
         ).fetchone()
-        if row not in ((binding.encode(), "started"), (binding.encode(), "retired")):
+        moved = db.execute(
+            "SELECT binding,destination,state FROM relocations WHERE attempt=?",
+            (binding.attempt_id,),
+        ).fetchone()
+        if destination is None:
+            if moved is not None:
+                raise Refusal("retirement_dispatch_mismatch")
+        elif (
+            moved != (binding.encode(), destination.encode(), "complete")
+            or db.execute(
+                "SELECT 1 FROM controls WHERE state='started' LIMIT 1"
+            ).fetchone()
+            or db.execute(
+                "SELECT 1 FROM promotions WHERE client=? AND (binding<>? OR destination<>? OR state<>'complete')",
+                (binding.client_id, binding.encode(), destination.encode()),
+            ).fetchone()
+        ):
+            raise Refusal("retirement_destination_mismatch")
+        initial = "started" if destination is None else "complete"
+        if row not in ((binding.encode(), initial), (binding.encode(), "retired")):
             raise Refusal("retirement_dispatch_mismatch")
         if (
             db.execute(
@@ -215,12 +239,50 @@ class RegistrationRetirement:
         Call only after explicit object retirement. This operation never removes/stops a
         container, contacts a provider, creates fresh configuration or releases payload bytes.
         """
+        return self._reconcile(binding, None)
+
+    def archive_cache_transfer(
+        self,
+        binding: DispatchBinding,
+        destination: RelocationDestination,
+        *,
+        permit_eviction: Callable[[DispatchBinding, RelocationDestination], bool],
+    ) -> None:
+        """Operator only. Require exclusive cache eviction and alias exclusion through finality.
+
+        The operator's archive policy must exclude all owners except this claimed generation.
+        No socket action may call this method or supply the eviction permit.
+        """
+        destination.encode()
+
+        def authorized(selected: DispatchBinding) -> bool:
+            return (
+                self._authorized(selected) is True
+                and permit_eviction(selected, destination) is True
+            )
+
+        scoped = RegistrationRetirement(
+            self._root,
+            self._writer,
+            authorized,
+            self._permit_remove,
+            self._permit_archive,
+            now=self._now,
+            monotonic=self._clock,
+        )
+        self._authorize(binding)
+        scoped._reconcile(binding, destination)
+
+    def _reconcile(
+        self, binding: DispatchBinding, destination: RelocationDestination | None
+    ) -> DispatchRetirementReceipt:
+        initial = "started" if destination is None else "complete"
         try:
             self._authorize(binding)
             with runtime.locked(self._root):
                 self._authorize(binding)
                 with operator_database(self._root) as db:
-                    state = self._history(db, binding)
+                    state = self._history(db, binding, destination)
                     deadline = self._clock() + 30
                     observed = self._observe(binding, deadline)
                     anchor = observed.anchor
@@ -229,7 +291,7 @@ class RegistrationRetirement:
                         (binding.client_id,),
                     ).fetchone()
                     if record is None:
-                        if state != "started":
+                        if state != initial:
                             raise Refusal("retirement_history_invalid")
                         db.execute("BEGIN IMMEDIATE")
                         db.execute(
@@ -251,14 +313,14 @@ class RegistrationRetirement:
                     observe_archived_configuration(
                         self._root, binding.client_id, identity
                     )
-                    if state == "started":
+                    if state == initial:
                         db.execute("BEGIN IMMEDIATE")
-                        if self._history(db, binding) != "started":
+                        if self._history(db, binding, destination) != initial:
                             raise Refusal("retirement_history_invalid")
                         if (
                             db.execute(
-                                "UPDATE dispatches SET state='retired' WHERE attempt=? AND binding=? AND state='started'",
-                                (binding.attempt_id, binding.encode()),
+                                "UPDATE dispatches SET state='retired' WHERE attempt=? AND binding=? AND state=?",
+                                (binding.attempt_id, binding.encode(), initial),
                             ).rowcount
                             != 1
                             or db.execute(
@@ -281,3 +343,38 @@ class RegistrationRetirement:
                     )
         except (OSError, sqlite3.Error, ValueError, UnicodeError, TypeError, KeyError):
             raise Refusal("retirement_state_unavailable") from None
+
+
+def observe_cache_retirement(
+    writer: WriterLifecycle,
+    binding: DispatchBinding,
+    destination: RelocationDestination,
+) -> int:
+    """Read only a completed retirement, never stop a client or archive from a request."""
+    root = writer.installation_root
+    with runtime.locked(root), operator_database(root, readonly=True) as db:
+        if RegistrationRetirement._history(db, binding, destination) != "retired":
+            raise Refusal("cache_retirement_unconfirmed")
+        row = db.execute(
+            "SELECT anchor FROM provider_retirements WHERE client=? AND binding=? AND state='complete'",
+            (binding.client_id, binding.encode()),
+        ).fetchone()
+        if row is None:
+            raise Refusal("cache_retirement_unconfirmed")
+
+        def matches(anchor: WriterAnchor, daemon: WriterDaemonIdentity) -> bool:
+            return (
+                anchor.encode() == row[0]
+                and anchor.daemon_id == daemon.identifier
+                and (anchor.installation_id, anchor.storage_id, anchor.client_id)
+                == (binding.installation_id, binding.storage_id, binding.client_id)
+            )
+
+        observed = writer.observe_retired_locked(
+            binding.client_id, permit_remove=matches
+        )
+        anchor = observed.anchor
+        observe_archived_configuration(
+            root, binding.client_id, (anchor.config_device, anchor.config_inode)
+        )
+        return observed.observed_at_ms
