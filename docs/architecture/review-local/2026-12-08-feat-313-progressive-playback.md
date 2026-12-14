@@ -1920,3 +1920,27 @@ prevented early admission until full delivery. Transfer observations were
 simulated. The browser and live Archive source were not part of this test.
 Local build and changed-file lint passed, as did 712 playback/retrieval tests
 with FFmpeg enabled and 9 web coordinator/control tests.
+
+## Movie sheet browser coverage
+
+Weights are production path coverage 50, isolation 30 and simplicity 20.
+A feed the existing movie runtime fixture from the private peer test (5/5/3,
+460) exercises real routes with bounded inputs. B retain library playback
+alone (1/5/5, 300) misses the sheet. C use a public source (5/0/1, 270)
+requires external access. Moving ten points from coverage to simplicity
+keeps A first.
+
+After building the web and server packages, run
+`PCTV_ARCHIVE_BROWSER_IT=1 PCTV_ARCHIVE_SHEET_IT=1 python -m pytest -qs scripts/tests/test_archive_client_integration.py -k browser`.
+This mode opens Discover, selects the missing movie and waits for Play.
+The first decoded frame observed with an active French cue came 1,294 ms
+after clicking Play, excluding prefetch. The cache held 1,245,184 of
+2,411,713 bytes. The target still reported missing pieces. Chromium played
+the 30-second 720p clip to completion and session deletion returned 204.
+
+Two isolated qBittorrent clients transfer the selected video. The bridge
+copies their verified prefix into a temporary cache as it grows. The movie
+runtime uses a single-file test descriptor for that video, simulated native
+control and Prowlarr responses, seeded discovery and authenticated Fastify
+injection. The actual inspector, transcoder, player and session routes run.
+This does not qualify live indexer access or the staging deployment.

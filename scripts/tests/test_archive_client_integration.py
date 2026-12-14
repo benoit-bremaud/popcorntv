@@ -516,6 +516,7 @@ def publish_prefix(
 )
 def test_archive_browser(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     subprocess.run(["node", PLAYER, "fixture"], cwd=tmp_path, check=True, timeout=40)
+    sheet = os.environ.get("PCTV_ARCHIVE_SHEET_IT") == "1"
     video = (tmp_path / "front.mp4").read_bytes()
     path = tmp_path / "received" / "Archive (2026).mp4"
     path.parent.mkdir()
@@ -554,15 +555,31 @@ def test_archive_browser(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
 
             resume()
             deadline = time.monotonic() + 60
-            while path.stat().st_size < PIECE * 24:
+            while path.stat().st_size < (len(video) // 2 if sheet else PIECE * 24):
                 assert time.monotonic() < deadline
                 update()
                 time.sleep(0.2)
             client.control("stop", ref, lambda: True)
             assert path.stat().st_size < len(video)
-            child = subprocess.Popen(
-                ["node", PLAYER, "play"], cwd=tmp_path, start_new_session=True
-            )
+            if sheet:
+                monkeypatch.setenv("PCTV_PEER_FIXTURE", str(tmp_path))
+                monkeypatch.setenv("FFMPEG_IT", "1")
+                child = subprocess.Popen(
+                    [
+                        "node_modules/.bin/vitest",
+                        "run",
+                        "src/retrieval/movie-runtime.integration.test.ts",
+                        "--maxWorkers=1",
+                        "-t",
+                        "sheet delivery",
+                    ],
+                    cwd=ROOT / "apps/server",
+                    start_new_session=True,
+                )
+            else:
+                child = subprocess.Popen(
+                    ["node", PLAYER, "play"], cwd=tmp_path, start_new_session=True
+                )
             try:
                 deadline = time.monotonic() + 50
                 while not (tmp_path / "resume").exists():
@@ -581,6 +598,10 @@ def test_archive_browser(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
                     time.sleep(0.2)
                 assert incomplete and path.read_bytes() == video
                 assert child.wait(timeout=55) == 0
+                if sheet:
+                    frame_evidence = json.loads((tmp_path / "frame").read_text())
+                    assert 0 < frame_evidence["bytes"] < len(video)
+                    print(json.dumps({**frame_evidence, "ended": True, "closed": True}))
                 assert docker("exec", target[0], "cat", folder + "/payload") == video
             finally:
                 if child.poll() is None:

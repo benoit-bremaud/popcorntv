@@ -11,7 +11,7 @@ import { validateBrowserEvidence } from './qbittorrent-spike.mjs';
 assert.equal(process.env.PCTV_ARCHIVE_BROWSER_IT, '1');
 const action = process.argv[2];
 if (action === 'fixture') {
-  await createSyntheticFixture(process.cwd(), 30);
+  await createSyntheticFixture(process.cwd(), 30, process.env.PCTV_ARCHIVE_SHEET_IT === '1');
 } else {
   assert.equal(action, 'play');
   const front = resolve('front.mp4');

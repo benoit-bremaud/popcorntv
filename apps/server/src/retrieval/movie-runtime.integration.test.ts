@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,7 +21,9 @@ import { DEFAULT_SCHEDULER_SETTINGS } from './scheduler.js';
 const tracker = 'https://tracker.example/announce';
 
 describe.runIf(process.env['FFMPEG_IT'] === '1')('retrieved MP4 journey', () => {
-  it.each(['complete', 'partial', 'late'])(
+  const peer =
+    process.env['PCTV_ARCHIVE_SHEET_IT'] === '1' ? process.env['PCTV_PEER_FIXTURE'] : undefined;
+  it.each(peer ? ['sheet'] : ['complete', 'partial', 'late'])(
     'serves authenticated HLS with %s delivery',
     async (mode) => {
       const root = await mkdtemp(join(tmpdir(), 'pctv-first-movie-'));
@@ -30,64 +33,69 @@ describe.runIf(process.env['FFMPEG_IT'] === '1')('retrieved MP4 journey', () => 
       const files = openCacheFiles(cacheRoot, null, 65_536);
       let movie: Awaited<ReturnType<typeof createMovieRuntime>> | undefined;
       let app: Awaited<ReturnType<typeof buildApp>> | undefined;
+      let mirror: ReturnType<typeof setInterval> | undefined;
       try {
-        const subtitle = join(root, 'fr.srt');
-        await writeFile(
-          subtitle,
-          '1\n00:00:00,000 --> 00:00:02,000\nBonjour, le film fonctionne.\n' +
-            (mode === 'late' ? '\n2\n00:00:20,000 --> 00:00:22,000\nFin du film.\n' : ''),
-        );
-        const path = join(root, 'movie.mp4');
-        execFileSync(
-          'ffmpeg',
-          [
-            '-v',
-            'error',
-            '-filter_threads',
-            '1',
-            '-f',
-            'lavfi',
-            '-i',
-            mode === 'complete'
-              ? 'color=size=1280x720:rate=24:duration=3'
-              : 'testsrc2=size=1280x720:rate=12:duration=24',
-            '-f',
-            'lavfi',
-            '-i',
-            mode === 'complete' ? 'sine=duration=3' : 'sine=duration=24',
-            '-i',
+        const path = peer ? join(peer, 'front.mp4') : join(root, 'movie.mp4');
+        if (!peer) {
+          const subtitle = join(root, 'fr.srt');
+          await writeFile(
             subtitle,
-            '-map',
-            '0:v',
-            '-map',
-            '1:a',
-            '-map',
-            '2:s',
-            '-c:v',
-            'libx264',
-            '-preset',
-            'ultrafast',
-            '-g',
-            '12',
-            '-threads:v',
-            '1',
-            '-pix_fmt',
-            'yuv420p',
-            '-c:a',
-            'aac',
-            '-c:s',
-            'mov_text',
-            '-metadata:s:a:0',
-            'language=fra',
-            '-metadata:s:s:0',
-            'language=fra',
-            '-movflags',
-            '+faststart',
-            path,
-          ],
-          { timeout: 30_000 },
-        );
+            '1\n00:00:00,000 --> 00:00:02,000\nBonjour, le film fonctionne.\n' +
+              (mode === 'late' ? '\n2\n00:00:20,000 --> 00:00:22,000\nFin du film.\n' : ''),
+          );
+
+          execFileSync(
+            'ffmpeg',
+            [
+              '-v',
+              'error',
+              '-filter_threads',
+              '1',
+              '-f',
+              'lavfi',
+              '-i',
+              mode === 'complete'
+                ? 'color=size=1280x720:rate=24:duration=3'
+                : 'testsrc2=size=1280x720:rate=12:duration=24',
+              '-f',
+              'lavfi',
+              '-i',
+              mode === 'complete' ? 'sine=duration=3' : 'sine=duration=24',
+              '-i',
+              subtitle,
+              '-map',
+              '0:v',
+              '-map',
+              '1:a',
+              '-map',
+              '2:s',
+              '-c:v',
+              'libx264',
+              '-preset',
+              'ultrafast',
+              '-g',
+              '12',
+              '-threads:v',
+              '1',
+              '-pix_fmt',
+              'yuv420p',
+              '-c:a',
+              'aac',
+              '-c:s',
+              'mov_text',
+              '-metadata:s:a:0',
+              'language=fra',
+              '-metadata:s:s:0',
+              'language=fra',
+              '-movflags',
+              '+faststart',
+              path,
+            ],
+            { timeout: 30_000 },
+          );
+        }
         const bytes = await readFile(path);
+        const received = peer ? join(peer, 'received', 'Archive (2026).mp4') : undefined;
         const pieceSize = 16_384;
         const hashes: Buffer[] = [];
         for (let at = 0; at < bytes.length; at += pieceSize)
@@ -122,8 +130,11 @@ describe.runIf(process.env['FFMPEG_IT'] === '1')('retrieved MP4 journey', () => 
         };
         let plan: RegistrationPlan | undefined;
         let generation: string | undefined;
-        let delivered =
-          mode === 'complete' ? bytes.length : Math.floor(hashes.length * 0.6) * pieceSize;
+        let delivered = received
+          ? 0
+          : mode === 'complete'
+            ? bytes.length
+            : Math.floor(hashes.length * 0.6) * pieceSize;
         let downloaded = false;
         let running = false;
         let limit = 1;
@@ -265,10 +276,20 @@ describe.runIf(process.env['FFMPEG_IT'] === '1')('retrieved MP4 journey', () => 
               } else if (command.path.endsWith('/start')) {
                 if (!generation) throw new Error('Start before relocation');
                 expect(limit).toBeGreaterThan(1);
-                await writeFile(
-                  join(cacheRoot, generation, 'payload'),
-                  bytes.subarray(0, delivered),
-                );
+                const payload = join(cacheRoot, generation, 'payload');
+                if (received) {
+                  if (!mirror) {
+                    const publish = () => {
+                      const prefix = readFileSync(received);
+                      if (prefix.length > delivered) {
+                        appendFileSync(payload, prefix.subarray(delivered));
+                        delivered = prefix.length;
+                      }
+                    };
+                    publish();
+                    mirror = setInterval(publish, 100);
+                  }
+                } else await writeFile(payload, bytes.subarray(0, delivered));
                 downloaded = true;
                 running = true;
                 events.push('retrieve');
@@ -332,6 +353,22 @@ describe.runIf(process.env['FFMPEG_IT'] === '1')('retrieved MP4 journey', () => 
         });
         await app.ready();
         const headers = { cookie: owner.cookie, origin: TEST_PUBLIC_URL };
+        if (peer) {
+          const helper = new URL('../../../../scripts/archive-sheet.mjs', import.meta.url).href;
+          const { playSheet } = await import(helper);
+          await playSheet(
+            app,
+            TEST_PUBLIC_URL,
+            owner.cookie,
+            profile.name,
+            peer,
+            () => delivered,
+            bytes.length,
+          );
+          expect(events).toContain('retrieve');
+          expect(delivered).toBe(bytes.length);
+          return;
+        }
         const demanded = await app.inject({
           method: 'POST',
           url: `/profiles/${profile.id}/retrieval/movies/603`,
@@ -425,6 +462,7 @@ describe.runIf(process.env['FFMPEG_IT'] === '1')('retrieved MP4 journey', () => 
           ).statusCode,
         ).toBe(204);
       } finally {
+        clearInterval(mirror);
         if (app) await app.close();
         else await movie?.stop();
         files.close();

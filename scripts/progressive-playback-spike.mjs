@@ -195,7 +195,7 @@ async function decode({ inputPath, feed, onVideoFrame = () => undefined, timeout
   }
 }
 
-async function fixture(directory, durationSec = 6) {
+async function fixture(directory, durationSec = 6, hd = false) {
   if (!Number.isInteger(durationSec) || durationSec < 1 || durationSec > 30)
     throw new RangeError('Invalid fixture duration');
   const subtitle = join(directory, 'captions.srt');
@@ -209,7 +209,7 @@ async function fixture(directory, durationSec = 6) {
     '-f',
     'lavfi',
     '-i',
-    'testsrc2=size=320x180:rate=10',
+    hd ? 'testsrc2=size=1280x720:rate=10' : 'testsrc2=size=320x180:rate=10',
     '-f',
     'lavfi',
     '-i',
@@ -234,6 +234,7 @@ async function fixture(directory, durationSec = 6) {
     'libx264',
     '-preset',
     'ultrafast',
+    ...(hd ? ['-threads:v', '2', '-b:v', '550k', '-maxrate', '650k', '-bufsize', '650k'] : []),
     '-g',
     '10',
     '-pix_fmt',
