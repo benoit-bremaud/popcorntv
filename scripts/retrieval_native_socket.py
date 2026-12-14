@@ -142,6 +142,7 @@ class NativeControlService:
             or readonly_runtime.writer is not writer
         ):
             raise Refusal("native_readonly_runtime_unqualified")
+        self._accepting = True
         self._readonly_runtime = readonly_runtime
         self._preparation = preparation
         self._registration = registration
@@ -264,10 +265,15 @@ class NativeControlService:
             )
             return False
 
+    def begin_shutdown(self) -> None:
+        """Latch new request refusal without I/O/locks; accepted operations and withdrawal remain owned."""
+        self._accepting = False
+
     def _request(self, raw: bytes, mac: bytes) -> dict[str, object]:
         self._credential.validate(self._now())
         if (
-            os.getpid() != self._pid
+            not self._accepting
+            or os.getpid() != self._pid
             or not 1 <= len(raw) <= MAX_REQUEST
             or len(mac) != 32
             or not hmac.compare_digest(
@@ -606,6 +612,7 @@ class NativeControlServer(socketserver.UnixStreamServer):
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         self._path, self._service = path.absolute(), service
+        self._quiescing = False
         self._lifecycle, self._closed = threading.Lock(), False
         self._identity: tuple[int, int] | None = None
         self._clock, self._next_check, self._qualified = monotonic, 0.0, False
@@ -644,9 +651,20 @@ class NativeControlServer(socketserver.UnixStreamServer):
             self.server_close()
             raise
 
+    @property
+    def accepting_requests(self) -> bool:
+        """Current admission latch only; never an independent runtime qualification receipt."""
+        return self._qualified and not self._closed and not self._quiescing
+
+    def begin_shutdown(self) -> None:
+        """Signal-safe state latch; the owning main loop closes only after accepted work drains."""
+        self._quiescing = True
+        self._qualified = False
+        self._service.begin_shutdown()
+
     def service_actions(self) -> None:
         """Periodic checks run between serialized bounded requests, even without application traffic."""
-        if self._closed or self._clock() < self._next_check:
+        if self._closed or self._quiescing or self._clock() < self._next_check:
             return
         if not self._lifecycle.acquire(blocking=False):
             return
@@ -673,8 +691,7 @@ class NativeControlServer(socketserver.UnixStreamServer):
                 "=3i", request.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
             )
             return (
-                self._qualified
-                and not self._closed
+                self.accepting_requests
                 and pid > 0
                 and uid == 1000
                 and gid == 1000

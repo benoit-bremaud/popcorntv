@@ -13,7 +13,7 @@ import time
 from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
-from typing import cast
+from typing import Protocol, cast
 from uuid import uuid4
 
 import local_retrieval as runtime
@@ -36,8 +36,19 @@ from test_retrieval_writer import Fixture as WriterFixture
 KEY = bytes(range(32))
 
 
+class RequestFixture(Protocol):
+    @property
+    def binding(self) -> DispatchBinding: ...
+
+    @property
+    def destination(self) -> RelocationDestination: ...
+
+    @property
+    def now(self) -> int: ...
+
+
 def request(
-    h: Fixture,
+    h: RequestFixture,
     operation: str = "read",
     *,
     rate: object = None,

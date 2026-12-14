@@ -37,6 +37,33 @@ injects a cycle to ensure verification fails. This parser check installs/starts 
 qualifies neither target systemd/Docker behavior nor the native base program. The local checker
 observed for this checkpoint is systemd 259.9; the actual Pi version remains uninspected.
 
+## Native service assembly and process lifecycle
+
+`NativeRuntimeConfiguration` in `scripts/retrieval_native_service.py` supplies the exact
+installation/database/socket, inspection binding, immutable guard/network profiles, named expiring
+socket credential and physical/rate limits. `compose_native_service` constructs actual writer,
+readonly/writable view/network, source-pin, quota, authority, finite-grant, registration,
+preparation and authenticated control components. Every reader shares the configured scope.
+Per-job network expectations reuse the fixed reviewed policy only within the exact configured
+installation/client/storage/namespace. No socket, file, client, credential or approval is created
+by composition. Independent enforcement remains a mandatory existing reader, without a fallback.
+
+`run_native_service` owns the concrete authenticated socket on the main thread as UID 1000.
+SIGTERM/SIGINT only latch quiescence. New requests are refused, already accepted bounded work
+finishes, then the service withdraws its owned writer and closes its exact socket. Old signal
+handlers restore on success, failed startup, callback failure and withdrawal uncertainty.
+Supervision loss causes withdrawal and a failure exit through the caller; uncertain withdrawal
+cannot report a clean stop. A signal received during initial or periodic supervision drains
+normally rather than becoming a false health failure. Stale sockets are never adopted or removed.
+Accepted application cache ownership remains retained.
+
+Tests exercise actual process signals, authenticated Unix requests, readers/journals and shutdown
+in isolated child processes. Only client/kernel/process observations and the independent
+enforcement boundary are synthetic. These are execution tests of the native lifecycle, not
+qualification of a real download client or root service. Operator configuration loading,
+production enforcement, fixed base-unit/entrypoint installation and target acceptance remain
+incomplete; no deployment CLI silently replaces them with test callbacks.
+
 ## Fixed ownership record
 
 The only record location is `/etc/popcorntv/retrieval-lifetime/GENERATION.json`. Every directory

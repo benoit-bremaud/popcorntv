@@ -8,6 +8,7 @@ sequenceDiagram
   participant B as Offline package builder
   participant S as External service manager (not yet installed)
   participant H as Fixed root withdrawal role
+  participant N as Native main-thread service loop
   participant R as Root-owned generation record
   participant K as Kernel cgroup v2
   B-->>S: exact helper plus native lifetime drop-in and bound writer slice
@@ -20,6 +21,14 @@ sequenceDiagram
     H-->>S: admission consumed; acquisition still requires qualification
   else [already spent or uncertain]
     H-->>S: refuse start; never remove marker
+  end
+  S->>N: start independently composed qualified native service
+  N->>N: supervise before accepting authenticated local requests
+  alt [termination signal]
+    N->>N: latch quiescence; reject new requests
+    N->>N: drain accepted bounded operation, withdraw, close owned socket
+  else [supervision lost]
+    N->>N: quiesce, withdraw and exit with refusal
   end
   S->>H: withdraw fixed UUID generation after native exit
   H->>H: require real/effective root and host namespaces

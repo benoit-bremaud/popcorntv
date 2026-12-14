@@ -123,7 +123,14 @@ class AuthorityFixture(Fixture):
             "source_policy_enforced",
             "rate_policy_enforced",
         ):
-            proof = replace(proof, **{self.change: False})
+            proof = replace(
+                proof,
+                physical_quota_qualified=self.change != "physical_quota_qualified",
+                all_writers_guarded=self.change != "all_writers_guarded",
+                lifetime_qualified=self.change != "lifetime_qualified",
+                source_policy_enforced=self.change != "source_policy_enforced",
+                rate_policy_enforced=self.change != "rate_policy_enforced",
+            )
         elif self.change == "writer":
             proof = replace(
                 proof,

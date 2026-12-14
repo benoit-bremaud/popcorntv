@@ -320,7 +320,9 @@ def test_invalid_expected_profile_refuses_before_view_or_process_io(
     field: str, value: object
 ) -> None:
     h = Fixture()
-    h.profile = replace(h.profile, **{field: value})
+    # Deliberately malformed negative input, including types rejected by the typed constructor.
+    h.profile = replace(h.profile)
+    object.__setattr__(h.profile, field, value)
     with pytest.raises(Refusal):
         h.observe()
     assert h.calls == [] and h.view_calls == 0

@@ -1425,3 +1425,48 @@ late commands and independently verified base/native/helper artifacts remain tar
 - Initial combined regression passed 649 tests but surfaced eight ResourceWarnings from older test SQLite transaction-only contexts. Fixed all five such contexts in the affected quota/readonly/socket fixtures with explicit close plus transaction. Final combined regression: **649 PASS, no warnings**. Ruff lint/format, strict production mypy, whitespace and offline valid/cyclic parser checks PASS. An initial import-order lint error was corrected. No checks were weakened, warnings suppressed or runtime behavior changed by the fixture repair.
 - Prepared ignored `lifetime-service-package.json`, digest `3d4e831a47a26c8dc74cdc992db65ccacda5fde57033d1dde70a75473b73f78d`, with three reviewable files and runtime authorization false. This ephemeral trial generation is not an owned deployment and must not be installed as one. Existing catalogue/quota/image evidence remains separate and preserved.
 - No unit installation/reload/start, privileged helper/cgroup execution, native client/real provider acquisition, tunnel, Pi/SSH, push/PR/merge/deployment or adversarial review occurred. Read-only public Internet Archive catalogue research is recorded separately above. Full signed gate, other component suites, images/ARM64 and deployed/browser acceptance were NOT RUN. Production enforcement reader, actual native base/bootstrap/loaded-policy observation, source-instance/egress/identity compatibility and application startup remain incomplete. No staging candidate; continue the actual service/bootstrap and measured enforcement composition without converting package presence into qualification.
+
+
+## Native service lifecycle design — 2026-12-14
+
+Owner retained the custom engine and requested continued implementation. Add the actual main-thread
+service lifecycle around the existing concrete authenticated server/controller. This closes signal,
+request admission, serialized drain and exit handling before configuration/bootstrap composition.
+Keep required enforcement/source qualification separate; no CLI may fabricate those readers.
+
+| Criterion | Weight | A: bounded main-thread request loop | B: server thread plus shutdown coordination | C: shutdown inside serve_forever signal handler |
+|---|---:|---|---|---|
+| Avoid signal/shutdown deadlock | 40 | 5 — latch only, close outside handlers | 4 — valid with additional coordination | 0 — same-thread shutdown can deadlock |
+| Retain accepted operation until drain | 30 | 5 — existing serialized handler finishes | 4 — thread join/drain ordering required | 1 — blocking/reentrant handler |
+| Simplicity | 20 | 4 — explicit poll and supervision | 2 — extra thread lifecycle | 5 — short but unsafe |
+| Reuse concrete server/controller | 10 | 4 — handle_request plus existing supervisor | 5 — serve_forever | 5 — existing API misused |
+| Total /500 | 100 | **470** | 370 | 180 — excluded |
+
+Moving twenty points from simplicity to reuse gives A 470, B 430, C 180 (excluded). A is
+recommended; further analysis remains available. Signal handlers only latch quiescence. New
+requests refuse immediately, already authenticated dispatched work keeps its existing bounded
+completion semantics, and descriptor/socket close occurs after the handler drains. Qualification
+loss exits with refusal after withdrawal; no unhealthy listener is retained indefinitely. Failed
+withdrawal cannot report a clean service stop. Prior handlers restore even on startup failure.
+No services, clients, VPN or privileged storage are started while implementing synthetic tests.
+
+
+### Native assembly implementation scope
+
+The same lifecycle module now constructs all actual readers/controllers from an explicit frozen
+`NativeRuntimeConfiguration`: one installation/database/socket, exact inspection binding, guard
+and network policy, expiring credential and physical/rate limits. Its sole existing independent
+enforcement reader remains mandatory. Exact-client withdrawal permission is independent of
+health and cannot target another client; per-job network binding can change source/attempt only
+within the configured installation/client/storage/namespace. This is actual component assembly,
+not a generated inspection source, policy approval or production configuration loader.
+
+
+## Native assembly and process lifecycle checkpoint — 2026-12-14
+
+- Baseline `6bc0354`, same issue/branch. Added `NativeRuntimeConfiguration` and `compose_native_service`, assembling concrete writer, readonly/writable view/network, accepted source/pin, physical quota measurement, preparation, native authority, finite grants and authenticated registration/control from one explicit frozen configuration. Trusted enforcement remains mandatory with no default, generated source binding or boolean approval. Construction performs no client command, file/socket publication, credential creation or schema change. Foreign installation/client/storage/namespace expectations and foreign-client withdrawal refuse.
+- Added `run_native_service`: main-thread UID-1000 process lifecycle around the actual private server, bounded polling and periodic supervision, SIGTERM/SIGINT quiescence, accepted-operation drain, owned-writer withdrawal and exact socket close. New requests are latched unavailable without I/O/locks in the signal handler. Supervision loss exits with refusal; uncertain withdrawal cannot report a clean stop. Prior handlers restore on every exit. Signals during initial/periodic supervision drain normally rather than being misreported as a health failure. Stale endpoints remain untouched.
+- Added 24 targeted tests using actual isolated process signals, authenticated Unix IPC, files, SQLite journals and composed domain classes. Only existing OS/client/independent enforcement boundaries are synthetic. Exercises normal TERM/INT, signals during startup/health checks, accepted authenticated read during termination, startup/ready/health/withdrawal failure, handler restoration, retained app writer barriers, no stale-socket adoption, no early deletion/reopening, wrong thread, invalid configuration, exact network rebinding, first promotion and withdrawal on lifetime-proof loss. The actual configured assembly is used by the child actors. Targeted coverage: **98% including branches**, uncovered typed argument guard and default ready logging line.
+- The first targeted run found two missing fixture parent directories; fixed fixtures. Full assembly testing exposed an incorrect test executor route for the fixed HTTP guard; corrected the OS-boundary router. Added a signal-during-supervision case and fixed the real normal-stop/health-failure race. Strict fixture type-checking exposed older test-only dynamic dataclass replacement/export typing: made the malformed network fixture explicit, replaced finite authority booleans with typed fields, imported the database context from its defining module and expressed the shared signed-request fixture's structural contract. No checks/assertions were removed, suppressed or weakened.
+- PASS: **673 consolidated native tests**, no warnings. PASS: Ruff lint/format, strict mypy on new/changed production and actor/test entrypoints, whitespace. Registered module/actor/tests/coverage with existing retrieval/local-gate lists. No unchanged TypeScript/Go, full signed gate, images/ARM64 or deployed/browser checks were rerun. No real service, client, provider, VPN, cgroup mutation, Pi/SSH, privileged installation, push/PR/merge/deployment or adversarial review occurred.
+- Remaining first-block work: trusted operator configuration loading, actual production enforcement/loaded-lifetime observation, and immutable native base/bootstrap/provisioning. The runnable lifecycle and concrete assembly are implemented; no production deployment CLI substitutes fixture callbacks for the missing trusted reader. Remaining motor/source integration includes inventory/reservation/retirement transports, application startup and Internet Archive identity/layout/media compatibility. No staging candidate. Preserve all prior evidence/worktrees; continue configuration and measured enforcement before activation.

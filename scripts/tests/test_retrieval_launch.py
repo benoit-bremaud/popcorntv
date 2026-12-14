@@ -17,6 +17,7 @@ import local_retrieval as runtime
 import pytest
 import retrieval_writer as writer
 from retrieval_config import Refusal, client_settings, wireguard_text, write_private
+from retrieval_dispatch import operator_database
 from retrieval_network import (
     RegistrationNetworkInspector,
     RegistrationNetworkObservation,
@@ -330,7 +331,7 @@ def test_running_commit_cannot_publish_a_now_expired_handshake(
     h = Fixture(tmp_path)
     h.net.profile = replace(h.net.profile, maximum_handshake_age_ms=1000)
     h.net.frames[3] = h.net.peer_key + " 999"
-    original = writer.operator_database
+    original = operator_database
 
     @contextmanager
     def traced(root: Path) -> Iterator[sqlite3.Connection]:
