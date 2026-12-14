@@ -1470,3 +1470,35 @@ not a generated inspection source, policy approval or production configuration l
 - The first targeted run found two missing fixture parent directories; fixed fixtures. Full assembly testing exposed an incorrect test executor route for the fixed HTTP guard; corrected the OS-boundary router. Added a signal-during-supervision case and fixed the real normal-stop/health-failure race. Strict fixture type-checking exposed older test-only dynamic dataclass replacement/export typing: made the malformed network fixture explicit, replaced finite authority booleans with typed fields, imported the database context from its defining module and expressed the shared signed-request fixture's structural contract. No checks/assertions were removed, suppressed or weakened.
 - PASS: **673 consolidated native tests**, no warnings. PASS: Ruff lint/format, strict mypy on new/changed production and actor/test entrypoints, whitespace. Registered module/actor/tests/coverage with existing retrieval/local-gate lists. No unchanged TypeScript/Go, full signed gate, images/ARM64 or deployed/browser checks were rerun. No real service, client, provider, VPN, cgroup mutation, Pi/SSH, privileged installation, push/PR/merge/deployment or adversarial review occurred.
 - Remaining first-block work: trusted operator configuration loading, actual production enforcement/loaded-lifetime observation, and immutable native base/bootstrap/provisioning. The runnable lifecycle and concrete assembly are implemented; no production deployment CLI substitutes fixture callbacks for the missing trusted reader. Remaining motor/source integration includes inventory/reservation/retirement transports, application startup and Internet Archive identity/layout/media compatibility. No staging candidate. Preserve all prior evidence/worktrees; continue configuration and measured enforcement before activation.
+
+## Operator configuration boundary — 2026-12-14
+
+Weights: integrity 50, generation binding 30, simplicity 20. A fixed root-owned file
+(5/5/4, 480) reuses the lifetime descriptor walk. B inherited environment (2/2/5, 260)
+has no independent ownership check. C caller-selected protected file (5/3/3, 400)
+adds selection and replay risk. Moving ten points from integrity to simplicity keeps A first.
+
+```mermaid
+sequenceDiagram
+    Native->>Lifetime: Resolve generation and read ownership
+    Native->>Operator file: Read bounded private configuration
+    Native->>Native: Validate scope, credential and profiles
+    Native->>Assembly: Configuration only, enforcement still required
+```
+
+The loader reads /etc/popcorntv/retrieval-native/GENERATION.json (root:1000, 0440,
+single link, at most 256 KiB). The lifetime record must be readable by the service and
+match the installation, storage and client. Both paths use the retained no-follow descriptor
+walk. The operator document uses compact sorted ASCII JSON with a final newline, kind
+`popcorntv-native-config-v1`, generation and the NativeRuntimeConfiguration fields.
+Paths are canonical absolute strings. Credential key is lowercase hex. Network policy
+lines are arrays. The network binding is derived from inspection_binding and never duplicated.
+The document contains private credentials and must stay outside the repository.
+
+This supplies expectations only. The caller must independently verify loaded service state,
+writer enforcement and target qualification before granting authority. No boot entry point,
+live configuration, image qualification or staging deployment is implied.
+
+Validation passed with 125 configuration, lifecycle and lifetime tests, including 20 loader cases
+and 95% branch-inclusive loader coverage. Ruff and strict mypy passed for both new files.
+Ownership was simulated on temporary files. No system configuration changed.
