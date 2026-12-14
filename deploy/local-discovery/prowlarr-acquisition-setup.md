@@ -4,7 +4,7 @@ This research-backed operator procedure describes the indexer configuration need
 
 ## Status and scope
 
-Checked on 2026-12-13 against the [official quick start](https://wiki.servarr.com/prowlarr/quick-start-guide), [indexer settings](https://wiki.servarr.com/prowlarr/indexers), [application settings](https://wiki.servarr.com/prowlarr/settings) and upstream source. The repository pins Prowlarr `3.1.0.5792`; current upstream documentation and definitions may differ from that snapshot. No running instance, configured indexer, source availability or VPN route was inspected.
+Checked on 2026-12-13 against the [official quick start](https://wiki.servarr.com/prowlarr/quick-start-guide), [indexer settings](https://wiki.servarr.com/prowlarr/indexers), [application settings](https://wiki.servarr.com/prowlarr/settings) and upstream source. The repository pins Prowlarr `3.1.0.5792`; current upstream documentation and definitions may differ from that snapshot. The isolated replay below covers the pinned application. No live acquisition instance or VPN route has been qualified.
 
 The owner has not confirmed any configured staging indexer. The existing #327 installation is an **empty, internal-only acceptance installation**. Its controller checks that indexers, download clients and application links remain empty. Adding one there conflicts with that contract and can cause lifecycle verification to refuse and withdraw the services. Preserve its state; do not use a normal `discovery-start/status` as an acquisition launcher.
 
@@ -38,9 +38,9 @@ The existing [server configuration](../../apps/server/src/config.ts) requires `P
 
 Loopback is relative to the PopCornTV process network namespace. A host-side `127.0.0.1` listener is not automatically reachable from the application container; `http://prowlarr:9696` is rejected by the current origin policy. The reviewed acquisition topology must supply the fixed reachable loopback boundary or deliberately revise that policy. Do not silently relax the origin validator or reuse an unrelated administration endpoint.
 
-The [discovery adapter](../../apps/server/src/discover/prowlarr-discovery.ts) checks enabled torrent indexers, movie category, matching IMDb identity, positive seed count, valid v1 info hash and coherent size. A source may pass Prowlarr's Test but fail these checks. No match is inferred from a title string alone.
+The [discovery adapter](../../apps/server/src/discover/prowlarr-discovery.ts) checks enabled torrent indexers, movie category, identity, positive reported seed count, valid v1 info hash and coherent size. The Archive exception requires the explicit mapping below. A source may pass Prowlarr's Test but fail these checks. No match is inferred from a title string alone.
 
-The [metainfo reader](../../apps/server/src/retrieval/prowlarr-metainfo-reader.ts) additionally requires an independently qualified proxy/VPN observer, API-key expiry and a bounded HTTP 200 torrent body. It refuses redirects. Setting the environment variables enables neither that observer nor the native download/playback runtime; application startup activation remains incomplete.
+The [metainfo reader](../../apps/server/src/retrieval/prowlarr-metainfo-reader.ts) additionally requires an independently qualified proxy/VPN observer, API-key expiry and a bounded HTTP 200 torrent body. It refuses redirects. Setting the environment variables enables neither that observer nor the native download/playback runtime; the separate retrieval runtime requires its own configuration.
 
 ## The Pirate Bay finding
 
@@ -54,23 +54,46 @@ On 2026-12-14 the owner selected the public Internet Archive indexer (not yet co
 *Night of the Living Dead* (1968) for the first film trial. This confirms the intended source;
 it does not confirm a running configuration or authorize a different download path.
 
-The [upstream definition](https://github.com/Prowlarr/Indexers/blob/master/definitions/v11/internetarchive.yml)
-provides an archive torrent URL and optional `btih`, but no IMDb field. Its `.torrent-only`
-setting clears the exported info hash, whereas current PopCornTV discovery requires both an
-exact IMDb match and a v1 hash. Therefore merely adding this indexer cannot satisfy the current
-adapter. The integration needs an explicit verified identity association; it must not infer the
-film from a title-only match or silently clear the identity checks. No pinned-instance response
-has been observed yet.
+### Indexer settings for the trial
 
-A bounded public catalogue read found the [MPEG item](https://archive.org/details/NightOfTheLivingDead-MPEG)
-and its metadata: 110 listed files, including several video versions, subtitles, artwork,
-metadata and an advertised 31,719-byte archive torrent. The catalogue supplied no IMDb/TMDB
-identity fields. The torrent itself was not fetched, so catalogue contents are not claimed as
-its file layout. Current admission accepts single-file v1 torrents; an actual compatible layout,
-tracker policy, film identity and media/caption conformity remain to be verified. No movie,
-torrent, tracker or peer request, client submission or service configuration was performed.
-The ignored `internet-archive-catalogue.json` evidence records this research separately from
-runtime qualification.
+On the dedicated instance choose **Internet Archive**, leave **Redirect** off and
+enable title-only search and torrent-only downloads. Choose **downloads** in
+descending order. On 2026-12-14 a public movie-category search for
+`Night of the Living Dead` returned 257 matches. The selected
+[item](https://archive.org/details/NightOfTheLivingDead-MPEG) ranked fifth by
+downloads and was absent from the first 100 by publication date. Ranking can change.
+The [indexer definition](https://github.com/Prowlarr/Indexers/blob/master/definitions/v11/internetarchive.yml)
+reports a constant seeder count of one. This cannot establish peer availability.
+
+Set the private `archiveMovie` mapping only after confirming the dedicated
+instance's numeric `indexerId`. The remaining trial fields are:
+
+| Field | Verified trial value |
+|---|---|
+| `tmdbId` | [10331](https://www.themoviedb.org/movie/10331) |
+| `imdbId` | [tt0063350](https://www.imdb.com/title/tt0063350/) |
+| `identifier` | `NightOfTheLivingDead-MPEG` |
+| `searchTitle` | `Night of the Living Dead` |
+| `infoHash` | `a282c6d3f6603ab49dd52b00086ea032b2698abb` |
+| `filename` | `NightOfTheLivingDead.mp4` |
+| `payloadBytes` | `598512838` |
+
+The file size comes from the selected entry in the verified multi-file torrent.
+The catalogue size covers the item. The torrent-only response contains an empty
+hash and no provider IMDb identity. The exact indexer, Archive details URL,
+movie identity and private proxy link are required. Contradictory hashes fail.
+The returned metadata must still match the pinned hash and selected layout.
+
+### Isolated replay
+
+Prowlarr 3.1.0.5792 processed a captured public search response with a temporary
+copy of the upstream definition. The search path pointed to a local fixture
+and the details URL was made absolute to retain the Archive origin. PopCornTV
+selected one of 100 results using fixture movie metadata. The authenticated
+Prowlarr proxy returned the exact 31,719-byte local torrent with HTTP 200 and
+`application/x-bittorrent`. No live indexer request from Prowlarr, tracker
+contact, peer transfer or staging activation occurred. The disposable setup
+did not change the empty discovery installations.
 
 ## Acceptance evidence
 

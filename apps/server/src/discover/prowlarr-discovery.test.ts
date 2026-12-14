@@ -145,6 +145,7 @@ it.each([
   { categories: [{ id: 5000 }] },
   { indexerId: 2 },
   { infoHash: null },
+  { infoHash: '' },
   { infoHash: 'bad' },
   { guid: `magnet:?xt=urn:btih:${'c'.repeat(40)}` },
 ])('does not accept an unrelated or unidentified candidate %j', async (fields) => {
@@ -374,11 +375,21 @@ it('binds a torrent-only archive result to the verified payload instead of catal
   expect((await setup([archiveRelease]).run()).candidates).toEqual([]);
 });
 
+it('uses the pinned identity for the literal empty hash emitted by torrent-only Prowlarr', async () => {
+  const result = await setup([{ ...archiveRelease, infoHash: '' }], [1], mapping).run();
+  expect(result).toMatchObject({
+    state: 'sources_found',
+    candidates: [{ reference: mapping.infoHash, expectedBytes: mapping.payloadBytes }],
+  });
+});
+
 it.each([
   { infoUrl: 'https://archive.org/details/film_fixture2' },
   { infoUrl: 'https://archive.org.example/details/film_fixture' },
   { infoHash: 'b'.repeat(40) },
   { infoHash: 123 },
+  { infoHash: ' ' },
+  { infoHash: 'a'.repeat(129) },
   { tmdbId: 604 },
   { imdbId: 123 },
   { downloadUrl: null },

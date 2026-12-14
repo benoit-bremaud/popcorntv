@@ -1944,3 +1944,20 @@ runtime uses a single-file test descriptor for that video, simulated native
 control and Prowlarr responses, seeded discovery and authenticated Fastify
 injection. The actual inspector, transcoder, player and session routes run.
 This does not qualify live indexer access or the staging deployment.
+
+## Archive torrent-only response
+
+Weights are identity integrity 50, compatibility 35 and simplicity 15.
+A normalize only the literal empty hash before malformed input handling
+(5/5/4, 485) preserves all pin checks. B keep rejecting empty hashes
+(5/0/5, 325) drops the observed response. C ignore any invalid hash
+(0/5/5, 250) hides contradictions. Moving ten points from compatibility
+to simplicity keeps A first.
+
+The [operator notes](../../../deploy/local-discovery/prowlarr-acquisition-setup.md#isolated-replay)
+record the pinned Prowlarr replay and its limits. The upstream v11 definition
+before fixture routing had SHA-256
+`069370dddb84cb104dd836c1597a285b1152f1c7c212a4c72a79c5aee1564a6b`.
+The empty-string regression failed before the change. All 267 discovery and
+metainfo tests passed afterwards, including rejection of whitespace, oversized
+and non-string identities. The server build and changed-file lint passed.

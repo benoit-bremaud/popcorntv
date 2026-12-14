@@ -38,8 +38,14 @@ const releasesSchema = z
       protocol: z.string().max(32),
       size: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
       seeders: z.number().int().nonnegative(),
-      // log: n/a — malformed optional content identity cannot become a candidate
-      infoHash: z.string().max(128).nullable().catch('').optional(),
+      // Torrent-only Cardigann returns an empty string. Malformed values must still conflict with a pin.
+      infoHash: z
+        .string()
+        .max(128)
+        .nullable()
+        .transform((value) => (value === '' ? null : value))
+        .catch('invalid')
+        .optional(),
       categories: z.array(z.object({ id: z.number().int().nonnegative() })).max(100),
     }),
   )
