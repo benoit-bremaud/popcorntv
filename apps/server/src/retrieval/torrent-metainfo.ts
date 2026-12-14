@@ -266,3 +266,128 @@ export function admitTorrentMetainfo(
     throw error;
   }
 }
+
+/** Inspection only. Torrent offsets include padding entries, unlike some client file lists. */
+export interface ArchiveMovieSelection {
+  readonly torrentBytes: number;
+  readonly offset: number;
+  readonly firstPiece: number;
+  readonly layout: PreparationPieceLayout;
+  readonly layoutFingerprint: string;
+}
+
+const archiveKeys = new Set(['collections', 'files', 'name', 'piece length', 'pieces']);
+const fileKeys = new Set(['attr', 'crc32', 'length', 'md5', 'mtime', 'path', 'sha1']);
+
+function archiveEntry(value: Value) {
+  if (!(value instanceof Map) || [...value.keys()].some((key) => !fileKeys.has(key)))
+    throw new Rejected('unsupported');
+  const size = value.get('length');
+  const path = value.get('path');
+  if (typeof size !== 'number' || size < 1 || !Array.isArray(path))
+    throw new Rejected('unsupported');
+  const name = text(path[0], 255);
+  if (value.has('attr')) {
+    if (
+      text(value.get('attr'), 1) !== 'p' ||
+      path.length !== 2 ||
+      name !== '.____padding_file' ||
+      !/^\d+$/.test(text(path[1], 20))
+    )
+      throw new Rejected('unsupported');
+    return { size, name: name + '/' + text(path[1], 20), padding: true };
+  }
+  if (
+    path.length !== 1 ||
+    name === '.' ||
+    name === '..' ||
+    name === '.____padding_file' ||
+    /[\\/:]/.test(name)
+  )
+    throw new Rejected('unsupported');
+  return { size, name, padding: false };
+}
+
+/** Select one exact MP4, refusing pieces shared with any other real file. */
+export function selectArchiveMovie(
+  input: Uint8Array,
+  expected: { reference: string; identifier: string; filename: string; expectedBytes: number },
+): ArchiveMovieSelection | undefined {
+  if (
+    !(input.buffer instanceof ArrayBuffer) ||
+    !input.length ||
+    input.length > MAX_TORRENT_METAINFO_BYTES ||
+    !expected.filename.endsWith('.mp4') ||
+    !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(expected.identifier)
+  )
+    return undefined;
+  try {
+    const bytes = Buffer.from(input);
+    const decoder = new Decoder(bytes);
+    const info = decoder.decode().get('info');
+    if (
+      !(info instanceof Map) ||
+      !decoder.infoSpan ||
+      [...info.keys()].some((key) => !archiveKeys.has(key)) ||
+      text(info.get('name'), 255) !== expected.identifier ||
+      createHash('sha1')
+        .update(bytes.subarray(...decoder.infoSpan))
+        .digest('hex') !== expected.reference
+    )
+      return undefined;
+    const files = info.get('files'),
+      pieceSize = info.get('piece length'),
+      pieces = info.get('pieces');
+    if (
+      !Array.isArray(files) ||
+      typeof pieceSize !== 'number' ||
+      pieceSize < 1 ||
+      !Buffer.isBuffer(pieces) ||
+      pieces.length > 20 * MAX_PREPARATION_PIECES
+    )
+      return undefined;
+    const entries = files.map(archiveEntry);
+    const names = new Set<string>();
+    let offset = -1,
+      torrentBytes = 0,
+      padding = 0;
+    for (const [index, entry] of entries.entries()) {
+      if (names.has(entry.name)) return undefined;
+      names.add(entry.name);
+      if (entry.name === expected.filename) {
+        if (entry.size !== expected.expectedBytes || torrentBytes % pieceSize !== 0)
+          return undefined;
+        offset = torrentBytes;
+        const next = entries[index + 1];
+        if (entry.size % pieceSize && next) {
+          padding = pieceSize - (entry.size % pieceSize);
+          if (!next.padding || next.size !== padding) return undefined;
+        }
+      }
+      torrentBytes += entry.size;
+      if (!Number.isSafeInteger(torrentBytes)) return undefined;
+    }
+    if (offset < 0 || pieces.length !== 20 * Math.ceil(torrentBytes / pieceSize)) return undefined;
+    const firstPiece = offset / pieceSize;
+    const pieceHashes = Array.from(
+      { length: Math.ceil(expected.expectedBytes / pieceSize) },
+      (_, i) => pieces.toString('hex', (firstPiece + i) * 20, (firstPiece + i + 1) * 20),
+    );
+    const layout = Object.freeze({
+      fileSize: expected.expectedBytes,
+      pieceSize,
+      pieceHashes: Object.freeze(pieceHashes),
+      ...(padding ? { tailPaddingBytes: padding } : {}),
+    });
+    return Object.freeze({
+      torrentBytes,
+      offset,
+      firstPiece,
+      layout,
+      layoutFingerprint: fingerprintPreparationLayout(layout),
+    });
+  } catch (error) {
+    if (error instanceof Rejected || error instanceof RangeError) return undefined;
+    throw error;
+  }
+}

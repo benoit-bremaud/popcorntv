@@ -1,7 +1,15 @@
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
-import { admitTorrentMetainfo, MAX_TORRENT_METAINFO_BYTES } from './torrent-metainfo.js';
-import { fingerprintPreparationLayout, MAX_PREPARATION_PIECES } from './verified-ranges.js';
+import {
+  selectArchiveMovie,
+  admitTorrentMetainfo,
+  MAX_TORRENT_METAINFO_BYTES,
+} from './torrent-metainfo.js';
+import {
+  createVerifiedPreparationReader,
+  fingerprintPreparationLayout,
+  MAX_PREPARATION_PIECES,
+} from './verified-ranges.js';
 
 const approved = 'https://tracker.example/announce';
 const alternative = 'udp://tracker.example:6969/announce';
@@ -283,4 +291,74 @@ it('bounds otherwise valid input bytes and refuses concurrent shared-buffer muta
     state: 'refused',
     reason: 'malformed',
   });
+});
+
+const video = { path: ['movie.mp4'], length: 6 };
+const pad = { attr: 'p', path: ['.____padding_file', '1'], length: 2 };
+function archive(files: FixtureValue[]) {
+  const info = encode({
+    files,
+    name: 'fixture',
+    'piece length': 4,
+    pieces: Buffer.concat(
+      ['prev', 'abcd', 'ef\0\0'].map((x) => createHash('sha1').update(x).digest()),
+    ),
+  });
+  const expected = {
+    reference: createHash('sha1').update(info).digest('hex'),
+    filename: 'movie.mp4',
+    identifier: 'fixture',
+    expectedBytes: 6,
+  };
+  return { raw: envelope(info), expected };
+}
+
+it('selects an aligned MP4 and hashes declared padding without serving it', async () => {
+  const { raw, expected } = archive([{ path: ['other.mp4'], length: 4 }, video, pad]);
+  const selection = selectArchiveMovie(raw, expected);
+  expect(selection).toMatchObject({
+    torrentBytes: 12,
+    offset: 4,
+    firstPiece: 1,
+    layout: { fileSize: 6, tailPaddingBytes: 2 },
+  });
+  if (!selection) throw new Error('Missing aligned video');
+  const reader = createVerifiedPreparationReader(selection.layout);
+  const data = Buffer.from('abcdef');
+  const file = {
+    read: async (buffer: Buffer, offset: number, length: number, position: number) => ({
+      bytesRead: data.copy(buffer, offset, position, position + length),
+    }),
+  };
+  expect(await reader.read(file, 0)).toEqual(Buffer.from('abcd'));
+  expect(await reader.read(file, 1)).toEqual(Buffer.from('ef'));
+  data[5] = 0;
+  expect(await reader.read(file, 1)).toBeUndefined();
+  expect(selectArchiveMovie(raw, { ...expected, reference: '0'.repeat(40) })).toBeUndefined();
+  expect(selectArchiveMovie(raw, { ...expected, expectedBytes: 12 })).toBeUndefined();
+  expect(selectArchiveMovie(raw, { ...expected, filename: 'absent.mp4' })).toBeUndefined();
+  expect(() =>
+    fingerprintPreparationLayout({ ...selection.layout, tailPaddingBytes: 1 }),
+  ).toThrow();
+  expect(
+    fingerprintPreparationLayout({
+      fileSize: 6,
+      pieceSize: 4,
+      pieceHashes: selection.layout.pieceHashes,
+    }),
+  ).not.toBe(selection.layoutFingerprint);
+});
+
+it.each(
+  [
+    [{ path: ['other'], length: 4 }, video, { path: ['real'], length: 2 }],
+    [{ path: ['other'], length: 3 }, video, pad],
+    [{ path: ['..'], length: 4 }, video, pad],
+    [{ path: ['movie.mp4'], length: 4 }, video, pad],
+    [{ path: ['other'], length: 4 }, video, { ...pad, length: 1 }],
+    [{ path: ['other'], length: 4 }, video, { ...pad, attr: 'l' }],
+  ].map((files) => ({ files })),
+)('refuses unsafe archive geometry $files', ({ files }) => {
+  const { raw, expected } = archive(files);
+  expect(selectArchiveMovie(raw, expected)).toBeUndefined();
 });

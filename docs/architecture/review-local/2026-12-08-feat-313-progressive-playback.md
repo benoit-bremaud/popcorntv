@@ -1765,3 +1765,23 @@ The proxy route remains mandatory and registration verifies the returned bytes.
 The [indexer definition](https://github.com/Prowlarr/Indexers/blob/master/definitions/v11/internetarchive.yml)
 and [release response](https://github.com/Prowlarr/Prowlarr/blob/develop/src/Prowlarr.Api.V1/Search/ReleaseResource.cs)
 were checked against synthetic discovery cases. No actual film binding was provisioned.
+
+## Archive file selection
+
+Weights are exact identity 45, byte verification 40 and simplicity 15.
+A exact pinned path with aligned pieces and declared zero padding (5/5/4, 485)
+isolates the selected video. B largest file (1/4/5, 280) selects the MPEG.
+C full bundle (5/3/1, 360) requires all adjacent files. Moving ten points from
+verification to simplicity keeps A first.
+
+The public [metainfo](https://archive.org/download/NightOfTheLivingDead-MPEG/NightOfTheLivingDead-MPEG_archive.torrent)
+was inspected offline. Its 31,719 bytes have SHA-256
+`327fab1e3da98c2cfc30aa794e1c0e8f175f91e8d7274fcd072407f755bbfc50`.
+The v1 info hash is `a282c6d3f6603ab49dd52b00086ea032b2698abb`.
+The 22 entries total 2,923,429,888 bytes including padding. The selected
+`NightOfTheLivingDead.mp4` starts at byte 77,594,624 and spans pieces 37–322
+(zero based). The file occupies 598,512,838 bytes. The last piece includes
+1,272,634 zero bytes. The selector matched the actual metadata offline.
+Synthetic reads checked corruption and excluded padding from playback.
+Native registration and client observation still require a single payload.
+No media, tracker, peer, caption or codec qualification occurred.

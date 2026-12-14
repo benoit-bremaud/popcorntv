@@ -323,6 +323,9 @@ export class CacheRepository {
     const layout = {
       fileSize: observation.layout.fileSize,
       pieceSize: observation.layout.pieceSize,
+      ...(observation.layout.tailPaddingBytes
+        ? { tailPaddingBytes: observation.layout.tailPaddingBytes }
+        : {}),
       pieceHashes: [...observation.layout.pieceHashes],
     };
     const completedPieces = [...observation.completedPieces];
