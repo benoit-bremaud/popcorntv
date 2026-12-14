@@ -1875,3 +1875,32 @@ at zero progress. The seed retains its separate fixture rate. The 265 native
 regressions include missing, conflicting, unlimited and changed limits, stopped
 registration refusal, stop availability and supervision withdrawal. No external
 transfer, browser playback or staging deployment was exercised.
+
+## Archive browser acceptance
+
+Weights are transfer fidelity 45, player fidelity 40 and simplicity 15.
+A an append-only verified prefix from the isolated archive transfer into the
+existing browser experiment (5/4/4, 445) retains real selection and player
+sessions. B a separate single-file browser run (2/4/5, 325) misses selection.
+C a custom video page (5/1/5, 340) misses the application. Moving ten points
+from player fidelity to simplicity keeps A first.
+
+Build with `pnpm build`, then run
+`PCTV_ARCHIVE_BROWSER_IT=1 python -m pytest -qs scripts/tests/test_archive_client_integration.py -k browser`
+with the local Docker image, Chromium, FFmpeg and project dependencies available.
+The isolated transfer pauses after prefetch. The built application opens the
+selected video through a synthetic library record. Play resumes the transfer.
+The bridge appends only verified contiguous target bytes to a temporary file.
+The server's verified preparation stream checks the selected piece hashes and
+tail padding again before feeding FFmpeg.
+
+Chromium displayed an active French cue on the first frame 2,993 ms after Play
+with 786,432 verified bytes. A separate qBittorrent read after that frame still
+reported missing video pieces. Coverage reached 1,015,808 bytes while playing.
+The 30-second clip ended normally. Both the received payload and the bridge file
+matched the generated control. The authenticated HLS session closed normally.
+
+This experiment uses known probe metadata and an early, complete synthetic
+caption track. It substitutes the source adapter and local fixture orchestration.
+Production retrieval still waits for complete inspection. No public peer, VPN,
+staging or security test was involved.

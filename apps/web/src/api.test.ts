@@ -43,10 +43,12 @@ function respond(body: unknown, status = 200): Response {
 describe('retrieved sheet preparation', () => {
   it('registers only its opaque consumer and validates readiness without opening a session', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(async () =>
-      respond({ state: 'retrieving', reason: null, retryAtMs: null }, 202),
+      respond({ state: 'retrieving', reason: null, retryAtMs: null, privateDetail: 'hidden' }, 202),
     );
-    expect(await prepareRetrievedMovie('p1', 603, 'sheet', 'early_play', fetch)).toMatchObject({
+    expect(await prepareRetrievedMovie('p1', 603, 'sheet', 'early_play', fetch)).toEqual({
       state: 'retrieving',
+      reason: null,
+      retryAtMs: null,
     });
     expect(fetch).toHaveBeenCalledExactlyOnceWith(
       '/api/profiles/p1/retrieval/movies/603/play-intent',

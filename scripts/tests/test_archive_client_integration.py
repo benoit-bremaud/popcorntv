@@ -486,3 +486,106 @@ def test_archive_transfer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
             client.close()
     finally:
         docker("network", "rm", net)
+
+
+PLAYER = ROOT / "scripts/archive-player-spike.mjs"
+
+
+def publish_prefix(
+    cid: str, folder: str, path: Path, hashes: list[str], states: list[int], size: int
+) -> None:
+    assert len(states) == len(hashes) + 2 and states[0] == states[-1] == 0
+    count = next((i for i, state in enumerate(states[1:-1]) if state != 2), len(hashes))
+    end = min(size, count * PIECE)
+    previous = path.stat().st_size
+    assert previous <= end
+    if end == previous:
+        return
+    data = docker("exec", cid, "head", "-c", str(end), folder + "/payload")
+    assert len(data) == end
+    for i in range(previous // PIECE, count):
+        piece = data[i * PIECE : (i + 1) * PIECE].ljust(PIECE, b"\0")
+        assert hashlib.sha1(piece).hexdigest() == hashes[i]
+    with path.open("ab") as stream:
+        stream.write(data[previous:])
+
+
+@pytest.mark.skipif(
+    os.environ.get("PCTV_ARCHIVE_BROWSER_IT") != "1",
+    reason="explicit local peer and Chromium test",
+)
+def test_archive_browser(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    subprocess.run(["node", PLAYER, "fixture"], cwd=tmp_path, check=True, timeout=40)
+    video = (tmp_path / "front.mp4").read_bytes()
+    path = tmp_path / "received" / "Archive (2026).mp4"
+    path.parent.mkdir()
+    path.touch()
+    net = (
+        docker("network", "create", "--internal", "pctv-browser-" + uuid4().hex)
+        .decode()
+        .strip()
+    )
+    try:
+        with isolated_client(net) as seed, isolated_client(net) as target:
+            peer = prepare_seed(seed, video)
+            client, ref, folder, hashes = register_target(
+                tmp_path, monkeypatch, target, video
+            )
+            (tmp_path / "layout.json").write_text(
+                json.dumps(
+                    {
+                        "fileSize": len(video),
+                        "pieceSize": PIECE,
+                        "pieceHashes": hashes,
+                        "tailPaddingBytes": (-len(video)) % PIECE,
+                    }
+                )
+            )
+            client.control("set_rate", ref, lambda: True, rate=98304)
+
+            def resume() -> None:
+                client.control("start", ref, lambda: True)
+                fixture_post(client, "addPeers", ref, peers=peer)
+
+            def update() -> None:
+                states = client.read("piece_states", ref)
+                assert isinstance(states, list)
+                publish_prefix(target[0], folder, path, hashes, states, len(video))
+
+            resume()
+            deadline = time.monotonic() + 60
+            while path.stat().st_size < PIECE * 24:
+                assert time.monotonic() < deadline
+                update()
+                time.sleep(0.2)
+            client.control("stop", ref, lambda: True)
+            assert path.stat().st_size < len(video)
+            child = subprocess.Popen(
+                ["node", PLAYER, "play"], cwd=tmp_path, start_new_session=True
+            )
+            try:
+                deadline = time.monotonic() + 50
+                while not (tmp_path / "resume").exists():
+                    assert child.poll() is None and time.monotonic() < deadline
+                    time.sleep(0.2)
+                resume()
+                incomplete = False
+                deadline = time.monotonic() + 75
+                while path.stat().st_size < len(video):
+                    assert child.poll() is None and time.monotonic() < deadline
+                    if not incomplete and (tmp_path / "frame").exists():
+                        states = client.read("piece_states", ref)
+                        assert isinstance(states, list) and 0 in states[1:-1]
+                        incomplete = True
+                    update()
+                    time.sleep(0.2)
+                assert incomplete and path.read_bytes() == video
+                assert child.wait(timeout=55) == 0
+                assert docker("exec", target[0], "cat", folder + "/payload") == video
+            finally:
+                if child.poll() is None:
+                    os.killpg(child.pid, 15)
+                    child.wait(timeout=10)
+                client.close()
+    finally:
+        docker("network", "rm", net)

@@ -158,6 +158,10 @@ function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+function contains<T>(allowed: readonly T[], value: unknown): value is T {
+  return allowed.some((item) => item === value);
+}
+
 /** Registers an owned sheet/early-click consumer; repeated calls refresh the same demand. */
 export async function prepareRetrievedMovie(
   profileId: string,
@@ -180,7 +184,7 @@ export async function prepareRetrievedMovie(
     );
     status = response.status;
     const value: unknown = await response.json();
-    const states: readonly unknown[] = [
+    const states: readonly RetrievalQueueStatus['state'][] = [
       'not_configured',
       'queued',
       'retrieving',
@@ -192,7 +196,7 @@ export async function prepareRetrievedMovie(
       'busy',
       'unavailable',
     ];
-    const reasons: readonly unknown[] = [
+    const reasons: readonly RetrievalQueueStatus['reason'][] = [
       null,
       'account_quota',
       'global_quota',
@@ -201,8 +205,8 @@ export async function prepareRetrievedMovie(
     ];
     if (
       !record(value) ||
-      !states.includes(value.state) ||
-      !reasons.includes(value.reason) ||
+      !contains(states, value.state) ||
+      !contains(reasons, value.reason) ||
       (value.retryAtMs !== null &&
         (typeof value.retryAtMs !== 'number' ||
           !Number.isSafeInteger(value.retryAtMs) ||
@@ -220,7 +224,7 @@ export async function prepareRetrievedMovie(
               ? 403
               : 202;
     if (status !== expected) throw new ApiRequestError(path, status);
-    return value as RetrievalQueueStatus;
+    return { state: value.state, reason: value.reason, retryAtMs: value.retryAtMs };
   } catch (error) {
     if (signal?.aborted) throw error;
     throw new ApiRequestError(path, status);
