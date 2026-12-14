@@ -100,7 +100,7 @@ def main() -> None:
         state = folder / "state"
         state.mkdir(mode=0o700)
         h = AuthorityFixture(state, monkeypatch)
-        if mode == "drain":
+        if mode in ("drain", "inventory"):
             h.composed_promotion.promote(h.binding, h.destination)
         armed, blocked = False, False
 

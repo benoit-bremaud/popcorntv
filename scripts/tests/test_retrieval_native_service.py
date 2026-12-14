@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import selectors
@@ -18,10 +19,12 @@ from dataclasses import replace
 from pathlib import Path
 from typing import cast
 
+import local_retrieval as runtime
 import pytest
 from native_service_fixture import composed, configuration
 from retrieval_authority import create_native_control_service
 from retrieval_config import Refusal
+from retrieval_dispatch import operator_database
 from retrieval_native_service import run_native_service
 from retrieval_native_socket import NativeControlServer, NativeSocketCredential
 from test_retrieval_authority import AuthorityFixture
@@ -417,3 +420,104 @@ def test_generation_limits_block_otherwise_valid_quota(
             service._preparation.apply("promote", h.binding, h.destination)
         assert h.kernel.reads > 0
         assert not h.promotions
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "empty",
+        "occupied",
+        "valid",
+        "missing",
+        "extra",
+        "late",
+        "metadata",
+        "path",
+        "digest",
+        "client",
+        "expired",
+        "unsettled",
+    ],
+)
+def test_complete_inventory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    h = AuthorityFixture(tmp_path, monkeypatch)
+    config = configuration(h, tmp_path / "control.sock")
+    monkeypatch.setattr(
+        "retrieval_native_service.observe_native_lifetime",
+        lambda *args, **kwargs: config.lifetime_package_digest,
+    )
+    empty = case in {"empty", "occupied"}
+    if empty:
+        with runtime.locked(h.root), operator_database(h.root) as db, db:
+            db.execute("DELETE FROM relocations")
+            db.execute("DELETE FROM dispatches")
+    else:
+        h.composed_promotion.promote(h.binding, h.destination)
+    if case in {"empty", "missing"}:
+        h.info.clear()
+    elif case == "extra":
+        h.info.extend(h.info.copy())
+    elif case == "metadata":
+        h.info[0]["has_metadata"] = False
+    elif case == "path":
+        h.info[0]["content_path"] = "/data/foreign/payload"
+    elif case == "unsettled":
+        with runtime.locked(h.root), operator_database(h.root) as db, db:
+            db.execute("DELETE FROM relocations")
+
+    def http(args: list[str], data: bytes, limit: int) -> bytes:
+        result = h.http(args, data, limit)
+        if "torrents/info" in h.http_calls[before_calls:]:
+            if case == "late":
+                h.info.clear()
+            if case == "expired":
+                h.elapsed += 6
+        return result
+
+    before_calls = len(h.http_calls)
+    endpoint = composed(h, config, http)
+    message = request(h, "inventory")
+    digest = hashlib.sha256(encode([] if empty else [message["binding"]])).hexdigest()
+    message.update(binding=digest if case != "digest" else "0" * 64, version=4)
+    if case == "client":
+        cast(dict[str, object], message["client"])["clientId"] = "f" * 64
+    raw = encode(message)
+    reply = decode(endpoint.exchange(raw, mac(raw)), str(message["requestId"]), 4)
+    if case in {"valid", "empty"}:
+        assert reply["kind"] == "inventory"
+        assert reply["snapshot"] == {"digest": digest, "observedAtMs": h.now}
+        assert h.http_calls[-4:] == [
+            "login",
+            "app/preferences",
+            "torrents/info",
+            "torrents/info",
+        ]
+    else:
+        assert reply["kind"] == "unavailable"
+    if case in {"client", "digest", "unsettled"}:
+        assert len(h.http_calls) == before_calls
+
+
+def test_inventory_protocol_never_accepts_control_commands(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    h = AuthorityFixture(tmp_path, monkeypatch)
+    endpoint = composed(h, configuration(h, tmp_path / "control.sock"))
+    message = request(h, "inventory")
+    message.update(binding="a" * 64, version=4)
+    variants: tuple[dict[str, object], ...] = (
+        {"operation": "start"},
+        {"binding": "bad"},
+        {"rate": 1},
+        {"client": {}},
+        {"version": 1},
+    )
+    for changes in variants:
+        raw = encode({**message, **changes})
+        with pytest.raises(Refusal):
+            endpoint.exchange(raw, mac(raw))
+    with pytest.raises(Refusal):
+        endpoint.exchange(encode(message), bytes(32))
+    assert not h.http_calls

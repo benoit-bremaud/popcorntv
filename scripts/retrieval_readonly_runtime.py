@@ -74,6 +74,10 @@ class ReadonlyRuntimeInspector:
         return self._writer.installation_root
 
     @property
+    def inspection_binding(self) -> DispatchBinding:
+        return self._binding
+
+    @property
     def writer(self) -> WriterLifecycle:
         return self._writer
 

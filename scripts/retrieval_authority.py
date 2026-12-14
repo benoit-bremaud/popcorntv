@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import time
@@ -11,13 +12,22 @@ from pathlib import Path
 from typing import cast
 
 import local_retrieval as runtime
-from retrieval_client import ControlOperation, Executor, bounded_exchange
+from retrieval_client import (
+    ControlOperation,
+    Executor,
+    PrivateClientSession,
+    bounded_exchange,
+)
 from retrieval_config import Refusal, private_file
 from retrieval_control import NativeControlAuthority, NativeTransferController
 from retrieval_dispatch import DispatchBinding, _decode_binding, operator_database
 from retrieval_native_preparation import NativePreparationBridge
 from retrieval_native_registration import NativeRegistrationBridge
-from retrieval_native_socket import NativeControlService, NativeSocketCredential
+from retrieval_native_socket import (
+    NativeControlService,
+    NativeSocketCredential,
+    _encode,
+)
 from retrieval_promotion import MountPromotionController, PromotionAuthority
 from retrieval_rate_grant import NativeRateGrantInspector
 from retrieval_readonly_runtime import ReadonlyRuntimeInspector
@@ -26,6 +36,8 @@ from retrieval_registration import (
     RegistrationAuthority,
     StoppedRegistrationController,
     _fresh,
+    _headers,
+    _preferences,
 )
 from retrieval_relocation import RelocationDestination, StoppedRelocationController
 from retrieval_runtime import ReadonlyPreparationInspector, WritableRuntimeInspector
@@ -174,6 +186,16 @@ class NativeAuthorityProvider:
     def _other_jobs(
         self, binding: DispatchBinding, started: float
     ) -> tuple[KnownRegistrationJob, ...]:
+        return tuple(
+            KnownRegistrationJob(
+                original.reference, original.attempt_id, destination.generation_id
+            )
+            for original, destination in self._jobs(binding, started, skip_current=True)
+        )
+
+    def _jobs(
+        self, binding: DispatchBinding, started: float, *, skip_current: bool = False
+    ) -> tuple[tuple[DispatchBinding, RelocationDestination], ...]:
         """Join completed native history to actual accepted cache sources; never infer empty inventory."""
         with operator_database(self.installation_root, readonly=True) as db:
             rows = db.execute(
@@ -181,13 +203,13 @@ class NativeAuthorityProvider:
             ).fetchall()
             if len(rows) > 129:
                 raise Refusal("native_authority_inventory_budget")
-            known: list[KnownRegistrationJob] = []
+            known: list[tuple[DispatchBinding, RelocationDestination]] = []
             for attempt, encoded, state in rows:
                 self._budget(started)
                 original = _decode_binding(encoded)
                 if attempt != original.attempt_id:
                     raise Refusal("native_authority_inventory_changed")
-                if attempt == binding.attempt_id:
+                if skip_current and attempt == binding.attempt_id:
                     if original != binding:
                         raise Refusal("native_authority_inventory_changed")
                     # The invoking controller alone checks ownership of its own pending intent.
@@ -240,14 +262,91 @@ class NativeAuthorityProvider:
                     raise Refusal("native_authority_inventory_changed")
                 self.source_inspector.observe_locked(original, destination)
                 self._budget(started)
-                known.append(
-                    KnownRegistrationJob(
-                        original.reference,
-                        original.attempt_id,
-                        destination.generation_id,
-                    )
-                )
+                known.append((original, destination))
             return tuple(known)
+
+    def inventory(
+        self, client: dict[str, object], digest: str, execute: Executor
+    ) -> int:
+        """Compare every settled selector and both live lists, including an empty client."""
+        scope = self._readonly.inspection_binding
+        if client != {
+            "clientId": scope.client_id,
+            "installationId": scope.installation_id,
+            "namespaceId": scope.namespace_id,
+            "storageId": scope.storage_id,
+        }:
+            raise Refusal("native_inventory_client")
+        with runtime.locked(self.installation_root):
+            started, stamp = self._clock(), self._now()
+            jobs = self._jobs(scope, started)
+            selectors = [
+                {
+                    "attemptId": b.attempt_id,
+                    "backend": "qbittorrent",
+                    "expectedBytes": b.expected_bytes,
+                    "generationId": d.generation_id,
+                    "layoutFingerprint": b.layout_fingerprint,
+                    "sourceId": b.source_id,
+                    "upstreamReference": b.reference,
+                }
+                for b, d in jobs
+            ]
+            expected = {b.reference: (b.attempt_id, d.generation_id) for b, d in jobs}
+            if (
+                hashlib.sha256(_encode(selectors)).hexdigest() != digest
+                or len(expected) != len(jobs)
+                or len({d.generation_id for _, d in jobs}) != len(jobs)
+            ):
+                raise Refusal("native_inventory_changed")
+
+            def permitted() -> bool:
+                self._budget(started)
+                if jobs:
+                    proof = self.control(*jobs[0])
+                    if not proof.writable_view_qualified:
+                        return False
+                    authority = proof.registration
+                else:
+                    authority = self.registration(scope)
+                    if not authority.payload_writes_blocked:
+                        return False
+                self._budget(started)
+                return (
+                    authority.vpn_ready
+                    and authority.credentials_current
+                    and authority.source_policy_enforced
+                    and authority.rate_policy_enforced
+                    and len(authority.other_jobs) == max(0, len(jobs) - 1)
+                )
+
+            session = PrivateClientSession(scope.client_id, permitted, execute=execute)
+            try:
+                session.login(self.password())
+                _preferences(session.read("preferences"))
+                for _ in range(2):
+                    rows = session.read("torrents")
+                    if not isinstance(rows, list) or len(rows) != len(expected):
+                        raise Refusal("native_inventory_changed")
+                    remaining = expected.copy()
+                    for row in rows:
+                        info = _record(row)
+                        reference = info.get("hash")
+                        if (
+                            not isinstance(reference, str)
+                            or reference not in remaining
+                            or info.get("has_metadata") is not True
+                        ):
+                            raise Refusal("native_inventory_changed")
+                        attempt, directory = remaining.pop(reference)
+                        _headers(info, reference, attempt, directory, "payload")
+                if not permitted() or self._jobs(scope, started) != jobs:
+                    raise Refusal("native_inventory_changed")
+                self._budget(started)
+                _fresh(stamp, self._now())
+                return stamp
+            finally:
+                session.close()
 
     def registration(self, binding: DispatchBinding) -> RegistrationAuthority:
         """Concrete readonly process/network plus independent source/rate/lifetime qualification."""
@@ -446,6 +545,7 @@ def create_native_control_service(
         credential,
         readonly.writer,
         readonly_runtime=readonly,
+        inventory=lambda client, digest: provider.inventory(client, digest, execute),
         registration=NativeRegistrationBridge(
             root, source.application_database, stopped, now=now, monotonic=monotonic
         ),

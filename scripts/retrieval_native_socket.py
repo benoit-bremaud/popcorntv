@@ -113,6 +113,7 @@ class NativeControlService:
         writer: WriterLifecycle,
         *,
         now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
+        inventory: Callable[[dict[str, object], str], int] | None = None,
         registration: NativeRegistrationBridge | None = None,
         preparation: NativePreparationBridge | None = None,
         readonly_runtime: ReadonlyRuntimeInspector | None = None,
@@ -143,6 +144,7 @@ class NativeControlService:
         ):
             raise Refusal("native_readonly_runtime_unqualified")
         self._accepting = True
+        self._inventory = inventory
         self._readonly_runtime = readonly_runtime
         self._preparation = preparation
         self._registration = registration
@@ -299,7 +301,7 @@ class NativeControlService:
             keys.add("destination")
         if (
             type(version) is not int
-            or version not in (1, 2, 3)
+            or version not in (1, 2, 3, 4)
             or set(value) != keys
             or _encode(value) != raw
             or (version != 2 and len(raw) > 16 * 1024)
@@ -320,6 +322,18 @@ class NativeControlService:
         ):
             raise Refusal("native_request_stale")
         operation, rate = value.get("operation"), value.get("rate")
+        if version == 4:
+            digest = value["binding"]
+            if (
+                self._inventory is None
+                or operation != "inventory"
+                or rate is not None
+                or not isinstance(digest, str)
+                or re.fullmatch(r"[a-f0-9]{64}", digest) is None
+                or set(_record(value["client"])) != CLIENT_KEYS
+            ):
+                raise Refusal("native_inventory_invalid")
+            return value
         if version == 2:
             if (
                 self._registration is None
@@ -432,7 +446,18 @@ class NativeControlService:
         request = str(value["requestId"])
         resolved: DispatchBinding | None = None
         try:
-            if value["version"] == 2:
+            if value["version"] == 4:
+                if self._inventory is None:
+                    raise Refusal("native_inventory_unavailable")
+                digest = str(value["binding"])
+                stamp = self._inventory(_record(value["client"]), digest)
+                result = {
+                    "kind": "inventory",
+                    "requestId": request,
+                    "version": 4,
+                    "snapshot": {"digest": digest, "observedAtMs": stamp},
+                }
+            elif value["version"] == 2:
                 if self._registration is None:
                     raise Refusal("native_registration_unavailable")
 

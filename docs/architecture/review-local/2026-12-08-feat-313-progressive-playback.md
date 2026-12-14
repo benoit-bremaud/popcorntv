@@ -1634,3 +1634,44 @@ path. Server type checking passed. Discovery, transfer, inventory and retirement
 are still simulated in this journey. No deployment measurements, real film, or
 server entrypoint activation. Next integration work is native inventory and confirmed
 retirement with the actual application startup path.
+
+## Complete inventory transport — 2026-12-14
+
+Weights: completeness 50, bounded work 30, reuse 20. A signed digest of sorted
+selectors plus native full-list comparison (5/5/4, 480) covers empty and populated
+clients without a variable-size request. B individual reads (1/2/5, 210) cannot
+detect an unexpected job when empty. C sending all jobs (5/3/4, 420) grows the
+frame and parses private selectors. Moving ten points from bounded work to reuse
+keeps A first.
+
+```mermaid
+sequenceDiagram
+    Engine->>Socket: Authenticated v4 inventory digest
+    Socket->>Authority: Match client and settled native jobs under lock
+    Authority->>Client: Check preferences and two complete unfiltered lists
+    Authority->>Authority: Recheck history, phase and freshness
+    Socket-->>Engine: Bound digest and observation time or unavailable
+```
+
+The private v4 inventory operation compares a SHA-256 digest of canonical binding
+objects in attempt order. At most 129 jobs fit the native authority budget. The
+request cannot supply a command, rate or destination. Under the lifecycle lock,
+the native service joins all dispatches to completed relocations and accepted
+application sources, preserving existing retirement exclusions. It checks the
+configured readonly scope for an empty inventory and writable authority for
+allocated work. Both unfiltered client lists must exactly match all references,
+attempt tags and payload paths. Changed history, unknown jobs, stale observations,
+missing metadata or invalid client policy cannot return a positive result.
+
+The TypeScript adapter uses the existing serialized authenticated socket. The
+cross-language test uses the composed native actor with real private journals,
+local IPC and simulated kernel, enforcement and client HTTP. No external
+provider, live client, VPN or Pi was used. This adds the inventory adapter to
+createNativeMovieTransports. The application entrypoint still needs activation
+and a confirmed retirement adapter. Actual target latency within the five-second
+freshness budget remains unqualified.
+
+Passed 166 Python tests, strict mypy, Ruff, ESLint and server type checking.
+The concurrent server run had one unconfirmed stop in native-rate-grant.
+The isolated retry and all 435 server retrieval tests in serial passed with
+unchanged timeouts and assertions. The intermittent cause is unconfirmed.

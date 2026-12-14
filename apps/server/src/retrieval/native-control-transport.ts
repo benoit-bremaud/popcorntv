@@ -1,4 +1,4 @@
-import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { lstat, realpath } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { basename, dirname, isAbsolute, resolve } from 'node:path';
@@ -59,6 +59,10 @@ export function createNativeControlTransport(
 
 /** One serialized authenticated channel for registration and already-owned transfer control. */
 export function createNativeMovieTransports(options: NativeControlTransportOptions): {
+  readonly inventory: (
+    bindings: readonly QbittorrentBinding[],
+    signal: AbortSignal,
+  ) => Promise<boolean>;
   readonly control: QbittorrentControlTransport;
   readonly register: StoppedRegistrationTransport;
   readonly relocate: (
@@ -271,7 +275,7 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
   }
 
   async function request(
-    selected: object,
+    selected: object | string,
     operation: string,
     rate: number | null,
     signal: AbortSignal,
@@ -290,7 +294,7 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
       signal.throwIfAborted();
       const stamp = now();
       const requestId = randomUUID();
-      const version = registration ? 2 : preparation ? 3 : 1;
+      const version = operation === 'inventory' ? 4 : registration ? 2 : preparation ? 3 : 1;
       if (registration?.permit && !registration.permit())
         throw new Error('Private registration dispatch withdrawn');
       const body = Buffer.from(
@@ -339,7 +343,7 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
       if (reply.kind === 'unavailable' && exact(reply, ['kind', 'requestId', 'version']))
         return undefined;
       if (
-        reply.kind !== (registration ? 'registration' : preparation ? 'preparation' : 'snapshot') ||
+        reply.kind !== ['snapshot', 'registration', 'preparation', 'inventory'][version - 1] ||
         !exact(reply, ['kind', 'requestId', 'snapshot', 'version'])
       )
         throw new Error('Private native response invalid');
@@ -573,5 +577,31 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
       preparing = false;
     }
   }
-  return { control, register, relocate };
+  async function inventory(
+    bindings: readonly QbittorrentBinding[],
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    signal.throwIfAborted();
+    if (bindings.length > 129) return false;
+    const jobs = bindings
+      .map(capture)
+      .sort((a, b) => (a.attemptId < b.attemptId ? -1 : a.attemptId > b.attemptId ? 1 : 0));
+    for (const field of ['attemptId', 'generationId', 'upstreamReference'] as const) {
+      if (new Set(jobs.map((job) => job[field])).size !== jobs.length) return false;
+    }
+    const digest = createHash('sha256').update(JSON.stringify(jobs)).digest('hex');
+    const result = await request(digest, 'inventory', null, signal);
+    const stamp = now();
+    return (
+      record(result) &&
+      exact(result, ['digest', 'observedAtMs']) &&
+      result.digest === digest &&
+      typeof result.observedAtMs === 'number' &&
+      Number.isSafeInteger(result.observedAtMs) &&
+      result.observedAtMs >= 0 &&
+      result.observedAtMs <= stamp &&
+      stamp - result.observedAtMs <= 5000
+    );
+  }
+  return { control, register, relocate, inventory };
 }
