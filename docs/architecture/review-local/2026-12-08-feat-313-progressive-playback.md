@@ -1826,3 +1826,33 @@ must match the bound v1 hash and exactly one successful addition.
 The test substitutes the operator authority, VPN preference check and guard
 executables. It does not qualify the production image, tunnel, payload writes,
 peer transfer, media playback or ARM64 staging.
+
+## Selective transfer experiment
+
+Weights are isolation 45, coverage 40 and simplicity 15. Two disposable clients
+on a dedicated internal bridge (5/5/4, 485) exercise actual registration and
+piece selection. Mocking the peer (5/2/5, 380) cannot verify client behavior.
+An external source (1/4/2, 235) adds uncontrolled dependencies. Shifting ten
+points from coverage to simplicity leaves the internal bridge first.
+
+Run the isolated tests with `PCTV_ARCHIVE_TRANSFER_IT=1 PCTV_ARCHIVE_CLIENT_IT=1 python -m pytest -qs scripts/tests/test_archive_client_integration.py`.
+The transfer uses two pinned disposable qBittorrent clients on a unique internal
+Docker network, with no external tracker, host mount or published port. It
+generates an 18-second fast-start video. The real stopped registration controller
+selects and renames the MP4. The test drives rate, start and peer injection
+directly, with synthetic authority and without production VPN, quota or browser
+orchestration. The clients and network are removed on exit.
+
+Two runs decoded an identical first raw frame from 802,816 and 507,904 bytes
+respectively. Each prefix passed its v1 piece checks and the target still lacked
+pieces after decoding. All 239 selected pieces arrived and the 3,905,478-byte
+payload matched the generated MP4 byte for byte. Both siblings retained zero
+priority and zero progress. The test records the prefix at observation time,
+not a minimum playback threshold.
+
+At the registration fallback upload cap of 1 byte/s, no contiguous piece
+arrived within the test deadline. Raising only the seed's download limit did
+not resolve the stall. Both successes used a test-only target upload allowance
+of 16,384 bytes/s and a download limit of 262,144 bytes/s. The application
+still needs an authorized running upload budget and readback before live
+qualification. No user media, external provider, tunnel or staging was used.

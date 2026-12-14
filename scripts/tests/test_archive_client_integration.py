@@ -1,20 +1,25 @@
-"""Opt-in real qBittorrent protocol test. No peer, host mount, VPN or external tracker."""
+"""Opt-in real qBittorrent protocol test. Synthetic data only, no host mounts, VPN or external trackers."""
 
 from __future__ import annotations
 
 import base64
 import hashlib
+import ipaddress
 import json
 import os
 import secrets
 import subprocess
 import time
+import urllib.parse
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 import retrieval_registration as registration
-from retrieval_client import PrivateClientSession
+from retrieval_client import Executor, PrivateClientSession
 from retrieval_registration import _record
 from test_retrieval_registration import Fixture
 
@@ -42,6 +47,7 @@ def configuration(password: str) -> bytes:
         r"""[LegalNotice]
 Accepted=true
 [BitTorrent]
+Session\Port=6881
 Session\DHTEnabled=false
 Session\PeXEnabled=false
 Session\LSDEnabled=false
@@ -59,29 +65,43 @@ WebUI\Password_PBKDF2="@ByteArray("""
     ).encode()
 
 
-def synthetic() -> tuple[bytes, str]:
-    files = b"d6:lengthi16384e4:pathl7:alt.mp4eed6:lengthi16381e4:pathl9:movie.mp4eed4:attr1:p6:lengthi3e4:pathl17:.____padding_file1:1eed6:lengthi16384e4:pathl8:tone.mp3ee"
-    hashes = b"".join(
-        hashlib.sha1(piece).digest()
-        for piece in (b"a" * PIECE, b"b" * (PIECE - 3) + bytes(3), b"c" * PIECE)
+def synthetic(video: bytes) -> tuple[bytes, str, list[str], int]:
+    padding = (-len(video)) % PIECE
+    assert padding
+    files = (
+        b"d6:lengthi16384e4:pathl7:alt.mp4eed6:lengthi"
+        + str(len(video)).encode()
+        + b"e4:pathl9:movie.mp4eed4:attr1:p6:lengthi"
+        + str(padding).encode()
+        + b"e4:pathl17:.____padding_file1:1eed6:lengthi16384e4:pathl8:tone.mp3ee"
     )
+    source = b"a" * PIECE + video + bytes(padding) + b"c" * PIECE
+    hashes = [
+        hashlib.sha1(source[i : i + PIECE]).digest()
+        for i in range(0, len(source), PIECE)
+    ]
     info = (
         b"d5:filesl"
         + files
-        + b"e4:name7:fixture12:piece lengthi16384e6:pieces60:"
-        + hashes
+        + b"e4:name7:fixture12:piece lengthi16384e6:pieces"
+        + str(len(hashes) * 20).encode()
+        + b":"
+        + b"".join(hashes)
         + b"7:privatei1ee"
     )
-    return b"d4:info" + info + b"e", hashlib.sha1(info).hexdigest()
+    return (
+        b"d4:info" + info + b"e",
+        hashlib.sha1(info).hexdigest(),
+        [h.hex() for h in hashes[1:-1]],
+        padding,
+    )
 
 
-@pytest.mark.skipif(
-    os.environ.get("PCTV_ARCHIVE_CLIENT_IT") != "1",
-    reason="explicit disposable Docker test",
-)
-def test_networkless_archive_client(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@contextmanager
+def isolated_client(network: str = "none") -> Iterator[tuple[str, str, Executor]]:
+    if network != "none":
+        settings = json.loads(docker("network", "inspect", network))[0]
+        assert settings["Internal"] and not settings["EnableIPv6"]
     image = next(
         row["image"]
         for row in IMAGE.values()
@@ -102,7 +122,8 @@ def test_networkless_archive_client(
             "-d",
             "--rm",
             "--pull=never",
-            "--network=none",
+            "--network=" + network,
+            "--dns=127.0.0.1",
             "--user=1000:1000",
             "--read-only",
             "--cap-drop=ALL",
@@ -160,6 +181,7 @@ def test_networkless_archive_client(
         upload = (ROOT / "scripts/retrieval-upload.sh").read_text()
 
         def exchange(args: list[str], data: bytes, limit: int) -> bytes:
+            assert args[3] == cid
             if "/usr/local/bin/client-upload-guard" in args:
                 cmd = ["/bin/bash", "-c", upload, "upload", args[-1]]
             else:
@@ -180,60 +202,289 @@ def test_networkless_archive_client(
             assert len(raw) <= limit
             return raw
 
-        # Only the operator authority, VPN preference and guard executables are
-        # test substitutes. Run the actual dispatch journal and stopped readbacks.
-        def networkless_preferences(value: object) -> None:
-            prefs = _record(value)
-            assert prefs.get("current_network_interface") in ("", "lo")
-            assert all(
-                prefs.get(k) is False
-                for k in ("dht", "pex", "lsd", "upnp", "bypass_local_auth")
-            )
-
-        monkeypatch.setattr(registration, "_preferences", networkless_preferences)
-        h = Fixture(tmp_path)
-        blob, ref = synthetic()
-        digest = hashlib.sha1(b"b" * (PIECE - 3) + bytes(3)).hexdigest()
-        layout = hashlib.sha256(
-            json.dumps([PIECE - 3, PIECE, [digest], 3], separators=(",", ":")).encode()
-        ).hexdigest()
-        binding = replace(
-            h.binding,
-            client_id=cid,
-            reference=ref,
-            metainfo_digest=hashlib.sha256(blob).hexdigest(),
-            layout_fingerprint=layout,
-            expected_bytes=PIECE - 3,
-        )
-        controller = registration.StoppedRegistrationController(
-            h.root,
-            lambda _: replace(h.authority, binding=binding),
-            lambda: password,
-            execute=exchange,
-            now=lambda: h.now,
-        )
-        packet = controller.register(binding, blob, lambda: True)
-        assert packet is not None
-        snapshot = json.loads(packet)["client"]
-        assert snapshot["pieceHashes"] == [digest]
-        assert snapshot["properties"]["tailPaddingBytes"] == 3
-        assert snapshot["pieceStates"] == [0]
-        client = PrivateClientSession(cid, lambda: True, execute=exchange)
-        client.login(password)
-        jobs = client.read("torrents", ref)
-        assert isinstance(jobs, list) and len(jobs) == 1
-        assert jobs[0]["state"] == "stoppedDL"
-        assert jobs[0]["content_path"] == "/data/" + binding.attempt_id
-        assert jobs[0]["total_size"] == 3 * PIECE
-        final = client.read("files", ref)
-        assert isinstance(final, list)
-        assert {row["name"]: row["priority"] for row in final} == {
-            "payload": 1,
-            "tone.mp3": 0,
-            "alt.mp4": 0,
-        }
-        assert all(row["progress"] == 0 for row in final)
-        assert _record(client.read("properties", ref))["total_downloaded"] == 0
-        client.close()
+        yield cid, password, exchange
     finally:
         docker("stop", "--time=1", cid)
+
+
+def register_target(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    target: tuple[str, str, Executor],
+    video: bytes,
+) -> tuple[PrivateClientSession, str, str, list[str]]:
+    cid, password, exchange = target
+
+    # Only the operator authority, VPN preference and guard executables are
+    # test substitutes. Run the actual dispatch journal and stopped readbacks.
+    def networkless_preferences(value: object) -> None:
+        prefs = _record(value)
+        assert prefs.get("current_network_interface") in ("", "lo")
+        assert all(
+            prefs.get(k) is False
+            for k in ("dht", "pex", "lsd", "upnp", "bypass_local_auth")
+        )
+
+    monkeypatch.setattr(registration, "_preferences", networkless_preferences)
+    h = Fixture(tmp_path)
+    blob, ref, digests, padding = synthetic(video)
+    layout = hashlib.sha256(
+        json.dumps(
+            [len(video), PIECE, digests, padding], separators=(",", ":")
+        ).encode()
+    ).hexdigest()
+    binding = replace(
+        h.binding,
+        client_id=cid,
+        reference=ref,
+        metainfo_digest=hashlib.sha256(blob).hexdigest(),
+        layout_fingerprint=layout,
+        expected_bytes=len(video),
+    )
+    controller = registration.StoppedRegistrationController(
+        h.root,
+        lambda _: replace(h.authority, binding=binding),
+        lambda: password,
+        execute=exchange,
+        now=lambda: h.now,
+    )
+    packet = controller.register(binding, blob, lambda: True)
+    assert packet is not None
+    snapshot = json.loads(packet)["client"]
+    assert snapshot["pieceHashes"] == digests
+    assert snapshot["properties"]["tailPaddingBytes"] == padding
+    assert snapshot["pieceStates"] == [0] * len(digests)
+    client = PrivateClientSession(cid, lambda: True, execute=exchange)
+    client.login(password)
+    jobs = client.read("torrents", ref)
+    assert isinstance(jobs, list) and len(jobs) == 1
+    assert jobs[0]["state"] == "stoppedDL"
+    assert jobs[0]["content_path"] == "/data/" + binding.attempt_id
+    assert jobs[0]["total_size"] == (2 + len(digests)) * PIECE
+    final = client.read("files", ref)
+    assert isinstance(final, list)
+    assert {row["name"]: row["priority"] for row in final} == {
+        "payload": 1,
+        "tone.mp3": 0,
+        "alt.mp4": 0,
+    }
+    assert all(row["progress"] == 0 for row in final)
+    assert _record(client.read("properties", ref))["total_downloaded"] == 0
+    return client, ref, "/data/" + binding.attempt_id, digests
+
+
+@pytest.mark.skipif(
+    os.environ.get("PCTV_ARCHIVE_CLIENT_IT") != "1",
+    reason="explicit disposable Docker test",
+)
+def test_networkless_archive_client(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with isolated_client() as target:
+        client, _, _, _ = register_target(
+            tmp_path, monkeypatch, target, b"b" * (PIECE - 3)
+        )
+        client.close()
+
+
+def frame(video: bytes) -> bytes:
+    return subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-threads",
+            "1",
+            "-i",
+            "pipe:0",
+            "-frames:v",
+            "1",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "yuv420p",
+            "pipe:1",
+        ],
+        input=video,
+        capture_output=True,
+        check=True,
+        timeout=10,
+    ).stdout
+
+
+def fixture_post(
+    client: PrivateClientSession, action: str, ref: str, **fields: str
+) -> None:
+    # Peer injection and seeder control are confined to this test.
+    assert action in ("addPeers", "setUploadLimit")
+    _, body = client._exchange(
+        "/api/v2/torrents/" + action,
+        urllib.parse.urlencode({"hashes": ref, **fields}),
+        65536,
+        permit=lambda: True,
+    )
+    if action == "addPeers":
+        assert json.loads(body) == {ref: {"added": 1, "failed": 0}}
+    else:
+        assert body.strip() in (b"", b"Ok.")
+
+
+def prepare_seed(seed: tuple[str, str, Executor], video: bytes) -> str:
+    cid, password, execute = seed
+    details = json.loads(docker("inspect", cid))[0]["NetworkSettings"]["Networks"]
+    assert len(details) == 1
+    ip = ipaddress.IPv4Address(next(iter(details.values()))["IPAddress"])
+    assert ip.is_private
+    folder = str(uuid4())
+    docker("exec", cid, "mkdir", "/data/" + folder)
+    for name, data in (
+        ("alt.mp4", b"a" * PIECE),
+        ("movie.mp4", video),
+        ("tone.mp3", b"c" * PIECE),
+    ):
+        docker(
+            "exec",
+            "-i",
+            cid,
+            "sh",
+            "-c",
+            'cat > "$1"',
+            "seed",
+            "/data/" + folder + "/" + name,
+            data=data,
+        )
+    client = PrivateClientSession(cid, lambda: True, execute=execute)
+    client.login(password)
+    blob, ref, _, _ = synthetic(video)
+    client.add_stopped(folder, blob, lambda: True, reference=ref)
+    fixture_post(client, "setUploadLimit", ref, limit="524288")
+    client.control("set_rate", ref, lambda: True, rate=65536)
+    client.control("start", ref, lambda: True)
+    for _ in range(20):
+        jobs = client.read("torrents", ref)
+        if isinstance(jobs, list) and len(jobs) == 1 and jobs[0]["progress"] == 1:
+            client.close()
+            return f"{ip}:6881"
+        time.sleep(0.25)
+    raise AssertionError("Synthetic seed failed its piece check")
+
+
+@pytest.mark.skipif(
+    os.environ.get("PCTV_ARCHIVE_TRANSFER_IT") != "1",
+    reason="explicit internal peer test",
+)
+def test_archive_transfer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "fixture.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=640x360:rate=24",
+            "-t",
+            "18",
+            "-c:v",
+            "libx264",
+            "-threads",
+            "2",
+            "-preset",
+            "ultrafast",
+            "-movflags",
+            "+faststart",
+            str(path),
+        ],
+        check=True,
+        timeout=30,
+    )
+    video = path.read_bytes()
+    assert 2 * 1024**2 < len(video) < 20 * 1024**2
+    expected = frame(video)
+    assert len(expected) == 640 * 360 * 3 // 2
+    net = (
+        docker("network", "create", "--internal", "pctv-archive-" + uuid4().hex)
+        .decode()
+        .strip()
+    )
+    try:
+        with isolated_client(net) as seed, isolated_client(net) as target:
+            peer = prepare_seed(seed, video)
+            client, ref, folder, hashes = register_target(
+                tmp_path, monkeypatch, target, video
+            )
+            client.control("set_rate", ref, lambda: True, rate=262144)
+            # Test-only allowance for peer requests on the isolated bridge.
+            fixture_post(client, "setUploadLimit", ref, limit="16384")
+            jobs = client.read("torrents", ref)
+            assert isinstance(jobs, list) and len(jobs) == 1
+            assert jobs[0]["up_limit"] == 16384 and jobs[0]["dl_limit"] == 262144
+            client.control("start", ref, lambda: True)
+            fixture_post(client, "addPeers", ref, peers=peer)
+            deadline = time.monotonic() + 75
+            verified = 0
+            first_frame = 0
+            while time.monotonic() < deadline:
+                states = client.read("piece_states", ref)
+                assert isinstance(states, list) and len(states) == len(hashes) + 2
+                assert states[0] == states[-1] == 0
+                count = next(
+                    (i for i, state in enumerate(states[1:-1]) if state != 2),
+                    len(hashes),
+                )
+                assert count >= verified
+                if count == len(hashes):
+                    break
+                if count >= 16 and not first_frame:
+                    prefix = docker(
+                        "exec",
+                        target[0],
+                        "head",
+                        "-c",
+                        str(PIECE * count),
+                        folder + "/payload",
+                    )
+                    assert len(prefix) == PIECE * count < len(video)
+                    for i in range(count):
+                        assert (
+                            hashlib.sha1(
+                                prefix[i * PIECE : (i + 1) * PIECE]
+                            ).hexdigest()
+                            == hashes[i]
+                        )
+                    actual = frame(prefix)
+                    assert len(actual) == len(expected)
+                    assert actual == expected
+                    after = client.read("piece_states", ref)
+                    assert isinstance(after, list) and 0 in after[1:-1]
+                    first_frame = len(prefix)
+                verified = count
+                time.sleep(0.25)
+            else:
+                raise AssertionError(
+                    f"Transfer stalled at {verified}/{len(hashes)} pieces"
+                )
+            assert first_frame
+            payload = docker("exec", target[0], "cat", folder + "/payload")
+            assert len(payload) == len(video)
+            assert hashlib.sha256(payload).digest() == hashlib.sha256(video).digest()
+            assert payload == video
+            files = client.read("files", ref)
+            assert isinstance(files, list)
+            assert {
+                row["name"]: (row["priority"], row["progress"]) for row in files
+            } == {"payload": (1, 1), "alt.mp4": (0, 0), "tone.mp3": (0, 0)}
+            print(
+                json.dumps(
+                    {
+                        "verified_prefix_bytes": first_frame,
+                        "video_bytes": len(video),
+                        "selected_pieces": len(hashes),
+                        "sibling_bytes": 0,
+                    }
+                )
+            )
+            client.close()
+    finally:
+        docker("network", "rm", net)
