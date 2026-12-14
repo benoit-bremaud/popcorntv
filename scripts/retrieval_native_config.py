@@ -27,7 +27,7 @@ from retrieval_view import GuardedClientProfile
 _LIMIT = 256 * 1024
 _ROOT = Path("/")
 _GROUP = 1000
-_KIND = "popcorntv-native-config-v2"
+_KIND = "popcorntv-native-config-v3"
 
 
 def _encode(config: NativeRuntimeConfiguration) -> bytes:
@@ -83,6 +83,8 @@ def _decode(raw: bytes, owner: lifetime.LifetimeBinding) -> NativeRuntimeConfigu
         data["maximum_rate"],
         owner.generation,
         data["lifetime_package_digest"],
+        data["hard_bytes"],
+        data["hard_inodes"],
     )
     config.validate(time.time_ns() // 1_000_000)
     # Exact round trip rejects unknown fields, duplicates and noncanonical paths.

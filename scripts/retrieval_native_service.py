@@ -58,6 +58,8 @@ class NativeRuntimeConfiguration:
     maximum_rate: int
     generation: str
     lifetime_package_digest: str
+    hard_bytes: int
+    hard_inodes: int
 
     def validate(self, now: int) -> None:
         try:
@@ -94,11 +96,16 @@ class NativeRuntimeConfiguration:
                     self.owner_limit_bytes,
                     self.minimum_inodes,
                     self.maximum_rate,
+                    self.hard_bytes,
+                    self.hard_inodes,
                 )
             )
             or not 1 <= self.project_id <= 0xFFFFFFFF
             or not 1 <= self.owner_limit_bytes <= 100 * 1024**3
             or not 1 <= self.minimum_inodes <= 2**63 - 1
+            or not 0 < self.hard_bytes <= self.owner_limit_bytes
+            or self.hard_bytes % 1024 != 0
+            or not self.minimum_inodes <= self.hard_inodes <= 2**63 - 1
             or not 1 <= self.maximum_rate <= 2147483647
         ):
             raise Refusal("native_runtime_configuration")
@@ -151,7 +158,7 @@ def compose_native_service(
 
     def verify_lifetime(incarnation: WriterIncarnation) -> None:
         measured = observe_native_lifetime(
-            configuration.generation, incarnation.anchor, execute=execute
+            configuration.generation, incarnation, execute=execute
         )
         if measured != configuration.lifetime_package_digest:
             raise Refusal("native_lifetime_package_changed")
@@ -208,6 +215,7 @@ def compose_native_service(
         configuration.project_id,
         owner_limit_bytes=configuration.owner_limit_bytes,
         minimum_inodes=configuration.minimum_inodes,
+        hard_limits=(configuration.hard_bytes, configuration.hard_inodes),
         execute=execute,
         filesystem=filesystem,
         now=now,
@@ -222,6 +230,7 @@ def compose_native_service(
         network,
         owner_limit_bytes=configuration.owner_limit_bytes,
         minimum_inodes=configuration.minimum_inodes,
+        hard_limits=(configuration.hard_bytes, configuration.hard_inodes),
         execute=execute,
         quota_execute=execute,
         filesystem=filesystem,

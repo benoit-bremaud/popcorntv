@@ -8,7 +8,7 @@ import pytest
 import retrieval_native_lifetime as observer
 from retrieval_config import Refusal
 from retrieval_service import build_lifetime_service_package
-from retrieval_writer import WriterAnchor
+from retrieval_writer import WriterAnchor, WriterIncarnation
 from test_retrieval_lifetime import AdmissionFixture
 
 
@@ -16,6 +16,14 @@ from test_retrieval_lifetime import AdmissionFixture
     "case",
     [
         "valid",
+        "sibling",
+        "nested",
+        "extra",
+        "direct",
+        "reuse",
+        "wrong-scope",
+        "late-extra",
+        "late-replace",
         "pid",
         "reload",
         "override",
@@ -71,6 +79,34 @@ def test_observe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> 
         1,
         2,
     )
+    client = WriterIncarnation(anchor, 101, 456)
+    leaf = f.parent / ("docker-" + b.client_id + ".scope")
+    leaf.mkdir()
+    leaf.chmod(0o755)
+    for folder, count, pids in ((f.parent, 1, ""), (leaf, 0, "101\n")):
+        for name, value in (
+            ("cgroup.stat", f"nr_descendants {count}\nnr_dying_descendants 0\n"),
+            ("cgroup.procs", pids),
+            ("cgroup.type", "domain\n"),
+        ):
+            (folder / name).write_text(value)
+            (folder / name).chmod(0o644)
+    proc = tmp_path / "proc/101"
+    proc.mkdir()
+    (proc / "cgroup").write_text(f"0::{f.path}/{leaf.name}\n")
+    (proc / "stat").write_text("101 (client) S " + "0 " * 18 + "456 0\n")
+    if case == "extra":
+        (leaf / "cgroup.procs").write_text("101\n102\n")
+    elif case == "sibling":
+        (f.parent / "cgroup.stat").write_text("nr_descendants 2\n")
+    elif case == "nested":
+        (leaf / "cgroup.stat").write_text("nr_descendants 1\n")
+    elif case == "direct":
+        (f.parent / "cgroup.procs").write_text("102\n")
+    elif case == "reuse":
+        (proc / "stat").write_text("101 (client) S " + "0 " * 18 + "457 0\n")
+    elif case == "wrong-scope":
+        (proc / "cgroup").write_text("0::/other\n")
     marker = f.latch / "consumed"
     helper = tmp_path / package["files"][0]["path"]
     if case == "marker":
@@ -138,6 +174,12 @@ def test_observe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> 
             if case == "replaced":
                 marker.rename(f.latch / "previous")
                 marker.mkdir(mode=0o700)
+            if case == "late-extra":
+                (leaf / "cgroup.procs").write_text("101\n102\n")
+            if case == "late-replace":
+                from shutil import copytree
+
+                copytree(leaf.rename(tmp_path / "old"), leaf)
             if case == "late-mode":
                 helper.chmod(0o644)
             if case == "late":
@@ -150,13 +192,13 @@ def test_observe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> 
 
     if case == "valid":
         assert (
-            observer.observe_native_lifetime(f.token, anchor, execute=execute)
+            observer.observe_native_lifetime(f.token, client, execute=execute)
             == package["package_digest"]
         )
         assert calls == [native, unit]
     else:
         with pytest.raises(Refusal, match="native_lifetime_unavailable"):
             observer.observe_native_lifetime(
-                uuid4().hex if case == "foreign" else f.token, anchor, execute=execute
+                uuid4().hex if case == "foreign" else f.token, client, execute=execute
             )
     assert (f.parent / "cgroup.kill").read_bytes() == b""

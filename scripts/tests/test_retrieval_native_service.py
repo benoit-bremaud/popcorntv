@@ -247,6 +247,10 @@ def test_configuration_assembles_actual_readers_promotion_grants_and_supervision
     [
         "generation",
         "digest",
+        "misaligned",
+        "oversized",
+        "inode-limit",
+        "bool-limit",
         "relative",
         "traversal",
         "socket",
@@ -265,6 +269,14 @@ def test_configuration_refuses_bad_scope_before_commands(
     config = configuration(h, tmp_path / "control.sock")
     if kind == "generation":
         config = replace(config, generation="../invalid")
+    elif kind == "misaligned":
+        config = replace(config, hard_bytes=4097)
+    elif kind == "oversized":
+        config = replace(config, hard_bytes=config.owner_limit_bytes + 1024)
+    elif kind == "inode-limit":
+        config = replace(config, hard_inodes=config.minimum_inodes - 1)
+    elif kind == "bool-limit":
+        config = replace(config, hard_inodes=True)
     elif kind == "digest":
         config = replace(config, lifetime_package_digest="true")
     elif kind == "relative":
@@ -347,7 +359,7 @@ def test_live_lifetime_loss_blocks_composed_service(
 
     def measure(token: str, anchor: object, *, execute: object) -> str:
         assert token == config.generation
-        assert anchor == h.service.running_incarnation_locked(h.client).anchor
+        assert anchor == h.service.running_incarnation_locked(h.client)
         assert callable(execute)
         calls.append(token)
         if changed and phase == "unavailable":
@@ -376,3 +388,32 @@ def test_live_lifetime_loss_blocks_composed_service(
     assert not service.supervise()
     assert calls
     assert h.state() == "fenced"
+
+
+@pytest.mark.parametrize("kind", ["bytes", "inodes", "drift"])
+def test_generation_limits_block_otherwise_valid_quota(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    h = AuthorityFixture(tmp_path, monkeypatch)
+    config = configuration(h, tmp_path / "control.sock")
+    monkeypatch.setattr(
+        "retrieval_native_service.observe_native_lifetime",
+        lambda *args, **kwargs: config.lifetime_package_digest,
+    )
+    if kind == "bytes":
+        config = replace(config, hard_bytes=8192)
+    if kind == "inodes":
+        config = replace(config, hard_inodes=101)
+    service = composed(h, config)
+    assert service._preparation is not None
+    if kind == "drift":
+        service._preparation.apply("promote", h.binding, h.destination)
+        assert service.supervise()
+        h.kernel.hard = 8
+        assert not service.supervise()
+        assert h.state() == "fenced"
+    else:
+        with pytest.raises(Refusal):
+            service._preparation.apply("promote", h.binding, h.destination)
+        assert h.kernel.reads > 0
+        assert not h.promotions

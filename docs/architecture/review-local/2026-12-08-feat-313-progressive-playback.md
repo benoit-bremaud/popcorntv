@@ -1490,7 +1490,7 @@ The loader reads /etc/popcorntv/retrieval-native/GENERATION.json (root:1000, 044
 single link, at most 256 KiB). The lifetime record must be readable by the service and
 match the installation, storage and client. Both paths use the retained no-follow descriptor
 walk. The operator document uses compact sorted ASCII JSON with a final newline, kind
-`popcorntv-native-config-v2`, generation and the NativeRuntimeConfiguration fields.
+`popcorntv-native-config-v3`, generation and the NativeRuntimeConfiguration fields.
 Paths are canonical absolute strings. Credential key is lowercase hex. Network policy
 lines are arrays. The network binding is derived from inspection_binding and never duplicated.
 The document contains private credentials and must stay outside the repository.
@@ -1550,7 +1550,7 @@ sequenceDiagram
     Observer-->>Service: Match digest or refuse
 ```
 
-The v2 operator file requires lifetime_package_digest (lowercase SHA-256 from the
+The operator file requires lifetime_package_digest (lowercase SHA-256 from the
 independently reviewed generation package). No v1 fallback or automatic pinning.
 run_configured_generation loads the fixed file, composes the readers and enters the
 existing runner on the provisioned socket. The composed service always compares
@@ -1568,3 +1568,39 @@ Passed 164 tests across seven suites, Ruff lint and formatting, and strict mypy 
 all changed Python files. Tests exercise real local process and socket lifecycle
 with synthetic enforcement and system state. Failed or mismatched lifetime reads
 prevent writable promotion. Drift in either active phase fences the writer.
+
+## Writer census and quota limits — 2026-12-14
+
+Weights: drift detection 50, compatibility 30, simplicity 20. A fixed generation
+limits and exact process census (5/4/4, 450) detects stable changes between calls.
+B bounds and populated flag (1/5/5, 300) miss other writers. C first-use learning
+(2/4/3, 280) can adopt a changed baseline. Moving ten points from drift to simplicity
+keeps A first.
+
+```mermaid
+sequenceDiagram
+    Runtime->>Quota: Compare both readings to generation hard limits
+    Runtime->>Lifetime: Pass settled PID and start ticks
+    Lifetime->>Kernel: Check sole Docker scope and process before and after manager reads
+```
+
+The v3 operator file also requires hard_bytes (positive multiple of 1024 within
+owner_limit_bytes) and hard_inodes (at least minimum_inodes). Both native runtime
+readers check both hard limits on every quota reading. Existing device, project,
+usage, soft limit, reservation and volume checks still apply. The inspection-only
+APIs can still measure unqualified installations without a generation pin.
+
+Live observation now accepts the measured writer incarnation. At both ends of the
+manager observation, the writer slice must have no direct processes and exactly
+one descendant, the expected Docker scope. That scope must be a domain with no
+children and exactly the tracked process. The process cgroup and start ticks must
+match, and the scope inode must remain stable. Threads of that process are allowed.
+Transient helper processes must exit before these checks. This is a snapshot inside
+the writer slice. It cannot establish that no external process can write to the
+same mount, that every thread has the intended filter, or that the kernel enforces
+the configured limits on the deployed image. Independent qualification remains mandatory.
+
+Passed 221 tests across nine local suites, including synthetic quota changes,
+extra processes, replaced Docker scopes and reused process IDs. The 29 lifetime
+cases passed again after a context-manager style correction. Ruff and strict
+mypy passed on all seven changed Python files. No live client or host mutation.

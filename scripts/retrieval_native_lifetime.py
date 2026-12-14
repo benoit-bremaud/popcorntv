@@ -10,12 +10,59 @@ import retrieval_lifetime as lifetime
 from retrieval_client import Executor, bounded_exchange
 from retrieval_config import Refusal
 from retrieval_service import LifetimeServicePackage, build_lifetime_service_package
-from retrieval_writer import WriterAnchor
+from retrieval_writer import WriterIncarnation
 
 _ROOT = Path("/")
 
 
-def _scope(owner: lifetime.LifetimeBinding, path: str) -> tuple[int, int, int]:
+def _sole_client(parent: int, device: int, path: str, client: WriterIncarnation) -> int:
+    """Count processes, not threads. Helpers must have exited at this boundary."""
+    leaf = "docker-" + client.anchor.client_id + ".scope"
+
+    def processes(fd: int) -> bytes:
+        # A partial proc listing must never look like the complete singleton set.
+        with (
+            lifetime._file(fd, "cgroup.procs", device=device) as handle,
+            os.fdopen(handle, "rb", closefd=False) as stream,
+        ):
+            return stream.read(8193)
+
+    def descendants(fd: int) -> list[str]:
+        rows = lifetime._read(fd, "cgroup.stat", device=device).splitlines()
+        return [row for row in rows if row.split()[:1] == ["nr_descendants"]]
+
+    if descendants(parent) != ["nr_descendants 1"] or processes(parent):
+        raise ValueError
+    with lifetime._directory(
+        _ROOT, lifetime._CGROUP_DIRECTORY + path + "/" + leaf
+    ) as scope:
+        info = os.fstat(scope)
+        if (
+            info.st_dev != device
+            or descendants(scope) != ["nr_descendants 0"]
+            or lifetime._read(scope, "cgroup.type", device=device) != "domain\n"
+            or processes(scope) != f"{client.pid}\n".encode()
+        ):
+            raise ValueError
+        proc = _ROOT / "proc" / str(client.pid)
+        with (proc / "cgroup").open("rb") as stream:
+            if stream.read(8193) != f"0::{path}/{leaf}\n".encode():
+                raise ValueError
+        with (proc / "stat").open("rb") as stream:
+            raw = stream.read(8193)
+        if (
+            len(raw) > 8192
+            or not raw.startswith(f"{client.pid} (".encode())
+            or b") " not in raw
+            or raw.rsplit(b") ", 1)[1].split()[19] != str(client.start_ticks).encode()
+        ):
+            raise ValueError
+        return info.st_ino
+
+
+def _scope(
+    owner: lifetime.LifetimeBinding, path: str, client: WriterIncarnation
+) -> tuple[int, int, int, int]:
     token = owner.generation
     with (
         lifetime._directory(_ROOT, lifetime._RECORD_DIRECTORY) as records,
@@ -45,7 +92,12 @@ def _scope(owner: lifetime.LifetimeBinding, path: str) -> tuple[int, int, int]:
             != ["frozen 0", "populated 1"]
         ):
             raise ValueError
-        return marker.st_dev, marker.st_ino, marker.st_ctime_ns
+        return (
+            marker.st_dev,
+            marker.st_ino,
+            marker.st_ctime_ns,
+            _sole_client(writer, device, path, client),
+        )
 
 
 def _artifacts(package: LifetimeServicePackage) -> None:
@@ -104,10 +156,15 @@ def _loaded(
 
 
 def observe_native_lifetime(
-    generation: str, anchor: WriterAnchor, *, execute: Executor = bounded_exchange
+    generation: str, client: WriterIncarnation, *, execute: Executor = bounded_exchange
 ) -> str:
     """Return the measured package digest for a live writer, never a qualification flag."""
     try:
+        if not isinstance(client, WriterIncarnation) or any(
+            type(n) is not int or n <= 0 for n in (client.pid, client.start_ticks)
+        ):
+            raise ValueError
+        anchor = client.anchor
         anchor.encode()
         package = build_lifetime_service_package(generation)
         path = package["writer_path"]
@@ -126,7 +183,7 @@ def observe_native_lifetime(
             str(anchor.device),
             str(anchor.inode),
         )
-        before = _scope(owner, path)
+        before = _scope(owner, path, client)
         _artifacts(package)
         _loaded(
             execute,
@@ -149,7 +206,7 @@ def observe_native_lifetime(
             after=native,
         )
         _artifacts(package)
-        if before != _scope(owner, path):
+        if before != _scope(owner, path, client):
             raise ValueError
         return package["package_digest"]
     except (

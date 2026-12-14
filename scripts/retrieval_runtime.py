@@ -44,9 +44,14 @@ def _checked_quota(
     source: SourcePinObservation,
     owner_limit: int,
     minimum_inodes: int,
+    hard_limits: tuple[int, int] | None,
 ) -> ProjectQuotaReading:
     if (
         reading.inspection_only is not True
+        or (
+            hard_limits is not None
+            and (reading.hard_bytes, reading.hard_inodes) != hard_limits
+        )
         or reading.device != source.root_device
         or any(
             type(value) is not int or value < 0
@@ -91,6 +96,7 @@ class WritableRuntimeInspector:
         *,
         owner_limit_bytes: int,
         minimum_inodes: int,
+        hard_limits: tuple[int, int] | None = None,
         execute: Executor = bounded_exchange,
         quota_execute: Executor = bounded_exchange,
         filesystem: Callable[[Path], os.statvfs_result] = os.statvfs,
@@ -121,6 +127,7 @@ class WritableRuntimeInspector:
             profile,
         )
         self._owner_limit, self._minimum_inodes = owner_limit_bytes, minimum_inodes
+        self._hard_limits = hard_limits
         self._filesystem, self._now, self._clock, self._pid = (
             filesystem,
             now,
@@ -220,6 +227,7 @@ class WritableRuntimeInspector:
             source,
             self._owner_limit,
             self._minimum_inodes,
+            self._hard_limits,
         )
 
     def observe_locked(
@@ -346,6 +354,7 @@ class ReadonlyPreparationInspector:
         *,
         owner_limit_bytes: int,
         minimum_inodes: int,
+        hard_limits: tuple[int, int] | None = None,
         execute: Executor = bounded_exchange,
         filesystem: Callable[[Path], os.statvfs_result] = os.statvfs,
         now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
@@ -369,6 +378,7 @@ class ReadonlyPreparationInspector:
             project_id,
         )
         self._limit, self._inodes = owner_limit_bytes, minimum_inodes
+        self._hard_limits = hard_limits
         self._filesystem, self._now, self._clock = filesystem, now, monotonic
         self._quota_reader = ClientQuotaReader(
             source.installation_root,
@@ -418,6 +428,7 @@ class ReadonlyPreparationInspector:
                 source,
                 self._limit,
                 self._inodes,
+                self._hard_limits,
             )
             self._budget(started)
             current_quota = self._quota_reader.read_locked(binding, self._project)
@@ -455,6 +466,7 @@ class ReadonlyPreparationInspector:
                 current_source,
                 self._limit,
                 self._inodes,
+                self._hard_limits,
             )
             observed = min(
                 stamp,
