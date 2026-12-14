@@ -10,6 +10,7 @@ import struct
 import tempfile
 import threading
 import time
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 from typing import cast
@@ -437,7 +438,7 @@ def test_periodic_supervision_uses_retained_writer_without_application_traffic(
     tmp_path: Path,
 ) -> None:
     h = Fixture(tmp_path)
-    with sqlite3.connect(h.app_database) as db:
+    with closing(sqlite3.connect(h.app_database)) as db, db:
         db.execute("DELETE FROM retrieval_cache_pins")
     before = len([call for call in h.calls if call.startswith("control/")])
     assert service(h).supervise() is True
@@ -462,7 +463,7 @@ def test_supervision_withdrawal_never_mutates_or_replays_a_torrent(
         h.native.apply(str(uuid4()), h.binding, h.destination, "start")
         h.maximum_rate = 100
     elif kind == "writer-barrier":
-        with sqlite3.connect(h.app_database) as db:
+        with closing(sqlite3.connect(h.app_database)) as db, db:
             db.execute("DELETE FROM retrieval_cache_writers")
     elif kind == "credential":
         h.now += 60_000

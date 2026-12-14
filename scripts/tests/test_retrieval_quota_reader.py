@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import closing
 from pathlib import Path
 
 import local_retrieval as runtime
@@ -209,7 +210,7 @@ def test_concrete_preparation_reads_kernel_limits_before_promotion(
         if kind == "quota-drift" and reads > 1:
             hard = "8388608"
         if kind in ("barrier", "pin", "epoch") and reads == 1:
-            with sqlite3.connect(database) as db:
+            with closing(sqlite3.connect(database)) as db, db:
                 if kind == "barrier":
                     db.execute("DELETE FROM retrieval_cache_writers")
                 elif kind == "pin":

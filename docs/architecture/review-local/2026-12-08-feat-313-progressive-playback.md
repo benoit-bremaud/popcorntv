@@ -1382,3 +1382,46 @@ checks remain mandatory, and real external unit/late-daemon behavior remains unq
 - Added 23 focused admission cases, including 16 concurrent attempts with exactly one winner, repeated/restarted invocation, all preexisting marker types, missing/mismatched/aliased/writable permits, stale boot, fsync uncertainty, owner-record/permit/boot changes during acknowledgement, absent future slice, no adoption of an existing populated group, and categorical CLI results. Extended lifetime module targeted coverage remains **99% including branches**; 81 lifetime cases / 117 with the legacy writer suite. No host namespace, cgroup or root identity was actually modified; those kernel/privilege boundaries remain synthetic.
 - PASS: **633 consolidated native tests**, no warnings. PASS: Ruff lint/format, strict mypy and whitespace. Updated the fixed-role contract and sequence diagram. Current systemd documentation confirms fatal pre-start checks and post-stop execution on startup failure, and the full-privilege executable prefix; no service configuration was created from those upstream semantics. Target systemd/daemon behavior and a fixed immutable installed package remain unqualified.
 - No privileged role execution, service installation, actual provider/client/VPN/Pi/SSH, push/PR/merge/deployment or adversarial review occurred. Full signed gate, images/ARM64 and deployed/browser acceptance remain NOT RUN. The production enforcement reader, complete native service/one-shot wiring, source-instance/egress observer and application startup remain incomplete; no staging candidate. Continue the fixed external service/provisioning package and measured enforcement composition, preserving every prior worktree and evidence directory.
+
+
+## Fixed lifetime service package design — 2026-12-14
+
+Owner requested completion of the remaining integration. Reuse the standalone root role and new
+writer hierarchy; construct an offline, content-addressed package containing that exact role,
+the native-service lifetime drop-in and the dependent writer slice. This package never installs,
+reloads or starts services. The existing required production enforcement reader is not replaced
+by package presence. Base native service/entrypoint and actual target qualification remain explicit.
+
+| Criterion | Weight | A: fixed drop-in plus owned slice | B: new generic service manager | C: native-process cleanup only |
+|---|---:|---|---|---|
+| Reuse exact bounded roles | 40 | 5 — fixed consume/withdraw CLI | 2 — new root command routing | 1 — caller dies |
+| External stop/start ordering | 30 | 4 — native hooks plus BindsTo/After | 4 — possible but duplicated | 1 — no external coupling |
+| Scope and implementation effort | 20 | 5 — offline renderer, no installer | 1 — additional lifecycle subsystem | 5 — short but insufficient |
+| Privileged surface | 10 | 4 — root exceptions only for two fixed roles | 1 — generic manager authority | 5 — no helper |
+| Total /500 | 100 | **460** | 230 | 220 — excluded |
+
+Moving twenty points from reuse to privileged surface gives A 440, B 210, C 300 (excluded).
+A is recommended. Further analysis remains available. The native drop-in fixes UID/GID 1000,
+system.slice placement, no restart and control-group stopping, resets pre/post command lists to
+exact isolated-Python fixed-role commands, and bounds stop time. The writer slice BindsTo/After
+that exact native generation; no root path or shell command comes from the caller. The package
+must not overwrite an existing deployment. Actual unit load/properties, Docker scope behavior,
+late commands and independently verified base/native/helper artifacts remain target acceptance.
+
+
+## Internet Archive trial selection and compatibility — 2026-12-14
+
+- Owner selected Internet Archive, not yet configured, and *Night of the Living Dead* (1968). Keep this source/film choice; do not revert to TPB or assume a live indexer. Explained the conventional Radarr/Sonarr chain and the accepted PopCornTV custom-engine replacement; no architecture replacement was authorized by that explanatory question.
+- Read upstream `internetarchive.yml` and CardigannParser. The definition has an actual archive torrent locator and optional `btih`, no IMDb mapping, and `.torrent-only` clears the exported hash. Current PopCornTV discovery requires exact IMDb and v1 hash, so configuration alone is insufficient. A title-only fallback is not implemented or authorized; explicit verified identity association remains required.
+- Owner-authorized bounded public catalogue research: the initial guessed identifier did not resolve; catalogue search found matching 1968 entries. The MPEG item's actual JSON metadata lists 110 files, multiple video derivatives, subtitles/artwork/metadata and a 31,719-byte advertised archive torrent, with no IMDb/TMDB metadata fields. The torrent itself was not read; do not infer its layout from the catalogue. No payload, torrent, tracker, peer, client, VPN or service configuration occurred. The first display truncated the catalogue; corrected retained evidence to preserve the full count and all non-thumbnail entries. Evidence: ignored `internet-archive-catalogue.json`.
+- Single-file v1 admission, archive identity/size semantics and French media/caption conformity remain real compatibility checks, not assumed pass. Preserve source/film selection while resolving the actual adapter path; application startup and staging replacement remain pending.
+
+
+## Offline lifetime service package checkpoint — 2026-12-14
+
+- Baseline `9bc76a7`, same issue/branch. Added `retrieval_service.py`, an offline deterministic builder for the exact standalone helper, generation native-service lifetime drop-in and bound writer slice. Individual hashes and a canonical package hash bind content, root-relative paths, read-only installation modes and explicit unmet requirements. Default CLI is a plan; package CLI prints JSON only. No installer, root command selector, main native bootstrap or default runtime authority is supplied.
+- Native drop-in fixes UID/GID 1000, system.slice, no restart and control-group stop; pre/post command lists are replaced with the exact two fixed isolated-Python privileged roles. Writer BindsTo/After the same native generation. Existing base/native startup, root ownership/provisioning and actual loaded service policy still require independent implementation/qualification. The fragment does not manufacture the missing base ExecStart.
+- PASS: 16 new tests, including actual offline systemd 259.9 parser verification under a temporary root with generators disabled. The valid graph passes and an injected cycle fails, so the semantic check does not merely compare rendered strings. Executable placeholders/base unit are explicitly synthetic and never executed. Package tests cover determinism/digest scope, no file publication, bounded helper source failures, canonical generation and absence of caller-controlled commands/paths. New module coverage: 94% including branches; uncovered lines are defensive impossible name-length guard and script-entry line.
+- Initial combined regression passed 649 tests but surfaced eight ResourceWarnings from older test SQLite transaction-only contexts. Fixed all five such contexts in the affected quota/readonly/socket fixtures with explicit close plus transaction. Final combined regression: **649 PASS, no warnings**. Ruff lint/format, strict production mypy, whitespace and offline valid/cyclic parser checks PASS. An initial import-order lint error was corrected. No checks were weakened, warnings suppressed or runtime behavior changed by the fixture repair.
+- Prepared ignored `lifetime-service-package.json`, digest `3d4e831a47a26c8dc74cdc992db65ccacda5fde57033d1dde70a75473b73f78d`, with three reviewable files and runtime authorization false. This ephemeral trial generation is not an owned deployment and must not be installed as one. Existing catalogue/quota/image evidence remains separate and preserved.
+- No unit installation/reload/start, privileged helper/cgroup execution, native client/real provider acquisition, tunnel, Pi/SSH, push/PR/merge/deployment or adversarial review occurred. Read-only public Internet Archive catalogue research is recorded separately above. Full signed gate, other component suites, images/ARM64 and deployed/browser acceptance were NOT RUN. Production enforcement reader, actual native base/bootstrap/loaded-policy observation, source-instance/egress/identity compatibility and application startup remain incomplete. No staging candidate; continue the actual service/bootstrap and measured enforcement composition without converting package presence into qualification.

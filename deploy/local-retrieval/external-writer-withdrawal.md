@@ -16,6 +16,27 @@ mutable checkout as a privileged service. Installation must first provide an exa
 immutable bundle/interpreter identity and the external lifetime/admission contract below.
 The ordinary empty retrieval controller retains its root-execution refusal.
 
+## Offline service package
+
+`scripts/retrieval_service.py --generation GENERATION` prints a deterministic JSON package; its
+no-argument command prints only a plan. The package contains exact bytes, root-relative paths,
+read-only installation modes and individual/aggregate SHA-256 identities for the standalone
+helper, native-service lifetime drop-in and bound writer slice. It writes no files and neither
+installs units nor calls the manager. Do not copy it over an existing deployment.
+
+The native drop-in fixes UID/GID 1000 and `system.slice` placement, disables automatic restart,
+uses control-group stopping, and replaces the pre-start/post-stop command lists with exactly the
+two fixed isolated-Python root roles. The full-privilege exception applies only to those fixed
+commands. The writer slice binds to and is ordered after that exact native service generation.
+A separately qualified base unit/entrypoint is still required: the package deliberately supplies
+no main `ExecStart` command or automatic installation target.
+
+The regression suite loads these files using `systemd-analyze verify` under a temporary root,
+with generators disabled and a synthetic base unit. It checks valid ordering and deliberately
+injects a cycle to ensure verification fails. This parser check installs/starts no services and
+qualifies neither target systemd/Docker behavior nor the native base program. The local checker
+observed for this checkpoint is systemd 259.9; the actual Pi version remains uninspected.
+
 ## Fixed ownership record
 
 The only record location is `/etc/popcorntv/retrieval-lifetime/GENERATION.json`. Every directory

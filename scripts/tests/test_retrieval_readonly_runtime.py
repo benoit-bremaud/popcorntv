@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 import tempfile
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 
@@ -133,7 +134,7 @@ def test_readonly_phase_refuses_and_withdraws_without_start_or_transfer_replay(
     elif kind == "network-drift":
         h.net.profile = replace(h.net.profile, endpoint="8.8.8.8:51820")
     elif kind == "process-drift":
-        with sqlite3.connect(h.database) as db:
+        with closing(sqlite3.connect(h.database)) as db, db:
             db.execute("UPDATE writer_fences SET launch_ticks=43")
     else:
         h.now += 60001
@@ -166,7 +167,7 @@ def test_process_change_during_network_read_is_not_published(tmp_path: Path) -> 
     h.launch()
 
     def change(_count: int) -> None:
-        with sqlite3.connect(h.database) as db:
+        with closing(sqlite3.connect(h.database)) as db, db:
             db.execute("UPDATE writer_fences SET launch_ticks=43")
 
     h.net.on_exchange = change

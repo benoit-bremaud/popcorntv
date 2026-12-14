@@ -48,6 +48,30 @@ The [upstream TPB definition](https://github.com/Prowlarr/Indexers/blob/master/d
 
 That upstream definition is not evidence that the owner's pinned instance or the remote service currently works. It establishes a compatibility issue: the current PopCornTV torrent-body path does not implement magnet metadata acquisition. Adding TPB to Prowlarr alone cannot complete this application journey. Keep this explicit until bounded metadata-only acquisition, original hash/layout admission and native lifecycle qualification are implemented and tested.
 
+## Owner-selected Internet Archive trial
+
+On 2026-12-14 the owner selected the public Internet Archive indexer (not yet configured) and
+*Night of the Living Dead* (1968) for the first film trial. This confirms the intended source;
+it does not confirm a running configuration or authorize a different download path.
+
+The [upstream definition](https://github.com/Prowlarr/Indexers/blob/master/definitions/v11/internetarchive.yml)
+provides an archive torrent URL and optional `btih`, but no IMDb field. Its `.torrent-only`
+setting clears the exported info hash, whereas current PopCornTV discovery requires both an
+exact IMDb match and a v1 hash. Therefore merely adding this indexer cannot satisfy the current
+adapter. The integration needs an explicit verified identity association; it must not infer the
+film from a title-only match or silently clear the identity checks. No pinned-instance response
+has been observed yet.
+
+A bounded public catalogue read found the [MPEG item](https://archive.org/details/NightOfTheLivingDead-MPEG)
+and its metadata: 110 listed files, including several video versions, subtitles, artwork,
+metadata and an advertised 31,719-byte archive torrent. The catalogue supplied no IMDb/TMDB
+identity fields. The torrent itself was not fetched, so catalogue contents are not claimed as
+its file layout. Current admission accepts single-file v1 torrents; an actual compatible layout,
+tracker policy, film identity and media/caption conformity remain to be verified. No movie,
+torrent, tracker or peer request, client submission or service configuration was performed.
+The ignored `internet-archive-catalogue.json` evidence records this research separately from
+runtime qualification.
+
 ## Acceptance evidence
 
 | Check | Required evidence |

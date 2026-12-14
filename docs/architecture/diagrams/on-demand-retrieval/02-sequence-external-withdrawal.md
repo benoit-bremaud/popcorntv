@@ -5,10 +5,13 @@ SEQ-external-withdrawal defines a fixed root role for a previously provisioned w
 ```mermaid
 sequenceDiagram
   title sd — Withdraw the exact owned writer tree
+  participant B as Offline package builder
   participant S as External service manager (not yet installed)
   participant H as Fixed root withdrawal role
   participant R as Root-owned generation record
   participant K as Kernel cgroup v2
+  B-->>S: exact helper plus native lifetime drop-in and bound writer slice
+  Note over B,S: package construction does not install or activate units
   S->>H: consume fixed UUID generation before native start
   H->>R: require identical root-owned explicit permit and ownership
   H->>K: verify namespaces, mount and boot (no writer start)
