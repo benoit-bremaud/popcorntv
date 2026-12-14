@@ -1502,3 +1502,33 @@ live configuration, image qualification or staging deployment is implied.
 Validation passed with 125 configuration, lifecycle and lifetime tests, including 20 loader cases
 and 95% branch-inclusive loader coverage. Ruff and strict mypy passed for both new files.
 Ownership was simulated on temporary files. No system configuration changed.
+
+## Live lifetime observation — 2026-12-14
+
+Weights: evidence 50, drift detection 30, simplicity 20. A kernel plus manager plus
+installed artifacts (5/5/3, 460) covers three independent surfaces. B disk alone
+(1/1/5, 180) misses loaded overrides. C manager alone (3/3/4, 320) misses replaced
+helpers and stale admission. Moving ten points from evidence to simplicity keeps A first.
+
+```mermaid
+sequenceDiagram
+    Observer->>Kernel: Check boot, writer anchor and consumed permit
+    Observer->>Filesystem: Compare protected installed package bytes
+    Observer->>Manager: Read native PID and writer dependencies
+    Observer->>Kernel: Recheck generation and marker identity
+```
+
+The live reader compares the generation with a validated writer anchor and checks the
+current process cgroup, boot, namespaces, writer domain, active unfrozen population,
+record, matching permit and protected spent marker. It compares all three installed
+artifacts before and after bounded manager reads. The manager must report the current
+main process, expected service settings, fragment and drop-in paths, active units,
+writer dependency and ordering, with no pending reload. Missing or duplicate properties
+refuse. The result is a package digest only. This snapshot cannot prove future withdrawal,
+the exact effective hook commands, the native base executable or independent target
+qualification. A production caller must still check these before activation.
+
+Passed 122 local tests including 21 new cases with synthetic manager, ownership and
+kernel state, real file operations and no host lifecycle calls. The new reader reached
+100% branch-inclusive coverage. Ruff and strict mypy passed. The existing lifetime
+fixture now patches the same os module directly to avoid implicit re-export typing errors.

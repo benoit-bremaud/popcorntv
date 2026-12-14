@@ -59,8 +59,8 @@ class Fixture:
         self.drains = True
         # Substitute root ownership/identity on this synthetic tree only. No chmod/chown/sudo.
         monkeypatch.setattr(lifetime, "_ROOT_UID", os.getuid())
-        monkeypatch.setattr(lifetime.os, "getuid", lambda: 0)
-        monkeypatch.setattr(lifetime.os, "geteuid", lambda: 0)
+        monkeypatch.setattr(os, "getuid", lambda: 0)
+        monkeypatch.setattr(os, "geteuid", lambda: 0)
 
     def events(self, populated: bool) -> None:
         (self.parent / "cgroup.events").write_text(
@@ -104,8 +104,8 @@ def test_exact_tree_withdrawal_is_observation_not_authorization(
 def test_root_required_before_any_filesystem_access(
     monkeypatch: pytest.MonkeyPatch, real: int, effective: int
 ) -> None:
-    monkeypatch.setattr(lifetime.os, "getuid", lambda: real)
-    monkeypatch.setattr(lifetime.os, "geteuid", lambda: effective)
+    monkeypatch.setattr(os, "getuid", lambda: real)
+    monkeypatch.setattr(os, "geteuid", lambda: effective)
     with pytest.raises(lifetime.LifetimeRefusal, match="root_required"):
         lifetime.withdraw(uuid4().hex, _root=Path("/nonexistent"))
 
@@ -271,7 +271,7 @@ def test_short_write_is_uncertain(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fixture = Fixture(tmp_path, monkeypatch)
-    monkeypatch.setattr(lifetime.os, "write", lambda _fd, _raw: 0)
+    monkeypatch.setattr(os, "write", lambda _fd, _raw: 0)
     with pytest.raises(lifetime.LifetimeRefusal, match="write_uncertain"):
         fixture.run()
 
@@ -288,7 +288,7 @@ def test_cli_refusal_is_categorical(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr("sys.argv", ["retrieval_lifetime.py", "--withdraw", "bad"])
-    monkeypatch.setattr(lifetime.os, "getuid", lambda: 1000)
+    monkeypatch.setattr(os, "getuid", lambda: 1000)
     assert lifetime.main() == 1
     assert json.loads(capsys.readouterr().out) == {"refused": "lifetime_root_required"}
 
@@ -470,8 +470,8 @@ def test_concurrent_admission_has_exactly_one_winner(
 def test_admission_requires_real_and_effective_root_before_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, real: int, effective: int
 ) -> None:
-    monkeypatch.setattr(lifetime.os, "getuid", lambda: real)
-    monkeypatch.setattr(lifetime.os, "geteuid", lambda: effective)
+    monkeypatch.setattr(os, "getuid", lambda: real)
+    monkeypatch.setattr(os, "geteuid", lambda: effective)
     with pytest.raises(lifetime.LifetimeRefusal, match="root_required"):
         lifetime.consume_admission(uuid4().hex, _root=tmp_path)
     assert not list(tmp_path.iterdir())
@@ -545,7 +545,7 @@ def test_fsync_failure_keeps_admission_spent(
     def fail(_fd: int) -> None:
         raise OSError("synthetic fsync failure")
 
-    monkeypatch.setattr(lifetime.os, "fsync", fail)
+    monkeypatch.setattr(os, "fsync", fail)
     with pytest.raises(lifetime.LifetimeRefusal, match="kernel_or_record_unavailable"):
         fixture.consume()
     assert (fixture.latch / "consumed").is_dir()
@@ -559,7 +559,7 @@ def test_readback_failure_keeps_admission_spent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
     fixture = AdmissionFixture(tmp_path, monkeypatch)
-    fsync = lifetime.os.fsync
+    fsync = os.fsync
 
     def mutate(fd: int) -> None:
         fsync(fd)
@@ -571,7 +571,7 @@ def test_readback_failure_keeps_admission_spent(
             target = fixture.permit if change == "permit" else fixture.record
             target.write_text(replace(fixture.binding, client_id="c" * 64).encode())
 
-    monkeypatch.setattr(lifetime.os, "fsync", mutate)
+    monkeypatch.setattr(os, "fsync", mutate)
     with pytest.raises(
         lifetime.LifetimeRefusal, match="admission_mismatch|boot_changed"
     ):
