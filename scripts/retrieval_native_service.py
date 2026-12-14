@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import signal
 import threading
 import time
@@ -20,6 +21,8 @@ from retrieval_authority import (
 from retrieval_client import Executor, bounded_exchange
 from retrieval_config import Refusal
 from retrieval_dispatch import DispatchBinding
+from retrieval_lifetime import LifetimeRefusal, generation_path
+from retrieval_native_lifetime import observe_native_lifetime
 from retrieval_native_socket import (
     NativeControlServer,
     NativeControlService,
@@ -35,7 +38,7 @@ from retrieval_view import (
     RegistrationViewInspector,
     WritableViewInspector,
 )
-from retrieval_writer import WriterLifecycle
+from retrieval_writer import WriterIncarnation, WriterLifecycle
 
 
 @dataclass(frozen=True, repr=False)
@@ -53,8 +56,18 @@ class NativeRuntimeConfiguration:
     owner_limit_bytes: int
     minimum_inodes: int
     maximum_rate: int
+    generation: str
+    lifetime_package_digest: str
 
     def validate(self, now: int) -> None:
+        try:
+            generation_path(self.generation)
+        except LifetimeRefusal:
+            raise Refusal("native_runtime_configuration") from None
+        if not isinstance(self.lifetime_package_digest, str) or not re.fullmatch(
+            r"[a-f0-9]{64}", self.lifetime_package_digest
+        ):
+            raise Refusal("native_runtime_configuration")
         for path in (
             self.installation_root,
             self.application_database,
@@ -136,6 +149,13 @@ def compose_native_service(
             raise Refusal("native_network_scope_changed")
         return replace(configuration.network, binding=binding)
 
+    def verify_lifetime(incarnation: WriterIncarnation) -> None:
+        measured = observe_native_lifetime(
+            configuration.generation, incarnation.anchor, execute=execute
+        )
+        if measured != configuration.lifetime_package_digest:
+            raise Refusal("native_lifetime_package_changed")
+
     writer = WriterLifecycle(
         root,
         owned,
@@ -177,6 +197,7 @@ def compose_native_service(
         inspection,
         configuration.guard,
         network,
+        verify_lifetime=verify_lifetime,
         execute=execute,
         now=now,
         monotonic=monotonic,

@@ -40,6 +40,8 @@ def configuration(h: AuthorityFixture, path: Path) -> NativeRuntimeConfiguration
         1024**3,
         10,
         1000,
+        "12345678123442348234123456789abc",
+        "a" * 64,
     )
 
 
@@ -65,6 +67,7 @@ def composed(
                 [*args[:-1], "/usr/local/bin/client-quota-read"], data, limit
             )
         if args[-1] == "/usr/local/bin/client-view-promote":
+            h.promotions.append(data)
             return h.promote(args, data, limit)
         if args[-1] == "/usr/local/bin/client-http-guard":
             return (http or h.http)(args, data, limit)
@@ -109,6 +112,10 @@ def main() -> None:
             return h.http(args, data, limit)
 
         path = folder / "control.sock"
+        monkeypatch.setattr(
+            "retrieval_native_service.observe_native_lifetime",
+            lambda *args, **kwargs: "a" * 64,
+        )
         endpoint = composed(h, configuration(h, path), http=http)
         if mode == "stale":
             path.write_text("retained")

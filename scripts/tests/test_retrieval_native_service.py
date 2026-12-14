@@ -225,6 +225,10 @@ def test_configuration_assembles_actual_readers_promotion_grants_and_supervision
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     h = AuthorityFixture(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        "retrieval_native_service.observe_native_lifetime",
+        lambda *args, **kwargs: "a" * 64,
+    )
     before = len(h.calls)
     service = composed(h, configuration(h, tmp_path / "control.sock"))
     assert len(h.calls) == before
@@ -241,6 +245,8 @@ def test_configuration_assembles_actual_readers_promotion_grants_and_supervision
 @pytest.mark.parametrize(
     "kind",
     [
+        "generation",
+        "digest",
         "relative",
         "traversal",
         "socket",
@@ -257,7 +263,11 @@ def test_configuration_refuses_bad_scope_before_commands(
 ) -> None:
     h = AuthorityFixture(tmp_path, monkeypatch)
     config = configuration(h, tmp_path / "control.sock")
-    if kind == "relative":
+    if kind == "generation":
+        config = replace(config, generation="../invalid")
+    elif kind == "digest":
+        config = replace(config, lifetime_package_digest="true")
+    elif kind == "relative":
         config = replace(config, installation_root=Path("relative"))
     elif kind == "traversal":
         config = replace(config, application_database=tmp_path / ".." / "app.sqlite")
@@ -324,3 +334,45 @@ def test_composed_writer_cannot_withdraw_a_foreign_client(
         service._writer.fence("f" * 64)
     assert len(h.calls) == before
     assert h.state() == "running"
+
+
+@pytest.mark.parametrize("phase", ["readonly", "promotion", "writable", "unavailable"])
+def test_live_lifetime_loss_blocks_composed_service(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str
+) -> None:
+    h = AuthorityFixture(tmp_path, monkeypatch)
+    config = configuration(h, tmp_path / "control.sock")
+    changed = phase == "readonly"
+    calls = []
+
+    def measure(token: str, anchor: object, *, execute: object) -> str:
+        assert token == config.generation
+        assert anchor == h.service.running_incarnation_locked(h.client).anchor
+        assert callable(execute)
+        calls.append(token)
+        if changed and phase == "unavailable":
+            raise Refusal("native_lifetime_unavailable")
+        return "f" * 64 if changed else config.lifetime_package_digest
+
+    monkeypatch.setattr("retrieval_native_service.observe_native_lifetime", measure)
+    service = composed(h, config)
+    if phase != "readonly":
+        assert service.supervise()
+        assert calls
+        calls.clear()
+        assert service._preparation is not None
+        if phase == "writable":
+            service._preparation.apply("promote", h.binding, h.destination)
+            assert calls
+            assert len(h.promotions) == 1
+            calls.clear()
+        changed = True
+        if phase in ("promotion", "unavailable"):
+            with pytest.raises(Refusal):
+                service._preparation.apply("promote", h.binding, h.destination)
+            assert calls
+            assert not h.promotions
+            return
+    assert not service.supervise()
+    assert calls
+    assert h.state() == "fenced"

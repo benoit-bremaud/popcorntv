@@ -6,28 +6,35 @@ import json
 import os
 import stat
 import time
+from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 
 import retrieval_lifetime as lifetime
+from retrieval_authority import NativeEnforcementObservation
 from retrieval_config import Refusal
 from retrieval_dispatch import DispatchBinding
-from retrieval_native_service import NativeRuntimeConfiguration
+from retrieval_native_service import (
+    NativeRuntimeConfiguration,
+    compose_native_service,
+    run_native_service,
+)
 from retrieval_native_socket import NativeSocketCredential
 from retrieval_network import POLICY_FIELDS, RegistrationNetworkProfile
+from retrieval_relocation import RelocationDestination
 from retrieval_view import GuardedClientProfile
 
 _LIMIT = 256 * 1024
 _ROOT = Path("/")
 _GROUP = 1000
-_KIND = "popcorntv-native-config-v1"
+_KIND = "popcorntv-native-config-v2"
 
 
-def _encode(config: NativeRuntimeConfiguration, generation: str) -> bytes:
+def _encode(config: NativeRuntimeConfiguration) -> bytes:
     document = asdict(config)
     del document["network"]["binding"]
     document["credential"]["key"] = config.credential.key.hex()
-    document.update(kind=_KIND, generation=generation)
+    document["kind"] = _KIND
     return (
         json.dumps(document, sort_keys=True, separators=(",", ":"), default=str) + "\n"
     ).encode("ascii")
@@ -74,10 +81,12 @@ def _decode(raw: bytes, owner: lifetime.LifetimeBinding) -> NativeRuntimeConfigu
         data["owner_limit_bytes"],
         data["minimum_inodes"],
         data["maximum_rate"],
+        owner.generation,
+        data["lifetime_package_digest"],
     )
     config.validate(time.time_ns() // 1_000_000)
     # Exact round trip rejects unknown fields, duplicates and noncanonical paths.
-    if _encode(config, owner.generation) != raw:
+    if _encode(config) != raw:
         raise ValueError
     return config
 
@@ -115,3 +124,15 @@ def load_native_configuration(generation: str) -> NativeRuntimeConfiguration:
         lifetime.LifetimeRefusal,
     ):
         raise Refusal("native_configuration_unavailable") from None
+
+
+def run_configured_generation(
+    generation: str,
+    enforcement: Callable[
+        [DispatchBinding, RelocationDestination | None], NativeEnforcementObservation
+    ],
+) -> None:
+    """Start only from the fixed generation file and an independent enforcement reader."""
+    configuration = load_native_configuration(generation)
+    service = compose_native_service(configuration, enforcement)
+    run_native_service(service, configuration.socket_path)

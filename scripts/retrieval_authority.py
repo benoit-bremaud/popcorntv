@@ -167,6 +167,7 @@ class NativeAuthorityProvider:
             or (destination is not None and proof.physical_quota_qualified is not True)
         ):
             raise Refusal("native_enforcement_unqualified")
+        self._readonly.verify_lifetime(writer)
         _fresh(proof.observed_at_ms, self._now())
         return proof
 

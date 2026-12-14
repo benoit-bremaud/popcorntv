@@ -4,6 +4,7 @@ import os
 import time
 from dataclasses import replace
 from pathlib import Path
+from typing import Never
 from uuid import uuid4
 
 import pytest
@@ -31,7 +32,7 @@ def provisioned(
     monkeypatch.setattr(loader, "_ROOT", root)
     monkeypatch.setattr(lifetime, "_ROOT_UID", os.getuid())
     monkeypatch.setattr(loader, "_GROUP", os.getgid())
-    token = uuid4().hex
+    token = config.generation
     b = config.inspection_binding
     owner = lifetime.LifetimeBinding(
         token, b.installation_id, b.storage_id, b.client_id, str(uuid4()), "1", "2"
@@ -50,7 +51,7 @@ def provisioned(
     ):
         directory.chmod(0o755)
     record.chmod(0o444)
-    path.write_bytes(loader._encode(config, token))
+    path.write_bytes(loader._encode(config))
     path.chmod(0o440)
     return path, config
 
@@ -118,7 +119,6 @@ def test_refuse(
             "duplicate": b'{"project_id":101,' + raw[1:],
             "expired": loader._encode(
                 replace(config, credential=replace(config.credential, expires_at_ms=1)),
-                token,
             ),
             "path": raw.replace(b"/run/test", b"/run/../test"),
             "key": raw.replace(config.credential.key.hex().encode(), b"00"),
@@ -132,3 +132,25 @@ def test_refuse(
         path.chmod(0o440)
     with pytest.raises(Refusal, match="^native_configuration_unavailable$"):
         loader.load_native_configuration(token)
+
+
+def test_configured_start_uses_provisioned_socket(
+    provisioned: tuple[Path, NativeRuntimeConfiguration],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path, config = provisioned
+    started = []
+
+    def record(service: object, socket: Path) -> None:
+        started.append(socket)
+
+    def unavailable(*args: object) -> Never:
+        raise AssertionError
+
+    monkeypatch.setattr(loader, "run_native_service", record)
+    loader.run_configured_generation(path.stem, unavailable)
+    assert started == [config.socket_path]
+    path.chmod(0o444)
+    with pytest.raises(Refusal):
+        loader.run_configured_generation(path.stem, unavailable)
+    assert started == [config.socket_path]

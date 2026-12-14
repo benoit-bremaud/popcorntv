@@ -42,6 +42,7 @@ class ReadonlyRuntimeInspector:
         profile: GuardedClientProfile,
         network_profile: Callable[[DispatchBinding], RegistrationNetworkProfile],
         *,
+        verify_lifetime: Callable[[WriterIncarnation], None] | None = None,
         execute: Executor = bounded_exchange,
         now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
         monotonic: Callable[[], float] = time.monotonic,
@@ -58,6 +59,7 @@ class ReadonlyRuntimeInspector:
         inspection_binding.validate()
         self._writer, self._binding, self._profile = writer, inspection_binding, profile
         self._view = view
+        self._verify_lifetime = verify_lifetime
         self._now, self._clock, self._pid = now, monotonic, os.getpid()
         self._network = RegistrationNetworkInspector(
             view.observe_locked,
@@ -82,6 +84,11 @@ class ReadonlyRuntimeInspector:
     @property
     def profile(self) -> GuardedClientProfile:
         return self._profile
+
+    def verify_lifetime(self, writer: WriterIncarnation) -> None:
+        """Apply the composed generation check in addition to independent enforcement."""
+        if self._verify_lifetime is not None:
+            self._verify_lifetime(writer)
 
     def observe_locked(self, client: str) -> ReadonlyRuntimeObservation:
         """Strict supervision: unresolved history always refuses before socket availability."""
@@ -120,6 +127,8 @@ class ReadonlyRuntimeInspector:
                 ):
                     raise Refusal("readonly_runtime_transition_unsettled")
             first = self._writer.running_incarnation_locked(client)
+            if strict_history:
+                self.verify_lifetime(first)
             network = self._network.observe_locked(self._binding)
             last = self._writer.running_incarnation_locked(client)
             if (

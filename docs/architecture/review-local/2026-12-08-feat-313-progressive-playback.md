@@ -1490,7 +1490,7 @@ The loader reads /etc/popcorntv/retrieval-native/GENERATION.json (root:1000, 044
 single link, at most 256 KiB). The lifetime record must be readable by the service and
 match the installation, storage and client. Both paths use the retained no-follow descriptor
 walk. The operator document uses compact sorted ASCII JSON with a final newline, kind
-`popcorntv-native-config-v1`, generation and the NativeRuntimeConfiguration fields.
+`popcorntv-native-config-v2`, generation and the NativeRuntimeConfiguration fields.
 Paths are canonical absolute strings. Credential key is lowercase hex. Network policy
 lines are arrays. The network binding is derived from inspection_binding and never duplicated.
 The document contains private credentials and must stay outside the repository.
@@ -1532,3 +1532,39 @@ Passed 122 local tests including 21 new cases with synthetic manager, ownership 
 kernel state, real file operations and no host lifecycle calls. The new reader reached
 100% branch-inclusive coverage. Ruff and strict mypy passed. The existing lifetime
 fixture now patches the same os module directly to avoid implicit re-export typing errors.
+
+## Native activation boundary — 2026-12-14
+
+Weights: coverage 50, freshness 30, simplicity 20. A recheck at strict readonly
+supervision and shared authority evaluation (5/5/4, 480) covers both phases.
+B startup only (2/1/5, 230) misses drift. C every process read (5/5/1, 420)
+duplicates manager calls inside the same control deadline. Moving ten points from
+simplicity to coverage keeps A first.
+
+```mermaid
+sequenceDiagram
+    Startup->>Loader: Load generation and reviewed package digest
+    Startup->>Service: Compose and run with mandatory independent reader
+    Service->>Observer: Verify tracked writer on readonly supervision
+    Service->>Observer: Recheck before each authority decision
+    Observer-->>Service: Match digest or refuse
+```
+
+The v2 operator file requires lifetime_package_digest (lowercase SHA-256 from the
+independently reviewed generation package). No v1 fallback or automatic pinning.
+run_configured_generation loads the fixed file, composes the readers and enters the
+existing runner on the provisioned socket. The composed service always compares
+the active package with this pin during strict readonly writer supervision and each
+shared registration, promotion and writable control qualification. A prepared
+generation with no active writer cannot prove a populated writer slice and retains
+the existing bootstrap semantics. The lower-level inspection API remains usable
+for isolated measurements. Withdrawal stays independent of this check.
+
+The production enforcement reader remains a required argument. Target quota and
+all-writer qualification, effective hook commands and immutable base provisioning
+still need independent evidence. These tests do not activate retrieval or install units.
+
+Passed 164 tests across seven suites, Ruff lint and formatting, and strict mypy on
+all changed Python files. Tests exercise real local process and socket lifecycle
+with synthetic enforcement and system state. Failed or mismatched lifetime reads
+prevent writable promotion. Drift in either active phase fences the writer.
