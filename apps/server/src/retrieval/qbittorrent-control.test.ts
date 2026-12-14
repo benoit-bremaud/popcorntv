@@ -415,3 +415,22 @@ it('rejects malformed or unlimited grants before IO and clamps oversized native 
   ).toBe('confirmed');
   expect(h.post.mock.calls[0]?.[0].fields.limit).toBe('2147483647');
 });
+
+it('binds projected archive padding to the selected file fingerprint', () => {
+  const h = fixture();
+  const projected = { ...layout, fileSize: 7, tailPaddingBytes: 1 };
+  const binding = {
+    ...h.binding,
+    expectedBytes: 7,
+    layoutFingerprint: fingerprintPreparationLayout(projected),
+  };
+  h.info['total_size'] = 7;
+  h.props['total_size'] = 7;
+  h.props['tailPaddingBytes'] = 1;
+  h.change({ files: [{ index: 0, name: 'payload', size: 7 }] });
+  expect(observeQbittorrentTransfer(binding, client, h.snapshot(), 1_000_000)?.layout).toEqual(
+    projected,
+  );
+  delete h.props['tailPaddingBytes'];
+  expect(observeQbittorrentTransfer(binding, client, h.snapshot(), 1_000_000)).toBeUndefined();
+});

@@ -110,7 +110,7 @@ class DispatchReceipt:
 
 
 class RegistrationDispatch:
-    """Two narrow one-shot writes; retained or inherited capabilities become unusable."""
+    """Narrow one-shot writes; retained or inherited capabilities become unusable."""
 
     def __init__(
         self, binding: DispatchBinding, authorized: Callable[[], bool]
@@ -121,6 +121,7 @@ class RegistrationDispatch:
         self._active = True
         self._attempts = 0
         self._successful = 0
+        self._excluded = False
         self._inflight = False
         self._unused_permit = False
         self._token: object | None = None
@@ -147,11 +148,32 @@ class RegistrationDispatch:
         finally:
             self._finish_operation()
 
-    def rename(self, client: PrivateClientSession) -> None:
-        """Map the bound source basename to payload once after successful stopped add."""
+    def exclude(self, client: PrivateClientSession, indices: tuple[int, ...]) -> None:
+        """Allow one stopped priority change between add and rename."""
         permit = self._enter(client, 1)
         try:
-            if self._successful != 1 or self._binding.source_name == "payload":
+            if self._successful != 1 or not self._binding.source_name.endswith(".mp4"):
+                raise Refusal("dispatch_sequence_invalid")
+            receipt = client.exclude_registration_files(
+                self._binding.reference, indices, permit
+            )
+            self._confirm(
+                receipt,
+                "exclude",
+                self._binding.reference,
+                "|".join(map(str, indices)),
+                permit,
+            )
+            self._excluded = True
+        finally:
+            self._finish_operation()
+
+    def rename(self, client: PrivateClientSession) -> None:
+        """Map the bound source basename to payload once after successful stopped add."""
+        position = 2 if self._excluded else 1
+        permit = self._enter(client, position)
+        try:
+            if self._successful != position or self._binding.source_name == "payload":
                 raise Refusal("dispatch_sequence_invalid")
             receipt = client.rename_registration_file(
                 self._binding.reference, self._binding.source_name, permit
@@ -180,7 +202,9 @@ class RegistrationDispatch:
             raise Refusal("dispatch_capability_unavailable")
         if not self._write_lock.acquire(blocking=False):
             raise Refusal("dispatch_foreground_unconfirmed")
-        expected = 1 if self._binding.source_name == "payload" else 2
+        expected = (
+            1 if self._binding.source_name == "payload" else 2 + int(self._excluded)
+        )
         try:
             if (
                 self._inflight

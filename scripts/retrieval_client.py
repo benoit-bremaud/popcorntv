@@ -49,7 +49,7 @@ class RegistrationWireReceipt:
     """In-process foreground success only; never client-state or dispatcher-finality proof."""
 
     container_id: str
-    operation: Literal["add", "rename", "relocate"]
+    operation: Literal["add", "rename", "relocate", "exclude"]
     selector: str
     binding_value: str
     permit: Callable[[], bool] = field(repr=False, compare=False)
@@ -327,6 +327,32 @@ class PrivateClientSession:
             attempt_id,
             hashlib.sha256(private_bytes).hexdigest(),
             permit,
+        )
+
+    def exclude_registration_files(
+        self, reference: str, indices: tuple[int, ...], permit: Callable[[], bool]
+    ) -> RegistrationWireReceipt:
+        """Only disable files. Never start, raise priorities or change global preferences."""
+        if self._cookie is None:
+            raise Refusal("client_session_unavailable")
+        _reference(reference)
+        if (
+            not 1 <= len(indices) <= 511
+            or any(type(i) is not int or not 0 <= i < 65536 for i in indices)
+            or tuple(sorted(set(indices))) != indices
+        ):
+            raise Refusal("client_file_indices_invalid")
+        selector = "|".join(map(str, indices))
+        _, body = self._exchange(
+            "/api/v2/torrents/filePrio",
+            urllib.parse.urlencode({"hash": reference, "id": selector, "priority": 0}),
+            MAX_HEADER * 2,
+            permit=permit,
+        )
+        if body.strip() not in (b"", b"Ok."):
+            raise Refusal("client_priority_unconfirmed")
+        return RegistrationWireReceipt(
+            self._container, "exclude", reference, selector, permit
         )
 
     def rename_registration_file(

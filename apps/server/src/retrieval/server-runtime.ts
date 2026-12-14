@@ -86,6 +86,7 @@ export async function startMovieRetrieval(
       ffprobePath: config.ffprobePath,
       authorizedDemand,
       trackers: () => config.trackers,
+      archiveMovie: config.archiveMovie,
       async localStatus(tmdbId, signal) {
         signal.throwIfAborted();
         const match = wishlist.withMediaIds([{ kind: 'movie', tmdbId }])[0];

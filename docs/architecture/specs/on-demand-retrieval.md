@@ -277,13 +277,13 @@ reservations and VPN-only transport, and attest locally verified progress. The s
 does not convert upstream completion hints into verified byte ranges. Explicit adult policy
 and profile ownership are required; role names never establish age or household membership.
 `buildApp` accepts this boundary by injection and otherwise returns `not_configured`. The
-normal executable does not yet configure a real engine or account policy.
+executable requires explicit activation and a private adult profile policy.
 
 `retrieval/qbittorrent-control.ts` implements private control of an already registered,
-single-file v1 transfer. Each observation checks the installation/client/namespace/storage
+selected v1 payload. Each observation checks the installation/client/namespace/storage
 identity, a fresh local authority proof, the exact generation path, attempt tag, size and
 accepted piece-layout fingerprint. Upstream piece completion remains a hint; it never
-replaces the cache's local byte hashes. Hybrid/multifile, moving, unknown or mismatched
+replaces the cache's local byte hashes. Hybrid, unqualified multifile, moving, unknown or mismatched
 jobs are refused without writes.
 
 Running requires VPN and rate-policy proofs plus sequential mode. An unsafe running cap
@@ -310,10 +310,17 @@ span must equal the selected server-side reference; logical size and piece count
 the selected size and the cache verifier's limits. This protocol digest identifies a source;
 it is not an authenticity signature or media-conformity proof.
 
-Only ordinary single-file info fields are admitted. Multifile, v2/hybrid, symlink/attribute,
+The default profile admits ordinary single-file info fields. Multifile, v2/hybrid, symlink/attribute,
 external-file and unknown info extensions are refused. The original source basename is
 validated as one bounded UTF-8 name; it is never used as a host path. Registration still
 needs its write barrier and confirmed mapping to the cache's fixed `payload` path.
+
+The optional private `archiveMovie` profile binds the archive identifier, v1 hash,
+exact MP4 `filename` and selected file length in `payloadBytes`. The latter excludes
+padding and unrelated files. The archive decoder accepts a flat file list with explicit
+padding entries. The MP4 must start on a piece boundary. Only declared zero padding
+may complete its last piece. Its length contributes to the layout fingerprint and
+the verifier hashes these zeros without exposing them to the player.
 
 The outbound metainfo envelope is rebuilt around the unchanged raw `info` bytes and exact
 operator-allowlisted tracker URLs only. Other outer fields, including web seeds and DHT
@@ -460,7 +467,12 @@ The fixed qBittorrent 5.3 request uses `stopped=true`, `seedMode=false`, `forced
 per-second limits as fallback settings. Its destination is only `/data/<attemptId>` in the
 private read-only registration view. No magnet/URL field is sent. A separately permitted
 single-file rename can map the admitted basename to `payload`; it never chooses another
-destination name or directory. Both operations require current authority and binding/write-
+destination name or directory. For a pinned archive, registration first checks the
+stopped file list, piece ranges and selected hashes. One `filePrio` request sets all
+other client file IDs to zero priority. A second observation must confirm that only
+the MP4 remains selected before rename. Subsequent observations recheck priorities
+and project the selected piece hashes and states into file-relative coordinates.
+These operations require current authority and binding/write-
 barrier permission. A successful response proves neither rename nor stopped registration.
 
 The coordinator must still re-read and confirm the exact job, fixed payload, zero progress,

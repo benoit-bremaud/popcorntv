@@ -315,6 +315,17 @@ function archive(files: FixtureValue[]) {
 
 it('selects an aligned MP4 and hashes declared padding without serving it', async () => {
   const { raw, expected } = archive([{ path: ['other.mp4'], length: 4 }, video, pad]);
+  const pin = { ...expected, infoHash: expected.reference, payloadBytes: expected.expectedBytes };
+  expect(admitTorrentMetainfo(raw, expected, [approved]).state).toBe('refused');
+  expect(
+    admitTorrentMetainfo(raw, expected, [approved], { ...pin, filename: 'other.mp4' }).state,
+  ).toBe('refused');
+  const admitted = admitTorrentMetainfo(raw, expected, [approved], pin);
+  if (admitted.state !== 'admitted') throw new Error('Expected selected MP4');
+  expect(admitted.artifact.sourceName).toBe('movie.mp4');
+  expect(
+    admitTorrentMetainfo(admitted.artifact.copyMetainfo(), expected, [approved], pin).state,
+  ).toBe('admitted');
   const selection = selectArchiveMovie(raw, expected);
   expect(selection).toMatchObject({
     torrentBytes: 12,

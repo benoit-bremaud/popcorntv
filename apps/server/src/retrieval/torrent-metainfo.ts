@@ -170,7 +170,7 @@ function encodedString(value: string): Buffer {
 }
 
 /**
- * Admit exact single-file v1 metadata and rebuild only its outer network envelope.
+ * Admit single-file v1 metadata or one explicitly pinned aligned archive MP4 and rebuild only its outer network envelope.
  * No provider URL is fetched, no destination path selected and no job is registered.
  * SHA-1 is the protocol identity, never an authenticity or playable-media proof.
  */
@@ -178,6 +178,12 @@ export function admitTorrentMetainfo(
   input: Uint8Array,
   expected: { readonly reference: string; readonly expectedBytes: number },
   allowedTrackers: readonly string[],
+  archive?: {
+    readonly infoHash: string;
+    readonly identifier: string;
+    readonly filename: string;
+    readonly payloadBytes: number;
+  },
 ): TorrentMetainfoAdmission {
   if (
     !/^[\da-f]{40}$/.test(expected.reference) ||
@@ -199,42 +205,60 @@ export function admitTorrentMetainfo(
     const root = decoder.decode();
     const info = root.get('info');
     if (!(info instanceof Map) || !decoder.infoSpan) throw new Rejected('malformed');
-    if ([...info.keys()].some((key) => !INFO_KEYS.has(key))) throw new Rejected('unsupported');
-    if (info.has('private') && info.get('private') !== 0 && info.get('private') !== 1)
-      throw new Rejected('unsupported');
-    if (info.has('source')) text(info.get('source'), 256);
-    const sourceName = text(info.get('name'), 255);
-    if (sourceName === '.' || sourceName === '..' || /[\\/:]/.test(sourceName))
-      throw new Rejected('unsupported');
     const rawInfo = bytes.subarray(...decoder.infoSpan);
     const reference = createHash('sha1').update(rawInfo).digest('hex');
-    if (reference !== expected.reference || info.get('length') !== expected.expectedBytes)
-      throw new Rejected('mismatch');
-    const pieceSize = info.get('piece length');
-    const pieces = info.get('pieces');
-    if (
-      typeof pieceSize !== 'number' ||
-      !Buffer.isBuffer(pieces) ||
-      pieces.length === 0 ||
-      pieces.length % 20 !== 0 ||
-      pieces.length / 20 > MAX_PREPARATION_PIECES
-    )
-      throw new Rejected('unsupported');
-    const pieceHashes: string[] = [];
-    for (let offset = 0; offset < pieces.length; offset += 20)
-      pieceHashes.push(pieces.toString('hex', offset, offset + 20));
-    const layout = Object.freeze({
-      fileSize: expected.expectedBytes,
-      pieceSize,
-      pieceHashes: Object.freeze(pieceHashes),
-    });
+    let sourceName: string;
+    let layout: PreparationPieceLayout;
     let layoutFingerprint: string;
-    try {
-      layoutFingerprint = fingerprintPreparationLayout(layout);
-    } catch {
-      /* log: n/a — unsupported untrusted piece geometry is refused. */ throw new Rejected(
-        'unsupported',
-      );
+    if (archive && archive.infoHash === expected.reference) {
+      if (archive.payloadBytes !== expected.expectedBytes) throw new Rejected('mismatch');
+      const selected = selectArchiveMovie(bytes, {
+        reference: expected.reference,
+        expectedBytes: expected.expectedBytes,
+        identifier: archive.identifier,
+        filename: archive.filename,
+      });
+      if (!selected) throw new Rejected('unsupported');
+      sourceName = archive.filename;
+      layout = selected.layout;
+      layoutFingerprint = selected.layoutFingerprint;
+    } else {
+      if ([...info.keys()].some((key) => !INFO_KEYS.has(key))) throw new Rejected('unsupported');
+      if (info.has('private') && info.get('private') !== 0 && info.get('private') !== 1)
+        throw new Rejected('unsupported');
+      if (info.has('source')) text(info.get('source'), 256);
+      sourceName = text(info.get('name'), 255);
+      if (sourceName === '.' || sourceName === '..' || /[\\/:]/.test(sourceName))
+        throw new Rejected('unsupported');
+
+      if (reference !== expected.reference || info.get('length') !== expected.expectedBytes)
+        throw new Rejected('mismatch');
+      const pieceSize = info.get('piece length');
+      const pieces = info.get('pieces');
+      if (
+        typeof pieceSize !== 'number' ||
+        !Buffer.isBuffer(pieces) ||
+        pieces.length === 0 ||
+        pieces.length % 20 !== 0 ||
+        pieces.length / 20 > MAX_PREPARATION_PIECES
+      )
+        throw new Rejected('unsupported');
+      const pieceHashes: string[] = [];
+      for (let offset = 0; offset < pieces.length; offset += 20)
+        pieceHashes.push(pieces.toString('hex', offset, offset + 20));
+      layout = Object.freeze({
+        fileSize: expected.expectedBytes,
+        pieceSize,
+        pieceHashes: Object.freeze(pieceHashes),
+      });
+
+      try {
+        layoutFingerprint = fingerprintPreparationLayout(layout);
+      } catch {
+        /* log: n/a — unsupported untrusted piece geometry is refused. */ throw new Rejected(
+          'unsupported',
+        );
+      }
     }
     const approved = trackers(root, new Set(allowedTrackers));
     // Keep tier order as one fallback tier, without forwarding unapproved endpoints or extensions.

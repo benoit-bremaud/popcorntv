@@ -174,7 +174,7 @@ def _headers(
         or info.get("infohash_v2") != ""
         or owned != ["pctv-attempt-" + attempt]
         or info.get("save_path") not in (root, root + "/")
-        or info.get("content_path") != root + "/" + filename
+        or info.get("content_path") not in (root + "/" + filename, root, root + "/")
         or info.get("auto_tmm") is not False
         or info.get("force_start") is not False
     ):
@@ -220,14 +220,13 @@ def _inventory(
             observed_directory = directory
             if pending_directory_id is not None:
                 _uuid(pending_directory_id)
-                if (
-                    info.get("save_path")
-                    in (
-                        "/data/" + pending_directory_id,
-                        "/data/" + pending_directory_id + "/",
-                    )
-                    and info.get("content_path")
-                    == "/data/" + pending_directory_id + "/payload"
+                if info.get("save_path") in (
+                    "/data/" + pending_directory_id,
+                    "/data/" + pending_directory_id + "/",
+                ) and info.get("content_path") in (
+                    "/data/" + pending_directory_id + "/payload",
+                    "/data/" + pending_directory_id,
+                    "/data/" + pending_directory_id + "/",
                 ):
                     observed_directory = pending_directory_id
                     observed_name = "payload"
@@ -239,12 +238,104 @@ def _inventory(
             known = expected.get(reference)
             if known is None:
                 raise Refusal("registration_foreign_job")
+            if info.get("content_path") != "/data/" + known.directory_id + "/payload":
+                raise Refusal("registration_inventory_invalid")
             _headers(info, reference, known.attempt_id, known.directory_id, "payload")
             if info.get("has_metadata") is not True:
                 raise Refusal("registration_inventory_invalid")
     if seen - {binding.reference} != set(expected):
         raise Refusal("registration_inventory_changed")
     return current
+
+
+def _archive_projection(
+    binding: DispatchBinding,
+    filename: str,
+    files: object,
+    hashes: object,
+    states: object,
+    piece_size: int,
+    total: int,
+    selecting: bool,
+) -> tuple[list[int], list[str], list[int], int]:
+    """Project the NoSubfolder client view onto the exact aligned, admitted MP4."""
+    if (
+        not binding.source_name.endswith(".mp4")
+        or not isinstance(files, list)
+        or not 2 <= len(files) <= 512
+        or not isinstance(hashes, list)
+        or not isinstance(states, list)
+        or len(states) != len(hashes)
+        or len(hashes) != (total + piece_size - 1) // piece_size
+        or len(hashes) > MAX_PIECES
+    ):
+        raise Refusal("registration_archive_invalid")
+    names: set[str] = set()
+    ids: set[int] = set()
+    unwanted: list[int] = []
+    selected: tuple[int, int] | None = None
+    ranges: list[tuple[int, int]] = []
+    for raw in files:
+        row = _record(raw)
+        name = row.get("name")
+        index = _integer(row.get("index"), 0, 65535)
+        priority = _integer(row.get("priority"), 0, 7)
+        span = row.get("piece_range")
+        size = _integer(row.get("size"), 1)
+        if (
+            not isinstance(name, str)
+            or not name
+            or name in (".", "..")
+            or name in names
+            or any(c in "/\\:" or ord(c) < 32 for c in name)
+            or index in ids
+            or not isinstance(span, list)
+            or len(span) != 2
+        ):
+            raise Refusal("registration_archive_file")
+        names.add(name)
+        ids.add(index)
+        start = _integer(span[0], 0, len(hashes) - 1)
+        end = _integer(span[1], start, len(hashes) - 1)
+        if (size + piece_size - 1) // piece_size != end - start + 1:
+            raise Refusal("registration_archive_range")
+        ranges.append((start, end))
+        if name == filename:
+            if size != binding.expected_bytes or priority != 1:
+                raise Refusal("registration_archive_target")
+            selected = (start, end)
+        else:
+            if (
+                name in (binding.source_name, "payload")
+                or priority != (1 if selecting else 0)
+                or _quantity(row.get("progress")) != 0
+            ):
+                raise Refusal("registration_archive_priority")
+            unwanted.append(index)
+    # Every piece belongs to exactly one visible file, including its trailing pad.
+    cursor = 0
+    for start, end in sorted(ranges):
+        if start != cursor:
+            raise Refusal("registration_archive_range")
+        cursor = end + 1
+    if selected is None or cursor != len(hashes):
+        raise Refusal("registration_archive_range")
+    first, last = selected
+    for i, state in enumerate(states):
+        if (
+            type(state) is not int
+            or state not in (0, 1, 2)
+            or (state and not first <= i <= last)
+        ):
+            raise Refusal("registration_archive_progress")
+    padding = (
+        min(total, (last + 1) * piece_size)
+        - first * piece_size
+        - binding.expected_bytes
+    )
+    if padding not in (0, (-binding.expected_bytes) % piece_size):
+        raise Refusal("registration_archive_padding")
+    return sorted(unwanted), hashes[first : last + 1], states[first : last + 1], padding
 
 
 def _client_bytes(
@@ -260,6 +351,7 @@ def _client_bytes(
     directory_id: str | None = None,
     *,
     stopped_empty: bool = True,
+    exclusions: list[int] | None = None,
 ) -> bytes:
     props = _record(properties)
     directory = binding.attempt_id if directory_id is None else directory_id
@@ -286,6 +378,31 @@ def _client_bytes(
         or (stopped_empty and info.get("seq_dl") is not True)
     ):
         raise Refusal("registration_not_stopped")
+    padding = 0
+    if info.get("content_path") in (root, root + "/"):
+        total = _integer(info.get("total_size"), 1)
+        if _integer(props.get("total_size"), 1) != total:
+            raise Refusal("registration_size_mismatch")
+        blocked, hashes, states, padding = _archive_projection(
+            binding,
+            filename,
+            files,
+            hashes,
+            states,
+            _integer(props.get("piece_size"), 1, MAX_PIECE_BYTES),
+            total,
+            exclusions is not None,
+        )
+        if exclusions is not None:
+            exclusions.extend(blocked)
+        # Expose only the selected logical file to the existing playback contract.
+        info = {
+            **info,
+            "content_path": root + "/" + filename,
+            "total_size": binding.expected_bytes,
+        }
+        props = {**props, "total_size": binding.expected_bytes}
+        files = [{"name": filename, "size": binding.expected_bytes, "index": 0}]
     if (
         props.get("save_path") not in (root, root + "/")
         or _integer(props.get("total_size"), 1) != binding.expected_bytes
@@ -326,7 +443,9 @@ def _client_bytes(
     piece_hashes = [_hash(value) for value in hashes]
     fingerprint = hashlib.sha256(
         json.dumps(
-            [binding.expected_bytes, piece_size, piece_hashes], separators=(",", ":")
+            [binding.expected_bytes, piece_size, piece_hashes]
+            + ([padding] if padding else []),
+            separators=(",", ":"),
         ).encode()
     ).hexdigest()
     if fingerprint != binding.layout_fingerprint:
@@ -370,6 +489,8 @@ def _client_bytes(
             "total_downloaded",
         )
     }
+    if padding:
+        clean_properties["tailPaddingBytes"] = padding
     return _encode(
         {
             "authority": {
@@ -492,6 +613,7 @@ class StoppedRegistrationController:
         deadline: float,
         directory_id: str | None = None,
         pending_directory_id: str | None = None,
+        exclusions: list[int] | None = None,
     ) -> StoppedRegistrationObservation | None:
         directory = binding.attempt_id if directory_id is None else directory_id
         _uuid(directory)
@@ -521,7 +643,11 @@ class StoppedRegistrationController:
             return None
         if current.get("state") not in ("stoppedDL", "stoppedUP"):
             raise Refusal("registration_not_stopped")
-        if current.get("content_path") != "/data/" + directory + "/" + filename:
+        if current.get("content_path") not in (
+            "/data/" + directory + "/" + filename,
+            "/data/" + directory,
+            "/data/" + directory + "/",
+        ):
             return None
         values: list[object] = []
         operations: tuple[ReadOperation, ...] = (
@@ -560,7 +686,11 @@ class StoppedRegistrationController:
             return None
         if current.get("state") not in ("stoppedDL", "stoppedUP"):
             raise Refusal("registration_not_stopped")
-        if current.get("content_path") != "/data/" + directory + "/" + filename:
+        if current.get("content_path") not in (
+            "/data/" + directory + "/" + filename,
+            "/data/" + directory,
+            "/data/" + directory + "/",
+        ):
             return None
         last = self._authority(binding)
         if last.other_jobs != first.other_jobs or self._monotonic() - started > 5:
@@ -578,6 +708,7 @@ class StoppedRegistrationController:
             filename,
             observed,
             directory,
+            exclusions=exclusions,
         )
         return StoppedRegistrationObservation(binding, observed, payload)
 
@@ -630,9 +761,12 @@ class StoppedRegistrationController:
         client: PrivateClientSession,
         filename: str,
         deadline: float,
+        exclusions: list[int] | None = None,
     ) -> StoppedRegistrationObservation:
         for attempt in range(5):
-            result = self._collect(binding, client, filename, deadline)
+            result = self._collect(
+                binding, client, filename, deadline, exclusions=exclusions
+            )
             if result is not None:
                 return result
             if attempt < 4:
@@ -669,7 +803,12 @@ class StoppedRegistrationController:
             )
             lease.add(client, metainfo)
             if binding.source_name != "payload":
-                self._wait(binding, client, binding.source_name, deadline)
+                exclusions: list[int] = []
+                self._wait(binding, client, binding.source_name, deadline, exclusions)
+                if exclusions:
+                    self._budget(deadline)
+                    lease.exclude(client, tuple(exclusions))
+                    self._wait(binding, client, binding.source_name, deadline)
                 lease.rename(client)
 
         try:

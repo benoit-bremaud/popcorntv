@@ -64,6 +64,10 @@ const schema = z.strictObject({
       searchTitle: z.string().trim().min(1).max(256),
       infoHash: z.string().regex(/^[a-f0-9]{40}$/),
       payloadBytes: positive,
+      filename: z
+        .string()
+        .max(255)
+        .regex(/^[A-Za-z0-9][A-Za-z0-9_. -]*\.mp4$/),
     })
     .optional(),
 });

@@ -342,6 +342,7 @@ const mapping = {
   searchTitle: 'Original film',
   infoHash: release.infoHash,
   payloadBytes: 77,
+  filename: 'film.mp4',
 };
 const archiveRelease = {
   ...release,

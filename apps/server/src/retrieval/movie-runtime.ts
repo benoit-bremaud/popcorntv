@@ -1,3 +1,4 @@
+import type { RetrievalServerConfig } from './server-config.js';
 import type { FastifyBaseLogger } from 'fastify';
 import type { AppDatabase } from '../db/index.js';
 import { PreparationRequestRepository } from '../discover/preparation-request-repository.js';
@@ -40,6 +41,7 @@ export interface MovieRuntimeOptions {
   readonly relocate: MovieRetrievalEngineOptions['relocate'];
   readonly allocation: MovieAllocationProfile;
   readonly authorizedDemand: (targetId: string) => boolean;
+  readonly archiveMovie?: RetrievalServerConfig['archiveMovie'];
   readonly trackers: () => readonly string[];
   readonly localStatus: (
     tmdbId: number,
@@ -73,6 +75,8 @@ export async function createMovieRuntime(options: MovieRuntimeOptions) {
     (source) => options.authorizedDemand(source.targetId),
     options.logger,
     now,
+    undefined,
+    options.archiveMovie,
   );
   const sources = new MovieSourcePreparation(
     new SourceSearchRepository(options.db, now),

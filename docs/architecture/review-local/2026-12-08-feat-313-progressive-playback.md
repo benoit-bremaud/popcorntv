@@ -1785,3 +1785,19 @@ The 22 entries total 2,923,429,888 bytes including padding. The selected
 Synthetic reads checked corruption and excluded padding from playback.
 Native registration and client observation still require a single payload.
 No media, tracker, peer, caption or codec qualification occurred.
+
+## Stopped file priorities
+
+Weights are payload isolation 50, compatibility 30 and simplicity 20.
+A disable all siblings in one stopped write and read back (5/5/4, 480)
+uses client file IDs. B one write per sibling (4/5/2, 390) adds intermediate
+states. C ignore siblings during playback (0/4/5, 220) still downloads them.
+Moving ten points from isolation to simplicity keeps A first.
+
+The actual 31,719-byte metainfo passed offline admission and filtered-envelope
+readmission with the selected 286-piece layout. The [file priority API](https://github.com/qbittorrent/wiki/blob/master/WebUI-API-%28qBittorrent-5.0%29.md)
+was exercised against synthetic HTTP responses with a real dispatch journal,
+including nonconsecutive file IDs, failed priority readback, overlap, missing
+files, resume-state rejection, padding and no replay. The pinned client still
+requires isolated verification of its NoSubfolder paths, file list, priorities
+and piece ranges. No live transfer or staging operation was performed.

@@ -140,7 +140,10 @@ class Fixture:
             self.rename()
 
     def rename(self) -> None:
-        self.add_row["content_path"] = "/data/" + self.binding.attempt_id + "/payload"
+        if len(self.files) == 1:
+            self.add_row["content_path"] = (
+                "/data/" + self.binding.attempt_id + "/payload"
+            )
         self.files[0]["name"] = "payload"
 
     def exchange(self, args: list[str], data: bytes, _limit: int) -> bytes:
@@ -161,6 +164,16 @@ class Fixture:
                 + self.cookie.encode()
                 + b"; HttpOnly\r\n\r\nOk."
             )
+        if "/filePrio" in config:
+            self.calls.append("exclude")
+            assert (
+                'data = "hash=' + self.binding.reference + '&id=2%7C9&priority=0"'
+                in config
+            )
+            for row in self.files[1:]:
+                row["priority"] = 0
+            self.after_read("exclude")
+            return b"HTTP/1.1 200 OK\r\n\r\n"
         if "/renameFile" in config:
             self.calls.append("rename")
             if self.delayed_name:
@@ -448,3 +461,111 @@ def test_authority_loss_during_readback_leaves_dispatch_unresolved(
     with pytest.raises(Refusal, match="authority"):
         h.register()
     assert h.journal.pending() == h.binding
+
+
+def archive_fixture(tmp_path: Path) -> Fixture:
+    h = Fixture(tmp_path)
+    h.add_row.update(total_size=12, content_path=h.properties["save_path"])
+    h.properties["total_size"] = 12
+    h.files = [
+        {
+            "name": name,
+            "size": 4,
+            "priority": 1,
+            "progress": 0,
+            "piece_range": [piece, piece],
+            "index": index,
+        }
+        for name, index, piece in [
+            ("movie.mp4", 6, 1),
+            ("sound.mp3", 9, 2),
+            ("low.mp4", 2, 0),
+        ]
+    ]
+    h.hashes = ["a" * 40, *h.hashes, "b" * 40]
+    h.states = [0, 0, 0]
+    return h
+
+
+def test_archive_excludes_siblings_once_then_rechecks_at_each_observation(
+    tmp_path: Path,
+) -> None:
+    h = archive_fixture(tmp_path)
+    packet = h.register()
+    assert packet
+    snap = json.loads(packet)["client"]
+    assert snap["pieceHashes"] == h.hashes[1:2]
+    assert snap["pieceStates"] == [0]
+    assert snap["info"][0]["total_size"] == 4
+    assert [row["priority"] for row in h.files] == [1, 0, 0]
+    assert h.register() == packet
+    assert [c for c in h.calls if c in ("add", "rename", "exclude")] == [
+        "add",
+        "exclude",
+        "rename",
+    ]
+    h.files[2]["priority"] = 1
+    with pytest.raises(Refusal):
+        h.controller.observe(h.binding)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "duplicate",
+        "overlap",
+        "changed_hash",
+        "running",
+        "readback",
+        "progress",
+        "missing",
+        "path",
+    ],
+)
+def test_archive_refuses_unconfirmed_selection_before_rename(
+    tmp_path: Path, case: str
+) -> None:
+    h = archive_fixture(tmp_path)
+    if case == "duplicate":
+        h.files[1]["index"] = 6
+    elif case == "overlap":
+        h.files[1]["piece_range"] = [1, 1]
+    elif case == "changed_hash":
+        h.hashes[1] = "a" * 40
+    elif case == "running":
+        h.add_row["state"] = "downloading"
+    elif case == "readback":
+
+        def reset(op: str) -> None:
+            if op == "exclude":
+                h.files[2]["priority"] = 1
+
+        h.after_read = reset
+    elif case == "progress":
+        h.files[2]["progress"] = 0.2
+    elif case == "missing":
+        h.files[0]["name"] = "another.mp4"
+    else:
+        h.files[1]["name"] = "../outside"
+    with pytest.raises(Refusal):
+        h.register()
+    assert "rename" not in h.calls
+    assert h.calls.count("exclude") == int(case == "readback")
+
+
+def test_archive_padded_terminal_piece_is_bound_to_the_file(tmp_path: Path) -> None:
+    h = archive_fixture(tmp_path)
+    layout = hashlib.sha256(
+        json.dumps([3, 4, h.hashes[1:2], 1], separators=(",", ":")).encode()
+    ).hexdigest()
+    h.binding = replace(h.binding, expected_bytes=3, layout_fingerprint=layout)
+    h.authority = replace(h.authority, binding=h.binding)
+    h.files[0]["size"] = 3
+    packet = h.register()
+    assert packet
+    snap = json.loads(packet)["client"]
+    assert snap["properties"]["tailPaddingBytes"] == 1
+    assert snap["files"][0]["size"] == 3
+    h.files.pop()
+    with pytest.raises(Refusal):
+        h.controller.observe(h.binding)

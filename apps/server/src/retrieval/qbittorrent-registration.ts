@@ -1,3 +1,4 @@
+import type { RetrievalServerConfig } from './server-config.js';
 import type { FastifyBaseLogger } from 'fastify';
 import { observeQbittorrentTransfer } from './qbittorrent-control.js';
 import type { QbittorrentClientIdentity, QbittorrentSnapshot } from './qbittorrent-control.js';
@@ -152,6 +153,7 @@ export class QbittorrentRegistration {
     private readonly logger: Pick<FastifyBaseLogger, 'warn'>,
     private readonly now: () => number = Date.now,
     private readonly timeoutMs = 10_000,
+    private readonly archiveMovie?: RetrievalServerConfig['archiveMovie'],
   ) {
     if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000)
       throw new RangeError('Invalid registration timeout');
@@ -173,7 +175,12 @@ export class QbittorrentRegistration {
     });
     return this.run(async (signal, remember) => {
       signal.throwIfAborted();
-      const admitted = admitTorrentMetainfo(request.metainfo, identity, this.allowedTrackers());
+      const admitted = admitTorrentMetainfo(
+        request.metainfo,
+        identity,
+        this.allowedTrackers(),
+        this.archiveMovie,
+      );
       if (admitted.state !== 'admitted') return { state: 'refused' };
       const artifact = admitted.artifact;
       const candidate = {
@@ -279,7 +286,7 @@ export class QbittorrentRegistration {
   private policyCurrent(plan: RegistrationPlan, artifact: AdmittedTorrentMetainfo): boolean {
     if (this.sourceAllowed(plan) !== true) return false;
     const outbound = artifact.copyMetainfo();
-    const current = admitTorrentMetainfo(outbound, plan, this.allowedTrackers());
+    const current = admitTorrentMetainfo(outbound, plan, this.allowedTrackers(), this.archiveMovie);
     return (
       current.state === 'admitted' && Buffer.from(current.artifact.copyMetainfo()).equals(outbound)
     );

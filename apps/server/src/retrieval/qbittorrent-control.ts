@@ -183,6 +183,7 @@ export function observeQbittorrentTransfer(
     limit === undefined ||
     rate(props.dl_limit) !== limit ||
     typeof props.piece_size !== 'number' ||
+    (props.tailPaddingBytes !== undefined && typeof props.tailPaddingBytes !== 'number') ||
     !Array.isArray(raw.pieceHashes) ||
     !Array.isArray(raw.pieceStates) ||
     raw.pieceHashes.length > MAX_PREPARATION_PIECES ||
@@ -201,6 +202,7 @@ export function observeQbittorrentTransfer(
   const layout = Object.freeze({
     fileSize: binding.expectedBytes,
     pieceSize: props.piece_size,
+    ...(props.tailPaddingBytes === undefined ? {} : { tailPaddingBytes: props.tailPaddingBytes }),
     pieceHashes: Object.freeze(hashes),
   });
   try {
