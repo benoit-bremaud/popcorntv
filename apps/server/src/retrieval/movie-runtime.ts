@@ -10,6 +10,7 @@ import type { CacheFiles } from './cache-files.js';
 import { CacheRepository } from './cache-repository.js';
 import { RetrievalCache } from './cache.js';
 import type { CacheTransport } from './cache.js';
+import { movieReservation, type MovieAllocationProfile } from './physical-reservation.js';
 import { QbittorrentControl } from './qbittorrent-control.js';
 import type {
   QbittorrentClientIdentity,
@@ -37,7 +38,7 @@ export interface MovieRuntimeOptions {
   readonly retire: CacheTransport['retire'];
   readonly inventory: MovieRetrievalEngineOptions['inventory'];
   readonly relocate: MovieRetrievalEngineOptions['relocate'];
-  readonly physicalReservation: MovieRetrievalEngineOptions['physicalReservation'];
+  readonly allocation: MovieAllocationProfile;
   readonly authorizedDemand: (targetId: string) => boolean;
   readonly trackers: () => readonly string[];
   readonly localStatus: (
@@ -54,6 +55,13 @@ export interface MovieRuntimeOptions {
 
 /** Actual source → owned cache → native control → verified media/captions composition. */
 export async function createMovieRuntime(options: MovieRuntimeOptions) {
+  const allocation = Object.freeze({ ...options.allocation });
+  const physicalReservation = movieReservation(
+    options.files,
+    options.client.storageId,
+    options.ownerLimitBytes,
+    allocation,
+  );
   const now = options.now ?? Date.now;
   const targets = new MovieRetrievalTargetRepository(options.db);
   const plans = new RegistrationRepository(options.db, options.authorizedDemand, now);
@@ -79,7 +87,7 @@ export async function createMovieRuntime(options: MovieRuntimeOptions) {
     options.db,
     options.files,
     now,
-    options.ownerLimitBytes,
+    allocation.hardBytes,
     options.logger,
   );
   const cache = new RetrievalCache(
@@ -92,6 +100,12 @@ export async function createMovieRuntime(options: MovieRuntimeOptions) {
           row.attemptId !== transfer.attemptId ||
           row.backend !== transfer.backend ||
           row.upstreamReference !== transfer.upstreamReference ||
+          !Number.isSafeInteger(row.reservedBytes) ||
+          row.reservedBytes <
+            physicalReservation({
+              storageId: allocation.storageId,
+              expectedBytes: row.expectedBytes,
+            }) ||
           row.sourceId !== transfer.sourceId
         )
           return undefined;
@@ -147,7 +161,7 @@ export async function createMovieRuntime(options: MovieRuntimeOptions) {
     cache,
     control,
     inventory: options.inventory,
-    physicalReservation: options.physicalReservation,
+    physicalReservation,
     relocate: options.relocate,
     sources: {
       async prepare(targetId, tmdbId, signal) {

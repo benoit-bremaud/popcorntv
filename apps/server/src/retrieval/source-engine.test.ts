@@ -711,3 +711,15 @@ it('refuses rates above the independent ceiling before native transfer writes', 
   expect(h.post).not.toHaveBeenCalled();
   expect(h.db.select().from(retrievalRateGrants).all()).toEqual([]);
 });
+
+it('rejects an old reservation before native inventory if the physical bound increases', async () => {
+  const h = fixture();
+  await h.make().apply([h.command], signal());
+  h.inventory.mockClear();
+  const recovered = h.make({ physicalReservation: () => 262145 });
+  await expect(recovered.inspect(signal())).rejects.toThrow(
+    'Accepted generation identity unavailable',
+  );
+  expect(h.inventory).not.toHaveBeenCalled();
+  expect(h.repository.list()[0]?.reservedBytes).toBe(262144);
+});

@@ -262,8 +262,18 @@ describe.runIf(process.env['FFMPEG_IT'] === '1')('first complete MP4 journey', (
           },
         },
         inventory: async () => true,
-        physicalReservation: () => bytes.length + 131_072,
+        allocation: {
+          ...files.allocationRoot(),
+          storageId: client.storageId,
+          hardBytes: 1024 ** 3,
+          maximumPayloadBytes: bytes.length,
+          generationOverheadBytes: 131_072,
+        },
         relocate: async (_selected, row) => {
+          const { blockBytes } = files.allocationRoot();
+          expect(row.reservedBytes).toBe(
+            Math.ceil(bytes.length / blockBytes) * blockBytes + 131_072,
+          );
           generation = row.id;
           events.push('relocate');
           return true;

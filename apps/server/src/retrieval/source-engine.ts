@@ -235,9 +235,7 @@ export class MovieRetrievalEngine implements SchedulerEngine {
       )
     )
       throw new Error('Source acceptance changed');
-    const reservedBytes = this.options.physicalReservation(Object.freeze({ ...plan }));
-    if (!Number.isSafeInteger(reservedBytes) || reservedBytes < plan.expectedBytes)
-      throw new RangeError('Invalid physical reservation');
+    const reservedBytes = this.requiredBytes(plan);
     const admitted = await this.options.cache.admit(
       {
         attemptId: plan.attemptId,
@@ -265,6 +263,13 @@ export class MovieRetrievalEngine implements SchedulerEngine {
     return row;
   }
 
+  private requiredBytes(plan: RegistrationPlan): number {
+    const reservedBytes = this.options.physicalReservation(Object.freeze({ ...plan }));
+    if (!Number.isSafeInteger(reservedBytes) || reservedBytes < plan.expectedBytes)
+      throw new RangeError('Invalid physical reservation');
+    return reservedBytes;
+  }
+
   private binding(row: CacheGeneration): QbittorrentBinding {
     const plan = this.options.registrations.find(row.attemptId);
     const current = this.options.repository.list().find((candidate) => candidate.id === row.id);
@@ -290,6 +295,9 @@ export class MovieRetrievalEngine implements SchedulerEngine {
       current.sourceId !== row.sourceId ||
       plan.expectedBytes !== row.expectedBytes ||
       current.expectedBytes !== row.expectedBytes ||
+      !Number.isSafeInteger(current.reservedBytes) ||
+      current.reservedBytes !== row.reservedBytes ||
+      current.reservedBytes < this.requiredBytes(plan) ||
       plan.layoutFingerprint !== row.layoutFingerprint ||
       current.layoutFingerprint !== row.layoutFingerprint ||
       this.options.registrations.findTarget(plan.targetId)?.attemptId !== plan.attemptId

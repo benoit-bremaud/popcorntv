@@ -1604,3 +1604,33 @@ Passed 221 tests across nine local suites, including synthetic quota changes,
 extra processes, replaced Docker scopes and reused process IDs. The 29 lifetime
 cases passed again after a context-manager style correction. Ruff and strict
 mypy passed on all seven changed Python files. No live client or host mutation.
+
+## Movie reservation boundary — 2026-12-14
+
+Weights: bound correctness 50, deployability 30, simplicity 20. A qualified per-volume
+unit and worst-case per-generation overhead (5/4/4, 450) binds the supported size
+range and storage. B logical size alone (1/5/5, 300) omits physical overhead.
+C entire project quota per job (5/1/5, 380) prevents concurrent reservations.
+Moving ten points from deployability to simplicity keeps A first.
+
+```mermaid
+sequenceDiagram
+    MovieRuntime->>CacheFiles: Match retained root identity and volume block size
+    Engine->>Reservation: Round accepted payload and add qualified overhead
+    Engine->>Cache: Admit within owner and project limits
+    Engine->>Reservation: Recheck recovered promises before control
+```
+
+MovieRuntime now uses the retained cache descriptor to match device, inode and
+filesystem block size. The deployment must supply the matching storage ID, project
+hard limit, maximum supported payload and worst-case generation overhead. Rounded
+payload plus this overhead is charged per generation. Shared-root headroom remains
+separate. Cache recovery and engine binding refuse undersized promises. Startup
+does not learn a profile from live state. The fixture numbers are synthetic.
+
+Passed 434 tests across 24 retrieval files with FFMPEG_IT=1, including the existing
+authenticated video, audio, caption and corruption journey using the new reservation
+path. Server type checking passed. Discovery, transfer, inventory and retirement
+are still simulated in this journey. No deployment measurements, real film, or
+server entrypoint activation. Next integration work is native inventory and confirmed
+retirement with the actual application startup path.
