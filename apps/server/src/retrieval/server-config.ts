@@ -55,6 +55,17 @@ const schema = z.strictObject({
   metadataRateBytesPerSecond: rate,
   apiKeyExpiresAtMs: positive,
   sourcePolicyFingerprint: digest,
+  archiveMovie: z
+    .strictObject({
+      tmdbId: positive.max(2147483647),
+      imdbId: z.string().regex(/^tt[0-9]{7,10}$/),
+      indexerId: positive.max(2147483647),
+      identifier: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/),
+      searchTitle: z.string().trim().min(1).max(256),
+      infoHash: z.string().regex(/^[a-f0-9]{40}$/),
+      payloadBytes: positive,
+    })
+    .optional(),
 });
 export type RetrievalServerConfig = z.infer<typeof schema>;
 

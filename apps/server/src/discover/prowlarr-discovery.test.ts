@@ -78,7 +78,7 @@ it.each([
   },
 );
 
-function setup(releases: unknown = [release], ids = [1]) {
+function setup(releases: unknown = [release], ids = [1], archiveMovie?: typeof mapping) {
   const db = openDatabase(':memory:');
   databases.push(db);
   let now = Date.parse('2026-11-27T12:00:00Z');
@@ -92,6 +92,7 @@ function setup(releases: unknown = [release], ids = [1]) {
   });
   const details = vi.fn(async () => movie);
   const search = createProwlarrDiscovery({
+    archiveMovie,
     origin: 'http://127.0.0.1:19696',
     apiKey: 'b'.repeat(32),
     fetch,
@@ -331,4 +332,58 @@ it('persists only the supported key-free proxy locator and exposes only public s
   expect(result).toMatchObject({ state: 'sources_found', candidateCount: 1 });
   expect(JSON.stringify(result)).not.toContain('opaque_token');
   expect(JSON.stringify(result)).not.toContain('download');
+});
+
+const mapping = {
+  tmdbId: 603,
+  imdbId: 'tt0133093',
+  identifier: 'film_fixture',
+  indexerId: 1,
+  searchTitle: 'Original film',
+  infoHash: release.infoHash,
+  payloadBytes: 77,
+};
+const archiveRelease = {
+  ...release,
+  infoUrl: 'https://archive.org/details/film_fixture',
+  imdbId: 0,
+  tmdbId: 0,
+  infoHash: null,
+  downloadUrl: 'http://127.0.0.1:19696/1/download?link=opaque&file=film.torrent',
+};
+
+it('binds a torrent-only archive result to the verified payload instead of catalogue size', async () => {
+  const h = setup([archiveRelease], [1, 2], mapping);
+  expect(await h.run()).toMatchObject({
+    state: 'sources_found',
+    candidates: [
+      {
+        reference: mapping.infoHash,
+        expectedBytes: 77,
+        metainfoPath: '/1/download?link=opaque&file=film.torrent',
+      },
+    ],
+  });
+  const queries = h.fetch.mock.calls
+    .map(([url]) => new URL(String(url)))
+    .filter((url) => url.pathname.endsWith('/search'));
+  expect(
+    queries.map((url) => [url.searchParams.get('query'), url.searchParams.get('indexerIds')]),
+  ).toEqual([['Original film', '1']]);
+  expect((await setup([archiveRelease]).run()).candidates).toEqual([]);
+});
+
+it.each([
+  { infoUrl: 'https://archive.org/details/film_fixture2' },
+  { infoUrl: 'https://archive.org.example/details/film_fixture' },
+  { infoHash: 'b'.repeat(40) },
+  { infoHash: 123 },
+  { tmdbId: 604 },
+  { imdbId: 123 },
+  { downloadUrl: null },
+  { indexerId: 2 },
+])('refuses mismatched archive evidence %j', async (change) => {
+  expect((await setup([{ ...archiveRelease, ...change }], [1], mapping).run()).candidates).toEqual(
+    [],
+  );
 });

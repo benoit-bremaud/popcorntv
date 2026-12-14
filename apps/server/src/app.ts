@@ -331,6 +331,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
           sourceRepository,
           createProwlarrDiscovery({
             ...options.prowlarr,
+            archiveMovie: options.retrievalConfig?.archiveMovie,
             metadata: options.tmdb,
             backoff: sourceRepository,
           }),

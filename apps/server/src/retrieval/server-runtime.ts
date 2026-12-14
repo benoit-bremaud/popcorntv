@@ -43,6 +43,16 @@ export async function startMovieRetrieval(
     metadataRateBytesPerSecond: config.metadataRateBytesPerSecond,
     repository: new SourceSearchRepository(db),
     async observe(selection, signal) {
+      // Cached discovery can predate an operator mapping change.
+      const pin = config.archiveMovie;
+      if (
+        pin &&
+        selection.tmdbId === pin.tmdbId &&
+        (selection.indexerId !== pin.indexerId ||
+          selection.reference !== pin.infoHash ||
+          selection.expectedBytes !== pin.payloadBytes)
+      )
+        return undefined;
       const proof = await native.observeSource(selection, signal);
       return proof?.policyFingerprint === config.sourcePolicyFingerprint ? proof : undefined;
     },

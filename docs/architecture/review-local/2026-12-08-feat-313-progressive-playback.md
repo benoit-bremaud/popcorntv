@@ -1747,3 +1747,21 @@ target and persisted an allowed request (202). The proxy observer is injected in
 the fixture only. No live transfer, proxy qualification or deployment took place.
 The retrieval and configuration suites passed 507 tests including the generated
 FFmpeg journey. Four native suites passed 138 tests.
+
+## Internet Archive identity binding
+
+Weights are identity integrity 50, compatibility 35 and simplicity 15.
+A private verified mapping (5/4/4, 450) binds the exact item and payload.
+B title matching (1/4/5, 265) conflates editions.
+C requiring provider IMDb (5/0/5, 325) excludes the chosen indexer.
+Moving ten points from compatibility to simplicity keeps A first.
+
+The optional private `archiveMovie` record identifies one movie by `tmdbId` and
+`imdbId`. Set `indexerId` to the Internet Archive instance, `identifier` to the
+exact archive item and `searchTitle` to its original search title. Obtain
+`infoHash` (lowercase v1 hex) and `payloadBytes` from independently verified
+metainfo. Never substitute catalogue size or the hash of the entire torrent file.
+The proxy route remains mandatory and registration verifies the returned bytes.
+The [indexer definition](https://github.com/Prowlarr/Indexers/blob/master/definitions/v11/internetarchive.yml)
+and [release response](https://github.com/Prowlarr/Prowlarr/blob/develop/src/Prowlarr.Api.V1/Search/ReleaseResource.cs)
+were checked against synthetic discovery cases. No actual film binding was provisioned.

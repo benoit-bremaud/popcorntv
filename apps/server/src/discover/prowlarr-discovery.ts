@@ -1,3 +1,4 @@
+import type { RetrievalServerConfig } from '../retrieval/server-config.js';
 import { z } from 'zod';
 import type { TmdbClient, TmdbTitleDetails } from '../metadata/tmdb-client.js';
 import { createDiscoveryReader, DiscoveryUpstreamError } from './discovery-http.js';
@@ -28,6 +29,7 @@ const statusesSchema = z
 const releasesSchema = z
   .array(
     z.object({
+      infoUrl: z.unknown().optional(),
       guid: z.string().min(1).max(4096),
       downloadUrl: z.string().max(12_288).nullable().catch(null).optional(),
       indexerId: z.number().int().positive(),
@@ -37,7 +39,7 @@ const releasesSchema = z
       size: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
       seeders: z.number().int().nonnegative(),
       // log: n/a — malformed optional content identity cannot become a candidate
-      infoHash: z.string().max(128).nullable().catch(null).optional(),
+      infoHash: z.string().max(128).nullable().catch('').optional(),
       categories: z.array(z.object({ id: z.number().int().nonnegative() })).max(100),
     }),
   )
@@ -48,20 +50,36 @@ function candidateFrom(
   release: z.infer<typeof releasesSchema>[number],
   indexerId: number,
   movie: TmdbTitleDetails,
-  configuration: { readonly origin: string; readonly apiKey: string },
+  configuration: {
+    readonly origin: string;
+    readonly apiKey: string;
+    readonly archiveMovie?: RetrievalServerConfig['archiveMovie'];
+  },
 ): SourceCandidate | undefined {
+  const pin = configuration.archiveMovie;
+  const archive = pin && pin.tmdbId === movie.id ? pin : undefined;
+  if (
+    archive &&
+    (indexerId !== archive.indexerId ||
+      movie.imdbId !== archive.imdbId ||
+      release.infoUrl !== 'https://archive.org/details/' + archive.identifier ||
+      (release.imdbId !== 0 && release.imdbId !== Number(archive.imdbId.slice(2))) ||
+      (release.infoHash != null && release.infoHash.toLowerCase() !== archive.infoHash))
+  )
+    return undefined;
+  const hash = archive?.infoHash ?? release.infoHash;
   if (
     release.indexerId !== indexerId ||
     release.protocol !== 'torrent' ||
     release.seeders === 0 ||
-    release.imdbId !== Number(movie.imdbId?.slice(2)) ||
+    (!archive && release.imdbId !== Number(movie.imdbId?.slice(2))) ||
     (release.tmdbId !== 0 && release.tmdbId !== movie.id) ||
     !release.categories.some((category) => category.id >= 2000 && category.id < 3000) ||
-    !release.infoHash ||
-    !/^[a-f0-9]{40}$/i.test(release.infoHash)
+    !hash ||
+    !/^[a-f0-9]{40}$/i.test(hash)
   )
     return undefined;
-  const reference = release.infoHash.toLowerCase();
+  const reference = hash.toLowerCase();
   if (release.guid.startsWith('magnet:')) {
     const identities = URL.parse(release.guid)?.searchParams.getAll('xt') ?? [];
     if (identities.length !== 1 || identities[0]?.toLowerCase() !== `urn:btih:${reference}`)
@@ -75,11 +93,12 @@ function candidateFrom(
         configuration.apiKey,
       )
     : undefined;
+  if (archive && !metainfoPath) return undefined;
   return {
     ...(metainfoPath === undefined ? {} : { metainfoPath }),
     reference,
     indexerId,
-    expectedBytes: release.size,
+    expectedBytes: archive?.payloadBytes ?? release.size,
     seeders: release.seeders,
     originalLanguage: movie.originalLanguage ?? null,
   };
@@ -87,6 +106,7 @@ function candidateFrom(
 
 /** Read-only search across individually isolated indexers; results remain unadmitted for #437. */
 export function createProwlarrDiscovery(options: {
+  readonly archiveMovie?: RetrievalServerConfig['archiveMovie'];
   readonly origin: string;
   readonly apiKey: string;
   readonly fetch: typeof globalThis.fetch;
@@ -131,9 +151,17 @@ export function createProwlarrDiscovery(options: {
       );
       return { state: 'inconclusive', candidates: [] };
     }
+    const archive = options.archiveMovie?.tmdbId === tmdbId ? options.archiveMovie : undefined;
     const ids = [
       ...new Set(
-        indexers.filter((row) => row.enable && row.protocol === 'torrent').map((row) => row.id),
+        indexers
+          .filter(
+            (row) =>
+              row.enable &&
+              row.protocol === 'torrent' &&
+              (!archive || row.id === archive.indexerId),
+          )
+          .map((row) => row.id),
       ),
     ]
       .sort((a, b) => a - b)
@@ -169,7 +197,7 @@ export function createProwlarrDiscovery(options: {
         if (await blocked(indexerId, signal)) return;
         const query = new URLSearchParams({
           type: 'search',
-          query: movie.title,
+          query: archive?.searchTitle ?? movie.title,
           categories: '2000',
           indexerIds: String(indexerId),
           limit: '100',
