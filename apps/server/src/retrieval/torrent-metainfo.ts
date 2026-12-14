@@ -121,7 +121,7 @@ function text(value: Value | undefined, limit: number): string {
   return decoded;
 }
 
-function tracker(value: string): void {
+export function validateTracker(value: string): void {
   // Exact configured spellings are retained. The transport still owns DNS/route policy.
   if (value.length < 1 || value.length > 2048 || hasControlChar(value))
     throw new RangeError('Invalid tracker allowlist');
@@ -186,7 +186,7 @@ export function admitTorrentMetainfo(
     allowedTrackers.length > MAX_TRACKERS
   )
     throw new RangeError('Invalid metainfo admission policy');
-  for (const url of allowedTrackers) tracker(url);
+  for (const url of allowedTrackers) validateTracker(url);
   if (
     !(input.buffer instanceof ArrayBuffer) ||
     input.byteLength < 1 ||

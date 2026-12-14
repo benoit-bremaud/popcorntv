@@ -8,6 +8,7 @@ import { loggerOptions } from './logging.js';
 import { createTmdbClient } from './metadata/tmdb-client.js';
 import { createKeyframeProbe } from './playback/keyframe-probe.js';
 import { createTranscoder } from './playback/transcoder.js';
+import { loadRetrievalConfig } from './retrieval/server-config.js';
 import { installShutdownHandlers } from './shutdown.js';
 
 const config = loadConfig(process.env);
@@ -15,7 +16,11 @@ await mkdir(dirname(config.databasePath), { recursive: true });
 // `@fastify/static` checks its root at start-up; the cache would only create it on first write.
 await mkdir(config.artworkDir, { recursive: true });
 
+const retrievalConfig = await loadRetrievalConfig(process.env['RETRIEVAL_ENABLED']);
 const app = await buildApp({
+  retrievalConfig: retrievalConfig
+    ? { ...retrievalConfig, ffmpegPath: config.ffmpegPath, ffprobePath: config.ffprobePath }
+    : null,
   version: config.appVersion,
   db: openDatabase(config.databasePath),
   probe: createFfprobe(config.ffprobePath),
@@ -59,5 +64,6 @@ try {
   await app.listen({ port: config.port, host: config.host });
 } catch (error) {
   app.log.error(error);
+  await app.close();
   process.exit(1);
 }

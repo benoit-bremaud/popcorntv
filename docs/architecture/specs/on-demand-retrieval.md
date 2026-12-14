@@ -1131,7 +1131,19 @@ and native startup construction remain in the activation milestone; no live runt
 The first local composition (`createMovieRuntime`) joins source preparation, durable stopped
 registration, cache admission, rate-before-start control and authenticated playback. It requires
 explicit qualified native transports, inventory, relocation, physical reservation, current demand
-and local-library status. `index.ts` does not enable it; provider discovery alone grants no runtime.
+and local-library status. Discovery alone grants no runtime.
+
+The server defaults to disabled. Only `RETRIEVAL_ENABLED=1` loads
+`/etc/popcorntv/retrieval-server.json` (root:1000, mode 0440, up to 64 KiB).
+The [private schema](../../../apps/server/src/retrieval/server-config.ts) binds the client,
+socket credential, cache limits, tracker list, explicit adult profiles, source policy and rates.
+Startup requires a complete native inventory. One transfer may run at a time.
+The version 6 socket request carries a digest of the selection. The native reader measures
+the configured proxy independently and the server checks the observation before and after
+metainfo acquisition. Without an independent reader the service declines the request.
+The local fixture supplies synthetic measurements only. Installation and live proxy
+qualification remain outstanding.
+
 The [complete movie sequence](../diagrams/on-demand-retrieval/02-sequence-complete-movie.md)
 records this conservative initial profile, without replacing the progressive target contract.
 

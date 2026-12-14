@@ -15,16 +15,22 @@ from types import SimpleNamespace
 from typing import Never
 from uuid import uuid4
 
+import local_retrieval as runtime
 import pytest
 from retrieval_client import Executor
 from retrieval_config import Refusal
 from retrieval_control import NativeTransferController
+from retrieval_dispatch import operator_database
 from retrieval_native_service import (
     NativeRuntimeConfiguration,
     compose_native_service,
     run_native_service,
 )
-from retrieval_native_socket import NativeControlService, NativeSocketCredential
+from retrieval_native_socket import (
+    NativeControlService,
+    NativeSocketCredential,
+    NativeSourceObservation,
+)
 from source_pin_fixture import source_pin_fixture
 from test_retrieval_authority import AuthorityFixture
 from test_retrieval_native_socket import encode, request
@@ -58,6 +64,7 @@ def composed(
     h: AuthorityFixture,
     config: NativeRuntimeConfiguration,
     http: Executor | None = None,
+    observe: bool = False,
 ) -> NativeControlService:
     def exchange(args: list[str], data: bytes, limit: int) -> bytes:
         if args[0] == "findmnt":
@@ -85,6 +92,20 @@ def composed(
     return compose_native_service(
         config,
         h.enforcement,
+        source_observer=(
+            lambda: NativeSourceObservation(
+                "http://127.0.0.1:19696",
+                "a" * 64,
+                "sha256:" + "b" * 64,
+                "net:[1234]",
+                "e" * 64,
+                2097152,
+                65536,
+                h.now,
+            )
+        )
+        if observe
+        else None,
         execute=exchange,
         proc=h.view.proc,
         cgroups=h.cgroups,
@@ -168,6 +189,11 @@ def main() -> None:
             retired_actor(state, folder / "control.sock")
             return
         h = AuthorityFixture(state, monkeypatch)
+        if mode == "startup":
+            with runtime.locked(h.root), operator_database(h.root) as db, db:
+                db.execute("DELETE FROM relocations")
+                db.execute("DELETE FROM dispatches")
+            h.info.clear()
         if mode in ("drain", "inventory"):
             h.composed_promotion.promote(h.binding, h.destination)
         armed, blocked = False, False
@@ -186,7 +212,9 @@ def main() -> None:
             "retrieval_native_service.observe_native_lifetime",
             lambda *args, **kwargs: "a" * 64,
         )
-        endpoint = composed(h, configuration(h, path), http=http)
+        endpoint = composed(
+            h, configuration(h, path), http=http, observe=mode == "startup"
+        )
         if mode == "stale":
             path.write_text("retained")
         if mode == "startup-failure":

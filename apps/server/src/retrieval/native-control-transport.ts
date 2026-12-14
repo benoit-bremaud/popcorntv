@@ -2,6 +2,10 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto
 import { lstat, realpath } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { basename, dirname, isAbsolute, resolve } from 'node:path';
+import type {
+  QualifiedProwlarrSource,
+  ProwlarrMetainfoSelection,
+} from './prowlarr-metainfo-reader.js';
 import type { CacheTransport } from './cache.js';
 import type { CacheGeneration } from './cache-repository.js';
 import { observeQbittorrentTransfer } from './qbittorrent-control.js';
@@ -60,6 +64,10 @@ export function createNativeControlTransport(
 
 /** One serialized authenticated channel for registration and already-owned transfer control. */
 export function createNativeMovieTransports(options: NativeControlTransportOptions): {
+  readonly observeSource: (
+    selection: ProwlarrMetainfoSelection,
+    signal: AbortSignal,
+  ) => Promise<QualifiedProwlarrSource | undefined>;
   readonly retire: CacheTransport['retire'];
   readonly inventory: (
     bindings: readonly QbittorrentBinding[],
@@ -297,15 +305,17 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
       const stamp = now();
       const requestId = randomUUID();
       const version =
-        operation === 'read_retirement'
-          ? 5
-          : operation === 'inventory'
-            ? 4
-            : registration
-              ? 2
-              : preparation
-                ? 3
-                : 1;
+        operation === 'observe_source'
+          ? 6
+          : operation === 'read_retirement'
+            ? 5
+            : operation === 'inventory'
+              ? 4
+              : registration
+                ? 2
+                : preparation
+                  ? 3
+                  : 1;
       if (registration?.permit && !registration.permit())
         throw new Error('Private registration dispatch withdrawn');
       const body = Buffer.from(
@@ -355,7 +365,9 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
         return undefined;
       if (
         reply.kind !==
-          ['snapshot', 'registration', 'preparation', 'inventory', 'retirement'][version - 1] ||
+          ['snapshot', 'registration', 'preparation', 'inventory', 'retirement', 'source'][
+            version - 1
+          ] ||
         !exact(reply, ['kind', 'requestId', 'snapshot', 'version'])
       )
         throw new Error('Private native response invalid');
@@ -649,5 +661,49 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
       stamp - result.observedAtMs <= 5000
     );
   }
-  return { control, register, relocate, inventory, retire };
+  async function observeSource(
+    selection: ProwlarrMetainfoSelection,
+    signal: AbortSignal,
+  ): Promise<QualifiedProwlarrSource | undefined> {
+    const { sourceId, metainfoPath } = selection;
+    const digest = createHash('sha256')
+      .update(JSON.stringify([sourceId, metainfoPath]))
+      .digest('hex');
+    const raw = await request(digest, 'observe_source', null, signal);
+    if (!record(raw) || raw.digest !== digest) return undefined;
+    const {
+      origin,
+      containerId,
+      imageId,
+      networkNamespace,
+      policyFingerprint,
+      maximumMetainfoBytes,
+      maximumBytesPerSecond,
+      observedAtMs,
+    } = raw;
+    if (
+      typeof origin !== 'string' ||
+      typeof containerId !== 'string' ||
+      typeof imageId !== 'string' ||
+      typeof networkNamespace !== 'string' ||
+      typeof policyFingerprint !== 'string' ||
+      typeof maximumMetainfoBytes !== 'number' ||
+      typeof maximumBytesPerSecond !== 'number' ||
+      typeof observedAtMs !== 'number'
+    )
+      return undefined;
+    return {
+      sourceId,
+      metainfoPath,
+      origin,
+      containerId,
+      imageId,
+      networkNamespace,
+      policyFingerprint,
+      maximumMetainfoBytes,
+      maximumBytesPerSecond,
+      observedAtMs,
+    };
+  }
+  return { control, register, relocate, inventory, retire, observeSource };
 }

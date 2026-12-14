@@ -98,7 +98,14 @@ describe('retrieval scheduling control', () => {
       true,
     );
     expect(h.jobs.get('movie')?.running).toBe(true);
+    expect(h.scheduler.hasAuthorizedDemand('movie')).toBe(true);
+    expect(h.scheduler.hasAuthorizedDemand('other')).toBe(false);
+    h.policies.delete('a');
+    expect(h.scheduler.hasAuthorizedDemand('movie')).toBe(false);
+    h.principal('a');
+    expect(h.scheduler.hasAuthorizedDemand('movie')).toBe(true);
     h.advance(60_000);
+    expect(h.scheduler.hasAuthorizedDemand('movie')).toBe(false);
     await h.scheduler.tick();
     expect(h.scheduler.observe(actor, 'late')).toBeUndefined();
     expect(h.jobs.get('movie')?.running).toBe(false);

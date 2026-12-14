@@ -1721,3 +1721,29 @@ permissions are used. No live container, staging storage or real media changed.
 Passed 141 native tests and 436 server retrieval tests in serial with FFMPEG_IT=1.
 Strict mypy, Ruff lint and format, server type checking, ESLint, Prettier and
 whitespace checks passed. The server entrypoint remains inactive.
+
+## Server activation — 2026-12-14
+
+Weights: controlled access 45, integration 35, simplicity 20. A explicit opt-in,
+protected configuration and live native inventory (5/5/4, 480) uses the application
+lifecycle and scheduler. B automatic activation from discovery settings (1/3/5,
+250) lacks independent authority. C separate demo server (4/1/3, 275) bypasses
+normal profile and session handling. Moving ten points from access to simplicity
+keeps A first.
+
+```mermaid
+sequenceDiagram
+    Server->>App: Supply private configuration only when enabled
+    App->>Runtime: Recover cache and inspect authenticated inventory
+    App->>Scheduler: Attach explicit adult policy and runtime
+    Runtime->>Scheduler: Recheck live authorized interest
+    Runtime->>Native: Require independent source observation before acquisition
+    App->>Runtime: Drain before closing file handles
+```
+
+Local checkpoint. The server opened an authenticated socket to a synthetic native
+service, confirmed empty inventory, denied an unlisted profile without creating a
+target and persisted an allowed request (202). The proxy observer is injected in
+the fixture only. No live transfer, proxy qualification or deployment took place.
+The retrieval and configuration suites passed 507 tests including the generated
+FFmpeg journey. Four native suites passed 138 tests.

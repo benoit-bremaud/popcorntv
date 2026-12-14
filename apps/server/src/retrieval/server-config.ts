@@ -1,0 +1,115 @@
+import { constants } from 'node:fs';
+import { open, lstat } from 'node:fs/promises';
+import { isAbsolute, normalize } from 'node:path';
+import { z } from 'zod';
+import { validateTracker } from './torrent-metainfo.js';
+
+const positive = z.int().positive();
+const rate = positive.max(2147483647);
+const id = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+const path = z
+  .string()
+  .max(4096)
+  .refine(
+    (value) =>
+      isAbsolute(value) &&
+      normalize(value) === value &&
+      !value.endsWith('/') &&
+      !value.includes('\0'),
+  );
+const numeric = z.string().regex(/^[1-9][0-9]{0,19}$/);
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const schema = z.strictObject({
+  kind: z.literal('popcorntv-server-retrieval-v1'),
+  socketPath: path,
+  credential: z.strictObject({
+    name: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/),
+    key: digest,
+    expiresAtMs: positive,
+  }),
+  client: z.strictObject({
+    installationId: z.string().regex(/^[a-f0-9]{16}$/),
+    clientId: digest,
+    storageId: z.uuid(),
+    namespaceId: z.string().regex(/^net:\[[1-9][0-9]{0,19}\]$/),
+  }),
+  cacheRoot: path,
+  quarantineRoot: path,
+  writerRoots: z.array(path).min(1).max(32),
+  ownerLimitBytes: positive,
+  provisioningAllowanceBytes: positive,
+  allocation: z.strictObject({
+    device: numeric,
+    inode: numeric,
+    blockBytes: positive,
+    hardBytes: positive,
+    maximumPayloadBytes: positive,
+    generationOverheadBytes: positive,
+  }),
+  adultProfiles: z
+    .array(z.strictObject({ accountId: id, profileId: id, group: z.enum(['household', 'guest']) }))
+    .min(1)
+    .max(128),
+  trackers: z.array(z.string().max(2048)).min(1).max(32),
+  linkBytesPerSecond: rate,
+  metadataRateBytesPerSecond: rate,
+  apiKeyExpiresAtMs: positive,
+  sourcePolicyFingerprint: digest,
+});
+export type RetrievalServerConfig = z.infer<typeof schema>;
+
+export function parseRetrievalConfig(raw: string): RetrievalServerConfig {
+  try {
+    const value = schema.parse(JSON.parse(raw));
+    if (
+      new Set(value.adultProfiles.map((p) => p.accountId + ':' + p.profileId)).size !==
+        value.adultProfiles.length ||
+      value.linkBytesPerSecond < 2
+    )
+      throw new Error();
+    for (const tracker of value.trackers) validateTracker(tracker);
+    return value;
+  } catch {
+    // Do not surface rejected paths or credential values through schema diagnostics.
+    throw new Error('Invalid private retrieval configuration');
+  }
+}
+
+/** Fixed operator-owned file. Discovery credentials alone never activate retrieval. */
+export async function loadRetrievalConfig(
+  enabled: string | undefined,
+): Promise<RetrievalServerConfig | null> {
+  if (enabled === undefined || enabled === '0') return null;
+  if (enabled !== '1') throw new Error('Invalid RETRIEVAL_ENABLED');
+  const parent = '/etc/popcorntv';
+  for (const name of ['/', '/etc', parent]) {
+    const directory = await lstat(name);
+    if (!directory.isDirectory() || directory.uid !== 0 || (directory.mode & 0o022) !== 0)
+      throw new Error('Unsafe retrieval configuration directory');
+  }
+  const file = await open(
+    parent + '/retrieval-server.json',
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  );
+  try {
+    const info = await file.stat();
+    if (
+      !info.isFile() ||
+      info.uid !== 0 ||
+      info.gid !== 1000 ||
+      (info.mode & 0o7777) !== 0o440 ||
+      info.nlink !== 1 ||
+      info.size < 1 ||
+      info.size > 65536
+    )
+      throw new Error('Unsafe retrieval configuration');
+    const data = Buffer.alloc(info.size + 1);
+    const { bytesRead } = await file.read(data, 0, data.length, 0);
+    const after = await file.stat();
+    if (bytesRead !== info.size || after.ctimeMs !== info.ctimeMs)
+      throw new Error('Retrieval configuration changed');
+    return parseRetrievalConfig(data.toString('utf8', 0, bytesRead));
+  } finally {
+    await file.close();
+  }
+}

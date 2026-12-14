@@ -26,6 +26,7 @@ from retrieval_native_registration import NativeRegistrationBridge
 from retrieval_native_socket import (
     NativeControlService,
     NativeSocketCredential,
+    NativeSourceObservation,
     _encode,
 )
 from retrieval_promotion import MountPromotionController, PromotionAuthority
@@ -478,6 +479,7 @@ def create_native_control_service(
     provider: NativeAuthorityProvider,
     credential: NativeSocketCredential,
     *,
+    source_observer: Callable[[], NativeSourceObservation] | None = None,
     execute: Executor = bounded_exchange,
     promotion_execute: Executor = bounded_exchange,
     now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
@@ -545,6 +547,7 @@ def create_native_control_service(
         credential,
         readonly.writer,
         readonly_runtime=readonly,
+        source_observer=source_observer,
         inventory=lambda client, digest: provider.inventory(client, digest, execute),
         registration=NativeRegistrationBridge(
             root, source.application_database, stopped, now=now, monotonic=monotonic

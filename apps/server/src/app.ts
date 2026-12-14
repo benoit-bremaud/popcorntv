@@ -51,6 +51,7 @@ import { SourceSearchRepository } from './discover/source-search-repository.js';
 import { MovieSourceSearch } from './discover/source-search.js';
 import { createProwlarrDiscovery } from './discover/prowlarr-discovery.js';
 import { registerSourceSearchRoutes } from './discover/source-search-routes.js';
+import { startMovieRetrieval, type ServerRetrieval } from './retrieval/server-runtime.js';
 import { RetrievalScheduler, startRetrievalScheduler } from './retrieval/scheduler.js';
 import type {
   SchedulerEngine,
@@ -92,6 +93,7 @@ const SECURITY_HEADERS = {
 /** Everything `buildApp` needs; `index.ts` fills it from the config, tests from fakes. */
 export interface AppOptions {
   /** Enabled only with an owned, qualified engine and an explicit adult/profile policy. */
+  readonly retrievalConfig?: ServerRetrieval | null;
   readonly retrieval?: {
     readonly playback?: RetrievedMoviePlaybackOptions;
     readonly engine: SchedulerEngine;
@@ -335,8 +337,19 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         )
       : null;
   registerSourceSearchRoutes(app, { profiles, search: sourceSearch });
-  const retrieval = options.retrieval;
-  const retrievalScheduler = retrieval
+  if (options.retrievalConfig && options.retrieval)
+    throw new Error('Ambiguous retrieval configuration');
+  let retrievalScheduler: RetrievalScheduler | null = null;
+  const retrieval = options.retrievalConfig
+    ? await startMovieRetrieval(
+        options.retrievalConfig,
+        options,
+        sourceSearch,
+        app.log,
+        (target) => retrievalScheduler?.hasAuthorizedDemand(target) ?? false,
+      )
+    : options.retrieval;
+  retrievalScheduler = retrieval
     ? new RetrievalScheduler(
         retrieval.engine,
         retrieval.authorize,

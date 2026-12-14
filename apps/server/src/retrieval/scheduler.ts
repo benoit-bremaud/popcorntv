@@ -224,6 +224,21 @@ export class RetrievalScheduler {
     return !this.closed && this.policy(principal) !== undefined;
   }
 
+  /** Never revive expired, withdrawn or no longer authorized interests during source IO. */
+  hasAuthorizedDemand(targetId: string): boolean {
+    if (this.closed) return false;
+    const now = this.time();
+    for (const interest of this.interests.values()) {
+      if (
+        interest.targetId === targetId &&
+        (interest.expiresAtMs === null || interest.expiresAtMs > now) &&
+        this.policy(interest)
+      )
+        return true;
+    }
+    return false;
+  }
+
   /** Refreshes a sheet timestamp without creating another transfer or resetting queue order. */
   async request(
     principal: SchedulerPrincipal,

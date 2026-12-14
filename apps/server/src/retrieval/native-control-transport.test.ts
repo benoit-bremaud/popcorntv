@@ -1,6 +1,14 @@
+import { buildApp } from '../app.js';
+import { openDatabase } from '../db/index.js';
+import { createTmdbClient } from '../metadata/tmdb-client.js';
+import { ProfileRepository } from '../profiles/repository.js';
+import { createAccount, testAuthOptions, TEST_PUBLIC_URL } from '../test-fixtures.js';
+import { createTranscoder } from '../playback/transcoder.js';
+import { MovieRetrievalTargetRepository } from './target-repository.js';
+import { parseRetrievalConfig } from './server-config.js';
 import { createHmac } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { chmod, mkdtemp, rm, stat } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import type { Socket } from 'node:net';
 import { dirname, join } from 'node:path';
@@ -435,7 +443,7 @@ it('joins the actual TypeScript control to the actual Python socket and durable 
   });
 }, 30_000);
 
-it.each(['inventory', 'retirement'])(
+it.each(['inventory', 'retirement', 'startup'])(
   'checks %s through the native socket and refuses mismatched jobs',
   async (mode) => {
     const root = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -470,13 +478,36 @@ it.each(['inventory', 'retirement'])(
         binding: QbittorrentBinding;
         issuedAtMs: number;
       };
-      const { inventory, retire } = createNativeMovieTransports({
+      const { inventory, retire, observeSource } = createNativeMovieTransports({
         socketPath: ready.socket,
         client: request.client,
         credential: { name: 'inventory-test', key, expiresAtMs: request.issuedAtMs + 60000 },
         now: () => request.issuedAtMs,
       });
       const job = request.binding;
+      const selection = {
+        sourceId: job.sourceId,
+        reference: job.upstreamReference,
+        metainfoPath: '/1/download?link=private',
+        indexerId: 1,
+        expectedBytes: 4,
+        seeders: 1,
+        originalLanguage: null,
+        targetId: 'movie',
+        tmdbId: 603,
+      };
+      if (mode === 'startup') {
+        expect(await inventory([], signal())).toBe(true);
+        expect(await observeSource(selection, signal())).toMatchObject({
+          sourceId: job.sourceId,
+          metainfoPath: selection.metainfoPath,
+          policyFingerprint: 'e'.repeat(64),
+          observedAtMs: request.issuedAtMs,
+        });
+        await checkStartup(ready.socket, request.client, request.issuedAtMs);
+        return;
+      }
+      expect(await observeSource(selection, signal())).toBeUndefined();
       if (mode === 'retirement') {
         const payload = await stat(ready.payload, { bigint: true });
         const directory = await stat(dirname(ready.payload), { bigint: true });
@@ -557,3 +588,93 @@ it.each(['inventory', 'retirement'])(
   },
   25000,
 );
+
+async function checkStartup(socketPath: string, identity: QbittorrentClientIdentity, time: number) {
+  const root = await mkdtemp('/tmp/pctv-startup-');
+  const db = openDatabase(':memory:');
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(time);
+  let app: Awaited<ReturnType<typeof buildApp>> | undefined;
+  try {
+    const cacheRoot = join(root, 'cache'),
+      quarantineRoot = join(root, 'quarantine'),
+      mediaRoot = join(root, 'library');
+    for (const dir of [cacheRoot, quarantineRoot, join(quarantineRoot, 'pending'), mediaRoot])
+      await mkdir(dir, { mode: 0o700 });
+    const files = openCacheFiles(cacheRoot, mediaRoot, 65536);
+    const allocation = files.allocationRoot();
+    files.close();
+    const owner = createAccount(db);
+    const profile = new ProfileRepository(db).list(owner.userId)[0];
+    if (!profile) throw new Error('Missing fixture profile');
+    const allowed = new ProfileRepository(db).create(owner.userId, {
+      name: 'Adult',
+      avatar: profile.avatar,
+    });
+    if (!allowed.ok) throw new Error('Missing adult profile');
+    const targets = new MovieRetrievalTargetRepository(db);
+    const discovery = vi.fn<typeof fetch>().mockRejectedValue(new Error('Offline'));
+    const offline = vi.fn<typeof fetch>().mockRejectedValue(new Error('Offline'));
+    const config = parseRetrievalConfig(
+      JSON.stringify({
+        kind: 'popcorntv-server-retrieval-v1',
+        socketPath,
+        credential: { name: 'inventory-test', key: key.toString('hex'), expiresAtMs: time + 60000 },
+        client: identity,
+        cacheRoot,
+        quarantineRoot,
+        writerRoots: [cacheRoot],
+        ownerLimitBytes: 1024 ** 3,
+        provisioningAllowanceBytes: 65536,
+        allocation: {
+          ...allocation,
+          hardBytes: 1024 ** 3,
+          maximumPayloadBytes: 1024 ** 2,
+          generationOverheadBytes: 131072,
+        },
+        adultProfiles: [
+          { accountId: owner.userId, profileId: allowed.profile.id, group: 'household' },
+        ],
+        trackers: ['https://tracker.example/announce'],
+        linkBytesPerSecond: 1000000,
+        metadataRateBytesPerSecond: 65536,
+        apiKeyExpiresAtMs: time + 60000,
+        sourcePolicyFingerprint: 'e'.repeat(64),
+      }),
+    );
+    app = await buildApp({
+      ...testAuthOptions,
+      db,
+      version: 'startup-test',
+      mediaRoot,
+      tmdb: createTmdbClient({ apiKey: 'a'.repeat(32), language: 'fr-FR', fetch: offline }),
+      prowlarr: { origin: 'http://127.0.0.1:19696', apiKey: 'b'.repeat(32), fetch: discovery },
+      artworkDir: join(root, 'artwork'),
+      transcodeDir: join(root, 'hls'),
+      probe: async () => ({ durationSec: null, streams: [] }),
+      transcoder: createTranscoder('ffmpeg'),
+      retrievalConfig: { ...config, ffmpegPath: 'ffmpeg', ffprobePath: 'ffprobe' },
+    });
+    const reply = await app.inject({
+      method: 'POST',
+      url: `/profiles/${profile.id}/retrieval/movies/603`,
+      headers: { cookie: owner.cookie, origin: TEST_PUBLIC_URL },
+      payload: { consumerId: 'sheet_first_movie' },
+    });
+    expect(reply.statusCode, reply.body).toBe(403);
+    expect(discovery).not.toHaveBeenCalled();
+    expect(targets.findMovie(603)).toBeUndefined();
+    const accepted = await app.inject({
+      method: 'POST',
+      url: `/profiles/${allowed.profile.id}/retrieval/movies/603`,
+      headers: { cookie: owner.cookie, origin: TEST_PUBLIC_URL },
+      payload: { consumerId: 'sheet_first_movie' },
+    });
+    expect(accepted.statusCode, accepted.body).toBe(202);
+    expect(targets.findMovie(603)).toBeTruthy();
+  } finally {
+    clock.mockRestore();
+    if (app) await app.close();
+    db.$client.close();
+    await rm(root, { recursive: true, force: true });
+  }
+}
