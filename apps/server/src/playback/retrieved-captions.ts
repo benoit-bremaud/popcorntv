@@ -1,5 +1,9 @@
 /** Parse a bounded plain WebVTT cue set; completeness/language remain trusted admission evidence. */
-export function normalizeRetrievedCaptions(text: string, durationSec: number): string | undefined {
+export function normalizeRetrievedCaptions(
+  text: string,
+  durationSec: number,
+  expectedCues?: number,
+): string | undefined {
   if (
     typeof text !== 'string' ||
     Buffer.byteLength(text) > 1024 * 1024 ||
@@ -31,7 +35,9 @@ export function normalizeRetrievedCaptions(text: string, durationSec: number): s
       return undefined;
     cues += 1;
   }
-  return cues > 0 ? `${normalized.trim()}\n` : undefined;
+  return cues > 0 && (expectedCues === undefined || cues === expectedCues)
+    ? `${normalized.trim()}\n`
+    : undefined;
 }
 function hasUnsafeControls(text: string): boolean {
   for (let index = 0; index < text.length; index += 1) {

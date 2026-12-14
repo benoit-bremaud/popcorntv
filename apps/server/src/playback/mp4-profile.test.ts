@@ -13,13 +13,19 @@ function word(value: number): Buffer {
   result.writeUInt32BE(value);
   return result;
 }
-export function clearFixture(): Buffer {
+export function clearFixture(tables: Buffer[] = []): Buffer {
   const track = (type: string, fixed: number, extra: Buffer) => {
     const entry = Buffer.alloc(fixed);
     entry.writeUInt16BE(1, 6);
     const stsd = box('stsd', word(0), word(1), box(type, entry, extra));
     const dref = box('dref', word(0), word(1), box('url ', word(1)));
-    return box('trak', box('mdia', box('minf', box('dinf', dref), box('stbl', stsd))));
+    return box(
+      'trak',
+      box(
+        'mdia',
+        box('minf', box('dinf', dref), box('stbl', stsd, ...(type === 'tx3g' ? tables : []))),
+      ),
+    );
   };
   return Buffer.concat([
     box('ftyp', Buffer.from('isom0000')),
@@ -70,4 +76,32 @@ it('refuses truncation, ambiguous lengths, external data references and oversize
   bad.writeUInt32BE(0, bad.indexOf('stsd') - 4);
   expect(clearMp4Profile(bad)).toBeUndefined();
   expect(clearMp4Profile(Buffer.alloc(8 * 1024 * 1024 + 1))).toBeUndefined();
+});
+
+it('requires all timed dialogue and consistent chunk, size and timing tables before EOF', () => {
+  const fixture = (start: number) =>
+    clearFixture([
+      box('stsz', ...[0, 0, 2, 4, 2].map(word)),
+      box('stco', ...[0, 2, start, start + 20].map(word)),
+      box('stsc', ...[0, 1, 1, 1, 1].map(word)),
+      box('stts', ...[0, 2, 1, 10, 1, 0].map(word)),
+    ]);
+  const start = fixture(0).indexOf('mdat') + 4;
+  const file = fixture(start);
+  file.writeUInt16BE(2, start);
+  const prefix = file.subarray(0, start + 4);
+  expect(clearMp4Profile(prefix, file.length)?.prefixCueCount).toBe(1);
+  expect(clearMp4Profile(prefix.subarray(0, -1), file.length)).toBeUndefined();
+  expect(clearMp4Profile(prefix, file.length + 1)).toBeUndefined();
+  for (const [name, index, value] of [
+    ['stsz', 4, 4],
+    ['stco', 2, start - 1],
+    ['stsc', 3, 2],
+    ['stts', 5, 1],
+    ['stts', 2, 2],
+  ] as const) {
+    const changed = Buffer.from(prefix);
+    changed.writeUInt32BE(value, changed.indexOf(name) + 4 + 4 * index);
+    expect(clearMp4Profile(changed, file.length)).toBeUndefined();
+  }
 });

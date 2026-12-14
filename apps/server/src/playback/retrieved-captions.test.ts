@@ -32,3 +32,8 @@ it.each([
 it.each([0, -1, Infinity, NaN])('requires a valid movie duration %s', (duration) => {
   expect(normalizeRetrievedCaptions(captions, duration)).toBeUndefined();
 });
+
+it('rejects a valid but incomplete extraction against the subtitle sample count', () => {
+  expect(normalizeRetrievedCaptions(captions, 10, 2)).toBeUndefined();
+  expect(normalizeRetrievedCaptions(captions, 10, 1)).toBe(captions);
+});

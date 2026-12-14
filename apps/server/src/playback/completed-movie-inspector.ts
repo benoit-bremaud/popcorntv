@@ -1,3 +1,4 @@
+import { pipeline } from 'node:stream/promises';
 import { startBufferTarget } from '@popcorntv/shared';
 import type { FastifyBaseLogger } from 'fastify';
 import type { TmdbClient } from '../metadata/tmdb-client.js';
@@ -129,6 +130,7 @@ async function wholeMp4(
 /** Shared background media work avoids restarting a whole-file caption scan on each HTTP poll. */
 export class CompletedMovieInspector {
   private readonly abort = new AbortController();
+  private retryAt = 0;
   private active: Promise<void> | undefined;
   private readonly evidence = new Map<string, Evidence>();
   private readonly now: () => number;
@@ -194,12 +196,15 @@ export class CompletedMovieInspector {
       return undefined;
     const layout = snapshot.observation.layout;
     if (fingerprintPreparationLayout(layout) !== owned.layoutFingerprint) return undefined;
+    const pieces = snapshot.observation.completedPieces;
+    const complete = pieces.length === layout.pieceHashes.length;
+    let contiguous = 0;
+    while (pieces[contiguous] === contiguous) contiguous++;
+    const available = contiguous * layout.pieceSize;
     if (!stored) {
-      if (
-        !this.active &&
-        snapshot.observation.completedPieces.length === layout.pieceHashes.length
-      ) {
-        const work = this.prepare(owned, layout)
+      if (!this.active && (complete || (available >= 65536 && this.now() >= this.retryAt))) {
+        this.retryAt = this.now() + 5000;
+        const work = this.prepare(owned, layout, complete)
           .catch(() => {
             this.options.logger.warn(
               { event: 'playback.retrieved.inspection_unavailable' },
@@ -223,6 +228,7 @@ export class CompletedMovieInspector {
     const needed = Math.ceil(buffer.targetBytes);
     const evidence = stored;
     if (!Number.isSafeInteger(needed) || needed < 1 || needed > owned.fileSize) return undefined;
+    if (available < needed) return undefined;
     const began = this.now();
     return this.pinned(owned, async () => {
       await this.options.files.read(owned.generationId, stored.identity, async (file) => {
@@ -278,21 +284,28 @@ export class CompletedMovieInspector {
   private async prepare(
     binding: RetrievedMovieBinding,
     layout: PreparationPieceLayout,
+    complete: boolean,
   ): Promise<void> {
     const signal = AbortSignal.any([this.abort.signal, AbortSignal.timeout(600_000)]);
     const row = this.row(binding);
     if (!row.cacheObject) throw new Error('Movie file unavailable');
     const identity = Object.freeze({ ...row.cacheObject });
-    const built = await this.pinned(binding, async (): Promise<Evidence> => {
-      const metadata = await this.options.metadata.details('movie', binding.tmdbId, signal);
-      const checked: { profile: ClearMp4Profile | undefined } = { profile: undefined };
+    const built = await this.pinned(binding, async (): Promise<Evidence | undefined> => {
+      const checked: { prefix?: Buffer; profile: ClearMp4Profile | undefined } = {
+        profile: undefined,
+      };
       const prober = new VerifiedGenerationProber(this.options, async (prefix, caller) => {
-        checked.profile = clearMp4Profile(prefix);
+        checked.profile = clearMp4Profile(prefix, complete ? undefined : binding.fileSize);
+        if (!complete) {
+          if (!checked.profile) return { durationSec: null, streams: [] };
+          checked.prefix = Buffer.from(prefix);
+        }
         if (!checked.profile) throw new Error('Unsupported or protected MP4 profile');
         return this.options.probe(prefix, caller);
       });
       const probed = await prober.inspect(binding, layout, signal);
       const profile = checked.profile;
+      if (!complete && (!probed || !profile)) return undefined;
       if (!probed || !profile || !probed.durationSec || probed.durationSec <= 0)
         throw new Error('Movie metadata unavailable');
       const videos = probed.streams.filter((stream) => stream.type === 'video');
@@ -315,19 +328,25 @@ export class CompletedMovieInspector {
       await this.options.files.read(binding.generationId, identity, async (file) => {
         if (!(await wholeMp4(file, layout, signal))) throw new Error('Unsupported MP4 framing');
       });
+      const verified = checked.prefix;
       const text = await this.options.captions(
-        createVerifiedGenerationInput(this.options, {
-          generationId: binding.generationId,
-          attemptId: binding.attemptId,
-          layout,
-          startBufferBytes: Math.min(layout.pieceSize, layout.fileSize),
-          usage: 'operation',
-        }),
+        verified
+          ? async (destination, stop) => {
+              await pipeline([verified], destination, { signal: stop });
+            }
+          : createVerifiedGenerationInput(this.options, {
+              generationId: binding.generationId,
+              attemptId: binding.attemptId,
+              layout,
+              startBufferBytes: Math.min(layout.pieceSize, layout.fileSize),
+              usage: 'operation',
+            }),
         index,
         signal,
       );
-      const captions = normalizeRetrievedCaptions(text, probed.durationSec);
+      const captions = normalizeRetrievedCaptions(text, probed.durationSec, profile.prefixCueCount);
       if (!captions) throw new Error('Complete movie captions unavailable');
+      const metadata = await this.options.metadata.details('movie', binding.tmdbId, signal);
       this.row(binding, identity);
       signal.throwIfAborted();
       return {
@@ -343,6 +362,7 @@ export class CompletedMovieInspector {
     });
     this.row(binding, identity);
     signal.throwIfAborted();
+    if (!built) return;
     if (this.evidence.size === 4) this.evidence.delete(this.evidence.keys().next().value ?? '');
     this.evidence.set(binding.generationId, built);
   }

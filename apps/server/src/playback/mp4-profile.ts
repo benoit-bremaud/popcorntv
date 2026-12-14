@@ -10,10 +10,14 @@ export interface ClearMp4Profile {
   readonly videoTracks: number;
   readonly audioTracks: number;
   readonly subtitleTracks: number;
+  readonly prefixCueCount?: number;
 }
 
 /** Conservative non-fragmented first profile; absence of DRM declarations is not proof of valid samples. */
-export function clearMp4Profile(input: Uint8Array): ClearMp4Profile | undefined {
+export function clearMp4Profile(
+  input: Uint8Array,
+  partialFileSize?: number,
+): ClearMp4Profile | undefined {
   const bytes = Buffer.from(input);
   if (bytes.length > MAX_PROBE_PREFIX_BYTES) return undefined;
   let count = 0;
@@ -138,6 +142,7 @@ export function clearMp4Profile(input: Uint8Array): ClearMp4Profile | undefined 
     let videoTracks = 0;
     let audioTracks = 0;
     let subtitleTracks = 0;
+    let prefixCueCount: number | undefined;
     for (const track of tracks) {
       const mdia = one(children(track, ['tkhd', 'edts', 'mdia', 'udta']), 'mdia');
       const minf = one(children(mdia, ['mdhd', 'hdlr', 'minf']), 'minf');
@@ -167,17 +172,91 @@ export function clearMp4Profile(input: Uint8Array): ClearMp4Profile | undefined 
       const codec = description(one(samples, 'stsd'));
       if (codec === 'avc1') videoTracks++;
       else if (codec === 'mp4a') audioTracks++;
-      else subtitleTracks++;
+      else {
+        subtitleTracks++;
+        if (partialFileSize !== undefined) {
+          if (subtitleTracks !== 1 || samples.length !== 5) return undefined;
+          prefixCueCount = countPrefixCues(
+            bytes,
+            at,
+            partialFileSize,
+            one(samples, 'stsz'),
+            one(samples, 'stco'),
+            one(samples, 'stsc'),
+            one(samples, 'stts'),
+          );
+          if (!prefixCueCount) return undefined;
+        }
+      }
     }
     return videoTracks === 1 &&
       audioTracks >= 1 &&
       audioTracks <= 16 &&
       subtitleTracks >= 1 &&
       subtitleTracks <= 16
-      ? { videoTracks, audioTracks, subtitleTracks }
+      ? { videoTracks, audioTracks, subtitleTracks, ...(prefixCueCount ? { prefixCueCount } : {}) }
       : undefined;
   } catch {
     // log: n/a — pure untrusted format admission returns unsupported; callers log the outcome.
     return undefined;
   }
+}
+
+// Only one plain tx3g sample per chunk. More complex layouts use the complete-file path.
+function countPrefixCues(
+  bytes: Buffer,
+  at: number,
+  fileSize: number,
+  sizes: Box,
+  offsets: Box,
+  chunks: Box,
+  times: Box,
+): number {
+  if (!Number.isSafeInteger(fileSize) || fileSize < bytes.length) return 0;
+  if (bytes.toString('latin1', at + 4, at + 8) === 'free' && bytes.readUInt32BE(at) === 8) at += 8;
+  if (
+    bytes.toString('latin1', at + 4, at + 8) !== 'mdat' ||
+    bytes.readUInt32BE(at) !== fileSize - at
+  )
+    return 0;
+  const word = (box: Box, index: number) => bytes.readUInt32BE(box.data + 4 * index);
+  const table = (box: Box, words: number) => box.end - box.data === 4 * words && word(box, 0) === 0;
+  const count = word(sizes, 2);
+  const runs = word(times, 1);
+  if (
+    !count ||
+    count > 4096 ||
+    !runs ||
+    runs > count ||
+    !table(sizes, 3 + count) ||
+    word(sizes, 1) !== 0 ||
+    !table(offsets, 2 + count) ||
+    word(offsets, 1) !== count ||
+    !table(chunks, 5) ||
+    ![1, 2, 3, 4].every((i) => word(chunks, i) === 1) ||
+    !table(times, 2 + 2 * runs)
+  )
+    return 0;
+  let index = 0;
+  let end = at + 8;
+  let cues = 0;
+  for (let run = 0; run < runs; run++) {
+    const length = word(times, 2 + 2 * run);
+    const duration = word(times, 3 + 2 * run);
+    if (!length || index + length > count) return 0;
+    for (let n = 0; n < length; n++, index++) {
+      const offset = word(offsets, 2 + index);
+      const size = word(sizes, 3 + index);
+      if (offset < end || size < 2 || offset + size > fileSize) return 0;
+      end = offset + size;
+      // A zero-duration terminal length field has no room for dialogue.
+      if (index === count - 1 && duration === 0 && size === 2 && offset >= bytes.length) continue;
+      if (end > bytes.length || bytes.readUInt16BE(offset) !== size - 2) return 0;
+      if (size > 2) {
+        if (!duration) return 0;
+        cues++;
+      }
+    }
+  }
+  return index === count ? cues : 0;
 }

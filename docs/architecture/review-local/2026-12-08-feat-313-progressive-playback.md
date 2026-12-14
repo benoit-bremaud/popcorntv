@@ -1904,3 +1904,19 @@ This experiment uses known probe metadata and an early, complete synthetic
 caption track. It substitutes the source adapter and local fixture orchestration.
 Production retrieval still waits for complete inspection. No public peer, VPN,
 staging or security test was involved.
+
+## Production prefix admission
+
+Weights are caption completeness 45, time to playback 40 and simplicity 15.
+A prove every text-bearing sample inside a verified prefix and retain full
+inspection as fallback (5/5/3, 470) preserves the caption requirement.
+B always wait for EOF (5/1/5, 340) delays supported files. C trust a successful
+partial extraction (1/5/5, 320) can omit later dialogue. Moving ten points from
+time to simplicity keeps A first.
+
+The authenticated movie runtime served a real H.264/AAC segment and French
+WebVTT with about 60% of a synthetic MP4 on disk. A second cue near the end
+prevented early admission until full delivery. Transfer observations were
+simulated. The browser and live Archive source were not part of this test.
+Local build and changed-file lint passed, as did 712 playback/retrieval tests
+with FFmpeg enabled and 9 web coordinator/control tests.

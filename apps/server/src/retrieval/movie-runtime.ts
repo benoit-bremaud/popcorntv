@@ -181,7 +181,7 @@ export async function createMovieRuntime(options: MovieRuntimeOptions) {
         return sources.prepare(targetId, tmdbId, signal);
       },
     },
-    // The first complete-file profile keeps fetching until all bytes are available for captions.
+    // Keep fetching the remaining pieces even when early captions allow playback.
     startupBytes: async (binding) => binding.expectedBytes,
   });
   return {

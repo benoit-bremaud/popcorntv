@@ -1163,13 +1163,16 @@ qualification remain outstanding.
 The [complete movie sequence](../diagrams/on-demand-retrieval/02-sequence-complete-movie.md)
 records this conservative initial profile, without replacing the progressive target contract.
 
-`CompletedMovieInspector` starts bounded background work after every piece is reported available.
+`CompletedMovieInspector` starts bounded background work once the first 64 KiB or the entire file is reported available.
 Telemetry only triggers inspection: the descriptor-bound readers hash the actual pieces before
 use. The supported profile is a front-indexed, nonfragmented MP4 with one clear AVC video track,
 AAC audio and an embedded French `mov_text` subtitle. Bounded structural parsing rejects protected
 sample descriptions, encryption groups, external data references and unsupported boxes. Actual
-FFprobe stream metadata must match that profile; complete pipe-only FFmpeg extraction must reach
-verified input EOF and child close before normalized WebVTT is published. Unsupported profiles
+FFprobe stream metadata must match that profile; pipe-only FFmpeg extraction must finish and the child must
+close before normalized WebVTT is published. A verified prefix of up to 8 MiB suffices only
+for a single plain tx3g track with one sample per chunk, matching size, offset and timing
+tables, and all dialogue present. Only a final zero-duration two-byte sample may be absent.
+The cue count must match the text-bearing samples. Otherwise extraction awaits the full file. Unsupported profiles
 remain unavailable rather than receiving invented media/caption evidence.
 
 Evidence is bound to the exact generation, file identity, layout and reconciled epoch. Each
