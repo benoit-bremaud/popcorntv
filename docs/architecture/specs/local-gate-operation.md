@@ -131,3 +131,13 @@ directory. No global vulnerability ignore is added. The dependency controller's 
 with coverage floors and publish LCOV for SonarQube. Docker copies the patch before frozen
 installation. Remove the patch and its proof together once an upgrade of `picomatch` has
 passed the full gate.
+
+## Design-token check
+
+`scripts/check-design-tokens.mjs` runs in every check, after the dependency controller. It
+reads the DTCG token sets of `docs/design/design-system/tokens/` (ADR-0048) and fails on an
+invalid or untyped token, an unresolved or circular alias, a viewport set whose names differ
+from the other, a contrast pair of `contrast-pairs.json` under its threshold, and a
+`contrast-table.generated.md` that differs from the computed table (`--write` regenerates it).
+Its tests run first with coverage floors and publish `coverage/design-tokens.lcov` for
+SonarQube. The check reads files only: no network, no Penpot session.

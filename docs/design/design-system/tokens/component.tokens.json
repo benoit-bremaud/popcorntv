@@ -1,0 +1,66 @@
+{
+  "button": {
+    "radius": {
+      "$value": "{radius.full}",
+      "$type": "dimension"
+    },
+    "primary": {
+      "$type": "color",
+      "background": {
+        "$value": "{color.action.primary.default}"
+      },
+      "text": {
+        "$value": "{color.text.on-action}"
+      }
+    }
+  },
+  "poster": {
+    "radius": {
+      "$value": "{radius.md}",
+      "$type": "dimension"
+    },
+    "focus-scale": {
+      "$value": "{scale.focus}",
+      "$type": "number"
+    }
+  },
+  "chip": {
+    "radius": {
+      "$value": "{radius.full}",
+      "$type": "dimension"
+    }
+  },
+  "sheet": {
+    "radius": {
+      "$value": "{radius.lg}",
+      "$type": "dimension"
+    }
+  },
+  "dialog": {
+    "radius": {
+      "$value": "{radius.lg}",
+      "$type": "dimension"
+    }
+  },
+  "player": {
+    "$type": "dimension",
+    "transport-web": {
+      "$value": "{size.control.xl}"
+    },
+    "transport-tv": {
+      "$value": "{size.control.2xl}"
+    },
+    "scrubber-web": {
+      "$value": {
+        "value": 6,
+        "unit": "px"
+      }
+    },
+    "scrubber-tv": {
+      "$value": {
+        "value": 10,
+        "unit": "px"
+      }
+    }
+  }
+}

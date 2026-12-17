@@ -1,0 +1,146 @@
+{
+  "type": {
+    "$type": "typography",
+    "display": {
+      "$value": {
+        "fontFamily": "{font.family.base}",
+        "fontSize": "{font.size.72}",
+        "fontWeight": "{font.weight.bold}",
+        "letterSpacing": {
+          "value": 0,
+          "unit": "px"
+        },
+        "lineHeight": "{font.line-height.tight}"
+      }
+    },
+    "title": {
+      "$value": {
+        "fontFamily": "{font.family.base}",
+        "fontSize": "{font.size.52}",
+        "fontWeight": "{font.weight.bold}",
+        "letterSpacing": {
+          "value": 0,
+          "unit": "px"
+        },
+        "lineHeight": "{font.line-height.tight}"
+      }
+    },
+    "heading": {
+      "$value": {
+        "fontFamily": "{font.family.base}",
+        "fontSize": "{font.size.38}",
+        "fontWeight": "{font.weight.bold}",
+        "letterSpacing": {
+          "value": 0,
+          "unit": "px"
+        },
+        "lineHeight": "{font.line-height.snug}"
+      }
+    },
+    "body": {
+      "$value": {
+        "fontFamily": "{font.family.base}",
+        "fontSize": "{font.size.30}",
+        "fontWeight": "{font.weight.regular}",
+        "letterSpacing": {
+          "value": 0,
+          "unit": "px"
+        },
+        "lineHeight": "{font.line-height.body}"
+      }
+    },
+    "label": {
+      "$value": {
+        "fontFamily": "{font.family.base}",
+        "fontSize": "{font.size.30}",
+        "fontWeight": "{font.weight.bold}",
+        "letterSpacing": {
+          "value": 0,
+          "unit": "px"
+        },
+        "lineHeight": "{font.line-height.snug}"
+      }
+    },
+    "meta": {
+      "$value": {
+        "fontFamily": "{font.family.base}",
+        "fontSize": "{font.size.24}",
+        "fontWeight": "{font.weight.regular}",
+        "letterSpacing": {
+          "value": 0,
+          "unit": "px"
+        },
+        "lineHeight": "{font.line-height.snug}"
+      }
+    }
+  },
+  "control": {
+    "$type": "dimension",
+    "height": {
+      "$value": "{size.control.xl}"
+    },
+    "height-compact": {
+      "$value": "{size.control.lg}"
+    }
+  },
+  "target": {
+    "$type": "dimension",
+    "min": {
+      "$value": {
+        "value": 72,
+        "unit": "px"
+      }
+    }
+  },
+  "icon": {
+    "$type": "dimension",
+    "default": {
+      "$value": "{size.icon.lg}"
+    }
+  },
+  "focus": {
+    "$type": "dimension",
+    "ring-width": {
+      "$value": "{stroke.5}"
+    },
+    "ring-offset": {
+      "$value": "{stroke.3}"
+    }
+  },
+  "gutter": {
+    "$type": "dimension",
+    "page": {
+      "$value": "{space.9}"
+    },
+    "page-block": {
+      "$value": {
+        "value": 54,
+        "unit": "px"
+      }
+    }
+  },
+  "poster": {
+    "$type": "dimension",
+    "width": {
+      "$value": "{size.poster.lg}"
+    },
+    "width-wide": {
+      "$value": "{size.poster.lg}"
+    }
+  },
+  "profile": {
+    "$type": "dimension",
+    "tile": {
+      "$value": "{size.profile.lg}"
+    },
+    "tile-wide": {
+      "$value": "{size.profile.lg}"
+    }
+  },
+  "row": {
+    "$type": "dimension",
+    "gap": {
+      "$value": "{space.6}"
+    }
+  }
+}

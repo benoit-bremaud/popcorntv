@@ -1,0 +1,200 @@
+[
+  {
+    "pair": "Body text on background",
+    "foreground": "color.text.primary",
+    "background": "color.background.default",
+    "required": 4.5
+  },
+  {
+    "pair": "Body text on surface",
+    "foreground": "color.text.primary",
+    "background": "color.surface.default",
+    "required": 4.5
+  },
+  {
+    "pair": "Body text on raised surface",
+    "foreground": "color.text.primary",
+    "background": "color.surface.raised",
+    "required": 4.5
+  },
+  {
+    "pair": "Muted text on background",
+    "foreground": "color.text.muted",
+    "background": "color.background.default",
+    "required": 4.5
+  },
+  {
+    "pair": "Muted text on surface",
+    "foreground": "color.text.muted",
+    "background": "color.surface.default",
+    "required": 4.5
+  },
+  {
+    "pair": "Muted text on raised surface",
+    "foreground": "color.text.muted",
+    "background": "color.surface.raised",
+    "required": 4.5
+  },
+  {
+    "pair": "Action text on background",
+    "foreground": "color.text.action",
+    "background": "color.background.default",
+    "required": 4.5
+  },
+  {
+    "pair": "Action text on surface",
+    "foreground": "color.text.action",
+    "background": "color.surface.default",
+    "required": 4.5
+  },
+  {
+    "pair": "Label on primary action",
+    "foreground": "color.text.on-action",
+    "background": "color.action.primary.default",
+    "required": 4.5
+  },
+  {
+    "pair": "Label on primary action, hover",
+    "foreground": "color.text.on-action",
+    "background": "color.action.primary.hover",
+    "required": 4.5
+  },
+  {
+    "pair": "Label on primary action, pressed",
+    "foreground": "color.text.on-action",
+    "background": "color.action.primary.pressed",
+    "required": 4.5
+  },
+  {
+    "pair": "Label on secondary action",
+    "foreground": "color.text.primary",
+    "background": "color.action.secondary.default",
+    "required": 4.5
+  },
+  {
+    "pair": "Label on secondary action, hover",
+    "foreground": "color.text.primary",
+    "background": "color.action.secondary.hover",
+    "required": 4.5
+  },
+  {
+    "pair": "Label on selected chip",
+    "foreground": "color.text.on-selected",
+    "background": "color.selected.default",
+    "required": 4.5
+  },
+  {
+    "pair": "Disabled label on disabled action",
+    "foreground": "color.text.disabled",
+    "background": "color.action.disabled",
+    "required": "exempt-disabled"
+  },
+  {
+    "pair": "Control boundary on background",
+    "foreground": "color.border.strong",
+    "background": "color.background.default",
+    "required": 3.0
+  },
+  {
+    "pair": "Control boundary on surface",
+    "foreground": "color.border.strong",
+    "background": "color.surface.default",
+    "required": 3.0
+  },
+  {
+    "pair": "Control boundary on raised surface",
+    "foreground": "color.border.strong",
+    "background": "color.surface.raised",
+    "required": 3.0
+  },
+  {
+    "pair": "Focus ring against its gap",
+    "foreground": "color.focus.ring",
+    "background": "color.focus.gap",
+    "required": 3.0
+  },
+  {
+    "pair": "Focus ring on surface",
+    "foreground": "color.focus.ring",
+    "background": "color.surface.default",
+    "required": 3.0
+  },
+  {
+    "pair": "Primary action fill on background",
+    "foreground": "color.action.primary.default",
+    "background": "color.background.default",
+    "required": 3.0
+  },
+  {
+    "pair": "Progress fill on its track",
+    "foreground": "color.progress.fill",
+    "background": "color.progress.track",
+    "required": 3.0
+  },
+  {
+    "pair": "Progress track on surface",
+    "foreground": "color.progress.track",
+    "background": "color.surface.default",
+    "required": "decorative"
+  },
+  {
+    "pair": "Kids badge on background",
+    "foreground": "color.badge.kids",
+    "background": "color.background.default",
+    "required": 3.0
+  },
+  {
+    "pair": "Watched badge on background",
+    "foreground": "color.badge.watched",
+    "background": "color.background.default",
+    "required": 3.0
+  },
+  {
+    "pair": "Success text on its surface",
+    "foreground": "color.status.success.text",
+    "background": "color.status.success.surface",
+    "required": 4.5
+  },
+  {
+    "pair": "Warning text on its surface",
+    "foreground": "color.status.warning.text",
+    "background": "color.status.warning.surface",
+    "required": 4.5
+  },
+  {
+    "pair": "Danger text on its surface",
+    "foreground": "color.status.danger.text",
+    "background": "color.status.danger.surface",
+    "required": 4.5
+  },
+  {
+    "pair": "Info text on its surface",
+    "foreground": "color.status.info.text",
+    "background": "color.status.info.surface",
+    "required": 4.5
+  },
+  {
+    "pair": "Success text on background",
+    "foreground": "color.status.success.text",
+    "background": "color.background.default",
+    "required": 4.5
+  },
+  {
+    "pair": "Warning text on background",
+    "foreground": "color.status.warning.text",
+    "background": "color.background.default",
+    "required": 4.5
+  },
+  {
+    "pair": "Danger text on background",
+    "foreground": "color.status.danger.text",
+    "background": "color.background.default",
+    "required": 4.5
+  },
+  {
+    "pair": "Info text on background",
+    "foreground": "color.status.info.text",
+    "background": "color.background.default",
+    "required": 4.5
+  }
+]
