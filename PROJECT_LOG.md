@@ -7,8 +7,9 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
 ## 2026-12-17 — #490 semver and vite raised above two new advisories
 
 - `node scripts/check-dependencies.mjs` (OSV) turned `just check` red on every branch from
-  2026-12-16 (found on #399): semver 7.8.5 (GHSA-rfgr-cjwv-66j6, ReDoS in range parsing, fixed in
-  7.8.6) and vite 8.3.4 (GHSA-p4f5-76q4-ffq7, network-exposed dev server RCE, fixed in 8.3.7).
+  2026-12-15 (semver) and 2026-12-16 (vite), found on #399: semver 7.8.5 (GHSA-rfgr-cjwv-66j6,
+  ReDoS in range parsing, fixed in 7.8.6) and vite 8.3.4 (GHSA-p4f5-76q4-ffq7, network-exposed
+  dev server RCE, fixed in 8.3.7).
 - vite: `apps/web` range `^8.3.8`, lock held on the 8.3 patch line (8.3.8); a fresh caret
   resolution would take the 8.4 minor (8.4.4, rolldown 1.5), left to the normal update flow.
   Forced by vite 8.3.8: postcss 8.5.35, rolldown 1.2.19 (with its optional wasm32 binding chain,
