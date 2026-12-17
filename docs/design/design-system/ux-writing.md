@@ -163,7 +163,6 @@ source once the files exist.
 | live.marked | Marqué comme vu | Marked as watched |
 | live.playing | Lecture | Playing |
 | live.paused | En pause | Paused |
-| live.seek | {elapsed} sur {total} | {elapsed} of {total} |
 | live.subtitlesOn | Sous-titres activés | Subtitles on |
 | live.subtitlesOff | Sous-titres désactivés | Subtitles off |
 

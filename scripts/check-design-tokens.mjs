@@ -13,7 +13,8 @@ const STROKE_STYLES = ['solid', 'dashed', 'dotted', 'double', 'groove', 'ridge',
 
 /**
  * The sub-type of each field of the composite DTCG types the master uses; `?` marks an optional
- * field. A subset of DTCG: no `inset` shadow, no gradient; any other field is refused.
+ * field. A subset of DTCG: no `inset` shadow, no multi-layer (array) shadow, no gradient; any
+ * other field is refused.
  */
 const COMPOSITES = {
   border: { color: 'color', width: 'dimension', style: 'strokeStyle' },

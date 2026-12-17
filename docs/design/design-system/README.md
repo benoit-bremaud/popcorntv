@@ -108,7 +108,7 @@ comparison with a Penpot export is not in C; it is #489.
 
 ### Which primitives a component may read
 
-| Criterion | Weight | A: semantic or component tokens only | B: colours through roles, other scales direct | C: no rule |
+| Criterion | Weight | A: semantic or component tokens only | B: colours through semantic or component tokens, other scales direct | C: no rule |
 |---|---:|---|---|---|
 | A theme change touches roles only | 35 | 5 | 5 — themes change colours, not spacing | 1 |
 | No alias written only to obey the rule | 25 | 1 — one alias per spacing, radius, z | 5 | 5 |
@@ -117,6 +117,8 @@ comparison with a Penpot export is not in C; it is #489.
 | Total /500 | 100 | 340 | **440** | 220 |
 
 Sensitivity: A leads only if a second theme changed the spacing too, which ADR-0042 rules out.
+The avatar palette (`avatar.fill.*`) is an identity palette: it aliases its primitives directly
+because a profile keeps its colour whatever the theme.
 
 ### Recorded elsewhere
 

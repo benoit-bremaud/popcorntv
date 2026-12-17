@@ -53,6 +53,7 @@ Nunito, self-hosted, weights 600 (`font.weight.regular`) and 800 (`font.weight.b
 - `TextField`: height `control.height`, radius `radius.md`, 1 px `color.border.strong`, 2 px on
   focus plus the ring; label above, hint and error below in `type.meta`.
 - `Chip`: `control.height-compact`, radius `chip.radius`.
+- `Avatar`: fill `avatar.fill.<AVATAR_COLORS key>`, initial `color.text.on-avatar`.
 - `Dialog` / `Sheet`: radius `dialog.radius` / `sheet.radius` (24 px), `shadow.raised`,
   `color.surface.raised`, over `color.scrim`; dialog width 400–560 px, full width under 768 px.
 - Layers: `z.sticky` header, `z.overlay` menus, `z.dialog` dialogs, sheets and the player,
