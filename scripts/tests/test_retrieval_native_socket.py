@@ -28,6 +28,7 @@ from retrieval_native_socket import (
     NativeSocketCredential,
 )
 from retrieval_relocation import RelocationDestination
+from retrieval_search import NativeSearchServer
 from retrieval_writer import WriterLifecycle
 from source_pin_fixture import source_pin_fixture
 from test_retrieval_control import Fixture
@@ -545,3 +546,66 @@ def test_initial_supervision_failure_removes_only_its_new_socket(
             NativeControlServer(path, service(h))
         assert not path.exists()
     assert not any(call.startswith("control/") for call in h.calls)
+
+
+def test_search_protocol_version_is_refused_on_the_control_socket(
+    tmp_path: Path,
+) -> None:
+    h = Fixture(tmp_path)
+    value = request(h)
+    value["version"] = 7
+    raw = encode(value)
+    before = list(h.calls)
+    with pytest.raises(Refusal, match="native_request_invalid"):
+        service(h).exchange(raw, mac(raw))
+    assert h.calls == before
+
+
+def test_control_request_is_answered_while_a_search_is_in_flight(
+    tmp_path: Path,
+) -> None:
+    """ADR-0049 condition 1: the search slot never holds the control slot."""
+    from test_retrieval_search import Harness, _exchange
+
+    h = Fixture(tmp_path)
+    search = Harness()
+    search.block = threading.Event()
+    value = request(h)
+    raw = encode(value)
+    with tempfile.TemporaryDirectory(prefix="pctv-native-") as directory:
+        control_path = Path(directory) / "control.sock"
+        search_path = Path(directory) / "search.sock"
+        control = NativeControlServer(control_path, service(h))
+        searcher = NativeSearchServer(search_path, search.service)
+        threads = [
+            threading.Thread(target=control.serve_forever),
+            threading.Thread(target=searcher.serve_forever),
+        ]
+        for thread in threads:
+            thread.start()
+        pending = threading.Thread(
+            target=_exchange,
+            args=(search_path, search.request("list_indexers")),
+        )
+        try:
+            pending.start()
+            assert search.entered.wait(3)
+            with socket.socket(socket.AF_UNIX) as client:
+                client.settimeout(3)
+                client.connect(str(control_path))
+                client.sendall(struct.pack("!I", len(raw)) + raw + mac(raw))
+                client.shutdown(socket.SHUT_WR)
+                parts = bytearray()
+                while part := client.recv(65536):
+                    parts.extend(part)
+            assert decode(bytes(parts), str(value["requestId"]))["kind"] == "snapshot"
+            assert pending.is_alive()  # The search is still blocked in the gateway.
+        finally:
+            search.block.set()
+            pending.join(3)
+            for endpoint in (control, searcher):
+                endpoint.shutdown()
+            for thread in threads:
+                thread.join(3)
+            control.server_close()
+            searcher.server_close()
