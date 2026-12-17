@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* global console, process, URL */
 import assert from 'node:assert/strict';
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -11,7 +11,10 @@ const ALIAS = /^\{([^{}]+)\}$/;
 const HEX = /^#[0-9a-f]{6}$/;
 const STROKE_STYLES = ['solid', 'dashed', 'dotted', 'double', 'groove', 'ridge', 'outset', 'inset'];
 
-/** The sub-type of each field of a composite DTCG type; `?` marks an optional field. */
+/**
+ * The sub-type of each field of the composite DTCG types the master uses; `?` marks an optional
+ * field. A subset of DTCG: no `inset` shadow, no gradient; any other field is refused.
+ */
 const COMPOSITES = {
   border: { color: 'color', width: 'dimension', style: 'strokeStyle' },
   shadow: {
@@ -64,7 +67,11 @@ export function hexOf({ colorSpace, components }) {
 /** Flatten one DTCG tree into `path → { value, type }`, a group's `$type` reaching its tokens. */
 export function flatten(tree, prefix = '', type = undefined, out = new Map()) {
   const own = tree.$type ?? type;
-  if ('$value' in tree) return out.set(prefix, { value: tree.$value, type: own });
+  if ('$value' in tree) {
+    const extra = Object.keys(tree).filter((key) => !key.startsWith('$'));
+    assert.deepEqual(extra, [], `${prefix}: a token holds only $ keys`);
+    return out.set(prefix, { value: tree.$value, type: own });
+  }
   for (const [name, child] of Object.entries(tree)) {
     if (name.startsWith('$')) continue;
     const path = prefix ? `${prefix}.${name}` : name;
@@ -268,11 +275,12 @@ export function run(directory, { write = false } = {}) {
   const pairs = read('contrast-pairs.json');
   assert(Array.isArray(pairs) && pairs.length > 0, 'contrast-pairs.json: no pair');
   // Each layer reads only the layers below it: a primitive aliases nothing above it, a semantic
-  // token no component or viewport token, a component token no viewport token.
+  // token no component or viewport token, a component token no viewport token, a viewport token
+  // primitives only.
   const [primitive, semantic, component] = [sets.primitive, sets['semantic.dark'], sets.component];
-  for (const layers of [[primitive], [primitive, semantic], [primitive, semantic, component]]) {
-    validate(merge(layers));
-  }
+  const closures = [[primitive], [primitive, semantic], [primitive, semantic, component]];
+  for (const viewport of VIEWPORTS) closures.push([primitive, sets[viewport]]);
+  for (const layers of closures) validate(merge(layers));
   const tables = VIEWPORTS.map((viewport) => {
     const tokens = merge([primitive, semantic, sets[viewport], component]);
     validate(tokens);
@@ -291,7 +299,11 @@ export function run(directory, { write = false } = {}) {
 }
 
 /* node:coverage disable */
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (
+  process.argv[1] &&
+  existsSync(process.argv[1]) &&
+  realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
   const directory = fileURLToPath(new URL('../docs/design/design-system/', import.meta.url));
   const flags = process.argv.slice(2);
   try {

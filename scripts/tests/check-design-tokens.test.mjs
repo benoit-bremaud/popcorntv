@@ -68,6 +68,13 @@ test('flatten refuses a leaf that is neither a token nor a group', () => {
   assert.throws(() => flatten({ space: [] }), /space: not a token or a group/);
 });
 
+test('flatten refuses a token that also holds a child', () => {
+  assert.throws(
+    () => flatten({ g: { $type: 'number', $value: 1, child: { $value: 2 } } }),
+    /g: a token holds only \$ keys/,
+  );
+});
+
 test('flatten refuses a name holding a dot or a brace', () => {
   for (const name of ['a.b', '{a}', 'a}']) {
     assert.throws(
@@ -394,6 +401,33 @@ test('run refuses a lower layer that aliases a higher one', (t) => {
     data.button.radius.$value = '{target.min}';
   });
   assert.throws(() => run(third), /button\.radius: unknown alias \{target\.min\}/);
+  const fourth = copy(t);
+  for (const set of ['viewport.web', 'viewport.tv']) {
+    edit(fourth, `tokens/${set}.tokens.json`, (data) => {
+      data.probe = { $type: 'dimension', $value: '{button.radius}' };
+    });
+  }
+  assert.throws(() => run(fourth), /probe: unknown alias \{button\.radius\}/);
+});
+
+test('run fails on a pair under its requirement in the web set only', (t) => {
+  const directory = copy(t);
+  const accent = (hex) => ({ $type: 'color', $value: colour(hex) });
+  edit(directory, 'tokens/viewport.web.tokens.json', (data) => {
+    data.accent = accent('#1c2640');
+  });
+  edit(directory, 'tokens/viewport.tv.tokens.json', (data) => {
+    data.accent = accent('#ffffff');
+  });
+  edit(directory, 'contrast-pairs.json', (data) => {
+    data.push({
+      pair: 'Accent',
+      foreground: 'accent',
+      background: 'color.background.default',
+      required: 4.5,
+    });
+  });
+  assert.throws(() => run(directory), /contrast below the requirement: Accent\n/);
 });
 
 test('run fails on a pair under its requirement in the TV set only', (t) => {
