@@ -12,6 +12,30 @@
       "text": {
         "$value": "{color.text.on-action}"
       }
+    },
+    "secondary": {
+      "$type": "color",
+      "background": {
+        "$value": "{color.action.secondary.default}"
+      },
+      "text": {
+        "$value": "{color.text.primary}"
+      }
+    },
+    "danger": {
+      "$type": "color",
+      "background": {
+        "$value": "{color.action.danger.default}"
+      },
+      "text": {
+        "$value": "{color.text.on-action}"
+      }
+    },
+    "quiet": {
+      "$type": "color",
+      "text": {
+        "$value": "{color.text.action}"
+      }
     }
   },
   "poster": {
@@ -59,6 +83,24 @@
     "scrubber-tv": {
       "$value": {
         "value": 10,
+        "unit": "px"
+      }
+    },
+    "side-web": {
+      "$value": "{size.control.md}"
+    },
+    "side-tv": {
+      "$value": "{size.control.xl}"
+    },
+    "thumb-web": {
+      "$value": {
+        "value": 16,
+        "unit": "px"
+      }
+    },
+    "thumb-tv": {
+      "$value": {
+        "value": 24,
         "unit": "px"
       }
     }

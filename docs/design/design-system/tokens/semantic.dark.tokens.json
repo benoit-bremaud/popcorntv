@@ -39,6 +39,9 @@
       "on-selected": {
         "$value": "{color.night.950}"
       },
+      "on-avatar": {
+        "$value": "{color.white}"
+      },
       "action": {
         "$value": "{color.coral.400}",
         "$description": "Coral as text (links in running text are underlined)"
@@ -65,6 +68,17 @@
         },
         "pressed": {
           "$value": "{color.night.900}"
+        }
+      },
+      "danger": {
+        "default": {
+          "$value": "{color.rose.400}"
+        },
+        "hover": {
+          "$value": "{color.rose.300}"
+        },
+        "pressed": {
+          "$value": "{color.rose.500}"
         }
       },
       "disabled": {

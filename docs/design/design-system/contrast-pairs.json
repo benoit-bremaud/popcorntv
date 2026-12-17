@@ -78,6 +78,30 @@
     "required": 4.5
   },
   {
+    "pair": "Label on secondary action, pressed",
+    "foreground": "color.text.primary",
+    "background": "color.action.secondary.pressed",
+    "required": 4.5
+  },
+  {
+    "pair": "Label on danger action",
+    "foreground": "color.text.on-action",
+    "background": "color.action.danger.default",
+    "required": 4.5
+  },
+  {
+    "pair": "Label on danger action, hover",
+    "foreground": "color.text.on-action",
+    "background": "color.action.danger.hover",
+    "required": 4.5
+  },
+  {
+    "pair": "Label on danger action, pressed",
+    "foreground": "color.text.on-action",
+    "background": "color.action.danger.pressed",
+    "required": 4.5
+  },
+  {
     "pair": "Label on selected chip",
     "foreground": "color.text.on-selected",
     "background": "color.selected.default",
@@ -87,7 +111,8 @@
     "pair": "Disabled label on disabled action",
     "foreground": "color.text.disabled",
     "background": "color.action.disabled",
-    "required": "exempt-disabled"
+    "required": "exempt-disabled",
+    "reason": "WCAG SC 1.4.3 exempts the text of an inactive control; the disabled state is also carried by the missing focus and pointer."
   },
   {
     "pair": "Control boundary on background",
@@ -120,6 +145,12 @@
     "required": 3.0
   },
   {
+    "pair": "Focus ring on raised surface",
+    "foreground": "color.focus.ring",
+    "background": "color.surface.raised",
+    "required": 3.0
+  },
+  {
     "pair": "Primary action fill on background",
     "foreground": "color.action.primary.default",
     "background": "color.background.default",
@@ -135,7 +166,8 @@
     "pair": "Progress track on surface",
     "foreground": "color.progress.track",
     "background": "color.surface.default",
-    "required": "decorative"
+    "required": "decorative",
+    "reason": "The track only frames the fill; the fill against the track carries the information and meets 3:1."
   },
   {
     "pair": "Kids badge on background",
@@ -148,6 +180,54 @@
     "foreground": "color.badge.watched",
     "background": "color.background.default",
     "required": 3.0
+  },
+  {
+    "pair": "Initial on red avatar",
+    "foreground": "color.text.on-avatar",
+    "background": "color.avatar.red",
+    "required": 4.5
+  },
+  {
+    "pair": "Initial on amber avatar",
+    "foreground": "color.text.on-avatar",
+    "background": "color.avatar.amber",
+    "required": 4.5
+  },
+  {
+    "pair": "Initial on green avatar",
+    "foreground": "color.text.on-avatar",
+    "background": "color.avatar.green",
+    "required": 4.5
+  },
+  {
+    "pair": "Initial on teal avatar",
+    "foreground": "color.text.on-avatar",
+    "background": "color.avatar.teal",
+    "required": 4.5
+  },
+  {
+    "pair": "Initial on blue avatar",
+    "foreground": "color.text.on-avatar",
+    "background": "color.avatar.blue",
+    "required": 4.5
+  },
+  {
+    "pair": "Initial on violet avatar",
+    "foreground": "color.text.on-avatar",
+    "background": "color.avatar.violet",
+    "required": 4.5
+  },
+  {
+    "pair": "Initial on pink avatar",
+    "foreground": "color.text.on-avatar",
+    "background": "color.avatar.pink",
+    "required": 4.5
+  },
+  {
+    "pair": "Initial on slate avatar",
+    "foreground": "color.text.on-avatar",
+    "background": "color.avatar.slate",
+    "required": 4.5
   },
   {
     "pair": "Success text on its surface",
