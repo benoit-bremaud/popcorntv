@@ -1,0 +1,128 @@
+# ADR-0049 — Relay Prowlarr search and metainfo through the native socket
+
+The server stops calling the acquisition Prowlarr over HTTP; the native engine performs the fixed search and torrent-body requests inside the VPN namespace and answers over its authenticated Unix socket.
+
+- Status: accepted by the owner 2026-12-17 with the eight conditions below. Construction not started; nothing here is qualified on the Pi.
+- Date: 2026-12-17.
+- Related: #313, #306, ADR-0035, ADR-0036, [retrieval specification](../specs/on-demand-retrieval.md), [acquisition guide](../../../deploy/local-discovery/prowlarr-acquisition-setup.md).
+
+## Verified context
+
+- The acquisition Prowlarr must egress through the VPN only (ADR-0035). It therefore runs in the
+  Gluetun network namespace, like the retrieval client (`network_mode: service:gluetun`), with no
+  host port.
+- The server accepts only `PROWLARR_URL=http://127.0.0.1:<port>` (`apps/server/src/config.ts`).
+  Loopback is per network namespace, so the application container cannot reach that listener. The
+  acquisition guide forbids relaxing the origin validator or reusing an administration endpoint.
+- The Prowlarr API key is held by the server today (`PROWLARR_API_KEY`, expiry in
+  `apiKeyExpiresAtMs`).
+- The native engine already crosses that namespace boundary for torrent bodies:
+  `scripts/retrieval_metainfo.py` runs a fixed guard binary with `docker exec -i` in the client
+  container, bracketed by network observations and a permit.
+- The native control socket serves one request at a time: `_Handler.handle` takes a non-blocking
+  lifecycle lock and drops a concurrent request (`scripts/retrieval_native_socket.py`). Frame
+  versions 1 to 6 are in use; the socket name is fixed to `control.sock`.
+
+## Options and weighted decision
+
+- A: run the application container in the Gluetun namespace.
+- B: relay search and metainfo through the native engine's authenticated Unix socket.
+- C: a `socat` sidecar in the Gluetun namespace exposing Prowlarr's port on a Unix socket mounted
+  into the application.
+- D: an internal Docker network between the application and Gluetun, with the origin validator
+  widened to a service name.
+- F: a filtering guard in the Gluetun namespace exposing a Unix socket mounted into the
+  application; the server keeps its HTTP semantics and the key.
+
+Excluded before scoring: a second Prowlarr outside the VPN (egress outside the tunnel, forbidden
+by ADR-0035) and host networking for the application (removes the container network boundary).
+
+Scores are design judgments, not measurements.
+
+| Criterion | Weight | A | B | C | D | F |
+|---|---:|---|---|---|---|---|
+| Isolation and least privilege | 45 | 1: the whole web application joins the VPN namespace | 4: closed typed operations, key leaves the server | 3: full Prowlarr API reachable from the application | 2: Prowlarr reachable over a network, validator widened | 4: allow-listed routes, key stays in the server |
+| Coherence with the existing design | 30 | 1: contradicts ADR-0035's two-namespace split | 4: reuses the socket, HMAC frames and the guard hop | 3: new component, same Unix-socket idea | 2: contradicts the acquisition guide | 3: new filtering binary beside the existing guards |
+| Simplicity and delivery | 25 | 4: one Compose line | 2: protocol version, second channel, both suites | 4: one pinned sidecar | 4: one network and one validator change | 3: one small binary and a mount |
+
+| Weighted points | A | B | C | D | F |
+|---|---:|---:|---:|---:|---:|
+| Isolation | 45 | 180 | 135 | 90 | 180 |
+| Coherence | 30 | 120 | 90 | 60 | 90 |
+| Simplicity | 100 | 50 | 100 | 100 | 75 |
+| **Total / 500** | **175** | **350** | **325** | **250** | **345** |
+
+B is selected, 5 points ahead of F. The margin is inside the noise of the scores: with simplicity
+at 40 (isolation 40, coherence 20) F and C reach 340 and B 320; with isolation at 60 (coherence
+25, simplicity 15) B reaches 370 and F 360. The owner validated these weights and B on
+2026-12-17. F is the recorded fallback (condition 8).
+
+## Conditions of the decision
+
+1. **Separate search channel.** Search and metainfo never use the control slot. The engine serves
+   them on a second socket, `search.sock`, in the same private directory, with its own lifecycle
+   lock. A test proves that a control request is answered while a search is in flight.
+2. **Protocol version 7, closed typed fields.** Version 7 is accepted on `search.sock` only;
+   versions 1 to 6 are refused there, and 7 is refused on `control.sock`. Operations:
+   - `list_indexers`: no argument.
+   - `search`: `{indexerId, tmdbId, kind: "movie", query ≤ 200 characters, categories ∈ {2000}}`.
+   - `read_metainfo`: one opaque locator id issued by an earlier `search`.
+   The engine builds every URL: `GET` only, the fixed `/api/v1/indexer`, `/api/v1/indexerstatus`,
+   `/api/v1/search` and indexer download routes, no redirect, 2 MiB, 20 s. No caller string
+   becomes a path, a host or a header.
+3. **The key leaves the server.** `PROWLARR_URL`, `PROWLARR_API_KEY` and `apiKeyExpiresAtMs` are
+   removed from the server configuration. The engine holds the key with its name, expiry (90 days
+   at most) and rotation record, and refuses every operation once it has expired.
+4. **Guarded namespace hop.** The engine reaches Prowlarr through a fixed guard binary run by
+   `docker exec -i` in the client container; the key travels on standard input, never in `argv`.
+   Each request is bracketed by the same before/after network observation and permit as
+   `retrieval_metainfo.py`; a changed observation discards the answer.
+5. **One validator.** Locator and URL validation lives in Python only. TypeScript checks response
+   shapes. Shared contract fixtures (request and response frames) run in both suites.
+6. **Explicit degraded state.** When the engine is absent or unqualified, discovery reports
+   "search unavailable". There is no fallback to direct HTTP.
+7. **Rate limit and logging.** The engine limits requests per credential and logs a search by
+   operation, indexer id and categorical result, never the query text, a locator or a URL.
+8. **Reversal trigger.** If condition 1 cannot be met without weakening the control socket's
+   single-operation guarantee, stop and switch to F.
+
+## Construction
+
+- **Locators.** `search` returns, per release, a closed projection of the fields the discovery
+  adapter reads today (indexer id, info hash, size, seeders, identifiers, categories, info URL)
+  plus a random 128-bit locator id when Prowlarr offers a torrent-body link on its own origin. The
+  engine keeps the link in a bounded in-memory table (1,024 entries, 15 minutes). An unknown or
+  expired id answers `locator_unknown`; the server searches again. The stored candidate field
+  `metainfoPath` becomes the locator id; an old stored path grants nothing.
+- **Frames.** Same authentication as versions 1 to 6 (HMAC-SHA256 over the domain and raw bytes,
+  peer UID/GID check, canonical JSON, five-second validity). Requests stay under 16 KiB;
+  responses under the existing 4 MiB bound (a 2 MiB torrent body is 2.7 MiB in base64).
+- **Server.** `prowlarr-discovery.ts` and `prowlarr-metainfo-reader.ts` take a search transport
+  instead of `fetch`, origin and key. Candidate filtering, ranking and the indexer backoff stay in
+  TypeScript. Returned bytes remain unadmitted until the existing info-hash, geometry and tracker
+  checks.
+- **Deployment.** The application container mounts the private socket directory; the Pi Compose
+  wiring follows in #313. The acquisition guide's "PopCornTV server wiring" section is rewritten
+  with the implementation.
+
+### Trust boundaries and abuse cases
+
+- **Compromised server process.** It holds the frame credential, so it can search and read
+  torrent bodies within the rate limit. It cannot choose a URL, reach another Prowlarr route, read
+  the API key or start a transfer through this channel.
+- **Search flood.** Bounded by the per-credential rate limit and the single search slot; the
+  control socket is unaffected (condition 1).
+- **Hostile Prowlarr or indexer answer.** Bounded size and count, strict shapes on both sides, no
+  redirect followed; a torrent body is still checked against the expected info hash before
+  registration.
+- **Engine restart.** Locators are lost; the server searches again. No candidate becomes
+  retrievable from stored data alone.
+- **Tunnel down or namespace changed.** The bracketing observation fails and the answer is
+  discarded; discovery reports "search unavailable".
+
+## Consequences
+
+- Search availability now depends on the native engine. Without it, the library and Discover keep
+  working and source search is unavailable.
+- Tests use synthetic Prowlarr answers and a doubled guard execution only. A real indexer, the
+  real VPN file and the tunnel stay owner-run.

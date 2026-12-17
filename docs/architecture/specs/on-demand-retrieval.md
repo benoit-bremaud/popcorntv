@@ -1083,6 +1083,22 @@ redirects remain unsupported; this implementation does not prove support for mag
 indexers or the owner's real provider configuration. Prowlarr proxy egress qualification,
 actual source availability and deployed playback still need separate runtime evidence.
 
+### Planned relay through the native socket (ADR-0049)
+
+Not implemented. The text above describes the current direct-HTTP reader, which cannot reach an
+acquisition Prowlarr living in the VPN namespace (loopback is per network namespace).
+[ADR-0049](../decisions/0049-relay-prowlarr-through-the-native-socket.md) replaces it:
+
+- The native engine serves `list_indexers`, `search` and `read_metainfo` (protocol version 7) on a
+  second socket, `search.sock`, with its own lifecycle lock; `control.sock` is unchanged.
+- The engine builds every Prowlarr URL and reaches it through a guard binary inside the client
+  container, bracketed by the network observations used for provider torrent bodies.
+- `PROWLARR_URL`, `PROWLARR_API_KEY` and `apiKeyExpiresAtMs` leave the server; the engine holds
+  the key. `metainfoPath` becomes an opaque, short-lived locator id.
+- Without a qualified engine, discovery reports "search unavailable"; there is no HTTP fallback.
+
+This section is rewritten when the relay is built.
+
 ## Native stopped-registration transport
 
 `createNativeMovieTransports` supplies both the existing control port and the concrete
