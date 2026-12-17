@@ -3,8 +3,8 @@
 The tokens, components, wording, accessibility review and handoff specs of the PopCornTV
 redesign (epic #401, step 6 of the design study, #399), built on art direction C (ADR-0042).
 
-- Status: **proposed** — awaiting the owner's validation gate. The repository part is complete;
-  the Penpot library is not drawn yet (see § Penpot).
+- Status: repository part **validated** by the owner on 2026-12-17; the Penpot library is drawn
+  in #496 (see § Penpot).
 - Date: 2026-12-17.
 
 ## Files
@@ -129,8 +129,8 @@ because a profile keeps its colour whatever the theme.
 
 - Files created in `50_work`: `06_foundations` (shared library) and `06_components`, both empty.
 - Not done: token import, the foundations boards, the component sheets (web and TV), PNG exports.
-  The Penpot MCP entry is missing from the workstation configuration; drawing resumes when the
-  owner restores it.
+  The Penpot MCP entry is missing from the workstation configuration; the drawing is #496, resumed
+  when the owner restores it.
 - After validation the files move to `01_foundations` and `10_components`.
 
 ## Exit check
@@ -140,5 +140,5 @@ because a profile keeps its colour whatever the theme.
 - [x] Every component of the inventory lists its states, or "n/a" with a reason.
 - [x] Source of truth, direction and drift check stated once.
 - [x] UX writing in French and English; accessibility review; handoff specs.
-- [ ] Penpot library drawn from the tokens and exported.
-- [ ] Owner validation.
+- [ ] Penpot library drawn from the tokens and exported (#496).
+- [x] Owner validation of the repository part (2026-12-17).
