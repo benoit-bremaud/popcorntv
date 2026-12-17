@@ -5,14 +5,14 @@ inputs, measured by numbers the later phases can check.
 
 - Status: **accepted** by the owner on 2026-11-23 (#395, phase 1 of epic #401), on the first
   [discovery interview](05-discovery-interviews.md). Decisions: D1 B, D2 A, D3 B (2026-11-22),
-  D6 B (2026-11-23), D4 D (ADR-0040, 2026-11-23); D5 to #396 / #399. Interviews P2 and P3 (#420) may
+  D6 B (2026-11-23), D4 D (ADR-0040, 2026-11-23); D5 proposed in ADR-0049 (#399). Interviews P2 and P3 (#420) may
   amend it with the owner's validation.
 - Date: 2026-11-22, updated 2026-11-23.
 - Inputs: [vision](01-vision.md), [parity](03-plex-jellyfin-parity.md), the
   [benchmark](../architecture/specs/redesign-benchmark.md), the UI audit of 2026-11-20 (#378,
   25 / 40), the [player audit](../architecture/qa/2026-11-22-ui-review-player.md) (21 / 40),
   [ADR-0004](../architecture/decisions/0004-catalog-design-tokens.md) (current tokens),
-  ADR-0037 (Penpot, `tokens.css` as the source; #393).
+  ADR-0037 (Penpot; #393), ADR-0048 (DTCG JSON as the token master; #399).
 
 ## 1. Problem
 
@@ -178,7 +178,9 @@ focus is drawn as optional.
 
 The player audit's three conflicts (native controls, one *Next episode* button, audio chosen before
 Play) are reopened by the redesign: custom controls drawn in Penpot, an in-player audio and subtitle
-panel, an optional countdown. Decided in #396 / #399 with the screen inventory, not in this brief.
+panel, an optional countdown. Settled in
+[ADR-0049](../architecture/decisions/0049-custom-player-controls-with-an-in-player-track-panel.md)
+(#399), not in this brief.
 
 ### D6 — How PopCornTV reaches the big screen (2026-11-23)
 
@@ -223,8 +225,9 @@ third-party content (vision).
 
 ## 10. Constraints
 
-- `tokens.css` stays the token source; Penpot mirrors it (ADR-0037). ADR-0004 stays the baseline
-  until the art direction (#397) supersedes it.
+- The DTCG JSON files of `docs/design/design-system/tokens/` are the token master; Penpot and
+  `tokens.css` are generated from them (ADR-0048, which supersedes decision 2 of ADR-0037).
+  ADR-0004 stays the baseline of the shipped interface until #400.
 - No external request at run time for fonts, images or scripts beyond TMDB artwork already proxied
   by the server.
 - Test baselines (#394) land before the implementation (#400).

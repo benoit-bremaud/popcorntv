@@ -14,11 +14,11 @@ places (`docs/requirements/`, `docs/architecture/specs/`) instead of moving them
 | 3 | Information architecture | [IA](../architecture/specs/redesign-information-architecture.md), [screen inventory](../architecture/specs/redesign-screen-inventory.md), [activity diagrams](../architecture/diagrams/redesign/) | #396 | Done |
 | 4 | Low-fidelity wireframes | [Layout options and boards](wireframes/2026-12-12-layout-options.md); Penpot `20_surfaces/04_wireframes` | #398 | Done |
 | 5 | Art direction | [Spec](../architecture/specs/redesign-art-direction.md), [ADR-0042](../architecture/decisions/0042-adopt-the-evening-living-room-art-direction.md) (direction C), [style tiles](style-tiles/); Penpot `90_archive/02_art-direction` | #397 | Done |
-| 6 | Design system | Tokens and components; token path [ADR-0037](../architecture/decisions/0037-penpot-design-tool-and-token-direction.md); Penpot `01_foundations`, `10_components` | #399 | Next |
+| 6 | Design system | [Design system](design-system/README.md): tokens ([ADR-0048](../architecture/decisions/0048-dtcg-json-as-the-design-token-master.md)), [components](design-system/component-inventory.md), [UX writing](design-system/ux-writing.md), [accessibility review](design-system/accessibility-review.md), player ([ADR-0049](../architecture/decisions/0049-custom-player-controls-with-an-in-player-track-panel.md)); Penpot `01_foundations`, `10_components` (to draw) | #399 | Repository part proposed; Penpot library pending |
 | 7 | High-fidelity mockups | `07-mockups.md`, `mockups/` | #481 | Planned |
 | 8 | Interactive prototype | `08-prototype.md` | #411 | Planned |
 | 9 | User and accessibility tests | `09-test-report.md` | #411 | Planned |
-| 10 | Developer handoff | `10-handoff.md` | #399, #400 | Planned |
+| 10 | Developer handoff | [Component handoff](design-system/handoff.md) (#399); screen specs with the mockups | #399, #481, #400 | Components proposed |
 | 11 | Build QA | `docs/architecture/qa/` | #400 | Planned |
 | 12 | Measure and iterate | `12-measure.md` | #412 | Planned |
 

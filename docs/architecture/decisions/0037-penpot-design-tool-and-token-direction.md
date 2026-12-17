@@ -3,6 +3,8 @@
 Record the outcome of the #393 spike: self-hosted Penpot is adopted for the front-end redesign (epic #401), driven through its official MCP server, with the CSS tokens as the single source of truth.
 
 - Status: accepted by the owner (decision 1 on 2026-11-20, decisions 2–6 on 2026-11-21).
+  Decision 2 is superseded by [ADR-0048](0048-dtcg-json-as-the-design-token-master.md) once the
+  owner accepts it (#399).
 - Date: 2026-11-21.
 - Scope: #393 (phase 0b of epic #401). Design tooling on the owner's workstation only; no
   application code, no deployment.

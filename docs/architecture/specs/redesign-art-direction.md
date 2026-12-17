@@ -198,6 +198,6 @@ Every TV board shows the 5 % safe area as a dashed guide. Observations from draw
 
 ## 6. Next steps
 
-1. The design system (#399) turns C's values into tokens (`tokens.css`) and spends the boldness on
+1. The design system (#399) turns C's values into tokens (DTCG JSON, ADR-0048) and spends the boldness on
    the focused poster's size and ring, the weak point of C on identity.
 2. The wireframes (#398) stay grey; C applies from the mockups (step 7).
