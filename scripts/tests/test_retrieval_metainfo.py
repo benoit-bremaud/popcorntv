@@ -205,5 +205,7 @@ def test_literal_glob_syntax_never_expands_into_other_provider_requests(
     )
     assert h.fetcher.fetch(h.destination).data == h.body
     args, data, _limit = h.fetch_calls[0]
-    assert "--globoff" in args and h.destination.url.encode() in data
+    # The guard owns the fixed curl argv, --globoff included (filter_linux_test.go).
+    assert args[-1] == "/usr/local/bin/client-metainfo-guard"
+    assert h.destination.url.encode() in data
     assert len(h.fetch_calls) == 1

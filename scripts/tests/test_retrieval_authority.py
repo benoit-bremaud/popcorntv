@@ -141,7 +141,7 @@ class AuthorityFixture(Fixture):
     ) -> NativeEnforcementObservation:
         assert binding == self.binding
         assert destination is None or destination == self.destination
-        info = (self.root / "downloads").stat()
+        info = (self.root / "transfer/downloads").stat()
         proof = NativeEnforcementObservation(
             self.now,
             self.service.running_incarnation_locked(self.client),

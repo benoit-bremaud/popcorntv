@@ -179,7 +179,7 @@ def test_concrete_preparation_reads_kernel_limits_before_promotion(
 
     h = ReadonlyFixture(tmp_path, guarded=True)
     h.launch()
-    folder = h.root / "downloads" / str(uuid4())
+    folder = h.root / "transfer/downloads" / str(uuid4())
     folder.mkdir(mode=0o700)
     payload = folder / "payload"
     payload.touch(mode=0o600)

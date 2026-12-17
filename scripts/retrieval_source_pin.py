@@ -333,7 +333,10 @@ class SourcePinInspector:
                         for value in identity.values()
                     ):
                         raise Refusal("source_pin_identity_invalid")
-                    downloads = os.open("downloads", DIRECTORY, dir_fd=root)
+                    transfer = os.open("transfer", DIRECTORY, dir_fd=root)
+                    stack.callback(os.close, transfer)
+                    _private(os.fstat(transfer), True)
+                    downloads = os.open("downloads", DIRECTORY, dir_fd=transfer)
                     stack.callback(os.close, downloads)
                     folder = os.open(
                         destination.generation_id, DIRECTORY, dir_fd=downloads
@@ -377,7 +380,8 @@ class SourcePinInspector:
                     ):
                         raise Refusal("source_pin_snapshot_changed")
                     for parent, name, descriptor in (
-                        (root, "downloads", downloads),
+                        (root, "transfer", transfer),
+                        (transfer, "downloads", downloads),
                         (downloads, destination.generation_id, folder),
                         (folder, "payload", payload),
                     ):

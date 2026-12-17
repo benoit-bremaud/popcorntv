@@ -54,7 +54,7 @@ class Fixture(RelocationFixture):
         self.proof = PromotionAuthority(
             self.now, profile, 101, anchor, True, True, True, True
         )
-        info = (self.root / "downloads").stat()
+        info = (self.root / "transfer/downloads").stat()
         self.before = RegistrationViewObservation(
             self.binding,
             self.now,
@@ -416,10 +416,14 @@ def test_promotion_composes_actual_bounded_readonly_and_writable_inspectors(
     v = ViewFixture(base)
     previous_root = v.root
     v.root, v.binding = h.root, h.binding
-    for path in (h.root / "config", h.root / runtime.CLIENT_PROFILE):
+    for path in (
+        h.root / "downloads",
+        h.root / "config",
+        h.root / runtime.CLIENT_PROFILE,
+    ):
         path.mkdir(mode=0o700)
     v.host_mount.update(target=str(h.root.parent), uuid=h.binding.storage_id)
-    v.view_info = (h.root / "downloads").stat()
+    v.view_info = (h.root / "transfer/downloads").stat()
     project = runtime.PROJECT_PREFIX + h.binding.installation_id
     for role, config, container, mounts in (
         ("client", v.client_config, v.client, v.client_mounts),

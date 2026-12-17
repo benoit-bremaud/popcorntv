@@ -168,6 +168,21 @@ def _overlaps(left: str, right: str) -> bool:
     return first == second or first in second.parents or second in first.parents
 
 
+def guarded_downloads(root: Path) -> Path:
+    """The application mounts transfer as a unit. The client sees only its downloads child."""
+    device = root.stat().st_dev
+    for path in (root / "transfer", root / "transfer/downloads"):
+        info = path.lstat()
+        if (
+            not stat.S_ISDIR(info.st_mode)
+            or info.st_dev != device
+            or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) != 0o700
+        ):
+            raise Refusal("view_transfer_unsafe")
+    return root / "transfer/downloads"
+
+
 def verify_payload_mounts(
     raw: str, device: int, *, client: bool, writable: bool = False
 ) -> int:
@@ -178,7 +193,7 @@ def verify_payload_mounts(
     if not 1 <= len(lines) <= MAX_MOUNTS:
         raise Refusal("view_mount_budget")
     expected_device = f"{os.major(device)}:{os.minor(device)}"
-    expected_root = "/retrieval/downloads"
+    expected_root = "/retrieval/transfer/downloads"
     identifiers: set[int] = set()
     found: list[int] = []
     roots = 0
@@ -211,7 +226,7 @@ def verify_payload_mounts(
         ):
             raise Refusal("view_mount_invalid")
         payload_target = target == "/data" or target.startswith("/data/")
-        alias = columns[2] == expected_device and _overlaps(root, expected_root)
+        alias = columns[2] == expected_device and _overlaps(root, "/retrieval/transfer")
         if payload_target or alias:
             if (
                 not client
@@ -347,7 +362,7 @@ def validate_view_container(
         raise Refusal("view_bind_invalid")
     expected = (
         {
-            (str(root / "downloads"), "/data", False),
+            (str(root / "transfer/downloads"), "/data", False),
             (str(root / "config"), "/config", True),
             (str(root / "resolv.conf"), "/etc/resolv.conf", False),
         }
@@ -482,7 +497,7 @@ class _ViewInspector:
             FREE_RESERVE,
             require_writable=False,
         )
-        info = (self._root / "downloads").lstat()
+        info = guarded_downloads(self._root).lstat()
         rows = payload.get("filesystems")
         if (
             storage.uuid != binding.storage_id

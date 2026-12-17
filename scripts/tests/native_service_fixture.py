@@ -157,7 +157,9 @@ def retired_actor(state: Path, path: Path) -> None:
                     "request": base64.b64encode(encode(message)).decode(),
                     "applicationDatabase": str(database),
                     "quarantine": str(quarantine),
-                    "payload": str(h.root / "downloads" / d.generation_id / "payload"),
+                    "payload": str(
+                        h.root / "transfer/downloads" / d.generation_id / "payload"
+                    ),
                 }
             ),
             flush=True,

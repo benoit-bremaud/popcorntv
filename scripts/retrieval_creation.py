@@ -21,6 +21,7 @@ from retrieval_view import (
     _json,
     _read,
     _record,
+    guarded_downloads,
     validate_guarded_client,
     validate_view_container,
 )
@@ -134,7 +135,10 @@ class GuardedClientCreator:
             raise Refusal("creation_permission_unavailable")
         runtime.verify_runtime_files(self._root, manifest)
         runtime.empty_persisted_queue(self._root)
-        if next((self._root / "downloads").iterdir(), None) is not None:
+        if any(
+            next(path.iterdir(), None) is not None
+            for path in (guarded_downloads(self._root), self._root / "downloads")
+        ):
             raise Refusal("creation_cache_not_empty")
         with operator_database(self._root) as db:
             if db.execute(
@@ -173,7 +177,7 @@ class GuardedClientCreator:
             require_writable=False,
         )
         rows = payload.get("filesystems")
-        device = (self._root / "downloads").stat().st_dev
+        device = (self._root / "transfer/downloads").stat().st_dev
         if (
             storage.uuid != plan.storage_id
             or not isinstance(rows, list)
@@ -287,7 +291,7 @@ class GuardedClientCreator:
             args.extend(("--tmpfs", target + ":" + options))
         for source, target, readonly in (
             ("config", "/config", False),
-            ("downloads", "/data", True),
+            ("transfer/downloads", "/data", True),
             ("resolv.conf", "/etc/resolv.conf", True),
         ):
             value = f"type=bind,source={self._root / source},target={target},bind-propagation=rprivate"

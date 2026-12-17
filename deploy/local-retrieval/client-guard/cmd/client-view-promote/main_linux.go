@@ -157,8 +157,8 @@ func topology(raw string, expected grant, readonly bool) (string, error) {
 				return "", errors.New("view_helper_root_writable")
 			}
 		}
-		if target == "/data" || strings.HasPrefix(target, "/data/") || (fields[2] == deviceText && overlap(root, "/retrieval/downloads")) {
-			if target != "/data" || root != "/retrieval/downloads" || fields[2] != deviceText || id != expected.MountID ||
+		if target == "/data" || strings.HasPrefix(target, "/data/") || (fields[2] == deviceText && overlap(root, "/retrieval/transfer")) {
+			if target != "/data" || root != "/retrieval/transfer/downloads" || fields[2] != deviceText || id != expected.MountID ||
 				separator != 6 || (fields[separator+1] != "ext4" && fields[separator+1] != "xfs") ||
 				!flags["nosuid"] || !flags["nodev"] || !flags["noexec"] || flags["ro"] != readonly {
 				return "", errors.New("view_helper_payload_view_invalid")

@@ -1995,3 +1995,13 @@ identity to compatibility keeps A first.
 The isolated Prowlarr replay retained the same IPv4 loopback listener
 before and after the 31,719-byte response. 53 authority and 15 transport
 tests passed. The test did not exercise external routing or bandwidth limits.
+
+## Pi staging cache layout
+
+Weights are isolation 45, atomic eviction 40 and simplicity 15.
+A a single server transfer mount with a nested client-only downloads bind
+(5/5/3, 470) keeps quarantine on the same mount and secrets outside it.
+B two sibling binds (5/0/5, 300) break rename across mounts. C mounting
+the installation (0/5/5, 275) exposes credentials. Moving ten points from
+isolation to simplicity keeps A first. The legacy empty controller keeps
+its separate downloads directory.

@@ -152,7 +152,7 @@ class StoppedRelocationController:
         proof = self._reader.authority_locked(binding)
         if destination.generation_id in {job.directory_id for job in proof.other_jobs}:
             raise Refusal("relocation_destination_occupied")
-        folder = self._root / "downloads" / destination.generation_id
+        folder = self._root / "transfer/downloads" / destination.generation_id
         payload = folder / "payload"
         if payload.absolute() != payload.resolve():
             raise Refusal("relocation_payload_changed")

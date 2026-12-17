@@ -110,6 +110,8 @@ class Fixture:
         self.root.mkdir(mode=0o700)
         for path in (
             self.root / "downloads",
+            self.root / "transfer",
+            self.root / "transfer/downloads",
             self.root / "config",
             self.root / runtime.CLIENT_PROFILE,
         ):
@@ -141,12 +143,12 @@ class Fixture:
         )
         write_private(self.root / ".lock", "")
         self.gateway_id = "f" * 64
-        self.device = (self.root / "downloads").stat().st_dev
+        self.device = (self.root / "transfer/downloads").stat().st_dev
         self.device_text = f"{os.major(self.device)}:{os.minor(self.device)}"
         other = f"{os.major(self.device)}:{os.minor(self.device) + 1}"
         self.root_mount = mount_line(1, other, "/", "/")
         self.data_mount = mount_line(
-            2, self.device_text, "/retrieval/downloads", "/data"
+            2, self.device_text, "/retrieval/transfer/downloads", "/data"
         )
         self.write_proc(101, self.binding.client_id, self.root_mount + self.data_mount)
         self.write_proc(201, self.gateway_id, self.root_mount)
@@ -194,7 +196,7 @@ class Fixture:
             self.client_host, CapAdd=["NET_ADMIN", "DAC_OVERRIDE"], NetworkMode="bridge"
         )
         self.client_mounts = [
-            self.bind("downloads", "/data", False),
+            self.bind("transfer/downloads", "/data", False),
             self.bind("config", "/config", True),
             self.bind("resolv.conf", "/etc/resolv.conf", False),
         ]
@@ -231,7 +233,7 @@ class Fixture:
         self.inspections = 0
         self.on_inspect: Callable[[int], None] = lambda _count: None
         self.elapsed, self.now = 0.0, 1_000_000
-        self.view_info = (self.root / "downloads").stat()
+        self.view_info = (self.root / "transfer/downloads").stat()
         self.inspector = RegistrationViewInspector(
             self.root,
             execute=self.exchange,
@@ -316,7 +318,7 @@ def test_observation_binds_kernel_view_without_reading_payload_or_credentials(
     tmp_path: Path,
 ) -> None:
     h = Fixture(tmp_path)
-    (h.root / "downloads/unopened").write_bytes(b"not media evidence")
+    (h.root / "transfer/downloads/unopened").write_bytes(b"not media evidence")
     result = h.observe()
     assert result.binding == h.binding and result.observed_at_ms == h.now
     assert result.gateway_id == h.gateway_id and result.client_pid == 101
@@ -355,7 +357,7 @@ def test_docker_readonly_mapping_must_be_exact(tmp_path: Path, kind: str) -> Non
     elif kind == "duplicate":
         h.client_mounts.append(dict(mount))
     elif kind == "extra-bind":
-        h.client_mounts.append(h.bind("downloads", "/other", True))
+        h.client_mounts.append(h.bind("transfer/downloads", "/other", True))
     else:
         mount["Type"] = "volume"
     with pytest.raises(Refusal, match="view_bind"):
@@ -455,14 +457,20 @@ def test_kernel_mounts_must_independently_prove_readonly_isolation(
         raw = raw.replace("nodev,", "")
     elif kind == "shared":
         raw = h.root_mount + mount_line(
-            2, h.device_text, "/retrieval/downloads", "/data", optional="shared:1"
+            2,
+            h.device_text,
+            "/retrieval/transfer/downloads",
+            "/data",
+            optional="shared:1",
         )
     elif kind == "submount":
         raw += mount_line(3, "0:998", "/", "/data/hidden", "rw")
     elif kind == "stacked":
-        raw += mount_line(3, h.device_text, "/retrieval/downloads", "/data")
+        raw += mount_line(3, h.device_text, "/retrieval/transfer/downloads", "/data")
     elif kind == "alias":
-        raw += mount_line(3, h.device_text, "/retrieval/downloads", "/other", "rw")
+        raw += mount_line(
+            3, h.device_text, "/retrieval/transfer/downloads", "/other", "rw"
+        )
     elif kind == "ancestor-alias":
         raw += mount_line(3, h.device_text, "/retrieval", "/other", "rw")
     elif kind == "missing-data":

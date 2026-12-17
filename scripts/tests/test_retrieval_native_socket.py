@@ -351,7 +351,7 @@ def test_withdrawn_native_policy_fences_actual_owned_writer(
     h.running()
     binding = h.view.binding
     generation = str(uuid4())
-    folder = h.root / "downloads" / generation
+    folder = h.root / "transfer/downloads" / generation
     folder.mkdir(mode=0o700)
     payload = folder / "payload"
     payload.touch(mode=0o600)

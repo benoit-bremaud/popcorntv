@@ -219,7 +219,7 @@ class WritableRuntimeInspector:
     def _quota(
         self, binding: DispatchBinding, project: int, source: SourcePinObservation
     ) -> ProjectQuotaReading:
-        root = self._root / "downloads"
+        root = self._root / "transfer/downloads"
         reading = self._quota_reader.read_locked(binding, project)
         return _checked_quota(
             reading,
@@ -424,7 +424,7 @@ class ReadonlyPreparationInspector:
             self._budget(started)
             _checked_quota(
                 quota,
-                self._filesystem(self._source.installation_root / "downloads"),
+                self._filesystem(self._source.installation_root / "transfer/downloads"),
                 source,
                 self._limit,
                 self._inodes,
@@ -462,7 +462,7 @@ class ReadonlyPreparationInspector:
                 raise Refusal("readonly_preparation_changed")
             _checked_quota(
                 current_quota,
-                self._filesystem(self._source.installation_root / "downloads"),
+                self._filesystem(self._source.installation_root / "transfer/downloads"),
                 current_source,
                 self._limit,
                 self._inodes,

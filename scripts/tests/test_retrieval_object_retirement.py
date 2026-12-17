@@ -130,7 +130,7 @@ def test_foreground_retirement_closes_uncertain_launch_but_not_registration(
     h = Fixture(tmp_path)
     h.uncertain()
     h.pending()
-    keep = h.root / "downloads/keep"
+    keep = h.root / "transfer/downloads/keep"
     keep.write_bytes(b"retained data")
     result = h.retire()
     assert result.anchor == h.anchor and result.evidence.kind == "foreground"

@@ -30,7 +30,8 @@ class Fixture(RegistrationFixture):
         self.move_failure = ""
         self.after_move: Callable[[], None] = lambda: None
         self.generation = str(uuid4())
-        self.folder = self.root / "downloads" / self.generation
+        self.folder = self.root / "transfer/downloads" / self.generation
+        (self.root / "transfer").mkdir(mode=0o700)
         self.folder.parent.mkdir(mode=0o700)
         self.folder.mkdir(mode=0o700)
         self.payload = self.folder / "payload"

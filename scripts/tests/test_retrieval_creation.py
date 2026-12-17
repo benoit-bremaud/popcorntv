@@ -91,7 +91,7 @@ class Fixture(LaunchFixture):
             mounts = [args[i + 1] for i, value in enumerate(args) if value == "--mount"]
             assert len(mounts) == 3
             assert (
-                f"type=bind,source={self.root}/downloads,target=/data,bind-propagation=rprivate,readonly"
+                f"type=bind,source={self.root}/transfer/downloads,target=/data,bind-propagation=rprivate,readonly"
                 in mounts
             )
             if self.create_failure == "before":
@@ -187,7 +187,7 @@ def test_unqualified_fresh_installation_refuses_before_create(
     if kind == "permission":
         h.create_allowed = False
     elif kind == "cache":
-        (h.root / "downloads/retained").write_bytes(b"not disposable")
+        (h.root / "transfer/downloads/retained").write_bytes(b"not disposable")
     elif kind == "queue":
         (h.root / "config/qBittorrent/BT_backup").mkdir()
         (h.root / "config/qBittorrent/BT_backup/retained.torrent").write_bytes(

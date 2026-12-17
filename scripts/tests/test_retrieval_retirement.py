@@ -72,7 +72,7 @@ def test_preserved_config_and_retired_dispatch_supply_exact_provider_finality(
 ) -> None:
     h = Fixture(tmp_path)
     h.ready()
-    payload = h.root / "downloads/keep"
+    payload = h.root / "transfer/downloads/keep"
     payload.write_bytes(b"kept payload")
     before = len(h.calls)
     proof = h.finality.reconcile(h.view.binding)
@@ -342,7 +342,7 @@ def test_changed_archive_history_is_not_adopted(tmp_path: Path) -> None:
 
 def accepted_transfer(h: Fixture) -> RelocationDestination:
     h.pending()
-    folder = h.root / "downloads" / str(uuid4())
+    folder = h.root / "transfer/downloads" / str(uuid4())
     folder.mkdir(mode=0o700)
     payload = folder / "payload"
     payload.write_bytes(b"retained movie")
@@ -431,7 +431,7 @@ def test_cache_retirement_is_separate_and_reobserved(tmp_path: Path, case: str) 
         with pytest.raises(Refusal):
             retirement.observe_cache_retirement(h.service, b, selected)
     assert (
-        h.root / "downloads" / d.generation_id / "payload"
+        h.root / "transfer/downloads" / d.generation_id / "payload"
     ).read_bytes() == b"retained movie"
     assert all(
         call[:2] not in (["docker", "rm"], ["docker", "stop"], ["docker", "start"])

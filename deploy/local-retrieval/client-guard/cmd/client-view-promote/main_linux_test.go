@@ -14,7 +14,7 @@ import (
 )
 
 const packet = `{"device":"7","inode":"8","issuedAtMs":1000,"mountId":17,"mountNamespace":"mnt:[456]","networkNamespace":"net:[123]","projectId":42,"uid":1000,"validUntilMs":6000,"version":1}`
-const mounts = "1 2 0:99 / / ro,relatime - overlay overlay rw\n17 1 0:7 /retrieval/downloads /data ro,nosuid,nodev,noexec,relatime - ext4 /dev/loop7 rw\n"
+const mounts = "1 2 0:99 / / ro,relatime - overlay overlay rw\n17 1 0:7 /retrieval/transfer/downloads /data ro,nosuid,nodev,noexec,relatime - ext4 /dev/loop7 rw\n"
 
 type fakeKernel struct {
 	calls            []string
@@ -198,10 +198,10 @@ func TestAliasesPrivilegesStackedAndMissingMountsRefuse(t *testing.T) {
 		strings.Replace(mounts, " - ext4", " - btrfs", 1),
 		mounts + "18 1 0:7 /retrieval /alias ro,nosuid,nodev,noexec - ext4 /dev/loop7 rw\n",
 		mounts + "18 17 0:8 / /data/sub ro,nosuid,nodev,noexec - tmpfs tmpfs rw\n",
-		mounts + "17 1 0:7 /retrieval/downloads /data ro,nosuid,nodev,noexec - ext4 /dev/loop7 rw\n",
+		mounts + "17 1 0:7 /retrieval/transfer/downloads /data ro,nosuid,nodev,noexec - ext4 /dev/loop7 rw\n",
 		strings.Split(mounts, "\n")[0] + "\n",
-		strings.Replace(mounts, "/retrieval/downloads", `/retrieval/../retrieval/downloads`, 1),
-		strings.Replace(mounts, "/retrieval/downloads", `/retrieval\057downloads`, 1),
+		strings.Replace(mounts, "/retrieval/transfer/downloads", `/retrieval/../retrieval/transfer/downloads`, 1),
+		strings.Replace(mounts, "/retrieval/transfer/downloads", `/retrieval\057downloads`, 1),
 		strings.Replace(mounts, "17 1", "017 1", 1),
 	} {
 		if _, err := topology(raw, expected, true); err == nil {

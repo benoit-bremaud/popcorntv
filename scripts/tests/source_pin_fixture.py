@@ -25,7 +25,7 @@ def source_pin_fixture(
     state = root.parent / "application-state"
     state.mkdir(mode=0o700)
     database = state / "state.db"
-    folder = root / "downloads" / destination.generation_id
+    folder = root / "transfer/downloads" / destination.generation_id
     payload = folder / "payload"
     directory = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:

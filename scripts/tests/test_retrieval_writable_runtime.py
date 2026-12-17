@@ -43,7 +43,7 @@ class Fixture(LaunchFixture):
         self.net.profile = replace(self.net.profile, binding=self.binding)
         self.profile = GuardedClientProfile(self.anchor.client_image, "2" * 64)
         self.writable = writable_inspector(self.view, self.profile)
-        self.folder = self.root / "downloads" / str(uuid4())
+        self.folder = self.root / "transfer/downloads" / str(uuid4())
         self.folder.mkdir(mode=0o700)
         self.payload = self.folder / "payload"
         self.payload.touch(mode=0o600)
