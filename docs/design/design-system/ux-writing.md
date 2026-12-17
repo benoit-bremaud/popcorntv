@@ -10,26 +10,27 @@ source once the files exist.
 
 - Plain, warm, short. A relative who has never used a media server understands every word.
 - French uses **vous** on shared screens and in messages; the profile picker asks
-  "Qui regarde ?".
+  "Qui regarde ?".
 - No server vocabulary on a viewer screen: no "transcode", "session", "token", "HLS", "TMDB"
   (owner screens may name them).
 - Sentence case everywhere; no final period on a label, a button or a heading; a period on full
   sentences.
-- French typography: non-breaking space before `? ! : ;` and inside « »; "…" as one character.
+- French typography: a narrow no-break space (U+202F) before `? ! ;` and inside « », a no-break
+  space (U+00A0) before `:` and between a number and its unit; "…" as one character.
 
 ## Rules
 
 | Element | Rule | Example (FR / EN) |
 |---|---|---|
-| Button | A verb that names the result; three words at most | Lire / Play — Reprendre / Resume |
+| Button | A verb that names the result; four words at most | Lire / Play — Reprendre / Resume |
 | Destructive button | Verb + object, repeated in the dialog title | Supprimer le profil / Delete profile |
-| Dialog | Title = the question; body = the consequence; buttons = the two answers, never "OK / Annuler" alone | Supprimer « Léa » ? / Delete "Léa"? |
+| Dialog | Title = the question; body = the consequence; buttons = the two answers, never "OK / Annuler" alone | Supprimer « Léa » ? / Delete "Léa"? |
 | Error | What happened, then what to do; no code, no blame | Connexion au serveur impossible. Réessayez dans un instant. |
 | Empty state | What will appear here, then the one action | Rien à reprendre pour l'instant. |
 | Field label | A noun; the hint says the format | Mot de passe — 12 caractères au moins |
 | Link | Says where it goes; never "cliquez ici" | Voir tous les films / See all films |
-| Duration | `1 h 42`, `42 min`; remaining time "Encore 23 min" / "23 min left" | — |
-| Count | Agreed in number: "1 épisode", "12 épisodes" | — |
+| Duration | `1 h 42`, `42 min`; remaining time "Encore 23 min" / "23 min left" | — |
+| Count | Agreed in number, written as an ICU plural (`{count, plural, one {…} other {…}}`; French `one` covers 0 and 1): "1 épisode", "12 épisodes" | — |
 | Accessible name | The visible label first, then the context | "Lire Dune" for a Play button on a card |
 
 ## Strings
@@ -69,15 +70,15 @@ source once the files exist.
 | auth.password | Mot de passe | Password |
 | auth.submit | Se connecter | Sign in |
 | auth.wrong | Nom d'utilisateur ou mot de passe incorrect. | Wrong username or password. |
-| auth.rateLimited | Trop d'essais. Réessayez dans {minutes} min. | Too many attempts. Try again in {minutes} min. |
+| auth.rateLimited | Trop d'essais. Réessayez dans {minutes} min. | Too many attempts. Try again in {minutes} min. |
 | auth.linkExpired | Ce lien n'est plus valable. Demandez-en un nouveau à la personne qui gère PopCornTV. | This link is no longer valid. Ask the person who manages PopCornTV for a new one. |
 | auth.signOut | Se déconnecter | Sign out |
-| profiles.title | Qui regarde ? | Who's watching? |
+| profiles.title | Qui regarde ? | Who's watching? |
 | profiles.manage | Gérer les profils | Manage profiles |
 | profiles.add | Ajouter un profil | Add a profile |
 | profiles.name | Nom du profil | Profile name |
 | profiles.kids | Enfant | Kids |
-| profiles.deleteTitle | Supprimer « {name} » ? | Delete "{name}"? |
+| profiles.deleteTitle | Supprimer « {name} » ? | Delete "{name}"? |
 | profiles.deleteBody | Sa progression et ses envies seront effacées. | Its progress and wishlist will be erased. |
 | profiles.lastOne | Le dernier profil ne peut pas être supprimé. | The last profile cannot be deleted. |
 
@@ -90,7 +91,7 @@ source once the files exist.
 | home.byGenre | {genre} | {genre} |
 | list.seeAll | Tout voir | See all |
 | title.seasons | Saison {n} | Season {n} |
-| title.episodes | {count} épisode(s) | {count} episode(s) |
+| title.episodes | {count, plural, one {# épisode} other {# épisodes}} | {count, plural, one {# episode} other {# episodes}} |
 | title.remaining | Encore {duration} | {duration} left |
 | title.watched | Vu | Watched |
 | title.audio | Audio | Audio |
@@ -100,7 +101,7 @@ source once the files exist.
 | title.whereToWatch | Où regarder | Where to watch |
 | title.inLibrary | Dans ma bibliothèque | In my library |
 | search.placeholder | Titre, acteur, actrice | Title, actor |
-| search.results | {count} résultat(s) pour « {query} » | {count} result(s) for "{query}" |
+| search.results | {count, plural, one {# résultat} other {# résultats}} pour « {query} » | {count, plural, one {# result} other {# results}} for "{query}" |
 
 ### Player
 
@@ -117,7 +118,7 @@ source once the files exist.
 | player.starting | Démarrage… | Starting… |
 | player.buffering | Chargement… | Loading… |
 | player.next | Épisode suivant | Next episode |
-| player.nextIn | Épisode suivant dans {seconds} s | Next episode in {seconds} s |
+| player.nextIn | Épisode suivant dans {seconds} s | Next episode in {seconds} s |
 | player.nextCancel | Rester ici | Stay here |
 | player.ended | Terminé | Finished |
 | player.error | La lecture s'est arrêtée. | Playback stopped. |
@@ -131,7 +132,7 @@ source once the files exist.
 | empty.catalogOwner | Votre bibliothèque est vide. Ajoutez un dossier pour commencer. | Your library is empty. Add a folder to start. |
 | empty.catalogViewer | Rien à regarder pour l'instant. La personne qui gère PopCornTV doit ajouter des films. | Nothing to watch yet. The person who manages PopCornTV needs to add films. |
 | empty.continue | Rien à reprendre pour l'instant. | Nothing to resume yet. |
-| empty.search | Aucun résultat pour « {query} ». Vérifiez l'orthographe ou essayez un autre titre. | No result for "{query}". Check the spelling or try another title. |
+| empty.search | Aucun résultat pour « {query} ». Vérifiez l'orthographe ou essayez un autre titre. | No result for "{query}". Check the spelling or try another title. |
 | empty.notifications | Aucune notification. | No notifications. |
 | empty.wishlist | Vos envies apparaîtront ici. | Your wishlist will appear here. |
 | error.generic | Quelque chose n'a pas fonctionné. | Something went wrong. |
@@ -157,7 +158,7 @@ source once the files exist.
 | Key | Français | English |
 |---|---|---|
 | live.loading | Chargement | Loading |
-| live.loaded | {count} titre(s) affiché(s) | {count} title(s) shown |
+| live.loaded | {count, plural, one {# titre affiché} other {# titres affichés}} | {count, plural, one {# title shown} other {# titles shown}} |
 | live.saved | Enregistré | Saved |
 | live.marked | Marqué comme vu | Marked as watched |
 | live.playing | Lecture | Playing |
@@ -167,8 +168,8 @@ source once the files exist.
 ## Length check
 
 The longest French strings that size a layout: `player.back10` (23 characters, accessible name
-only), `action.restart` (22, button), `empty.catalogViewer` (two lines at 390 px),
-`auth.linkExpired` (three lines at 390 px). A button label never wraps: when the French label
+only), `player.errorAction` (23, button), `action.restart` (22, button), `empty.catalogViewer`
+(two lines at 390 px), `auth.linkExpired` (three lines at 390 px). A button label never wraps: when the French label
 does not fit at 390 px, the button takes the full width.
 
 ## Out of scope

@@ -135,9 +135,12 @@ passed the full gate.
 ## Design-token check
 
 `scripts/check-design-tokens.mjs` runs in every check, after the dependency controller. It
-reads the DTCG token sets of `docs/design/design-system/tokens/` (ADR-0048) and fails on an
-invalid or untyped token, an unresolved or circular alias, a viewport set whose names differ
-from the other, a contrast pair of `contrast-pairs.json` under its threshold, and a
-`contrast-table.generated.md` that differs from the computed table (`--write` regenerates it).
+reads the DTCG token sets of `docs/design/design-system/tokens/` (ADR-0050) and fails on an
+untyped token, an unknown type or a value of the wrong shape, an unresolved or circular alias,
+an alias to another type or to a higher layer, a colour hex that does not match its components,
+a viewport set whose names or types differ from the other, a contrast pair of
+`contrast-pairs.json` under its threshold or exempted without a reason, web and TV tables that
+differ, and a `contrast-table.generated.md` that differs from the computed table (`--write`
+regenerates it; any other option is refused).
 Its tests run first with coverage floors and publish `coverage/design-tokens.lcov` for
 SonarQube. The check reads files only: no network, no Penpot session.

@@ -99,7 +99,7 @@ prototype test (#411) samples from.
 
 ## 6. Open points
 
-- D5 (player controls): [ADR-0049](../decisions/0049-custom-player-controls-with-an-in-player-track-panel.md)
+- D5 (player controls): [ADR-0051](../decisions/0051-custom-player-controls-with-an-in-player-track-panel.md)
   (#399); S10's states are specified in the [handoff](../../design/design-system/handoff.md#player).
 - Paths and the S06 / S07 grouping follow the tree test (information architecture § 5).
 - #398 says "dedicated TV template"; D1 B keeps one layout with a TV breakpoint (X7).

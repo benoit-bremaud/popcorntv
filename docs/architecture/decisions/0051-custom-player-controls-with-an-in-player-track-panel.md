@@ -1,4 +1,4 @@
-# ADR-0049 — Custom player controls with an in-player track panel and a next-episode offer
+# ADR-0051 — Custom player controls with an in-player track panel and a next-episode offer
 
 Settle decision D5 of the redesign brief: the player draws its own controls from the design
 system, changes audio and subtitles while playing, and offers the next episode with an optional
@@ -48,8 +48,8 @@ and a bottom sheet with chips.
 | **Total / 500** | **300** | **420** 🏆 | **360** | **330** |
 
 Sensitivity: C overtakes B only if the cost weight exceeds the TV weight plus the look weight
-plus three times the dependency weight (above 80 here). A never leads while TV fit weighs 20 or
-more.
+plus three times the dependency weight (above 80 here). A leads only if three times the cost
+weight exceeds four times the TV weight plus three times the look weight (60 against 180 here).
 
 ## Decision 2 — where audio and subtitles are chosen
 
@@ -71,7 +71,8 @@ Sensitivity: B overtakes C only if the cost weight exceeds three times the inven
 
 - **A**: one button near the end, no timer (today).
 - **B**: an offer card with a 10 s countdown that starts the next episode; a profile setting
-  turns the countdown off; never a countdown on a child profile (flow F13).
+  turns the countdown off; never an offer on a child account, whose episode ends on the end
+  screen (flow F13).
 - **C**: the next episode always starts by itself.
 
 | # | Criterion | Weight | A | B | C |
@@ -94,17 +95,18 @@ B contains A (countdown off is the button alone), so the profile setting absorbs
   10 s), bottom scrubber with elapsed and remaining time, chip row (Audio, Subtitles, Next
   episode; volume and full screen on the web only).
 - The chrome hides after 3 s without input while playing; it stays while paused, while a panel
-  is open and while focus is inside it for a screen reader user. Any key or pointer move shows it.
+  is open and while one of its controls has keyboard focus on the web. Any key or pointer move
+  shows it.
 - The player surface takes focus on open, so <kbd>Space</kbd> pauses (#415).
 - Key map: <kbd>Space</kbd> / <kbd>K</kbd> / OK play or pause; <kbd>←</kbd> <kbd>→</kbd> ±10 s;
   <kbd>↑</kbd> <kbd>↓</kbd> volume on the web, show the chrome and move to the chip row on the
-  TV; <kbd>F</kbd> full screen; <kbd>M</kbd> mute; <kbd>C</kbd> subtitles on / off;
+  TV; <kbd>F</kbd> full screen; <kbd>M</kbd> mute; <kbd>C</kbd> subtitles on / off (the Subtitles chip opens the panel);
   <kbd>Escape</kbd> / Back closes the top layer (panel, then player).
 - Track panel: a bottom sheet with one radio list per kind. A subtitle change is immediate; an
   audio change restarts the playback session at the current position with the `audioIndex` of
   ADR-0019. The choice made on the title sheet is the initial selection.
-- Next episode: the offer appears at 90 % or at the end credits marker when one exists; the
-  countdown ring is decorative under reduced motion (number only); <kbd>Escape</kbd> cancels it.
+- Next episode: the offer appears at 90 % of the duration (the `finished` threshold of
+  ADR-0017); the countdown ring is decorative under reduced motion (number only); <kbd>Escape</kbd> cancels it.
 
 ## Fallback
 
@@ -115,5 +117,5 @@ adopt a library behind the same component contract.
 
 - No server change: `POST /playback/sessions` already takes `audioIndex` and `startSec`.
 - A per-profile setting *Play the next episode automatically* is added to the profile contract
-  in #400 (default on for adult profiles, absent on child profiles).
+  in #400 (default on, absent on a child account).
 - The brief § D5, the inventory § 6, MoSCoW M6 and the traceability row J5 point here.

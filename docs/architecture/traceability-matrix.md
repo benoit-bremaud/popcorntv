@@ -130,7 +130,8 @@ workflow #315 before deployment.
 Started by #395. Each row traces a brief goal, non-functional requirement or job story to the
 screens of the inventory (#396), the components of the system (#399) and the checks (#394,
 #400, #411, #412). Columns fill in as each phase is validated by the owner. UC34, REQ-38–42 and
-ADR-0035 belong to #328 (below); ADR-0038 is reserved by #315 (branch `feat/315-playable-retrieval-trial`); the redesign starts at UC35.
+ADR-0035 belong to #328 (below); ADR-0038 is reserved by #315 (branch `feat/315-playable-retrieval-trial`); ADR-0048 and ADR-0049 are
+reserved by the retrieval branches of #311, #313 and #438; the redesign starts at UC35.
 
 | Source | Requirement | Screens (#396) | Components (#399) | Verification | Status |
 |---|---|---|---|---|---|
@@ -143,7 +144,7 @@ ADR-0035 belong to #328 (below); ADR-0038 is reserved by #315 (branch `feat/315-
 | [J1](../requirements/05-discovery-interviews.md), D6 | Phone remote paired with the TV | S18, R1–R3; UC35, UC36; ACT-pair-phone-remote; flow F11 | Remote panel | Task test (#411); feature in #418 | draft |
 | J3, D4, [ADR-0040](decisions/0040-play-local-trailers-and-hand-off-remote-ones.md) | Trailer on request only: local in-app, remote handed off | S09, S11; UC37; flow F7 | Trailer button and states | Network log, remote pass (#411) | accepted 2026-11-23 |
 | J4, J8 | Children's profile, per-title owner override | S04, S06, S09; UC39; ACT-child-session; flow F13 | Profile badge, rating chip | Feature in #316 (per account, REQ-26, REQ-27) | draft |
-| J5, D5 | Reliable playback, in-player audio and subtitles | S10; ACT-play-and-resume; flow F6 | Player controls, track panel | `ui-review` player, #415; ADR-0049 (D5) | draft |
+| J5, D5 | Reliable playback, in-player audio and subtitles | S10; ACT-play-and-resume; flow F6 | Player controls, track panel | `ui-review` player, #415; ADR-0051 (D5) | draft |
 | [ADR-0041](decisions/0041-give-views-and-titles-their-own-path.md) | One path per view and title | Paths in the [inventory](specs/redesign-screen-inventory.md) § 3 | Router module | Reload and Back tests (#400) | accepted 2026-11-23 |
 | [Personas](../requirements/06-personas.md), [MoSCoW](../requirements/07-redesign-moscow.md) | Who each screen serves; what is in scope | Inventory columns MoSCoW and Personas | — | Owner validation | validated 2026-11-23 |
 | [IA](specs/redesign-information-architecture.md) | Navigation tree from the card sort, checked by a tree test | S06, S07, S12, S16 grouping | Navigation | Tree test (§ 5) | draft |

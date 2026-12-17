@@ -13,7 +13,7 @@ redesign (epic #401, step 6 of the design study, #399), built on art direction C
 |---|---|
 | [`tokens/`](tokens/) | The token master, DTCG 2025.10 JSON, five sets |
 | [`contrast-pairs.json`](contrast-pairs.json) | The colour pairs to check, each with its threshold or its exemption |
-| [`contrast-table.generated.md`](contrast-table.generated.md) | 33 colour pairs, computed from the tokens, 0 failing |
+| [`contrast-table.generated.md`](contrast-table.generated.md) | 46 colour pairs, computed from the tokens, 0 failing |
 | [`component-inventory.md`](component-inventory.md) | Every component, where it is used, its variants and states |
 | [`ux-writing.md`](ux-writing.md) | Voice, rules and the French and English strings of the fixed interface |
 | [`accessibility-review.md`](accessibility-review.md) | WCAG 2.2 AA review of the system |
@@ -23,14 +23,16 @@ redesign (epic #401, step 6 of the design study, #399), built on art direction C
 
 Stated once here; every other document links to this section.
 
-- **Master**: `tokens/*.tokens.json` ([ADR-0048](../../architecture/decisions/0048-dtcg-json-as-the-design-token-master.md),
-  which supersedes decision 2 of ADR-0037).
+- **Master**: `tokens/*.tokens.json` ([ADR-0050](../../architecture/decisions/0050-dtcg-json-as-the-design-token-master.md),
+  proposed; once accepted it supersedes decision 2 of ADR-0037).
 - **Direction**: repository → Penpot (token import) and repository → `apps/web/src/styles/tokens.css`
   (generated in #400). Neither target is edited by hand; a token changes in a pull request on the
   JSON.
 - **Check in the gate**: `scripts/check-design-tokens.mjs` (`node scripts/check-design-tokens.mjs`,
-  `--write` regenerates the table) refuses an invalid token, a broken alias, a viewport set whose
-  names differ from the other, a contrast pair under its threshold and a stale generated table.
+  `--write` regenerates the table) refuses an unknown type or a value of the wrong shape, an alias
+  to another type, a missing alias or one that reaches a higher layer, a colour hex that does not
+  match its components, a viewport set whose names or types differ from the other, a contrast
+  pair under its threshold, an exemption without a reason and a stale generated table.
 - **Drift check with Penpot**: manual at each handoff and each build QA — export the Penpot
   tokens and compare them with the JSON — until #489 automates the comparison.
 
@@ -38,14 +40,23 @@ Stated once here; every other document links to this section.
 
 | Set | File | Holds | Applies |
 |---|---|---|---|
-| Primitive | `primitive.tokens.json` | Raw scales: colour (OKLCH with an sRGB hex), type, space, size, radius, stroke, shadow, motion, z, breakpoints | Always, never used by a component directly |
+| Primitive | `primitive.tokens.json` | Raw scales: colour (OKLCH, or sRGB for white and the avatar colours, each with its hex), type, space, size, radius, stroke, shadow, motion, z, breakpoints | Always; colours never read by a component directly |
 | Semantic | `semantic.dark.tokens.json` | Roles: background, surface, text, action, focus, status, progress, skeleton, scrim | Always (single dark theme, ADR-0042) |
-| Viewport web | `viewport.web.tokens.json` | Type styles, control height, target 44 px, gutters, poster and profile sizes | Below 1920 px |
-| Viewport TV | `viewport.tv.tokens.json` | The same names with TV values: body 30 px, target 72 px, 5 % safe margin | TV app, 1920 × 1080 |
+| Viewport web | `viewport.web.tokens.json` | Type styles, control height, target 44 px, gutters, poster and profile sizes | Web shell, any width (a 1920 px window included) |
+| Viewport TV | `viewport.tv.tokens.json` | The same names with TV values: body 30 px, target 72 px, 5 % safe margin | TV shell, 1920 × 1080 |
 | Component | `component.tokens.json` | Per-component aliases (button, poster, chip, sheet, dialog, player) | Always |
 
-Rules: a component reads semantic, viewport or component tokens only; a semantic token is an
-alias of a primitive; the two viewport sets hold the same names, so one layout serves both (D1 B).
+Rules (the checker enforces the alias direction):
+
+- A colour reaches a component through a semantic or component token, never as a primitive.
+- Non-colour primitive scales — `font`, `space`, `size`, `radius`, `stroke`, `shadow`, `z`,
+  `duration`, `ease`, `scale` — may be read directly; a component token exists only when a value
+  is specific to one component.
+- An alias points down only: primitive → nothing, semantic → primitive, component → semantic or
+  primitive, viewport → primitive.
+- The two viewport sets hold the same names and types, so one layout serves both (D1 B).
+- Translucency stays in the three colour tokens that need it (`color.scrim`, `color.veil`,
+  `color.hover-overlay`); there is no opacity scale.
 Motion: `duration.press` 120 ms, `duration.ui` 150 ms, `duration.focus` 260 ms,
 `duration.overlay` 300 ms, `ease.out` for anything entering or answering an input.
 
@@ -64,8 +75,8 @@ Scores 0–5, weights sum to 100, total out of 500.
 | Effort | 10 | 2 | 4 | 4 | 3 | 2 |
 | Total /500 | 100 | **420** | 375 | 325 | 360 | 245 |
 
-Sensitivity: B leads only if rework and effort together outweigh twice the unblocking and value
-weights. #445 is mostly covered by #487. Order after this brick: #446, then #447.
+Sensitivity: B leads only if the rework weight plus twice the effort weight exceeds twice the
+unblocking and value weights together (35 against 90 here). #445 is mostly covered by #487. Order after this brick: #446, then #447.
 
 ### Scope of #399
 
@@ -94,10 +105,22 @@ Sensitivity: A leads only if "document review" weighs more than about 34 against
 criterion. C makes this a code pull request: adversarial review and coverage floors apply. The
 comparison with a Penpot export is not in C; it is #489.
 
+### Which primitives a component may read
+
+| Criterion | Weight | A: semantic or component tokens only | B: colours through roles, other scales direct | C: no rule |
+|---|---:|---|---|---|
+| A theme change touches roles only | 35 | 5 | 5 — themes change colours, not spacing | 1 |
+| No alias written only to obey the rule | 25 | 1 — one alias per spacing, radius, z | 5 | 5 |
+| A component value is found in one place | 20 | 4 | 4 | 2 |
+| The checker can enforce it | 20 | 3 — needs a per-component allow list | 5 — layer order of the sets | 1 |
+| Total /500 | 100 | 340 | **480** | 220 |
+
+Sensitivity: A leads only if a second theme changed the spacing too, which ADR-0042 rules out.
+
 ### Recorded elsewhere
 
-- Token source: [ADR-0048](../../architecture/decisions/0048-dtcg-json-as-the-design-token-master.md) (435/500).
-- Player controls, track panel, next episode (D5): [ADR-0049](../../architecture/decisions/0049-custom-player-controls-with-an-in-player-track-panel.md) (420, 440, 435).
+- Token source: [ADR-0050](../../architecture/decisions/0050-dtcg-json-as-the-design-token-master.md) (435/500).
+- Player controls, track panel, next episode (D5): [ADR-0051](../../architecture/decisions/0051-custom-player-controls-with-an-in-player-track-panel.md) (420, 440, 435).
 
 ## Penpot
 
@@ -111,7 +134,7 @@ comparison with a Penpot export is not in C; it is #489.
 
 - [x] Three token levels, DTCG JSON, parsed without error.
 - [x] Contrast table computed, no failing pair.
-- [x] Every component of the inventory has every state or "n/a" with a reason.
+- [x] Every component of the inventory lists its states, or "n/a" with a reason.
 - [x] Source of truth, direction and drift check stated once.
 - [x] UX writing in French and English; accessibility review; handoff specs.
 - [ ] Penpot library drawn from the tokens and exported.

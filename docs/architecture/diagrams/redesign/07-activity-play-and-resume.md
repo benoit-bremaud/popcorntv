@@ -49,6 +49,6 @@ flowchart TD
 - Space pauses and Back closes the player (#415, G2); every action works with arrows, OK and
   Back (G4).
 - Switching the audio track while playing needs a new HLS session (ADR-0019); it is filed
-  separately and drawn as an entry point only. The player controls (D5) are decided in #399.
+  separately and drawn as an entry point only. The player controls (D5) are decided in ADR-0051 (proposed, #399).
 - A child account never chains episodes (J4); the end screen gives a clear stop.
 - A reload on a `/play/…` path reopens the title with *Resume*, never playback (ADR-0041).

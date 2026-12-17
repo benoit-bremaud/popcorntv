@@ -26,7 +26,7 @@ What #400 needs to build the components: measurements, behaviour, motion and the
 
 ## Type
 
-Nunito, self-hosted, weights 400 and 700; sizes in `rem` (16 px root).
+Nunito, self-hosted, weights 600 (`font.weight.regular`) and 800 (`font.weight.bold`); sizes in `rem` (16 px root).
 
 | Style | Web | TV | Weight | Line height | Use |
 |---|---:|---:|---|---:|---|
@@ -48,19 +48,22 @@ Nunito, self-hosted, weights 400 and 700; sizes in `rem` (16 px root).
 | `focus.ring-width` / `ring-offset` | 3 / 2 | 5 / 3 |
 
 - `Button`: radius `button.radius` (pill), horizontal padding `space.5`, icon–label gap
-  `space.2`; the compact height keeps a 44 px hit area.
+  `space.2`; the compact height keeps a 44 px hit area. Colours per variant: `button.primary.*`,
+  `button.secondary.*`, `button.danger.*` (fills) and `button.quiet.text` (no fill).
 - `TextField`: height `control.height`, radius `radius.md`, 1 px `color.border.strong`, 2 px on
   focus plus the ring; label above, hint and error below in `type.meta`.
 - `Chip`: `control.height-compact`, radius `chip.radius`.
 - `Dialog` / `Sheet`: radius `dialog.radius` / `sheet.radius` (24 px), `shadow.raised`,
   `color.surface.raised`, over `color.scrim`; dialog width 400–560 px, full width under 768 px.
-- Layers: `z.sticky` header, `z.overlay` menus and toasts, `z.dialog` dialogs, sheets and the
-  player.
+- Layers: `z.sticky` header, `z.overlay` menus, `z.dialog` dialogs, sheets and the player,
+  `z.toast` toasts above everything.
 
 ## Focus
 
-- Ring: `outline: focus.ring-width solid color.focus.ring`, `outline-offset: focus.ring-offset`;
-  the gap shows `color.focus.gap`. Radius follows the component.
+- Ring: two `box-shadow` layers, the gap then the ring —
+  `0 0 0 focus.ring-offset color.focus.gap, 0 0 0 calc(focus.ring-offset + focus.ring-width)
+  color.focus.ring` — so the gap is painted on any background; it follows the component's radius.
+  A transparent `outline` of the same width stays for forced-colours mode.
 - `PosterCard`: scale `poster.focus-scale` (1.10) from the centre, `duration.focus` (260 ms),
   `ease.out`, above its neighbours (no layout shift: the row reserves the overflow).
 - TV: exactly one focused element at any time; focus is restored per screen on Back; a row
@@ -77,7 +80,8 @@ Nunito, self-hosted, weights 400 and 700; sizes in `rem` (16 px root).
 
 - Easing `ease.out` for anything entering or answering an input.
 - Reduced motion: see [review § Motion and time](accessibility-review.md#motion-and-time);
-  implemented once, as a media query that zeroes the scale and transform tokens.
+  implemented once, as a media query that sets `scale.focus` and `scale.press` to 1, every
+  translation to 0 and keeps only opacity changes.
 
 ## Data states
 
@@ -92,7 +96,7 @@ Nunito, self-hosted, weights 400 and 700; sizes in `rem` (16 px root).
 
 ## Player
 
-Decisions: [ADR-0049](../../architecture/decisions/0049-custom-player-controls-with-an-in-player-track-panel.md).
+Decisions: [ADR-0051](../../architecture/decisions/0051-custom-player-controls-with-an-in-player-track-panel.md).
 Server contract unchanged (ADR-0005, 0006, 0007, 0009, 0019).
 
 ### Layout
@@ -100,8 +104,8 @@ Server contract unchanged (ADR-0005, 0006, 0007, 0009, 0019).
 | Layer | Content | Web | TV |
 |---|---|---|---|
 | Top bar | Back, title, episode (`S2 · E4 · name`) | `type.heading`, `gutter.page` | same tokens |
-| Transport, centred | −10 s, play / pause, +10 s | `player.transport-web` 72 px, side buttons 48 px | `player.transport-tv` 96 px, side buttons 72 px |
-| Scrubber | Track, buffered range, fill, thumb; elapsed left, remaining right (`type.meta`) | `player.scrubber-web` 6 px, thumb 16 px | `player.scrubber-tv` 10 px, thumb 24 px |
+| Transport, centred | −10 s, play / pause, +10 s | `player.transport-web` 72 px, `player.side-web` 48 px | `player.transport-tv` 96 px, `player.side-tv` 72 px |
+| Scrubber | Track, buffered range, fill, thumb; elapsed left, remaining right (`type.meta`) | `player.scrubber-web` 6 px, `player.thumb-web` 16 px | `player.scrubber-tv` 10 px, `player.thumb-tv` 24 px |
 | Chip row | Audio, Subtitles, Next episode; volume and full screen on the web only | `Chip` | `Chip` |
 
 - Chrome sits on a `color.veil` gradient at the top and bottom; the centre of the picture stays
@@ -119,12 +123,13 @@ Server contract unchanged (ADR-0005, 0006, 0007, 0009, 0019).
 | Buffering | `Spinner` after 500 ms, chrome as it was | Data arrives |
 | Track panel | Bottom `Sheet`, radio lists; playback continues | Choice, Escape / Back |
 | Next-episode offer | Card bottom right: title, `Countdown` 10 s, "Next episode", "Stay here" | Choice; countdown end → next; Back → stay |
-| Ended | "Start over", "Back"; next episode when there is one | Choice |
+| Ended | "Start over", "Back"; next episode when there is one, never on a child account | Choice |
 | Error | `EmptyState` over the last frame, "Resume where I was" (restarts a session at the saved position), "Back" | Choice |
 | Taken over | Message `player.takenOver`, "Back" | Back |
 
-- The offer appears at 90 % of the duration (the `finished` threshold of ADR-0017); no countdown
-  on a child profile or when the profile switched it off — the card stays without it.
+- The offer appears at 90 % of the duration (the `finished` threshold of ADR-0017). When the
+  profile switched the countdown off, the card stays without it. A child account gets no offer:
+  the episode ends on the Ended screen, without next episode (J4, flow F13).
 - An audio change restarts the session with `audioIndex` at the current position (ADR-0019) and
   shows Buffering; a subtitle change swaps the `<track>` without interruption.
 - Progress is saved as today (every 10 s, on pause, on close; ADR-0007); a trailer saves none
@@ -138,7 +143,7 @@ Server contract unchanged (ADR-0005, 0006, 0007, 0009, 0019).
 | Seek ±10 s | ← / → | ← / → on the scrubber or transport |
 | Volume | ↑ / ↓, M mutes | TV's own volume keys |
 | Chip row | Tab | ↓ from the transport |
-| Subtitles panel | C | chip |
+| Subtitles on / off (last chosen track, else the first) | C | the Subtitles chip opens the panel |
 | Full screen | F, double click | n/a (always full screen) |
 | Close the top layer | Escape | Back |
 
@@ -151,8 +156,8 @@ Server contract unchanged (ADR-0005, 0006, 0007, 0009, 0019).
 
 - Scrubber: `role="slider"`, `aria-valuemin` 0, `aria-valuemax` duration in seconds,
   `aria-valuetext` `player.position`; Home / End go to the start / the end minus 10 s.
-- Play / pause is one button whose name changes; mute, subtitles and full screen expose
-  `aria-pressed`.
+- Play / pause is one button whose name changes; mute and full screen expose `aria-pressed`;
+  <kbd>C</kbd> announces "Subtitles on" / "Subtitles off" in the live region.
 - State changes ("Playing", "Paused", "Loading") go to the live region; the countdown announces
   once at its start, not every second.
 

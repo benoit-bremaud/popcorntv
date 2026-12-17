@@ -1,4 +1,4 @@
-# ADR-0048 — DTCG JSON in the repository as the design token master
+# ADR-0050 — DTCG JSON in the repository as the design token master
 
 The redesign tokens live in Design Tokens Community Group (DTCG) JSON files under
 `docs/design/design-system/tokens/`; Penpot and, from #400, the CSS are generated from them.
@@ -19,7 +19,8 @@ had to feed two targets, and the JSON import / export of the Penpot interface "w
 Three facts changed:
 
 - The DTCG format reached its first stable version, 2025.10 (`$value`, `$type`, aliases
-  `{group.token}`, composite types typography, shadow, gradient, duration, cubicBezier).
+  `{group.token}`, `duration` and `cubicBezier` types for motion, composite types typography,
+  shadow, border, transition and gradient).
 - Penpot imports and exports token sets and themes as one DTCG JSON file (`$themes`,
   `$metadata`, one key per set), so Penpot is no longer a target to generate by hand.
 - The redesign replaces the 75 flat tokens of ADR-0004 by about 180 tokens in three levels

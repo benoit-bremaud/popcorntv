@@ -13,7 +13,7 @@ any screen is drawn at high fidelity.
 Computed from the tokens by `scripts/check-design-tokens.mjs`, which runs in the local gate and
 fails on any pair under its threshold: [contrast table](contrast-table.generated.md).
 
-- 33 pairs, 0 failing: text 4.5:1 (SC 1.4.3), control boundaries, focus ring and graphics 3:1
+- 46 pairs, 0 failing: text 4.5:1 (SC 1.4.3), control boundaries, focus ring and graphics 3:1
   (SC 1.4.11).
 - Lowest text pair: label on the pressed primary action, 4.79:1. Lowest non-text pair: progress
   fill on its track, 3.77:1.
@@ -82,11 +82,13 @@ Rule that follows (SC 1.4.1): **no state is carried by colour alone.**
 ## Motion and time
 
 - `prefers-reduced-motion: reduce`: no scale, no slide, no skeleton shimmer, no spinner rotation
-  (static icon + text); opacity changes of `duration.ui` at most remain (SC 2.3.3).
-- Nothing flashes; no video or trailer plays without an action (SC 1.4.2, 2.2.2).
+  (static icon + text); opacity changes of `duration.ui` at most remain. This goes beyond AA
+  (SC 2.3.3 is AAA) at no cost.
+- Nothing flashes more than three times a second (SC 2.3.1); no video or trailer plays without
+  an action (SC 1.4.2, 2.2.2).
 - Timed elements (SC 2.2.1): a `Toast` stays while hovered or focused and its content is also
   in the live region; the next-episode countdown (10 s) can be cancelled, is switched off per
-  profile and does not exist on a child profile; the player chrome hiding after 3 s loses no
+  profile and a child account gets no offer at all; the player chrome hiding after 3 s loses no
   information and returns on any input; a pairing code that expires offers "New code".
 
 ## Text and layout
