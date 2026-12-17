@@ -44,7 +44,7 @@ Stated once here; every other document links to this section.
 | Semantic | `semantic.dark.tokens.json` | Roles: background, surface, text, action, focus, status, progress, skeleton, scrim | Always (single dark theme, ADR-0042) |
 | Viewport web | `viewport.web.tokens.json` | Type styles, control height, target 44 px, gutters, poster and profile sizes | Web shell, any width (a 1920 px window included) |
 | Viewport TV | `viewport.tv.tokens.json` | The same names with TV values: body 30 px, target 72 px, 5 % safe margin | TV shell, 1920 × 1080 |
-| Component | `component.tokens.json` | Per-component aliases (button, poster, chip, sheet, dialog, player) | Always |
+| Component | `component.tokens.json` | Per-component aliases (button, avatar, poster, chip, sheet, dialog, player) | Always |
 
 Rules (the checker enforces the alias direction):
 
@@ -57,6 +57,7 @@ Rules (the checker enforces the alias direction):
 - The two viewport sets hold the same names and types, so one layout serves both (D1 B).
 - Translucency stays in the three colour tokens that need it (`color.scrim`, `color.veil`,
   `color.hover-overlay`); there is no opacity scale.
+
 Motion: `duration.press` 120 ms, `duration.ui` 150 ms, `duration.focus` 260 ms,
 `duration.overlay` 300 ms, `ease.out` for anything entering or answering an input.
 
@@ -76,7 +77,7 @@ Scores 0–5, weights sum to 100, total out of 500.
 | Total /500 | 100 | **420** | 375 | 325 | 360 | 245 |
 
 Sensitivity: B leads only if the rework weight plus twice the effort weight exceeds twice the
-unblocking and value weights together (35 against 90 here). #445 is mostly covered by #487. Order after this brick: #446, then #447.
+unblocking and value weights together (45 against 90 here). #445 is mostly covered by #487. Order after this brick: #446, then #447.
 
 ### Scope of #399
 
@@ -112,8 +113,8 @@ comparison with a Penpot export is not in C; it is #489.
 | A theme change touches roles only | 35 | 5 | 5 — themes change colours, not spacing | 1 |
 | No alias written only to obey the rule | 25 | 1 — one alias per spacing, radius, z | 5 | 5 |
 | A component value is found in one place | 20 | 4 | 4 | 2 |
-| The checker can enforce it | 20 | 3 — needs a per-component allow list | 5 — layer order of the sets | 1 |
-| Total /500 | 100 | 340 | **480** | 220 |
+| The checker can enforce it | 20 | 3 — needs a per-component allow list | 3 — layer order for aliases; a colour read by a component is caught in review | 1 |
+| Total /500 | 100 | 340 | **440** | 220 |
 
 Sensitivity: A leads only if a second theme changed the spacing too, which ADR-0042 rules out.
 

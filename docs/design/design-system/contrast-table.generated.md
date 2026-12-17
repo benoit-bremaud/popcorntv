@@ -30,14 +30,14 @@
 | Progress track on surface | `color.progress.track` | `color.surface.default` | 1.55:1 | — | decorative |
 | Kids badge on background | `color.badge.kids` | `color.background.default` | 9.43:1 | 3:1 | yes |
 | Watched badge on background | `color.badge.watched` | `color.background.default` | 9.75:1 | 3:1 | yes |
-| Initial on red avatar | `color.text.on-avatar` | `color.avatar.red` | 6.90:1 | 4.5:1 | yes |
-| Initial on amber avatar | `color.text.on-avatar` | `color.avatar.amber` | 5.43:1 | 4.5:1 | yes |
-| Initial on green avatar | `color.text.on-avatar` | `color.avatar.green` | 5.13:1 | 4.5:1 | yes |
-| Initial on teal avatar | `color.text.on-avatar` | `color.avatar.teal` | 5.32:1 | 4.5:1 | yes |
-| Initial on blue avatar | `color.text.on-avatar` | `color.avatar.blue` | 6.10:1 | 4.5:1 | yes |
-| Initial on violet avatar | `color.text.on-avatar` | `color.avatar.violet` | 7.42:1 | 4.5:1 | yes |
-| Initial on pink avatar | `color.text.on-avatar` | `color.avatar.pink` | 6.97:1 | 4.5:1 | yes |
-| Initial on slate avatar | `color.text.on-avatar` | `color.avatar.slate` | 7.58:1 | 4.5:1 | yes |
+| Initial on red avatar | `color.text.on-avatar` | `avatar.fill.red` | 6.90:1 | 4.5:1 | yes |
+| Initial on amber avatar | `color.text.on-avatar` | `avatar.fill.amber` | 5.43:1 | 4.5:1 | yes |
+| Initial on green avatar | `color.text.on-avatar` | `avatar.fill.green` | 5.13:1 | 4.5:1 | yes |
+| Initial on teal avatar | `color.text.on-avatar` | `avatar.fill.teal` | 5.32:1 | 4.5:1 | yes |
+| Initial on blue avatar | `color.text.on-avatar` | `avatar.fill.blue` | 6.10:1 | 4.5:1 | yes |
+| Initial on violet avatar | `color.text.on-avatar` | `avatar.fill.violet` | 7.42:1 | 4.5:1 | yes |
+| Initial on pink avatar | `color.text.on-avatar` | `avatar.fill.pink` | 6.97:1 | 4.5:1 | yes |
+| Initial on slate avatar | `color.text.on-avatar` | `avatar.fill.slate` | 7.58:1 | 4.5:1 | yes |
 | Success text on its surface | `color.status.success.text` | `color.status.success.surface` | 7.55:1 | 4.5:1 | yes |
 | Warning text on its surface | `color.status.warning.text` | `color.status.warning.surface` | 7.13:1 | 4.5:1 | yes |
 | Danger text on its surface | `color.status.danger.text` | `color.status.danger.surface` | 5.65:1 | 4.5:1 | yes |

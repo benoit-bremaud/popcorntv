@@ -184,49 +184,49 @@
   {
     "pair": "Initial on red avatar",
     "foreground": "color.text.on-avatar",
-    "background": "color.avatar.red",
+    "background": "avatar.fill.red",
     "required": 4.5
   },
   {
     "pair": "Initial on amber avatar",
     "foreground": "color.text.on-avatar",
-    "background": "color.avatar.amber",
+    "background": "avatar.fill.amber",
     "required": 4.5
   },
   {
     "pair": "Initial on green avatar",
     "foreground": "color.text.on-avatar",
-    "background": "color.avatar.green",
+    "background": "avatar.fill.green",
     "required": 4.5
   },
   {
     "pair": "Initial on teal avatar",
     "foreground": "color.text.on-avatar",
-    "background": "color.avatar.teal",
+    "background": "avatar.fill.teal",
     "required": 4.5
   },
   {
     "pair": "Initial on blue avatar",
     "foreground": "color.text.on-avatar",
-    "background": "color.avatar.blue",
+    "background": "avatar.fill.blue",
     "required": 4.5
   },
   {
     "pair": "Initial on violet avatar",
     "foreground": "color.text.on-avatar",
-    "background": "color.avatar.violet",
+    "background": "avatar.fill.violet",
     "required": 4.5
   },
   {
     "pair": "Initial on pink avatar",
     "foreground": "color.text.on-avatar",
-    "background": "color.avatar.pink",
+    "background": "avatar.fill.pink",
     "required": 4.5
   },
   {
     "pair": "Initial on slate avatar",
     "foreground": "color.text.on-avatar",
-    "background": "color.avatar.slate",
+    "background": "avatar.fill.slate",
     "required": 4.5
   },
   {

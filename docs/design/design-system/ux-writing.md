@@ -108,8 +108,8 @@ source once the files exist.
 | Key | Français | English |
 |---|---|---|
 | player.pause | Pause | Pause |
-| player.back10 | Reculer de 10 secondes | Back 10 seconds |
-| player.forward10 | Avancer de 10 secondes | Forward 10 seconds |
+| player.back10 | Reculer de 10 secondes | Back 10 seconds |
+| player.forward10 | Avancer de 10 secondes | Forward 10 seconds |
 | player.mute | Couper le son | Mute |
 | player.unmute | Rétablir le son | Unmute |
 | player.fullscreen | Plein écran | Full screen |
@@ -164,10 +164,12 @@ source once the files exist.
 | live.playing | Lecture | Playing |
 | live.paused | En pause | Paused |
 | live.seek | {elapsed} sur {total} | {elapsed} of {total} |
+| live.subtitlesOn | Sous-titres activés | Subtitles on |
+| live.subtitlesOff | Sous-titres désactivés | Subtitles off |
 
 ## Length check
 
-The longest French strings that size a layout: `player.back10` (23 characters, accessible name
+The longest French strings that size a layout: `player.back10` (22 characters, accessible name
 only), `player.errorAction` (23, button), `action.restart` (22, button), `empty.catalogViewer`
 (two lines at 390 px), `auth.linkExpired` (three lines at 390 px). A button label never wraps: when the French label
 does not fit at 390 px, the button takes the full width.

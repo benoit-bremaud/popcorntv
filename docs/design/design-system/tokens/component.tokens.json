@@ -104,5 +104,34 @@
         "unit": "px"
       }
     }
+  },
+  "avatar": {
+    "fill": {
+      "$type": "color",
+      "red": {
+        "$value": "{color.avatar.red}"
+      },
+      "amber": {
+        "$value": "{color.avatar.amber}"
+      },
+      "green": {
+        "$value": "{color.avatar.green}"
+      },
+      "teal": {
+        "$value": "{color.avatar.teal}"
+      },
+      "blue": {
+        "$value": "{color.avatar.blue}"
+      },
+      "violet": {
+        "$value": "{color.avatar.violet}"
+      },
+      "pink": {
+        "$value": "{color.avatar.pink}"
+      },
+      "slate": {
+        "$value": "{color.avatar.slate}"
+      }
+    }
   }
 }
