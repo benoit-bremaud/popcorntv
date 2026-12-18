@@ -23,6 +23,10 @@ import type {
   CacheEvictionProof,
 } from './cache-repository.js';
 import { fingerprintPreparationLayout } from './verified-ranges.js';
+import { MIN_FREE_RESERVE_BYTES } from './cache-policy.js';
+
+// Shifts a 1000-byte toy volume so the 2 GiB floor leaves the same 850-byte ceiling as 15%.
+const FLOOR = MIN_FREE_RESERVE_BYTES - 150;
 
 const layout = {
   fileSize: 8,
@@ -308,7 +312,11 @@ function setup(synthetic = false, ownerLimit = 100 * 1024 ** 3) {
   let physical = 0;
   const allocation = new Map<string, number>();
   const sample = vi.fn<CacheFiles['sample']>((rows) => ({
-    space: { volumeBytes: 1000, availableBytes: 1000 - physical, cacheBytes: physical },
+    space: {
+      volumeBytes: 1000 + FLOOR,
+      availableBytes: 1000 - physical + FLOOR,
+      cacheBytes: physical,
+    },
     allocated: new Map(rows.map((row) => [row.id, allocation.get(row.id) ?? 0])),
   }));
   const files: CacheFiles = {
@@ -439,7 +447,7 @@ describe('durable cache reservations', () => {
     h.sample.mockImplementationOnce((rows) => {
       expect(() => other.reserve(h.epoch, second, 'prefetch')).toThrow(/locked/);
       return {
-        space: { volumeBytes: 1000, availableBytes: 1000, cacheBytes: 0 },
+        space: { volumeBytes: 1000 + FLOOR, availableBytes: 1000 + FLOOR, cacheBytes: 0 },
         allocated: new Map(rows.map((row) => [row.id, 0])),
       };
     });
@@ -491,15 +499,15 @@ describe('durable cache reservations', () => {
     expect(() => h.repo.reserve(h.epoch, next)).toThrow('volume unavailable');
     for (const sample of [
       {
-        space: { volumeBytes: 1000, availableBytes: 1000, cacheBytes: 0 },
+        space: { volumeBytes: 1000 + FLOOR, availableBytes: 1000 + FLOOR, cacheBytes: 0 },
         allocated: new Map<string, number>(),
       },
       {
-        space: { volumeBytes: 1000, availableBytes: 1000, cacheBytes: 0 },
+        space: { volumeBytes: 1000 + FLOOR, availableBytes: 1000 + FLOOR, cacheBytes: 0 },
         allocated: new Map([[row.id, 1]]),
       },
       {
-        space: { volumeBytes: 1000, availableBytes: 1000, cacheBytes: 0 },
+        space: { volumeBytes: 1000 + FLOOR, availableBytes: 1000 + FLOOR, cacheBytes: 0 },
         allocated: new Map([[row.id, -1]]),
       },
     ] satisfies CacheSample[]) {
@@ -713,11 +721,11 @@ describe('owned provisioning and reader pins', () => {
     const files: CacheFiles = { ...h.files, provisioningAllowanceBytes: 10 };
     const repo = new CacheRepository(h.db, files, h.now, 100);
     h.sample.mockReturnValueOnce({
-      space: { volumeBytes: 1000, availableBytes: 1000, cacheBytes: 0 },
+      space: { volumeBytes: 1000 + FLOOR, availableBytes: 1000 + FLOOR, cacheBytes: 0 },
       allocated: new Map([[row.id, 0]]),
     });
     h.sample.mockReturnValueOnce({
-      space: { volumeBytes: 1000, availableBytes: 900, cacheBytes: 100 },
+      space: { volumeBytes: 1000 + FLOOR, availableBytes: 900 + FLOOR, cacheBytes: 100 },
       allocated: new Map([[row.id, 40]]),
     });
 

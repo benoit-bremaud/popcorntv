@@ -126,9 +126,11 @@ over quota is queued and the sheet says so; it is never dropped silently.
 
 ## 6. Cache ceiling and deletion (ADR-0044, ADR-0045)
 
-- Ceiling = min(owner value, cache usage + free space of the cache volume − 15 % of the volume),
-  owner value 100 GiB by default; recomputed before every reservation. The cache usage is added
-  because its bytes already lower the reported free space: 15 % of the volume always stays free.
+- Ceiling = min(owner value, cache usage + free space of the cache volume − max(15 % of the
+  volume, 2 GiB)), owner value 100 GiB by default; recomputed before every reservation. The cache
+  usage is added because its bytes already lower the reported free space: max(15 %, 2 GiB) of the
+  volume always stays free. The 2 GiB floor is the #328 reserve, the same rule the quota
+  inspection sizes the project with (owner decision 2026-12-18, ADR-0048).
 - Eviction under pressure: [activity](../diagrams/on-demand-retrieval/07-activity-disk-pressure.md).
   A playback with nothing left to evict keeps a sliding window: it releases its own played pieces
   behind a 30 s back buffer, never a favourite third; if that frees nothing, it pauses with a
@@ -142,7 +144,7 @@ over quota is queued and the sheet says so; it is never dropped silently.
 ### Local cache policy boundary (#311)
 
 `retrieval/cache-policy.ts` implements the pure ceiling and pressure decision. Volume values
-are safe integer byte quantities measured on the cache volume; the 15% reserve rounds upward.
+are safe integer byte quantities measured on the cache volume; the 15% share of the reserve rounds upward.
 Committed bytes include physical cache allocation and outstanding allocation promises. The
 coordinator must hold its reservation lock while sampling and applying a decision.
 

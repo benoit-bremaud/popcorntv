@@ -1,13 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { cacheCeiling, decideCacheReservation, DEFAULT_CACHE_LIMIT_BYTES } from './cache-policy.js';
+import {
+  cacheCeiling,
+  decideCacheReservation,
+  DEFAULT_CACHE_LIMIT_BYTES,
+  MIN_FREE_RESERVE_BYTES,
+} from './cache-policy.js';
 import type { CacheEntry, CacheReservation, CacheSpace } from './cache-policy.js';
 
-const space: CacheSpace = { volumeBytes: 1000, availableBytes: 500, cacheBytes: 400 };
+// Quantities in GiB keep the 15% share above the 2 GiB floor unless a test says otherwise.
+const G = 1024 ** 3;
+const space: CacheSpace = { volumeBytes: 1000 * G, availableBytes: 500 * G, cacheBytes: 400 * G };
 const now = 1_000_000;
-const request: CacheReservation = { entryId: 'new', bytes: 400, kind: 'prefetch', priority: 1 };
+const request: CacheReservation = { entryId: 'new', bytes: 400 * G, kind: 'prefetch', priority: 1 };
 const entry = (id: string, values: Partial<CacheEntry> = {}): CacheEntry => ({
   id,
-  bytes: 10,
+  bytes: 10 * G,
   lastOpenedAt: 0,
   lastPlayedAt: null,
   activeReaders: 0,
@@ -16,12 +23,14 @@ const entry = (id: string, values: Partial<CacheEntry> = {}): CacheEntry => ({
   ...values,
 });
 const decide = (entries: readonly CacheEntry[], overrides: Partial<CacheReservation> = {}) =>
-  decideCacheReservation(space, 400, entries, { ...request, ...overrides }, now, 1000);
+  decideCacheReservation(space, 400 * G, entries, { ...request, ...overrides }, now, 1000 * G);
 
 describe('cache ceiling', () => {
   it('adds existing allocation back to free space and honours the owner ceiling', () => {
-    expect(cacheCeiling({ volumeBytes: 100, cacheBytes: 40, availableBytes: 60 }, 100)).toBe(85);
-    expect(cacheCeiling(space, 600)).toBe(600);
+    expect(
+      cacheCeiling({ volumeBytes: 100 * G, cacheBytes: 40 * G, availableBytes: 60 * G }, 100 * G),
+    ).toBe(85 * G);
+    expect(cacheCeiling(space, 600 * G)).toBe(600 * G);
     expect(cacheCeiling(space, 0)).toBe(0);
     expect(DEFAULT_CACHE_LIMIT_BYTES).toBe(100 * 1024 ** 3);
     expect(cacheCeiling({ volumeBytes: 2 ** 50, availableBytes: 2 ** 49, cacheBytes: 0 })).toBe(
@@ -29,9 +38,23 @@ describe('cache ceiling', () => {
     );
   });
 
-  it('rounds the safety reserve upward and clamps pressure to zero', () => {
-    expect(cacheCeiling({ volumeBytes: 101, availableBytes: 101, cacheBytes: 0 }, 101)).toBe(85);
-    expect(cacheCeiling({ volumeBytes: 100, availableBytes: 10, cacheBytes: 0 }, 100)).toBe(0);
+  it('rounds the 15% share upward and clamps pressure to zero', () => {
+    const volumeBytes = 100 * G + 1;
+    expect(
+      cacheCeiling({ volumeBytes, availableBytes: volumeBytes, cacheBytes: 0 }, volumeBytes),
+    ).toBe(85 * G);
+    expect(cacheCeiling({ volumeBytes: 100 * G, availableBytes: 10 * G, cacheBytes: 0 })).toBe(0);
+  });
+
+  it('keeps 2 GiB free when 15% of a small volume is less', () => {
+    expect(MIN_FREE_RESERVE_BYTES).toBe(2 * G);
+    const small = (volumeBytes: number) =>
+      cacheCeiling({ volumeBytes, availableBytes: volumeBytes, cacheBytes: 0 }, volumeBytes);
+    expect(small(10 * G)).toBe(8 * G);
+    expect(small(13 * G)).toBe(11 * G);
+    expect(small(14 * G)).toBe(Number(14n * BigInt(G) - (14n * BigInt(G) * 15n + 99n) / 100n));
+    expect(small(2 * G)).toBe(0);
+    expect(small(G)).toBe(0);
   });
 
   it('keeps exact arithmetic at the largest supported integer', () => {
@@ -55,19 +78,21 @@ describe('cache ceiling', () => {
     expect(() => cacheCeiling({ volumeBytes: 0, availableBytes: 0, cacheBytes: 0 })).toThrow(
       RangeError,
     );
-    expect(() => cacheCeiling({ ...space, availableBytes: 601 })).toThrow(RangeError);
+    expect(() => cacheCeiling({ ...space, availableBytes: 601 * G })).toThrow(RangeError);
   });
 });
 
 describe('cache pressure actions', () => {
   it('accepts an exact-boundary reservation and counts outstanding promises', () => {
-    expect(decide([], { bytes: 350 })).toEqual({ state: 'reserve', ceilingBytes: 750 });
-    expect(decideCacheReservation(space, 750, [], { ...request, bytes: 1 }, now, 1000)).toEqual({
+    expect(decide([], { bytes: 350 * G })).toEqual({ state: 'reserve', ceilingBytes: 750 * G });
+    expect(
+      decideCacheReservation(space, 750 * G, [], { ...request, bytes: 1 }, now, 1000 * G),
+    ).toEqual({
       state: 'pressure',
       action: 'refuse_preparation',
     });
     expect(
-      decideCacheReservation(space, Number.MAX_SAFE_INTEGER, [], request, now, 1000).state,
+      decideCacheReservation(space, Number.MAX_SAFE_INTEGER, [], request, now, 1000 * G).state,
     ).toBe('pressure');
   });
 
@@ -98,7 +123,7 @@ describe('cache pressure actions', () => {
   it('never deletes active readers, favourite-bearing entries or the requested entry', () => {
     const entries = [
       entry('active', { activeReaders: 2 }),
-      entry('favourite', { favouriteBytes: 1 }),
+      entry('favourite', { favouriteBytes: G }),
       entry('new'),
     ];
     expect(decide(entries)).toEqual({ state: 'pressure', action: 'refuse_preparation' });
@@ -131,30 +156,39 @@ describe('cache pressure actions', () => {
   });
 
   it('does not purge unrelated titles for a request that cannot fit alone', () => {
-    expect(decide([entry('owned')], { bytes: 751 }).state).toBe('pressure');
-    expect(decideCacheReservation(space, 400, [entry('owned')], request, now, 0).state).toBe(
+    expect(decide([entry('owned')], { bytes: 751 * G }).state).toBe('pressure');
+    expect(decideCacheReservation(space, 400 * G, [entry('owned')], request, now, 0).state).toBe(
       'pressure',
     );
   });
 
   it('recomputes the ceiling after a pressure action or external volume consumption', () => {
-    const candidate = entry('oldest', { bytes: 100 });
-    expect(decide([candidate], { bytes: 351 }).state).toBe('evict');
+    const candidate = entry('oldest', { bytes: 100 * G });
+    expect(decide([candidate], { bytes: 351 * G }).state).toBe('evict');
     // Physical deletion moves cache bytes to available bytes. The ceiling stays 750.
-    const freed = { ...space, cacheBytes: 300, availableBytes: 600 };
-    expect(decideCacheReservation(freed, 300, [], { ...request, bytes: 351 }, now, 1000)).toEqual({
+    const freed = { ...space, cacheBytes: 300 * G, availableBytes: 600 * G };
+    expect(
+      decideCacheReservation(freed, 300 * G, [], { ...request, bytes: 351 * G }, now, 1000 * G),
+    ).toEqual({
       state: 'reserve',
-      ceilingBytes: 750,
+      ceilingBytes: 750 * G,
     });
     expect(
-      decideCacheReservation({ ...freed, availableBytes: 200 }, 300, [], request, now, 1000).state,
+      decideCacheReservation(
+        { ...freed, availableBytes: 200 * G },
+        300 * G,
+        [],
+        request,
+        now,
+        1000 * G,
+      ).state,
     ).toBe('pressure');
   });
 
   it('refuses corrupt metadata and accounting before any decision', () => {
     for (const bad of [
       entry('x', { activeReaders: -1 }),
-      entry('x', { favouriteBytes: 11 }),
+      entry('x', { favouriteBytes: 11 * G }),
       entry('x', { lastOpenedAt: now + 1 }),
       entry('x', { lastPlayedAt: now + 1 }),
       entry('x', { priority: NaN }),
@@ -164,7 +198,11 @@ describe('cache pressure actions', () => {
     expect(() => decide([entry('same'), entry('same')])).toThrow(RangeError);
     expect(() => decide([], { bytes: -1 })).toThrow(RangeError);
     expect(() => decide([], { entryId: '' })).toThrow(RangeError);
-    expect(() => decideCacheReservation(space, 399, [], request, now, 1000)).toThrow(RangeError);
-    expect(() => decideCacheReservation(space, 400, [], request, -1, 1000)).toThrow(RangeError);
+    expect(() => decideCacheReservation(space, 399 * G, [], request, now, 1000 * G)).toThrow(
+      RangeError,
+    );
+    expect(() => decideCacheReservation(space, 400 * G, [], request, -1, 1000 * G)).toThrow(
+      RangeError,
+    );
   });
 });

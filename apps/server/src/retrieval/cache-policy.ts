@@ -40,6 +40,8 @@ export type CacheDecision =
 
 /** Owner-adjustable default from ADR-0044; the measured-volume ceiling may be smaller. */
 export const DEFAULT_CACHE_LIMIT_BYTES = 100 * 1024 ** 3;
+/** #328 and ADR-0048: at least 2 GiB of the volume always stays free, whatever its size. */
+export const MIN_FREE_RESERVE_BYTES = 2 * 1024 ** 3;
 const RECENT_SHEET_MS = 5 * 60 * 1000;
 
 function natural(value: number): void {
@@ -47,8 +49,9 @@ function natural(value: number): void {
 }
 
 /**
- * ADR-0044: cache usage is already deducted from free space. Round the 15% reserve
- * upward, so integer arithmetic never borrows even one byte from the safety reserve.
+ * ADR-0044 and ADR-0048: cache usage is already deducted from free space. The reserve is
+ * max(15% of the volume, 2 GiB), the same rule the quota inspection sizes the project
+ * with; the 15% share rounds upward, so integer arithmetic never borrows even one byte.
  */
 export function cacheCeiling(space: CacheSpace, ownerLimit = DEFAULT_CACHE_LIMIT_BYTES): number {
   for (const value of [space.volumeBytes, space.availableBytes, space.cacheBytes, ownerLimit])
@@ -57,7 +60,9 @@ export function cacheCeiling(space: CacheSpace, ownerLimit = DEFAULT_CACHE_LIMIT
   const available = BigInt(space.availableBytes);
   const cached = BigInt(space.cacheBytes);
   if (volume === 0n || available + cached > volume) throw new RangeError('Invalid cache volume');
-  const reserve = (volume * 15n + 99n) / 100n;
+  const share = (volume * 15n + 99n) / 100n;
+  const floor = BigInt(MIN_FREE_RESERVE_BYTES);
+  const reserve = share > floor ? share : floor;
   const capacity = cached + available - reserve;
   return Number(capacity < 0n ? 0n : capacity < BigInt(ownerLimit) ? capacity : BigInt(ownerLimit));
 }
