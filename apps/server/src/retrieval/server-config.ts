@@ -52,9 +52,6 @@ const schema = z.strictObject({
     .max(128),
   trackers: z.array(z.string().max(2048)).min(1).max(32),
   linkBytesPerSecond: rate,
-  metadataRateBytesPerSecond: rate,
-  apiKeyExpiresAtMs: positive,
-  sourcePolicyFingerprint: digest,
   archiveMovie: z
     .strictObject({
       tmdbId: positive.max(2147483647),

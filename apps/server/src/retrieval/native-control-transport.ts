@@ -1,11 +1,5 @@
-import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
-import { lstat, realpath } from 'node:fs/promises';
-import { createConnection } from 'node:net';
-import { basename, dirname, isAbsolute, resolve } from 'node:path';
-import type {
-  QualifiedProwlarrSource,
-  ProwlarrMetainfoSelection,
-} from './prowlarr-metainfo-reader.js';
+import { createHash, randomUUID } from 'node:crypto';
+import { basename, isAbsolute, resolve } from 'node:path';
 import type { CacheTransport } from './cache.js';
 import type { CacheGeneration } from './cache-repository.js';
 import { observeQbittorrentTransfer } from './qbittorrent-control.js';
@@ -21,11 +15,15 @@ import type {
   StoppedRegistrationTransport,
 } from './qbittorrent-registration.js';
 import type { RegistrationPlan } from './registration-repository.js';
+import {
+  exchangeNativeFrame,
+  openNativeResponse,
+  sealNativeRequest,
+  verifyNativeSocket,
+} from './native-socket.js';
 
 const MAX_REQUEST = 3 * 1024 * 1024;
 const MAX_RESPONSE = 4 * 1024 * 1024;
-const REQUEST_DOMAIN = 'pctv-native-request-v1\n';
-const RESPONSE_DOMAIN = 'pctv-native-response-v1\n';
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const CLIENT_KEYS = ['clientId', 'installationId', 'namespaceId', 'storageId'] as const;
 
@@ -64,10 +62,6 @@ export function createNativeControlTransport(
 
 /** One serialized authenticated channel for registration and already-owned transfer control. */
 export function createNativeMovieTransports(options: NativeControlTransportOptions): {
-  readonly observeSource: (
-    selection: ProwlarrMetainfoSelection,
-    signal: AbortSignal,
-  ) => Promise<QualifiedProwlarrSource | undefined>;
   readonly retire: CacheTransport['retire'];
   readonly inventory: (
     bindings: readonly QbittorrentBinding[],
@@ -154,100 +148,6 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
     return value;
   }
 
-  async function socketIdentity(): Promise<void> {
-    const parent = dirname(path);
-    const [directory, socket, canonical] = await Promise.all([
-      lstat(parent),
-      lstat(path),
-      realpath(parent),
-    ]);
-    if (
-      process.getuid?.() !== 1000 ||
-      process.getgid?.() !== 1000 ||
-      canonical !== parent ||
-      !directory.isDirectory() ||
-      directory.uid !== 1000 ||
-      (directory.mode & 0o7777) !== 0o700 ||
-      !socket.isSocket() ||
-      socket.uid !== 1000 ||
-      (socket.mode & 0o7777) !== 0o600
-    )
-      throw new Error('Private native socket unavailable');
-  }
-
-  function exchange(frame: Buffer, signal: AbortSignal, permit?: () => boolean): Promise<Buffer> {
-    return new Promise((accept, reject) => {
-      const socket = createConnection({ path, allowHalfOpen: true });
-      const header = Buffer.alloc(4);
-      let head = 0;
-      let written = 0;
-      let response: Buffer | undefined;
-      let ended = false;
-      let sent = false;
-      let failed = false;
-      const fail = () => {
-        failed = true;
-        socket.destroy();
-      };
-      const cancel = () => {
-        if (!sent) fail();
-      };
-      const timer = setTimeout(fail, timeoutMs);
-      signal.addEventListener('abort', cancel, { once: true });
-      socket.once('connect', () => {
-        try {
-          if (signal.aborted || (permit && !permit())) {
-            fail();
-            return;
-          }
-        } catch {
-          fail();
-          return;
-        }
-        sent = true;
-        signal.removeEventListener('abort', cancel);
-        socket.end(frame);
-      });
-      socket.on('data', (data: Buffer) => {
-        let offset = 0;
-        if (head < 4) {
-          const count = Math.min(4 - head, data.length);
-          data.copy(header, head, 0, count);
-          head += count;
-          offset = count;
-          if (head === 4) {
-            const length = header.readUInt32BE();
-            if (length < 1 || length > MAX_RESPONSE) {
-              fail();
-              return;
-            }
-            response = Buffer.alloc(length + 32);
-          }
-        }
-        if (response) {
-          if (written + data.length - offset > response.length) {
-            fail();
-            return;
-          }
-          data.copy(response, written, offset);
-          written += data.length - offset;
-        }
-      });
-      socket.on('error', fail);
-      socket.once('end', () => {
-        ended = true;
-        socket.destroy();
-      });
-      socket.once('close', () => {
-        clearTimeout(timer);
-        signal.removeEventListener('abort', cancel);
-        if (failed || !ended || !response || written !== response.length)
-          reject(new Error('Private native control unconfirmed'));
-        else accept(response);
-      });
-    });
-  }
-
   function snapshot(value: unknown): QbittorrentSnapshot {
     if (
       !record(value) ||
@@ -300,22 +200,20 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
     try {
       credential();
       signal.throwIfAborted();
-      await socketIdentity();
+      await verifyNativeSocket(path);
       signal.throwIfAborted();
       const stamp = now();
       const requestId = randomUUID();
       const version =
-        operation === 'observe_source'
-          ? 6
-          : operation === 'read_retirement'
-            ? 5
-            : operation === 'inventory'
-              ? 4
-              : registration
-                ? 2
-                : preparation
-                  ? 3
-                  : 1;
+        operation === 'read_retirement'
+          ? 5
+          : operation === 'inventory'
+            ? 4
+            : registration
+              ? 2
+              : preparation
+                ? 3
+                : 1;
       if (registration?.permit && !registration.permit())
         throw new Error('Private registration dispatch withdrawn');
       const body = Buffer.from(
@@ -338,36 +236,24 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
         stamp + 5000 > Number.MAX_SAFE_INTEGER
       )
         throw new Error('Private native request budget');
-      const prefix = Buffer.alloc(4);
-      prefix.writeUInt32BE(body.length);
-      const mac = createHmac('sha256', key).update(REQUEST_DOMAIN).update(body).digest();
-      const response = await exchange(
-        Buffer.concat([prefix, body, mac]),
+      const response = await exchangeNativeFrame({
+        path,
+        frame: sealNativeRequest(key, body),
         signal,
-        registration?.permit,
-      );
+        timeoutMs,
+        maxResponse: MAX_RESPONSE,
+        ...(registration?.permit ? { permit: registration.permit } : {}),
+      });
       credential();
       signal.throwIfAborted();
-      const payload = response.subarray(0, -32);
-      const expected = createHmac('sha256', key)
-        .update(RESPONSE_DOMAIN + requestId + '\n')
-        .update(payload)
-        .digest();
-      if (!timingSafeEqual(expected, response.subarray(-32)))
-        throw new Error('Private native response unauthenticated');
-      const text = payload.toString('utf8');
-      if (!payload.equals(Buffer.from(text, 'utf8')))
-        throw new Error('Private native response encoding');
-      const reply: unknown = JSON.parse(text);
+      const reply = openNativeResponse(key, requestId, response);
       if (!record(reply) || reply.version !== version || reply.requestId !== requestId)
         throw new Error('Private native response invalid');
       if (reply.kind === 'unavailable' && exact(reply, ['kind', 'requestId', 'version']))
         return undefined;
       if (
         reply.kind !==
-          ['snapshot', 'registration', 'preparation', 'inventory', 'retirement', 'source'][
-            version - 1
-          ] ||
+          ['snapshot', 'registration', 'preparation', 'inventory', 'retirement'][version - 1] ||
         !exact(reply, ['kind', 'requestId', 'snapshot', 'version'])
       )
         throw new Error('Private native response invalid');
@@ -661,49 +547,5 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
       stamp - result.observedAtMs <= 5000
     );
   }
-  async function observeSource(
-    selection: ProwlarrMetainfoSelection,
-    signal: AbortSignal,
-  ): Promise<QualifiedProwlarrSource | undefined> {
-    const { sourceId, metainfoPath } = selection;
-    const digest = createHash('sha256')
-      .update(JSON.stringify([sourceId, metainfoPath]))
-      .digest('hex');
-    const raw = await request(digest, 'observe_source', null, signal);
-    if (!record(raw) || raw.digest !== digest) return undefined;
-    const {
-      origin,
-      containerId,
-      imageId,
-      networkNamespace,
-      policyFingerprint,
-      maximumMetainfoBytes,
-      maximumBytesPerSecond,
-      observedAtMs,
-    } = raw;
-    if (
-      typeof origin !== 'string' ||
-      typeof containerId !== 'string' ||
-      typeof imageId !== 'string' ||
-      typeof networkNamespace !== 'string' ||
-      typeof policyFingerprint !== 'string' ||
-      typeof maximumMetainfoBytes !== 'number' ||
-      typeof maximumBytesPerSecond !== 'number' ||
-      typeof observedAtMs !== 'number'
-    )
-      return undefined;
-    return {
-      sourceId,
-      metainfoPath,
-      origin,
-      containerId,
-      imageId,
-      networkNamespace,
-      policyFingerprint,
-      maximumMetainfoBytes,
-      maximumBytesPerSecond,
-      observedAtMs,
-    };
-  }
-  return { control, register, relocate, inventory, retire, observeSource };
+  return { control, register, relocate, inventory, retire };
 }

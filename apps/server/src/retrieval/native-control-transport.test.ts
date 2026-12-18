@@ -24,6 +24,7 @@ import {
   createNativeControlTransport,
   createNativeMovieTransports,
 } from './native-control-transport.js';
+import type { NativeSearchTransport } from './native-search-transport.js';
 import type { QbittorrentBinding } from './qbittorrent-control.js';
 import { QbittorrentControl } from './qbittorrent-control.js';
 import type { QbittorrentClientIdentity } from './qbittorrent-control.js';
@@ -478,36 +479,18 @@ it.each(['inventory', 'retirement', 'startup'])(
         binding: QbittorrentBinding;
         issuedAtMs: number;
       };
-      const { inventory, retire, observeSource } = createNativeMovieTransports({
+      const { inventory, retire } = createNativeMovieTransports({
         socketPath: ready.socket,
         client: request.client,
         credential: { name: 'inventory-test', key, expiresAtMs: request.issuedAtMs + 60000 },
         now: () => request.issuedAtMs,
       });
       const job = request.binding;
-      const selection = {
-        sourceId: job.sourceId,
-        reference: job.upstreamReference,
-        metainfoPath: '/1/download?link=private',
-        indexerId: 1,
-        expectedBytes: 4,
-        seeders: 1,
-        originalLanguage: null,
-        targetId: 'movie',
-        tmdbId: 603,
-      };
       if (mode === 'startup') {
         expect(await inventory([], signal())).toBe(true);
-        expect(await observeSource(selection, signal())).toMatchObject({
-          sourceId: job.sourceId,
-          metainfoPath: selection.metainfoPath,
-          policyFingerprint: 'e'.repeat(64),
-          observedAtMs: request.issuedAtMs,
-        });
         await checkStartup(ready.socket, request.client, request.issuedAtMs);
         return;
       }
-      expect(await observeSource(selection, signal())).toBeUndefined();
       if (mode === 'retirement') {
         const payload = await stat(ready.payload, { bigint: true });
         const directory = await stat(dirname(ready.payload), { bigint: true });
@@ -612,7 +595,15 @@ async function checkStartup(socketPath: string, identity: QbittorrentClientIdent
     });
     if (!allowed.ok) throw new Error('Missing adult profile');
     const targets = new MovieRetrievalTargetRepository(db);
-    const discovery = vi.fn<typeof fetch>().mockRejectedValue(new Error('Offline'));
+    const discovery = {
+      listIndexers: vi
+        .fn<NativeSearchTransport['listIndexers']>()
+        .mockRejectedValue(new Error('Offline')),
+      search: vi.fn<NativeSearchTransport['search']>().mockRejectedValue(new Error('Offline')),
+      readMetainfo: vi
+        .fn<NativeSearchTransport['readMetainfo']>()
+        .mockRejectedValue(new Error('Offline')),
+    };
     const offline = vi.fn<typeof fetch>().mockRejectedValue(new Error('Offline'));
     const config = parseRetrievalConfig(
       JSON.stringify({
@@ -636,9 +627,6 @@ async function checkStartup(socketPath: string, identity: QbittorrentClientIdent
         ],
         trackers: ['https://tracker.example/announce'],
         linkBytesPerSecond: 1000000,
-        metadataRateBytesPerSecond: 65536,
-        apiKeyExpiresAtMs: time + 60000,
-        sourcePolicyFingerprint: 'e'.repeat(64),
       }),
     );
     app = await buildApp({
@@ -647,7 +635,7 @@ async function checkStartup(socketPath: string, identity: QbittorrentClientIdent
       version: 'startup-test',
       mediaRoot,
       tmdb: createTmdbClient({ apiKey: 'a'.repeat(32), language: 'fr-FR', fetch: offline }),
-      prowlarr: { origin: 'http://127.0.0.1:19696', apiKey: 'b'.repeat(32), fetch: discovery },
+      search: discovery,
       artworkDir: join(root, 'artwork'),
       transcodeDir: join(root, 'hls'),
       probe: async () => ({ durationSec: null, streams: [] }),
@@ -661,7 +649,8 @@ async function checkStartup(socketPath: string, identity: QbittorrentClientIdent
       payload: { consumerId: 'sheet_first_movie' },
     });
     expect(reply.statusCode, reply.body).toBe(403);
-    expect(discovery).not.toHaveBeenCalled();
+    expect(discovery.listIndexers).not.toHaveBeenCalled();
+    expect(discovery.search).not.toHaveBeenCalled();
     expect(targets.findMovie(603)).toBeUndefined();
     const accepted = await app.inject({
       method: 'POST',

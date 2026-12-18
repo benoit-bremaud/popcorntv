@@ -10,6 +10,9 @@ import { createTmdbClient } from '../metadata/tmdb-client.js';
 import { createAccount, testAuthOptions } from '../test-fixtures.js';
 import { SourceSearchRepository } from './source-search-repository.js';
 import { loggerOptions } from '../logging.js';
+import type { NativeSearchTransport } from '../retrieval/native-search-transport.js';
+
+const LOCATOR = '0123456789abcdef0123456789abcdef';
 
 const resources: { app: FastifyInstance; db: ReturnType<typeof openDatabase>; dir: string }[] = [];
 afterEach(async () => {
@@ -37,35 +40,36 @@ async function setup(configured = true) {
           ? { id: 603, title: 'Synthetic film', imdb_id: 'tt0133093', original_language: 'en' }
           : { results: [] },
       );
-    if (url.pathname.endsWith('/indexer'))
-      return Response.json([{ id: 1, enable: true, protocol: 'torrent' }]);
-    if (url.pathname.endsWith('/indexerstatus')) return Response.json([]);
-    return Response.json([
-      {
-        guid: 'PRIVATE-source',
-        downloadUrl:
-          'http://127.0.0.1:19696/1/download?apikey=' +
-          'b'.repeat(32) +
-          '&link=PRIVATE-token&file=movie',
-        indexerId: 1,
-        imdbId: 133093,
-        tmdbId: 603,
-        protocol: 'torrent',
-        size: 100,
-        seeders: 12,
-        infoHash: 'a'.repeat(40),
-        categories: [{ id: 2000 }],
-      },
-    ]);
+    return Response.json({ results: [] });
   });
+  // The engine relays Prowlarr (ADR-0049): the server only sees the closed projection and a locator.
+  const listIndexers = vi.fn<NativeSearchTransport['listIndexers']>(async () => ({
+    indexers: [{ id: 1, enable: true, protocol: 'torrent' }],
+    statuses: [],
+  }));
+  const searchRelay = vi.fn<NativeSearchTransport['search']>(async () => [
+    {
+      guid: 'PRIVATE-source',
+      indexerId: 1,
+      imdbId: 133093,
+      tmdbId: 603,
+      protocol: 'torrent',
+      size: 100,
+      seeders: 12,
+      infoHash: 'a'.repeat(40),
+      infoUrl: null,
+      categories: [{ id: 2000 }],
+      locator: LOCATOR,
+    },
+  ]);
+  const readMetainfo = vi.fn<NativeSearchTransport['readMetainfo']>(async () => undefined);
+  const relay = { listIndexers, search: searchRelay, readMetainfo };
   const app = await buildApp({
     ...testAuthOptions,
     db,
     version: 'test',
     tmdb: createTmdbClient({ apiKey: 'synthetic-token', language: 'en-US', fetch: upstream }),
-    prowlarr: configured
-      ? { origin: 'http://127.0.0.1:19696', apiKey: 'b'.repeat(32), fetch: upstream }
-      : null,
+    search: configured ? relay : null,
     mediaRoot: dir,
     artworkDir: dir,
     transcodeDir: join(dir, 'hls'),
@@ -85,6 +89,11 @@ async function setup(configured = true) {
   resources.push({ app, db, dir });
   await app.ready();
   upstream.mockClear();
+  const calls = () =>
+    upstream.mock.calls.length +
+    listIndexers.mock.calls.length +
+    searchRelay.mock.calls.length +
+    readMetainfo.mock.calls.length;
   const url = `/profiles/${profile.id}/retrieval/movies/603/search`;
   return {
     app,
@@ -94,6 +103,8 @@ async function setup(configured = true) {
     profile,
     otherProfile,
     upstream,
+    relay,
+    calls,
     logs,
     url,
     post: () => app.inject({ method: 'POST', url, headers: { cookie: owner.cookie } }),
@@ -107,25 +118,26 @@ it('searches a non-wishlisted film through the real application and exposes only
   expect(first.headers['content-type']).toMatch(/^application\/json\b/);
   expect(first.json()).toMatchObject({ state: 'sources_found', candidateCount: 1 });
   expect(new SourceSearchRepository(h.db).candidates(603)).toMatchObject([
-    { metainfoPath: '/1/download?link=PRIVATE-token&file=movie' },
+    { metainfoPath: LOCATOR },
   ]);
   expect(h.db.$client.prepare('SELECT count(*) AS n FROM wishlist').get()).toEqual({ n: 0 });
   expect(h.db.$client.prepare('SELECT count(*) AS n FROM preparation_attempts').get()).toEqual({
     n: 0,
   });
-  const count = h.upstream.mock.calls.length;
+  const count = h.calls();
   const second = await h.post();
   expect(second.json()).toEqual(first.json());
   const observed = await h.app.inject({ url: h.url, headers: { cookie: h.owner.cookie } });
   expect(observed.json()).toEqual(first.json());
-  expect(h.upstream).toHaveBeenCalledTimes(count);
+  expect(h.calls()).toBe(count);
   expect(first.body).not.toContain('PRIVATE');
   expect(first.body).not.toContain('a'.repeat(40));
+  expect(first.body).not.toContain(LOCATOR);
   const events = h.logs.filter((line) => line.includes('discovery.sheet.')).join('');
   expect(events).toContain('discovery.sheet.checked');
   expect(events).not.toContain('PRIVATE');
   expect(events).not.toContain('Synthetic film');
-  expect(events).not.toContain('b'.repeat(32));
+  expect(events).not.toContain(LOCATOR);
 });
 
 it('enforces authentication, cross-site request protection and profile ownership before source IO', async () => {
@@ -147,7 +159,7 @@ it('enforces authentication, cross-site request protection and profile ownership
   expect(
     (await h.app.inject({ url: h.url, headers: { cookie: h.viewer.cookie } })).statusCode,
   ).toBe(404);
-  expect(h.upstream).not.toHaveBeenCalled();
+  expect(h.calls()).toBe(0);
   const viewerOwn = h.url.replace(h.profile.id, h.otherProfile.id);
   expect(
     (
@@ -167,9 +179,7 @@ it('coalesces simultaneous opens from two authorized profiles', async () => {
     }),
   ]);
   expect(one.json()).toEqual(two.json());
-  expect(
-    h.upstream.mock.calls.filter(([url]) => String(url).includes('/api/v1/search?')),
-  ).toHaveLength(1);
+  expect(h.relay.search).toHaveBeenCalledTimes(1);
 });
 
 it.each(['0', '-1', '1.5', '2147483648', 'abc'])(
@@ -195,7 +205,7 @@ it.each(['0', '-1', '1.5', '2147483648', 'abc'])(
         })
       ).statusCode,
     ).toBe(400);
-    expect(h.upstream).not.toHaveBeenCalled();
+    expect(h.calls()).toBe(0);
   },
 );
 
@@ -206,22 +216,46 @@ it('observes an idle title and reports disabled configuration without external I
     candidateCount: 0,
     retryAtMs: null,
   });
-  expect(h.upstream).not.toHaveBeenCalled();
+  expect(h.calls()).toBe(0);
   const disabled = await setup(false);
   expect((await disabled.post()).json()).toEqual({
     state: 'not_configured',
     candidateCount: 0,
     retryAtMs: null,
   });
-  expect(disabled.upstream).not.toHaveBeenCalled();
+  expect(disabled.calls()).toBe(0);
 });
 
-it('handles upstream transport failure without leaking diagnostics into logs or replies', async () => {
+it.each([
+  [
+    'a failing relay',
+    (h: Awaited<ReturnType<typeof setup>>) =>
+      h.relay.search.mockRejectedValue(new Error('PRIVATE-URL-AND-KEY')),
+  ],
+  [
+    'an unavailable engine',
+    (h: Awaited<ReturnType<typeof setup>>) => h.relay.listIndexers.mockResolvedValue(undefined),
+  ],
+  [
+    'a failing metadata lookup',
+    (h: Awaited<ReturnType<typeof setup>>) =>
+      h.upstream.mockRejectedValue(new Error('PRIVATE-URL-AND-KEY')),
+  ],
+])('handles %s without leaking diagnostics into logs or replies', async (_name, fail) => {
   const h = await setup();
-  h.upstream.mockRejectedValue(new Error('PRIVATE-URL-AND-KEY'));
+  fail(h);
   const response = await h.post();
   expect(response.statusCode).toBe(200);
   expect(response.json().state).toBe('inconclusive');
   expect(response.body).not.toContain('PRIVATE');
   expect(h.logs.join('')).not.toContain('PRIVATE');
+});
+
+it('backs off a failing relay instead of asking the engine again on the next open', async () => {
+  const h = await setup();
+  h.relay.listIndexers.mockResolvedValue(undefined);
+  await h.post();
+  const count = h.calls();
+  await h.post();
+  expect(h.calls()).toBe(count);
 });

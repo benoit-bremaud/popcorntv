@@ -26,8 +26,8 @@ export async function startMovieRetrieval(
   logger: FastifyBaseLogger,
   authorizedDemand: (id: string) => boolean,
 ): Promise<NonNullable<AppOptions['retrieval']>> {
-  const { db, tmdb, prowlarr } = options;
-  if (!tmdb || !prowlarr || !search)
+  const { db, tmdb } = options;
+  if (!tmdb || !options.search || !search)
     throw new Error('Movie retrieval requires metadata and discovery');
   const profiles = new ProfileRepository(db);
   const library = new LibraryRepository(db);
@@ -37,25 +37,17 @@ export async function startMovieRetrieval(
     client: config.client,
     credential: { ...config.credential, key: Buffer.from(config.credential.key, 'hex') },
   });
+  const pin = config.archiveMovie;
   const metainfo = createProwlarrMetainfoReader({
-    ...prowlarr,
-    apiKeyExpiresAtMs: config.apiKeyExpiresAtMs,
-    metadataRateBytesPerSecond: config.metadataRateBytesPerSecond,
+    transport: options.search,
     repository: new SourceSearchRepository(db),
-    async observe(selection, signal) {
-      // Cached discovery can predate an operator mapping change.
-      const pin = config.archiveMovie;
-      if (
-        pin &&
-        selection.tmdbId === pin.tmdbId &&
-        (selection.indexerId !== pin.indexerId ||
-          selection.reference !== pin.infoHash ||
-          selection.expectedBytes !== pin.payloadBytes)
-      )
-        return undefined;
-      const proof = await native.observeSource(selection, signal);
-      return proof?.policyFingerprint === config.sourcePolicyFingerprint ? proof : undefined;
-    },
+    // Cached discovery can predate an operator mapping change.
+    admit: (selection) =>
+      !pin ||
+      selection.tmdbId !== pin.tmdbId ||
+      (selection.indexerId === pin.indexerId &&
+        selection.reference === pin.infoHash &&
+        selection.expectedBytes === pin.payloadBytes),
   });
   const settings = {
     ...DEFAULT_SCHEDULER_SETTINGS,

@@ -34,13 +34,13 @@ project's VPN, DNS and metainfo rate-limit policy; those require independent run
 
 ## PopCornTV server wiring
 
-The existing [server configuration](../../apps/server/src/config.ts) requires `PROWLARR_URL`, `PROWLARR_API_KEY` and a valid `TMDB_API_KEY`. `PROWLARR_URL` currently accepts only an HTTP origin on `127.0.0.1`, without credentials or a base path. Administration ports documented for the empty installation are not qualified acquisition endpoints.
+The server holds no Prowlarr URL or key ([ADR-0049](../../docs/architecture/decisions/0049-relay-prowlarr-through-the-native-socket.md)). It sends `list_indexers`, `search` and `read_metainfo` requests (protocol version 7) to the retrieval engine's `search.sock`, beside `control.sock` in the same private directory, signed with the same frame credential. The [server configuration](../../apps/server/src/config.ts) refuses `PROWLARR_URL` and `PROWLARR_API_KEY` at startup. Search requires the retrieval runtime and a valid `TMDB_API_KEY`.
 
-Loopback is relative to the PopCornTV process network namespace. A host-side `127.0.0.1` listener is not automatically reachable from the application container; `http://prowlarr:9696` is rejected by the current origin policy. The reviewed acquisition topology must supply the fixed reachable loopback boundary or deliberately revise that policy. Do not silently relax the origin validator or reuse an unrelated administration endpoint.
+The engine holds the key with its name and expiry (90 days at most), builds every URL itself and reaches Prowlarr on `127.0.0.1` inside the client namespace through the fixed `client-prowlarr-guard`, bracketed by the same network observation as provider torrent bodies. Only the fixed indexer, status, search and indexer download routes are reachable; no redirect, 2 MiB, 20 s. Do not silently relax this route list or reuse an unrelated administration endpoint. Engine-side provisioning of the key and the socket service lands with the engine entrypoint (#313, step 3).
 
 The [discovery adapter](../../apps/server/src/discover/prowlarr-discovery.ts) checks enabled torrent indexers, movie category, identity, positive reported seed count, valid v1 info hash and coherent size. The Archive exception requires the explicit mapping below. A source may pass Prowlarr's Test but fail these checks. No match is inferred from a title string alone.
 
-The [metainfo reader](../../apps/server/src/retrieval/prowlarr-metainfo-reader.ts) additionally requires an independently qualified proxy/VPN observer, API-key expiry and a bounded HTTP 200 torrent body. It refuses redirects. Setting the environment variables enables neither that observer nor the native download/playback runtime; the separate retrieval runtime requires its own configuration.
+The [metainfo reader](../../apps/server/src/retrieval/prowlarr-metainfo-reader.ts) holds only an opaque locator id issued by the engine for a torrent-body link on Prowlarr's own origin (1,024 entries, 15 minutes). An unknown or expired id grants nothing; the server searches again. Without a qualified engine, search is unavailable; there is no HTTP fallback.
 
 ## The Pirate Bay finding
 

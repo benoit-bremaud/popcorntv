@@ -1083,21 +1083,29 @@ redirects remain unsupported; this implementation does not prove support for mag
 indexers or the owner's real provider configuration. Prowlarr proxy egress qualification,
 actual source availability and deployed playback still need separate runtime evidence.
 
-### Planned relay through the native socket (ADR-0049)
+### Relay through the native socket (ADR-0049)
 
-Not implemented. The text above describes the current direct-HTTP reader, which cannot reach an
-acquisition Prowlarr living in the VPN namespace (loopback is per network namespace).
-[ADR-0049](../decisions/0049-relay-prowlarr-through-the-native-socket.md) replaces it:
+[ADR-0049](../decisions/0049-relay-prowlarr-through-the-native-socket.md) replaces the direct-HTTP
+reader, which could not reach an acquisition Prowlarr in the VPN namespace (loopback is per
+network namespace):
 
-- The native engine serves `list_indexers`, `search` and `read_metainfo` (protocol version 7) on a
-  second socket, `search.sock`, with its own lifecycle lock; `control.sock` is unchanged.
-- The engine builds every Prowlarr URL and reaches it through a guard binary inside the client
-  container, bracketed by the network observations used for provider torrent bodies.
-- `PROWLARR_URL`, `PROWLARR_API_KEY` and `apiKeyExpiresAtMs` leave the server; the engine holds
-  the key. `metainfoPath` becomes an opaque, short-lived locator id.
-- Without a qualified engine, discovery reports "search unavailable"; there is no HTTP fallback.
-
-This section is rewritten when the relay is built.
+- The engine (`scripts/retrieval_search.py`) serves `list_indexers`, `search` and
+  `read_metainfo` (protocol version 7) on `search.sock`, with its own lock; `control.sock`
+  refuses version 7 and keeps answering while a search is in flight. Version 6 `observe_source`
+  is no longer called by the server.
+- The engine builds every Prowlarr URL and reaches it through `client-prowlarr-guard` inside the
+  client container (`docker exec -i`, key on standard input), bracketed by before/after network
+  observations; a changed observation discards the answer. It rate-limits per credential and logs
+  operation, indexer id and categorical result only.
+- The server (`native-search-transport.ts`, shared frame code in `native-socket.ts`) holds no
+  Prowlarr URL or key; `PROWLARR_URL` and `PROWLARR_API_KEY` are refused at startup, and
+  `apiKeyExpiresAtMs`, `sourcePolicyFingerprint` and `metadataRateBytesPerSecond` left the
+  retrieval configuration. `metainfoPath` is an opaque locator id (1,024 entries, 15 minutes).
+- Validation of locators and URLs lives in Python; TypeScript checks answer shapes. Shared
+  contract fixtures run in both suites.
+- Without a qualified engine, search is unavailable and backs off; there is no HTTP fallback.
+- Pending: engine entrypoint, key provisioning and Pi Compose wiring (#313, steps 3 and 4);
+  owner-run qualification with a real indexer.
 
 ## Native stopped-registration transport
 

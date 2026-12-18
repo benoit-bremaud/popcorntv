@@ -1,5 +1,5 @@
 import { mkdir } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { buildApp } from './app.js';
 import { loadConfig, trustProxyWarning } from './config.js';
 import { openDatabase } from './db/index.js';
@@ -8,6 +8,7 @@ import { loggerOptions } from './logging.js';
 import { createTmdbClient } from './metadata/tmdb-client.js';
 import { createKeyframeProbe } from './playback/keyframe-probe.js';
 import { createTranscoder } from './playback/transcoder.js';
+import { createNativeSearchTransport } from './retrieval/native-search-transport.js';
 import { loadRetrievalConfig } from './retrieval/server-config.js';
 import { installShutdownHandlers } from './shutdown.js';
 
@@ -32,7 +33,16 @@ const app = await buildApp({
         fetch: globalThis.fetch,
       })
     : null,
-  prowlarr: config.prowlarr ? { ...config.prowlarr, fetch: globalThis.fetch } : null,
+  // The relay shares the control credential and private directory; the engine holds the key.
+  search: retrievalConfig
+    ? createNativeSearchTransport({
+        socketPath: join(dirname(retrievalConfig.socketPath), 'search.sock'),
+        credential: {
+          ...retrievalConfig.credential,
+          key: Buffer.from(retrievalConfig.credential.key, 'hex'),
+        },
+      })
+    : null,
   artworkDir: config.artworkDir,
   transcoder: createTranscoder(config.ffmpegPath),
   keyframeProbe: createKeyframeProbe(config.ffmpegPath),

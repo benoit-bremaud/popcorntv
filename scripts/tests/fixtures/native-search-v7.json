@@ -1,0 +1,95 @@
+{
+  "description": "Native search v7 contract frames shared by pytest (scripts/tests/test_retrieval_search.py) and Vitest (apps/server/src/retrieval/native-search-contract.test.ts). Synthetic key. Bodies and MACs come from the Python encoder (retrieval_native_socket._encode + HMAC-SHA256); test_retrieval_search.py recomputes every one, so a drift fails both suites.",
+  "keyHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "nowMs": 1800000000000,
+  "credentialName": "retrieval-search-test",
+  "credentialExpiresAtMs": 1800003600000,
+  "requests": [
+    {
+      "operation": "list_indexers",
+      "request": {
+        "issuedAtMs": 1800000000000,
+        "operation": "list_indexers",
+        "requestId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+        "validUntilMs": 1800000005000,
+        "version": 7
+      },
+      "body": "{\"issuedAtMs\":1800000000000,\"operation\":\"list_indexers\",\"requestId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1\",\"validUntilMs\":1800000005000,\"version\":7}",
+      "macHex": "4064be8ac204a29bb647e7318ddf4504cc3c07279625aeb2fa7006e66b834073"
+    },
+    {
+      "operation": "search",
+      "request": {
+        "issuedAtMs": 1800000000000,
+        "operation": "search",
+        "requestId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+        "validUntilMs": 1800000005000,
+        "version": 7,
+        "categories": [2000],
+        "indexerId": 7,
+        "kind": "movie",
+        "query": "Café 🎬 du réalisateur",
+        "tmdbId": 10331
+      },
+      "body": "{\"categories\":[2000],\"indexerId\":7,\"issuedAtMs\":1800000000000,\"kind\":\"movie\",\"operation\":\"search\",\"query\":\"Café 🎬 du réalisateur\",\"requestId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2\",\"tmdbId\":10331,\"validUntilMs\":1800000005000,\"version\":7}",
+      "macHex": "e4c8fd2a27e866077767aa29398a58b1d06207a3fd9ce3e9e2d1b19a52fbd144"
+    },
+    {
+      "operation": "read_metainfo",
+      "request": {
+        "issuedAtMs": 1800000000000,
+        "operation": "read_metainfo",
+        "requestId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3",
+        "validUntilMs": 1800000005000,
+        "version": 7,
+        "locator": "0123456789abcdef0123456789abcdef"
+      },
+      "body": "{\"issuedAtMs\":1800000000000,\"locator\":\"0123456789abcdef0123456789abcdef\",\"operation\":\"read_metainfo\",\"requestId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3\",\"validUntilMs\":1800000005000,\"version\":7}",
+      "macHex": "8c8d0fe428d897a655480b502e05605d55ef8c80c087580d72633ad922b60e78"
+    }
+  ],
+  "responses": [
+    {
+      "name": "indexers",
+      "answers": "list_indexers",
+      "requestId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+      "body": "{\"indexers\":[{\"enable\":true,\"id\":7,\"protocol\":\"torrent\"},{\"enable\":false,\"id\":8,\"protocol\":\"other\"}],\"kind\":\"indexers\",\"requestId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1\",\"statuses\":[{\"disabledTill\":null,\"indexerId\":7},{\"disabledTill\":\"2026-11-27T12:05:00Z\",\"indexerId\":8}],\"version\":7}",
+      "macHex": "51311863b50dd05f4eebf8945a508221c40f69e095cf2944eecd1aaa4dbc486b"
+    },
+    {
+      "name": "releases_with_locator",
+      "answers": "search",
+      "requestId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+      "body": "{\"kind\":\"releases\",\"releases\":[{\"categories\":[{\"id\":2000}],\"guid\":\"https://archive.org/details/café_film\",\"imdbId\":63350,\"indexerId\":7,\"infoHash\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"infoUrl\":\"https://archive.org/details/café_film\",\"locator\":\"0123456789abcdef0123456789abcdef\",\"protocol\":\"torrent\",\"seeders\":4,\"size\":1000000,\"tmdbId\":10331}],\"requestId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2\",\"version\":7}",
+      "macHex": "58c82a697a68470442eeecfa592ab5311d488f31bd5f9741ea1986ce733cd4c4"
+    },
+    {
+      "name": "releases_without_locator",
+      "answers": "search",
+      "requestId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+      "body": "{\"kind\":\"releases\",\"releases\":[{\"categories\":[{\"id\":2000}],\"guid\":\"https://archive.org/details/café_film\",\"imdbId\":63350,\"indexerId\":7,\"infoHash\":null,\"infoUrl\":\"https://archive.org/details/café_film\",\"protocol\":\"torrent\",\"seeders\":4,\"size\":1000000,\"tmdbId\":10331}],\"requestId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2\",\"version\":7}",
+      "macHex": "a3717e276758788261283562f813aef49db82ed6b45a217ea97754018366b6d7"
+    },
+    {
+      "name": "metainfo",
+      "answers": "read_metainfo",
+      "requestId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3",
+      "body": "{\"data\":\"ZDg6YW5ub3VuY2UwOmU=\",\"kind\":\"metainfo\",\"requestId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3\",\"version\":7}",
+      "macHex": "0b5a7ada517c6d5276458669a11857f10ce7e95dcd08a09328b70e07856ddb87"
+    },
+    {
+      "name": "unavailable",
+      "answers": "read_metainfo",
+      "requestId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3",
+      "body": "{\"kind\":\"unavailable\",\"requestId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3\",\"version\":7}",
+      "macHex": "5d3532bebd5f055683f9e1472db86e0f1d4d53cd99434e77e780ffd003df60bc"
+    },
+    {
+      "name": "locator_unknown",
+      "answers": "read_metainfo",
+      "requestId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3",
+      "body": "{\"kind\":\"locator_unknown\",\"requestId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3\",\"version\":7}",
+      "macHex": "26c3f0ce66c4a8c05edd439095a58bf1b051309fe4c23291b5599f23fb29aa90"
+    }
+  ]
+}

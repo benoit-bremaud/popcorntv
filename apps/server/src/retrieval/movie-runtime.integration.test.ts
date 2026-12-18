@@ -18,6 +18,7 @@ import type { QbittorrentSnapshot } from './qbittorrent-control.js';
 import type { RegistrationPlan } from './registration-repository.js';
 import { DEFAULT_SCHEDULER_SETTINGS } from './scheduler.js';
 
+const LOCATOR = '0123456789abcdef0123456789abcdef';
 const tracker = 'https://tracker.example/announce';
 
 describe.runIf(process.env['FFMPEG_IT'] === '1')('retrieved MP4 journey', () => {
@@ -207,34 +208,15 @@ describe.runIf(process.env['FFMPEG_IT'] === '1')('retrieved MP4 journey', () => 
           trackers: () => [tracker],
           localStatus: async () => 'needs_preparation',
           metainfo: createProwlarrMetainfoReader({
-            origin: 'http://127.0.0.1:19696',
-            apiKey: 'b'.repeat(32),
-            apiKeyExpiresAtMs: now + 60_000,
-            metadataRateBytesPerSecond: 100_000,
-            now: () => now,
             repository: new SourceSearchRepository(db, () => now),
-            // External native qualification is synthetic; source storage, HTTP bounds and admission are real.
-            observe: async (selected) => ({
-              origin: 'http://127.0.0.1:19696',
-              sourceId: selected.sourceId,
-              metainfoPath: selected.metainfoPath,
-              containerId: 'c'.repeat(64),
-              imageId: 'sha256:' + 'd'.repeat(64),
-              networkNamespace: 'net:[1234]',
-              policyFingerprint: 'e'.repeat(64),
-              maximumMetainfoBytes: 2 * 1024 * 1024,
-              maximumBytesPerSecond: 100_000,
-              observedAtMs: now,
-            }),
-            fetch: async (input, init) => {
-              expect(String(input)).toBe(
-                'http://127.0.0.1:19696/1/download?link=private-token&file=movie',
-              );
-              expect(init?.redirect).toBe('error');
-              events.push('metainfo');
-              return new Response(metainfo, {
-                headers: { 'content-type': 'application/x-bittorrent' },
-              });
+            // The engine relay is the external boundary (ADR-0049); source storage and admission are real.
+            transport: {
+              async readMetainfo(locator, signal) {
+                expect(locator).toBe(LOCATOR);
+                expect(signal).toBeInstanceOf(AbortSignal);
+                events.push('metainfo');
+                return new Uint8Array(metainfo);
+              },
             },
           }),
           register: {
@@ -324,7 +306,7 @@ describe.runIf(process.env['FFMPEG_IT'] === '1')('retrieved MP4 journey', () => 
         search.finish(603, lease, 'sources_found', [
           {
             reference,
-            metainfoPath: '/1/download?link=private-token&file=movie',
+            metainfoPath: LOCATOR,
             indexerId: 1,
             expectedBytes: bytes.length,
             seeders: 1,

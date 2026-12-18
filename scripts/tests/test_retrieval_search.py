@@ -21,6 +21,7 @@ from retrieval_native_socket import (
     REQUEST_DOMAIN,
     RESPONSE_DOMAIN,
     NativeSocketCredential,
+    _encode,
 )
 from retrieval_network import RegistrationNetworkObservation
 from retrieval_search import (
@@ -594,3 +595,188 @@ def test_service_over_the_real_gateway_reports_unavailable_on_a_changed_namespac
     ).encode()
     frame = service.exchange(raw, mac(raw))
     assert b'"kind":"unavailable"' in frame
+
+
+# Shared contract frames (ADR-0049 condition 5): the Vitest suite replays the same file.
+CONTRACT = json.loads(
+    (Path(__file__).parent / "fixtures" / "native-search-v7.json").read_text("utf-8")
+)
+CONTRACT_KEY = bytes.fromhex(CONTRACT["keyHex"])
+CONTRACT_LOCATOR = "0123456789abcdef0123456789abcdef"
+CONTRACT_REQUESTS = {item["operation"]: item for item in CONTRACT["requests"]}
+CONTRACT_RESPONSES = {item["name"]: item for item in CONTRACT["responses"]}
+
+
+def contract_service(
+    gateway: Callable[[str], bytes], monkeypatch: pytest.MonkeyPatch
+) -> NativeSearchService:
+    monkeypatch.setattr(
+        "retrieval_search.secrets.token_hex", lambda _n: CONTRACT_LOCATOR
+    )
+    return NativeSearchService(
+        NativeSocketCredential(
+            CONTRACT["credentialName"], CONTRACT_KEY, CONTRACT["credentialExpiresAtMs"]
+        ),
+        ProwlarrKey("prowlarr-acquisition", API_KEY, CONTRACT["nowMs"] + 86_400_000),
+        gateway,
+        now=lambda: CONTRACT["nowMs"],
+    )
+
+
+def contract_exchange(service: NativeSearchService, operation: str) -> bytes:
+    item = CONTRACT_REQUESTS[operation]
+    return service.exchange(item["body"].encode(), bytes.fromhex(item["macHex"]))
+
+
+def contract_frame(name: str) -> bytes:
+    item = CONTRACT_RESPONSES[name]
+    body = item["body"].encode()
+    return struct.pack("!I", len(body)) + body + bytes.fromhex(item["macHex"])
+
+
+def contract_gateway(path: str) -> bytes:
+    if path == "/api/v1/indexer":
+        return json.dumps(
+            [
+                {"id": 7, "enable": True, "protocol": "torrent", "name": "ignored"},
+                {"id": 8, "enable": False, "protocol": "usenet"},
+            ]
+        ).encode()
+    if path == "/api/v1/indexerstatus":
+        return json.dumps(
+            [
+                {"indexerId": 7, "disabledTill": None},
+                {"indexerId": 8, "disabledTill": "2026-11-27T12:05:00Z"},
+            ]
+        ).encode()
+    if path.startswith("/api/v1/search?"):
+        return json.dumps(
+            [release(guid=release_guid(), infoUrl=release_guid())]
+        ).encode()
+    return b"d8:announce0:e"
+
+
+def release_guid() -> str:
+    return "https://archive.org/details/caf\u00e9_film"
+
+
+@pytest.mark.parametrize("operation", sorted(CONTRACT_REQUESTS))
+def test_contract_requests_are_canonical_signed_and_accepted(
+    operation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item = CONTRACT_REQUESTS[operation]
+    body, signature = item["body"].encode(), bytes.fromhex(item["macHex"])
+    assert _encode(item["request"]) == body
+    assert signature == hmac.digest(CONTRACT_KEY, REQUEST_DOMAIN + body, "sha256")
+    service = contract_service(contract_gateway, monkeypatch)
+    assert service._request(body, signature) == item["request"]
+
+
+@pytest.mark.parametrize("operation", sorted(CONTRACT_REQUESTS))
+def test_contract_request_with_a_flipped_mac_bit_is_refused(
+    operation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item = CONTRACT_REQUESTS[operation]
+    bad = bytearray.fromhex(item["macHex"])
+    bad[0] ^= 1
+    service = contract_service(contract_gateway, monkeypatch)
+    with pytest.raises(Refusal, match="search_request_unavailable"):
+        service._request(item["body"].encode(), bytes(bad))
+
+
+@pytest.mark.parametrize("name", sorted(CONTRACT_RESPONSES))
+def test_contract_responses_match_the_python_encoder_and_mac(name: str) -> None:
+    item = CONTRACT_RESPONSES[name]
+    body = item["body"].encode()
+    decoded = json.loads(body)
+    assert decoded["requestId"] == item["requestId"] and decoded["version"] == 7
+    assert _encode(decoded) == body
+    expected = hmac.digest(
+        CONTRACT_KEY,
+        RESPONSE_DOMAIN + item["requestId"].encode() + b"\n" + body,
+        "sha256",
+    )
+    assert bytes.fromhex(item["macHex"]) == expected
+
+
+def test_contract_covers_each_operation_and_response_kind() -> None:
+    assert set(CONTRACT_REQUESTS) == {"list_indexers", "search", "read_metainfo"}
+    assert {json.loads(item["body"])["kind"] for item in CONTRACT["responses"]} == {
+        "indexers",
+        "releases",
+        "metainfo",
+        "unavailable",
+        "locator_unknown",
+    }
+
+
+@pytest.mark.parametrize(
+    ("operation", "name"),
+    [
+        ("list_indexers", "indexers"),
+        ("search", "releases_with_locator"),
+    ],
+)
+def test_service_emits_the_exact_contract_frame(
+    operation: str, name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = contract_service(contract_gateway, monkeypatch)
+    assert contract_exchange(service, operation) == contract_frame(name)
+
+
+def test_service_emits_a_release_without_a_locator_when_the_route_is_not_issuable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def gateway(path: str) -> bytes:
+        row = release(
+            guid=release_guid(), infoUrl=release_guid(), infoHash=None, downloadUrl=None
+        )
+        return json.dumps([row]).encode()
+
+    service = contract_service(gateway, monkeypatch)
+    assert contract_exchange(service, "search") == contract_frame(
+        "releases_without_locator"
+    )
+
+
+def test_service_relays_the_torrent_body_for_an_issued_locator(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = contract_service(contract_gateway, monkeypatch)
+    contract_exchange(service, "search")
+    assert contract_exchange(service, "read_metainfo") == contract_frame("metainfo")
+
+
+def test_service_answers_locator_unknown_for_a_locator_it_never_issued(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = contract_service(contract_gateway, monkeypatch)
+    assert contract_exchange(service, "read_metainfo") == contract_frame(
+        "locator_unknown"
+    )
+
+
+def test_service_answers_unavailable_when_the_gateway_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+
+    def gateway(path: str) -> bytes:
+        calls.append(path)
+        if "/download?" in path:
+            raise OSError("synthetic tunnel loss")
+        return contract_gateway(path)
+
+    service = contract_service(gateway, monkeypatch)
+    contract_exchange(service, "search")
+    assert contract_exchange(service, "read_metainfo") == contract_frame("unavailable")
+    assert calls[-1].startswith("/7/download?")
+
+
+@pytest.mark.parametrize("hash_value", ["", " ", "z" * 40, "a" * 39, 123, None])
+def test_search_projects_a_missing_or_malformed_info_hash_to_null(
+    hash_value: object,
+) -> None:
+    h = Harness()
+    h.answers["search"] = json.dumps([release(infoHash=hash_value)]).encode()
+    assert only_release(h.call(h.request("search", SEARCH)))["infoHash"] is None

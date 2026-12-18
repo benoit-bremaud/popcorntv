@@ -50,6 +50,7 @@ import { WishlistRepository } from './discover/wishlist-repository.js';
 import { SourceSearchRepository } from './discover/source-search-repository.js';
 import { MovieSourceSearch } from './discover/source-search.js';
 import { createProwlarrDiscovery } from './discover/prowlarr-discovery.js';
+import type { NativeSearchTransport } from './retrieval/native-search-transport.js';
 import { registerSourceSearchRoutes } from './discover/source-search-routes.js';
 import { startMovieRetrieval, type ServerRetrieval } from './retrieval/server-runtime.js';
 import { RetrievalScheduler, startRetrievalScheduler } from './retrieval/scheduler.js';
@@ -110,12 +111,8 @@ export interface AppOptions {
   readonly mediaRoot: string;
   /** HTTP boundary to TMDB; null when no key is configured (UC2 disabled). */
   readonly tmdb: TmdbClient | null;
-  /** Optional fixed-loopback discovery boundary; never a source URL supplied by a viewer. */
-  readonly prowlarr?: {
-    readonly origin: string;
-    readonly apiKey: string;
-    readonly fetch: typeof globalThis.fetch;
-  } | null;
+  /** Search relayed by the native engine (ADR-0049); null leaves source search not configured. */
+  readonly search?: NativeSearchTransport | null;
   /** Folder the artwork cache writes to and `GET /artwork/:file` serves from. */
   readonly artworkDir: string;
   /** Process boundary to FFmpeg, injected so tests never spawn it (ADR-0006). */
@@ -326,11 +323,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
   const sourceRepository = new SourceSearchRepository(options.db);
   const sourceSearch =
-    options.prowlarr && options.tmdb
+    options.search && options.tmdb
       ? new MovieSourceSearch(
           sourceRepository,
           createProwlarrDiscovery({
-            ...options.prowlarr,
+            transport: options.search,
             archiveMovie: options.retrievalConfig?.archiveMovie,
             metadata: options.tmdb,
             backoff: sourceRepository,

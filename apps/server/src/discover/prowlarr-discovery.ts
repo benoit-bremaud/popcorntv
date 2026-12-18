@@ -1,66 +1,25 @@
 import type { RetrievalServerConfig } from '../retrieval/server-config.js';
-import { z } from 'zod';
 import type { TmdbClient, TmdbTitleDetails } from '../metadata/tmdb-client.js';
-import { createDiscoveryReader, DiscoveryUpstreamError } from './discovery-http.js';
-import { captureProwlarrMetainfoPath } from './prowlarr-metainfo-path.js';
+import type {
+  NativeSearchTransport,
+  RelayedRelease,
+} from '../retrieval/native-search-transport.js';
 import type { SourceSearchRepository } from './source-search-repository.js';
 import type { MovieSourceReader, SourceCandidate } from './source-search.js';
 
-const indexersSchema = z
-  .array(
-    z.object({
-      id: z.number().int().positive(),
-      enable: z.boolean(),
-      protocol: z.string().max(32),
-    }),
-  )
-  .max(1000);
-
-const statusesSchema = z
-  .array(
-    z.object({
-      indexerId: z.number().int().positive(),
-      disabledTill: z.iso.datetime({ offset: true }).nullable().optional(),
-    }),
-  )
-  .max(1000);
-
-// Search captures private locators but never fetches a source or grants retrieval authority.
-const releasesSchema = z
-  .array(
-    z.object({
-      infoUrl: z.unknown().optional(),
-      guid: z.string().min(1).max(4096),
-      downloadUrl: z.string().max(12_288).nullable().catch(null).optional(),
-      indexerId: z.number().int().positive(),
-      imdbId: z.number().int().nonnegative().max(9_999_999_999).default(0),
-      tmdbId: z.number().int().nonnegative().max(2_147_483_647).default(0),
-      protocol: z.string().max(32),
-      size: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-      seeders: z.number().int().nonnegative(),
-      // Torrent-only Cardigann returns an empty string. Malformed values must still conflict with a pin.
-      infoHash: z
-        .string()
-        .max(128)
-        .nullable()
-        .transform((value) => (value === '' ? null : value))
-        .catch('invalid')
-        .optional(),
-      categories: z.array(z.object({ id: z.number().int().nonnegative() })).max(100),
-    }),
-  )
-  .max(100);
+/** Engine answered "unavailable" (key expired, rate limited, tunnel changed): back off. */
+class SearchUnavailable extends Error {
+  constructor() {
+    super('source search unavailable');
+  }
+}
 
 /** Search metadata identifies a title; it never attests to a source's file or audio contents. */
 function candidateFrom(
-  release: z.infer<typeof releasesSchema>[number],
+  release: RelayedRelease,
   indexerId: number,
   movie: TmdbTitleDetails,
-  configuration: {
-    readonly origin: string;
-    readonly apiKey: string;
-    readonly archiveMovie?: RetrievalServerConfig['archiveMovie'];
-  },
+  configuration: { readonly archiveMovie?: RetrievalServerConfig['archiveMovie'] },
 ): SourceCandidate | undefined {
   const pin = configuration.archiveMovie;
   const archive = pin && pin.tmdbId === movie.id ? pin : undefined;
@@ -91,14 +50,8 @@ function candidateFrom(
     if (identities.length !== 1 || identities[0]?.toLowerCase() !== `urn:btih:${reference}`)
       return undefined;
   }
-  const metainfoPath = release.downloadUrl
-    ? captureProwlarrMetainfoPath(
-        release.downloadUrl,
-        indexerId,
-        configuration.origin,
-        configuration.apiKey,
-      )
-    : undefined;
+  // The engine issues an opaque locator only for a torrent-body link on Prowlarr's own origin.
+  const metainfoPath = release.locator;
   if (archive && !metainfoPath) return undefined;
   return {
     ...(metainfoPath === undefined ? {} : { metainfoPath }),
@@ -110,23 +63,21 @@ function candidateFrom(
   };
 }
 
-/** Read-only search across individually isolated indexers; results remain unadmitted for #437. */
+/** Read-only search relayed by the engine per isolated indexer; results remain unadmitted for #437. */
 export function createProwlarrDiscovery(options: {
   readonly archiveMovie?: RetrievalServerConfig['archiveMovie'];
-  readonly origin: string;
-  readonly apiKey: string;
-  readonly fetch: typeof globalThis.fetch;
+  readonly transport: Pick<NativeSearchTransport, 'listIndexers' | 'search'>;
   readonly metadata: Pick<TmdbClient, 'details'>;
   readonly backoff: Pick<SourceSearchRepository, 'deferred' | 'defer'>;
   readonly now?: () => number;
 }): MovieSourceReader {
-  const read = createDiscoveryReader({ ...options, apiVersion: 'v1' });
   const now = options.now ?? Date.now;
 
   /** Inspect status around every search: a 200/empty search can conceal an upstream error. */
   async function blocked(indexerId: number, signal: AbortSignal): Promise<boolean> {
-    const rows = statusesSchema.parse(await read('indexerstatus', signal));
-    const status = rows.find((row) => row.indexerId === indexerId);
+    const inventory = await options.transport.listIndexers(signal);
+    if (!inventory) throw new SearchUnavailable();
+    const status = inventory.statuses.find((row) => row.indexerId === indexerId);
     if (!status?.disabledTill || Date.parse(status.disabledTill) <= now()) return false;
     options.backoff.defer(indexerId, Date.parse(status.disabledTill) - now());
     return true;
@@ -137,7 +88,7 @@ export function createProwlarrDiscovery(options: {
     if (options.backoff.deferred(0)) return { state: 'inconclusive', candidates: [] };
     const movie = await options.metadata.details('movie', tmdbId, signal);
     signal.throwIfAborted();
-    if (movie.id !== tmdbId) throw new DiscoveryUpstreamError();
+    if (movie.id !== tmdbId) throw new Error('Metadata answered another title');
     if (
       !movie.imdbId ||
       !/^tt\d{7,10}$/.test(movie.imdbId) ||
@@ -145,16 +96,19 @@ export function createProwlarrDiscovery(options: {
       Number(movie.imdbId.slice(2)) === 0
     )
       return { state: 'unsupported', candidates: [] };
-    let indexers: z.infer<typeof indexersSchema>;
+    let indexers: readonly {
+      readonly id: number;
+      readonly enable: boolean;
+      readonly protocol: string;
+    }[];
     try {
-      indexers = indexersSchema.parse(await read('indexer', signal));
-    } catch (error) {
+      const inventory = await options.transport.listIndexers(signal);
+      if (!inventory) throw new SearchUnavailable();
+      indexers = inventory.indexers;
+    } catch {
       // log: n/a — the route logs the categorical outcome; inventory backoff is persisted
       signal.throwIfAborted();
-      options.backoff.defer(
-        0,
-        error instanceof DiscoveryUpstreamError ? error.retryAfterMs : 300_000,
-      );
+      options.backoff.defer(0, 300_000);
       return { state: 'inconclusive', candidates: [] };
     }
     const archive = options.archiveMovie?.tmdbId === tmdbId ? options.archiveMovie : undefined;
@@ -174,7 +128,7 @@ export function createProwlarrDiscovery(options: {
       .slice(0, 16);
     const candidates = new Map<string, SourceCandidate>();
     const conflicts = new Set<string>();
-    function collect(releases: z.infer<typeof releasesSchema>, indexerId: number): void {
+    function collect(releases: readonly RelayedRelease[], indexerId: number): void {
       for (const release of releases) {
         const candidate = candidateFrom(release, indexerId, movie, options);
         if (!candidate || conflicts.has(candidate.reference)) continue;
@@ -201,24 +155,18 @@ export function createProwlarrDiscovery(options: {
       signal.addEventListener('abort', deferOnDeadline, { once: true });
       try {
         if (await blocked(indexerId, signal)) return;
-        const query = new URLSearchParams({
-          type: 'search',
-          query: archive?.searchTitle ?? movie.title,
-          categories: '2000',
-          indexerIds: String(indexerId),
-          limit: '100',
-        });
-        const releases = releasesSchema.parse(await read(`search?${query}`, signal));
+        const releases = await options.transport.search(
+          { indexerId, tmdbId, query: archive?.searchTitle ?? movie.title },
+          signal,
+        );
+        if (!releases) throw new SearchUnavailable();
         if (await blocked(indexerId, signal)) return;
         collect(releases, indexerId);
         if (releases.length === 0) options.backoff.defer(indexerId, 60_000);
-      } catch (error) {
+      } catch {
         // log: n/a — the route logs the outcome; the failed indexer's backoff is persisted
         signal.throwIfAborted();
-        options.backoff.defer(
-          indexerId,
-          error instanceof DiscoveryUpstreamError ? error.retryAfterMs : 300_000,
-        );
+        options.backoff.defer(indexerId, 300_000);
       } finally {
         signal.removeEventListener('abort', deferOnDeadline);
       }
