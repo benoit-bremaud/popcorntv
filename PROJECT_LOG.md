@@ -10,7 +10,7 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
   (CVE-2026-97044, CVE-2026-97047, HIGH, fixed in v0.64.0); `make scan-source-security` turned
   `just gate` red on every branch (found on PR #501, #490); no waiver. Each fix kept the other's
   gate red, so the owner merged both in one PR: #490's three commits cherry-picked here, PR #501
-  superseded (MCDA 440 / 500 against a scoped waiver either way, 255).
+  superseded (MCDA 440 / 500; a scoped waiver on either PR to merge the other first scored 255).
 - Resolved with the pinned Go image against the pinned Gluetun v3.41.3 source: `go get`
   v0.64.0 then `go mod tidy` (stale sums removed). Minimum version selection also raised
   `x/crypto` 0.60.0, `x/sys` 0.50.0, `x/text` 0.44.0, `x/mod` 0.42.0, `x/sync` 0.25.0, `x/tools`
@@ -21,6 +21,8 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
 - Version `v3.41.3-popcorntv.4`; AMD64 image rebuilt (Go tests pass), Trivy image and source
   scans clean, Compose pin moved to `sha256:9b2075c3…`. The ARM64 pin still names the `.2`
   candidate: native rebuild is owner-run (#483). Connected start on `.4` pending (owner-run).
+- Follow-up #503: the discovery ingress image still builds on Go 1.27.4 and links `x/net`
+  v0.62.0 (busybox pins also behind); not in the gate's default scope.
 
 ## 2026-12-17 — #490 semver and vite raised above two new advisories
 
