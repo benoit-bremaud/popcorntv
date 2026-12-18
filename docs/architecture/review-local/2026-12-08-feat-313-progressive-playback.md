@@ -2005,3 +2005,22 @@ B two sibling binds (5/0/5, 300) break rename across mounts. C mounting
 the installation (0/5/5, 275) exposes credentials. Moving ten points from
 isolation to simplicity keeps A first. The legacy empty controller keeps
 its separate downloads directory.
+
+## Pi topology wiring — 2026-12-18
+
+Step 4 of #313 (ADR-0050), unpushed checkpoint on `feat/313-progressive-playback`.
+
+- Commits: `1d4bfeb` ADR-0050 and UML; `fc122af` lifetime package v2 with the engine files;
+  `f7920df` engine installer; `5d5e7ec` Prowlarr image targets (AMD64 and ARM64); `b1c46a5` opt-in
+  staging overlay and its guard; `d571de0` mypy fix in a branch test; `394118c` tracked lifecycle.
+- Lifecycle decision (owner, MCDA): A "reuse by id" 440 / 500. Create once at installation, then
+  `docker start` the recorded ids; the writer launch alone starts the client.
+- Research finding applied: a Gluetun restart keeps its id but replaces its namespace, so running
+  dependents lose their network. `start` refuses a running dependent on a stopped gateway and
+  compares `/proc/<pid>/ns/net`, not ids.
+- Validation: `just retrieval-check` 1704 passed, 90.41 %; `scripts/test-local-ci.py` 93 OK;
+  gate mypy and ruff clean over every Python source. `just gate` not run yet.
+- Not done: rebuild after use (the guarded creator refuses once the journal has history; owner
+  decision needed); the ARM64 Gluetun pin refresh after the native Pi build (#483); Pi
+  qualification (#509). Nothing was run against a real VPN file, tunnel, indexer or the Pi.
+- Next action: pre-push review gate, then ask the owner before opening the PR.

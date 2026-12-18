@@ -127,6 +127,30 @@ staging backup for fixture rollback. Promote the exact validated application ima
 to the separate production project after approval. Production has no QA or smoke run.
 
 
+## Opt-in retrieval overlay (ADR-0050, F1)
+
+Retrieval stays off by default. To start staging with it, the native engine must already run
+(`retrieval-native-<generation>.service` active, both sockets present). With the six
+`PCTV_STAGE_*` variables exported as above:
+
+```bash
+PCTV_STAGE_RETRIEVAL=1 PCTV_RETRIEVAL_GENERATION=<32 hex> sh deploy/pi-staging/start.sh
+```
+
+`start.sh` then runs `check-retrieval.py`, which refuses unless:
+
+- `/etc/popcorntv/retrieval-server.json` is `root:1000`, mode `0440`, one link, kind
+  `popcorntv-server-retrieval-v1`;
+- `/run/popcorntv-retrieval` is uid 1000, mode `0700`, with `control.sock` and `search.sock`
+  (`0600`);
+- the cache, quarantine and single writer root are private uid-1000 directories on the storage
+  UUID the file names, outside `/etc`, `/run` and the staging appdata;
+- the merged Compose model adds exactly those binds, as uid 1000, and never binds
+  `/etc/popcorntv` as a directory (the Prowlarr key stays out of the server, ADR-0049).
+
+Retrieval stays fail-closed until the Pi qualification (#509). Any other value of
+`PCTV_STAGE_RETRIEVAL` is refused.
+
 ## Operator SSH and current preparation hold
 
 The owner runs all further Pi SSH commands from a terminal. The staging

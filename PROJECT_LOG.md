@@ -4,6 +4,19 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-18 — #313 step 4: Pi retrieval topology wired (unpushed)
+
+- ADR-0050 implemented: engine installer from a verified `git archive` (engine files in the
+  lifetime digest), acquisition Prowlarr image targets for AMD64 and native ARM64, opt-in staging
+  overlay `compose.retrieval.yml` behind `check-retrieval.py`, tracked lifecycle
+  `scripts/retrieval_tracked.py`.
+- Owner decision: lifecycle A "reuse by id" (MCDA 440 / 500): create gateway, stopped client and
+  stopped Prowlarr once, then start the recorded ids; stop runs Prowlarr, client, gateway.
+- Forum research: a Gluetun restart replaces its namespace under running dependents, so start
+  compares namespaces and never restarts a gateway under them.
+- Everything stays fail-closed until the Pi qualification (#509). No real VPN, tunnel or indexer
+  touched. Detail: `docs/architecture/review-local/2026-12-08-feat-313-progressive-playback.md`.
+
 ## 2026-12-18 — #502 Gluetun manifests: golang.org/x/net and Go raised
 
 - Trivy refused `golang.org/x/net` v0.62.0 in `deploy/local-retrieval/gluetun/go.mod`

@@ -562,6 +562,25 @@ keeps the working directory and `PYTHONPATH` off the import path; the entrypoint
 own directory. Every installed file is in the lifetime package (`ENGINE_FILES`, ADR-0050): a
 changed or missing file changes the measured digest, so lifetime reads False.
 
+### Engine installation (owner-run, as root)
+
+Build the archive from the reviewed commit, note its digest, then install it on the Pi:
+
+```bash
+git archive --format=tar -o /tmp/popcorntv-engine.tar <commit>
+```
+
+```bash
+sha256sum /tmp/popcorntv-engine.tar
+```
+
+```bash
+sudo python3 -I scripts/install_retrieval_engine.py --archive /tmp/popcorntv-engine.tar --sha256 <hex> --generation <32 hex>
+```
+
+The installer reads only `ENGINE_FILES` from the archive, writes `/opt/popcorntv` through one
+atomic rename, and prints the lifetime digest the engine measures. It enables and starts nothing.
+
 ### Facts not measured honestly yet
 
 These stay False on a real host until an owner decision or qualification. The engine then
@@ -573,3 +592,32 @@ refuses registration and control.
   The project id then reads 0 and physical quota reads False.
 - **Rate unit**: qBittorrent documents `dl_limit` in KiB/s. The reader uses that stricter unit:
   `limit × 1024 ≤ maximum_rate`. Unlimited (`-1`) or unset reads False.
+
+## Pi tracked lifecycle (ADR-0050)
+
+The Pi runs the gateway, the guarded client and the acquisition Prowlarr under one project,
+`pctv-retrieval-<id>`. Containers are created once, then reused by exact id (owner decision
+2026-12-18, option A). The [lifecycle sequence](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-pi-staging-lifecycle.md)
+fixes the order.
+
+- **Images**: build Prowlarr natively on the Pi with `mise x -- just retrieval-prowlarr-build-arm64`,
+  then record its immutable id (`docker image inspect --format '{{.Id}}' <tag>`).
+- **Prowlarr state**: create `<storage>/retrieval/prowlarr` as uid 1000, mode `0700`, before the
+  installation. Prowlarr has no host port; the engine reaches it through the client on
+  `127.0.0.1` (ADR-0049).
+- **Install** (first time only): write a plan file, then run
+  `mise x -- just retrieval-tracked-install <storage> <plan.json> <installation id>`. The plan holds
+  `clientImageId`, `qualificationDigest`, `prowlarrImageId`, `cgroupParent` and `cgroupPath`.
+  The confirmation must equal the installation id. The gateway starts alone; client and Prowlarr
+  are created stopped on `container:<gateway id>`; the three ids go to `tracked.json` (`0600`).
+- **Start**: `mise x -- just retrieval-tracked-start <storage>` starts the recorded gateway, waits
+  for it to be healthy, starts Prowlarr, then compares the `/proc/<pid>/ns/net` of every running
+  dependent with the gateway's. The client stays stopped: only the writer launch starts it.
+- **Stop**: `mise x -- just retrieval-tracked-stop <storage>` stops Prowlarr, the client, then the
+  gateway.
+- **Refusals**: `gateway_replaced_rebuild_required` when the gateway id or namespace differs;
+  `dependent_running_without_gateway` when a dependent runs on a stopped gateway, since a
+  restarted gateway would leave it without network. Any failure after a mutation stops all three.
+- **Rebuild**: owner-run. The guarded creator refuses once the journal has history, so a rebuild
+  after use needs an owner decision.
+
