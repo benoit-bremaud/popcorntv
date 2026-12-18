@@ -44,3 +44,4 @@ are not a claim about its exact head.
 | Staging replay of the connected start and failure rows (E328-02/03) | NOT TESTED |
 | ARM64 runtime on the Pi (owner decision required) | NOT TESTED |
 | Connected start and ordered restart on `v3.41.3-popcorntv.3` (`sha256:22695624…`, OpenVPN 2.7.10, #482) | NOT TESTED |
+| Connected start and ordered restart on `v3.41.3-popcorntv.4` (`sha256:9b2075c3…`, Go 1.27.5, `x/net` v0.64.0, #502) | NOT TESTED |

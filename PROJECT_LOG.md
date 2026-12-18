@@ -4,6 +4,23 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-18 — #502 Gluetun manifests: golang.org/x/net and Go raised
+
+- Trivy refused `golang.org/x/net` v0.62.0 in `deploy/local-retrieval/gluetun/go.mod`
+  (CVE-2026-97044, CVE-2026-97047, HIGH, fixed in v0.64.0); `make scan-source-security` turned
+  `just gate` red on every branch (found on PR #501, #490). Owner chose a dedicated fix PR merged
+  before #501 (MCDA 460 / 500), as for #482; no waiver.
+- Resolved with the pinned Go image against the pinned Gluetun v3.41.3 source: `go get`
+  v0.64.0 then `go mod tidy` (stale sums removed). Minimum version selection also raised
+  `x/crypto` 0.60.0, `x/sys` 0.50.0, `x/text` 0.44.0, `x/mod` 0.42.0, `x/sync` 0.25.0, `x/tools`
+  0.52.0, and added `golang.org/x/crypto/openpgp` v0.1.0-deprecated (split out of `x/crypto`;
+  reached only from a ProtonMail test package, not linked into the binary).
+- The image scan then refused the Go 1.27.4 stdlib in the binary (same advisories plus
+  CVE-2026-97048/97049/97050/97053, fixed in 1.27.5): builder raised to `golang:1.27.5-alpine3.24`.
+- Version `v3.41.3-popcorntv.4`; AMD64 image rebuilt (Go tests pass), Trivy image and source
+  scans clean, Compose pin moved to `sha256:9b2075c3…`. The ARM64 pin still names the `.2`
+  candidate: native rebuild is owner-run (#483). Connected start on `.4` pending (owner-run).
+
 ## 2026-12-13 — #487 Penpot workspace tree and design study map
 
 - Owner decision: apply the full workspace tree of skill `design-study` § 1 in the Penpot team
