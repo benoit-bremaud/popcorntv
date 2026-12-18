@@ -8,8 +8,9 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
 
 - Trivy refused `golang.org/x/net` v0.62.0 in `deploy/local-retrieval/gluetun/go.mod`
   (CVE-2026-97044, CVE-2026-97047, HIGH, fixed in v0.64.0); `make scan-source-security` turned
-  `just gate` red on every branch (found on PR #501, #490). Owner chose a dedicated fix PR merged
-  before #501 (MCDA 460 / 500), as for #482; no waiver.
+  `just gate` red on every branch (found on PR #501, #490); no waiver. Each fix kept the other's
+  gate red, so the owner merged both in one PR: #490's three commits cherry-picked here, PR #501
+  superseded (MCDA 440 / 500 against a scoped waiver either way, 255).
 - Resolved with the pinned Go image against the pinned Gluetun v3.41.3 source: `go get`
   v0.64.0 then `go mod tidy` (stale sums removed). Minimum version selection also raised
   `x/crypto` 0.60.0, `x/sys` 0.50.0, `x/text` 0.44.0, `x/mod` 0.42.0, `x/sync` 0.25.0, `x/tools`
