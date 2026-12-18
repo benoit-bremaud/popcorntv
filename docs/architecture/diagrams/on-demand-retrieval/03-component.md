@@ -192,7 +192,8 @@ flowchart LR
 - **Two credentials**: `control.sock` and `search.sock` use separate named frame keys from one
   configuration; rate limiting is per credential (D2).
 - **Enforcement reader**: every boolean of `NativeEnforcementObservation` is measured. Unqualified
-  quota, all-writers and rate read False: registration passes, promotion and control refuse.
+  quota, all-writers and rate read False: registration, promotion and control all refuse until
+  the owner qualifies the Pi (fail-closed).
 - **`source_policy_enforced`** means the fixed guard binary in the exact client image, inside the
   namespace with the configured network profile fingerprint (D1). No proxy origin; `source` is
   always None in production.

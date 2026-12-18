@@ -5,7 +5,7 @@ SEQ-native-transfer-control preserves exact-job control uncertainty across appli
 Amended 2026-12-18: the independent authority's `_qualify` step calls the production
 `ProductionEnforcementReader` (`scripts/retrieval_enforcement.py`), which measures every boolean;
 the unqualified quota, all-writers and rate facts read False until the owner qualifies the Pi, so
-registration passes while promotion and control refuse. Protocol version 6 (`observe_source`) is
+registration, promotion and control all refuse (fail-closed, ADR-0049 amendment). Protocol version 6 (`observe_source`) is
 retired (ADR-0049 amendment D3).
 
 Concrete provider composition is implemented in `NativeAuthorityProvider`. The service factory

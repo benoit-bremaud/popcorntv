@@ -146,7 +146,10 @@ Owner decisions for #313 step 3, validated 2026-12-18. Scores are design judgmen
   surface that only refuses is still attack surface and test weight.
 
 Consequences: the enforcement reader `scripts/retrieval_enforcement.py` measures every authority
-boolean; unqualified quota, all-writers and rate read False, so registration passes while
-promotion and control refuse. The entrypoint `scripts/retrieval_native_main.py` and the generated
+boolean; unqualified quota, all-writers, rate and an unreadable quota project id read False.
+Registration requires all-writers, rate, source, lifetime and the project id; only the physical
+quota is waived before relocation. Registration, promotion and control therefore all refuse
+(fail-closed) until the owner qualifies the Pi (step 4; owner decision 2026-12-18, MCDA
+fail-closed 395/500, measure-now 380, relax-registration 325). The entrypoint `scripts/retrieval_native_main.py` and the generated
 unit follow the [component](../diagrams/on-demand-retrieval/03-component.md) and
 [deployment](../diagrams/on-demand-retrieval/08-deployment-staging.md) diagrams.

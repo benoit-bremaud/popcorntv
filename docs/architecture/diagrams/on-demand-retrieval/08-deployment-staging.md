@@ -62,5 +62,5 @@ flowchart LR
 - **Unit**: `Restart=no`, `KillMode=control-group`, `ExecStart=/usr/bin/python3 -I /opt/popcorntv/retrieval_native_main.py --generation <gen>`, only drop-in `10-lifetime.conf`; covered by the lifetime package digest.
 - **Sockets**: the server container mounts the socket directory only; each socket has its own named credential (ADR-0049, D2).
 - **Prowlarr key**: lives only in the root-owned file and on the guard's stdin; the server never holds it.
-- **Qualification record**: absent means quota, all-writers and rate read False; registration passes, promotion and control refuse.
+- **Qualification record**: absent means quota, all-writers and rate read False; registration, promotion and control all refuse (fail-closed).
 - **Pending**: Pi Compose wiring, the owner installation of the unit and the qualification record.
