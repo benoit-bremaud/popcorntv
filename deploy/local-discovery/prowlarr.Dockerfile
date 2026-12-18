@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1.28
 # check=error=true
 FROM lscr.io/linuxserver/prowlarr:nightly-3.2.1.5868-ls39@sha256:14b5660063194a3a09d8cc06f9bfa83e15b7a773527b53c69a6ac3a91a693394
-# Keep the reviewed application/base; correct only the vulnerable native OS packages (#464, #472, #503).
+# Upstream application on a digest-pinned base (repinned #503); correct only the vulnerable
+# native OS packages (#464, #472, #503).
 RUN apk add --no-cache libxml2=2.13.9-r5 \
     busybox=1.37.0-r35 busybox-binsh=1.37.0-r35 ssl_client=1.37.0-r35 \
     libcrypto3=3.5.10-r0 libssl3=3.5.10-r0

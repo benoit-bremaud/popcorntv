@@ -297,7 +297,9 @@ unmodified official Caddy commit `7ce9f0823762109fc67911f95f6af1a697345ab7` with
 Go 1.27.5 and `-mod=readonly`; this upstream graph uses go-jose/v4 4.1.9. Checked-in
 manifests (`deploy/local-discovery/caddy/go.mod`, `go.sum`), resolved with the pinned
 compiler against that commit, raise `golang.org/x/net` from 0.62.0 to 0.64.0 for
-CVE-2026-97044 and CVE-2026-97047 (#503); Go 1.27.5 clears the stdlib CVEs of 1.27.4.
+CVE-2026-97044 and CVE-2026-97047 (#503); minimum version selection also raises `x/crypto`
+0.60.0, `x/sync` 0.25.0, `x/term` 0.48.0, `x/sys` 0.50.0, `x/text` 0.44.0 and `x/tools` 0.52.0;
+no other module differs from upstream. Go 1.27.5 clears the stdlib CVEs of 1.27.4.
 The source archive SHA-256 is
 `23ab43a740477cdfbcecb129010add212003a49089db9145f36e04227856625d`.
 The compiler image is pinned at
@@ -320,8 +322,8 @@ The same change repins Prowlarr to nightly `3.2.1.5868-ls39`
 `krb5-libs` 1.22.4 and `sqlite-libs` 3.54.1 already in the base; tag
 `popcorntv-prowlarr:3.2.1.5868-libxml2r5`) and adds `krb5-libs=1.22.4-r0` and
 `sqlite-libs=3.54.1-r1` to the Radarr runtime layer, for the .NET 10.0.15 and Alpine HIGH
-findings both images carried; no waiver added. The tags and the package label are
-unchanged, so an image built before #472 still passes the label check: the HIGH/CRITICAL
+findings both images carried; no waiver added. The Radarr and ingress tags and the package
+label are unchanged, so an image built before #472 or #503 still passes the label check: the HIGH/CRITICAL
 image scan before every start is the control that refuses it. `apk add` runs without
 `--upgrade`, so only the pinned packages move.
 An unpatched, missing or unexpected image refuses startup through existing cleanup.

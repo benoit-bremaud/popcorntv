@@ -24,12 +24,15 @@ The custom assembly version/configuration identifies this local build; it is not
 an upstream stable release. Source and base pins do not promise byte-identical
 builds across future package-registry changes; scan the actual image every time.
 
-Both application images upgrade only native OS packages: `libxml2` to `2.13.9-r5` for the
-six HIGH findings of #464, and `busybox` / `busybox-binsh` / `ssl_client` to `1.37.0-r35` (#503; `-r32` for #472) and
-`libcrypto3` / `libssl3` to `3.5.10-r0` for the seven HIGH findings of #472; the ingress image
-gets the same #472 packages. Prowlarr keeps the reviewed upstream
-application and digest-pinned base; Radarr keeps its existing source rebuild. This narrow
-package correction adds no scanner waiver. Both images default to user `1000:1000`;
+Both application images pin native OS packages: `libxml2` `2.13.9-r5` for the six HIGH
+findings of #464, `libcrypto3` / `libssl3` `3.5.10-r0` for #472, and `busybox` /
+`busybox-binsh` / `ssl_client` `1.37.0-r35` for CVE-2026-124747 and CVE-2026-38754 (#503;
+`-r32` for #472). Prowlarr keeps the upstream application on a digest-pinned base, repinned
+for #503 to nightly `3.2.1.5868-ls39` (.NET 10.0.16). Radarr keeps its source rebuild, now
+with SDK 10.0.405, its `10.0.15` packages raised to `10.0.16` and `krb5-libs=1.22.4-r0` /
+`sqlite-libs=3.54.1-r1` in its runtime layer (#503). The ingress image gets the same busybox
+and OpenSSL packages, Go 1.27.5 and checked-in Caddy manifests with `x/net` 0.64.0 (#503).
+These corrections add no scanner waiver. Both images default to user `1000:1000`;
 Compose still selects the operator's numeric UID/GID for the installation.
 
 ## Lifecycle
