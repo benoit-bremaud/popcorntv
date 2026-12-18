@@ -610,6 +610,7 @@ async function checkStartup(socketPath: string, identity: QbittorrentClientIdent
         kind: 'popcorntv-server-retrieval-v1',
         socketPath,
         credential: { name: 'inventory-test', key: key.toString('hex'), expiresAtMs: time + 60000 },
+        searchCredential: { name: 'search-test', key: 'e'.repeat(64), expiresAtMs: time + 60000 },
         client: identity,
         cacheRoot,
         quarantineRoot,

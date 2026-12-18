@@ -19,14 +19,17 @@ const path = z
   );
 const numeric = z.string().regex(/^[1-9][0-9]{0,19}$/);
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const credential = z.strictObject({
+  name: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/),
+  key: digest,
+  expiresAtMs: positive,
+});
 const schema = z.strictObject({
   kind: z.literal('popcorntv-server-retrieval-v1'),
   socketPath: path,
-  credential: z.strictObject({
-    name: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/),
-    key: digest,
-    expiresAtMs: positive,
-  }),
+  credential,
+  /** `search.sock` has its own named key (ADR-0049 amendment, D2). */
+  searchCredential: credential,
   client: z.strictObject({
     installationId: z.string().regex(/^[a-f0-9]{16}$/),
     clientId: digest,
@@ -76,7 +79,9 @@ export function parseRetrievalConfig(raw: string): RetrievalServerConfig {
     if (
       new Set(value.adultProfiles.map((p) => p.accountId + ':' + p.profileId)).size !==
         value.adultProfiles.length ||
-      value.linkBytesPerSecond < 2
+      value.linkBytesPerSecond < 2 ||
+      value.searchCredential.name === value.credential.name ||
+      value.searchCredential.key === value.credential.key
     )
       throw new Error();
     for (const tracker of value.trackers) validateTracker(tracker);

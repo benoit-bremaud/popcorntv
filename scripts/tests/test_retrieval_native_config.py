@@ -4,7 +4,6 @@ import os
 import time
 from dataclasses import replace
 from pathlib import Path
-from typing import Never
 from uuid import uuid4
 
 import pytest
@@ -26,6 +25,10 @@ def provisioned(
         config,
         credential=replace(
             config.credential, expires_at_ms=time.time_ns() // 1_000_000 + 60000
+        ),
+        search_credential=replace(
+            config.search_credential,
+            expires_at_ms=time.time_ns() // 1_000_000 + 60000,
         ),
     )
     root = tmp_path / "host"
@@ -83,6 +86,11 @@ def test_load(provisioned: tuple[Path, NativeRuntimeConfiguration]) -> None:
         "missing",
         "invalid",
         "truncated",
+        "search-key",
+        "search-name",
+        "search-absent",
+        "port",
+        "kind",
     ],
 )
 def test_refuse(
@@ -126,31 +134,19 @@ def test_refuse(
             "oversize": b"x" * (loader._LIMIT + 1),
             "invalid": b"[]",
             "truncated": raw[:-2],
+            "search-key": raw.replace(
+                config.search_credential.key.hex().encode(),
+                config.credential.key.hex().encode(),
+            ),
+            "search-name": raw.replace(
+                b'"composed-search-test"', b'"composed-lifecycle-test"'
+            ),
+            "search-absent": raw.replace(b'"search_credential":', b'"unused":'),
+            "port": raw.replace(b'"prowlarr_port":9696', b'"prowlarr_port":0'),
+            "kind": raw.replace(b"native-config-v4", b"native-config-v3"),
         }
         path.chmod(0o600)
         path.write_bytes(changes[case])
         path.chmod(0o440)
     with pytest.raises(Refusal, match="^native_configuration_unavailable$"):
         loader.load_native_configuration(token)
-
-
-def test_configured_start_uses_provisioned_socket(
-    provisioned: tuple[Path, NativeRuntimeConfiguration],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    path, config = provisioned
-    started = []
-
-    def record(service: object, socket: Path) -> None:
-        started.append(socket)
-
-    def unavailable(*args: object) -> Never:
-        raise AssertionError
-
-    monkeypatch.setattr(loader, "run_native_service", record)
-    loader.run_configured_generation(path.stem, unavailable)
-    assert started == [config.socket_path]
-    path.chmod(0o444)
-    with pytest.raises(Refusal):
-        loader.run_configured_generation(path.stem, unavailable)
-    assert started == [config.socket_path]

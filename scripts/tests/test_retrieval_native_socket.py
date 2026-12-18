@@ -548,12 +548,17 @@ def test_initial_supervision_failure_removes_only_its_new_socket(
     assert not any(call.startswith("control/") for call in h.calls)
 
 
-def test_search_protocol_version_is_refused_on_the_control_socket(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("version", "operation"),
+    [(6, "observe_source"), (7, "read"), (0, "read"), (8, "read")],
+)
+def test_retired_search_and_unknown_versions_are_refused_on_the_control_socket(
+    tmp_path: Path, version: int, operation: str
 ) -> None:
+    """Version 6 is retired (ADR-0049 D3); 7 belongs to search.sock only."""
     h = Fixture(tmp_path)
-    value = request(h)
-    value["version"] = 7
+    value = request(h, operation)
+    value["version"] = version
     raw = encode(value)
     before = list(h.calls)
     with pytest.raises(Refusal, match="native_request_invalid"):

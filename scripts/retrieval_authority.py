@@ -7,7 +7,7 @@ import os
 import re
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
@@ -26,7 +26,6 @@ from retrieval_native_registration import NativeRegistrationBridge
 from retrieval_native_socket import (
     NativeControlService,
     NativeSocketCredential,
-    NativeSourceObservation,
     _encode,
 )
 from retrieval_promotion import MountPromotionController, PromotionAuthority
@@ -48,11 +47,22 @@ from retrieval_view import (
     RegistrationViewObservation,
     WritableViewObservation,
     _json,
-    _read,
     _record,
-    process_membership,
 )
 from retrieval_writer import WriterIncarnation
+
+
+def installation_password(root: Path) -> str:
+    """Fixed private installation credentials; never taken from an application request."""
+    try:
+        manifest = runtime.installation_manifest(root)
+        runtime.verify_runtime_files(root, manifest)
+        password = private_file(root / "password", 128)
+        if re.fullmatch(r"[a-f0-9]{64}", password) is None:
+            raise Refusal("native_authority_credentials_invalid")
+        return password
+    except (OSError, ValueError, UnicodeError, TypeError, KeyError):
+        raise Refusal("native_authority_credentials_unavailable") from None
 
 
 @dataclass(frozen=True, repr=False)
@@ -60,8 +70,8 @@ class NativeEnforcementObservation:
     """Trusted independent reader output, never a helper receipt or client-supplied policy.
 
     This port must qualify the actual immutable images, physical enforcement, every writer
-    and external process lifetime. No production reader/default approval is provided here.
-    The disposable fixture cannot construct this observation for a real installation.
+    and external process lifetime. The production reader is `retrieval_enforcement`; every
+    boolean is a fresh measurement and an unmeasurable fact reads False.
     """
 
     observed_at_ms: int
@@ -75,8 +85,6 @@ class NativeEnforcementObservation:
     lifetime_qualified: bool
     source_policy_enforced: bool
     rate_policy_enforced: bool
-    # Only an independent policy reader may attest the proxy endpoint and limits.
-    source: NativeSourceObservation | None = None
 
 
 class NativeAuthorityProvider:
@@ -132,15 +140,7 @@ class NativeAuthorityProvider:
 
     def password(self) -> str:
         """Fixed private installation credentials; never taken from an application request."""
-        try:
-            manifest = runtime.installation_manifest(self.installation_root)
-            runtime.verify_runtime_files(self.installation_root, manifest)
-            password = private_file(self.installation_root / "password", 128)
-            if re.fullmatch(r"[a-f0-9]{64}", password) is None:
-                raise Refusal("native_authority_credentials_invalid")
-            return password
-        except (OSError, ValueError, UnicodeError, TypeError, KeyError):
-            raise Refusal("native_authority_credentials_unavailable") from None
+        return installation_password(self.installation_root)
 
     def _qualify(
         self,
@@ -353,49 +353,6 @@ class NativeAuthorityProvider:
             finally:
                 session.close()
 
-    def observe_source(self, execute: Executor, proc: Path) -> NativeSourceObservation:
-        """Check the proxy in the same measured tunnel before any payload promotion."""
-        scope = self._readonly.inspection_binding
-        with runtime.locked(self.installation_root):
-            started = self._clock()
-            measured = self._readonly.observe_locked(scope.client_id)
-            view = measured.network.view
-            proof = self._qualify(scope, None, measured.writer, view.device, view.inode)
-            source = proof.source
-            if (
-                not isinstance(source, NativeSourceObservation)
-                or not isinstance(source.container_id, str)
-                or not re.fullmatch(r"[a-f0-9]{64}", source.container_id)
-                or source.container_id in (scope.client_id, view.gateway_id)
-                or source.network_namespace != scope.namespace_id
-                or not isinstance(source.image_id, str)
-                or not re.fullmatch(r"sha256:[a-f0-9]{64}", source.image_id)
-                or not isinstance(source.policy_fingerprint, str)
-                or not re.fullmatch(r"[a-f0-9]{64}", source.policy_fingerprint)
-                or type(source.maximum_metainfo_bytes) is not int
-                or source.maximum_metainfo_bytes != 2097152
-                or type(source.maximum_bytes_per_second) is not int
-                or not 1 <= source.maximum_bytes_per_second <= 2147483647
-                or not isinstance(source.origin, str)
-                or not re.fullmatch(
-                    r"http://127[.]0[.]0[.]1:[1-9][0-9]{0,4}", source.origin
-                )
-                or int(source.origin.rsplit(":", 1)[1]) > 65535
-            ):
-                raise Refusal("native_source_unqualified")
-            _fresh(source.observed_at_ms, self._now())
-            self._budget(started)
-            first = _proxy_process(source, view.gateway_id, execute, proc)
-            self._budget(started)
-            if first != _proxy_process(source, view.gateway_id, execute, proc):
-                raise Refusal("native_source_changed")
-            self._budget(started)
-            stamp = min(
-                source.observed_at_ms, proof.observed_at_ms, measured.observed_at_ms
-            )
-            _fresh(stamp, self._now())
-            return replace(source, observed_at_ms=stamp)
-
     def registration(self, binding: DispatchBinding) -> RegistrationAuthority:
         """Concrete readonly process/network plus independent source/rate/lifetime qualification."""
         started = self._clock()
@@ -522,70 +479,10 @@ class NativeAuthorityProvider:
         )
 
 
-def _proxy_listener(base: Path, port: int) -> str:
-    """Match the namespace TCP listener to a descriptor held by the direct proxy process."""
-    endpoint = f"0100007F:{port:04X}"
-    sockets = []
-    for line in _read(base / "net/tcp").splitlines()[1:]:
-        fields = line.split()
-        if len(fields) < 10:
-            raise Refusal("native_source_listener")
-        if fields[3] == "0A" and fields[1] == endpoint:
-            sockets.append(fields[9])
-    if len(sockets) != 1 or not re.fullmatch(r"[1-9][0-9]*", sockets[0]):
-        raise Refusal("native_source_listener")
-    target = f"socket:[{sockets[0]}]"
-    with os.scandir(base / "fd") as entries:
-        for index, entry in enumerate(entries):
-            if index >= 4096:
-                break
-            try:
-                if os.readlink(entry.path) == target:
-                    return sockets[0]
-            except FileNotFoundError:
-                # Unrelated descriptors may close during enumeration.
-                continue
-    raise Refusal("native_source_listener")
-
-
-def _proxy_process(
-    source: NativeSourceObservation, gateway: str, execute: Executor, proc: Path
-) -> tuple[str, int, str, str]:
-    """Read only container identity fields, never Docker environment or credentials."""
-    fields = "{{.Id}} {{.Image}} {{.State.Status}} {{.State.Pid}} {{.State.StartedAt}} {{.HostConfig.NetworkMode}}"
-    raw = execute(
-        [
-            "docker",
-            "inspect",
-            "--type",
-            "container",
-            "--format",
-            fields,
-            source.container_id,
-        ],
-        b"",
-        1024,
-    )
-    parts = raw.decode("ascii").split()
-    if (
-        len(parts) != 6
-        or parts[:3] != [source.container_id, source.image_id, "running"]
-        or not re.fullmatch(r"[1-9][0-9]{0,9}", parts[3])
-        or parts[5] != "container:" + gateway
-    ):
-        raise Refusal("native_source_process")
-    ticks, mnt = process_membership(
-        proc / parts[3], int(parts[3]), source.container_id, source.network_namespace
-    )
-    listener = _proxy_listener(proc / parts[3], int(source.origin.rsplit(":", 1)[1]))
-    return parts[4], ticks, mnt, listener
-
-
 def create_native_control_service(
     provider: NativeAuthorityProvider,
     credential: NativeSocketCredential,
     *,
-    proc: Path = Path("/proc"),
     execute: Executor = bounded_exchange,
     promotion_execute: Executor = bounded_exchange,
     now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
@@ -653,7 +550,6 @@ def create_native_control_service(
         credential,
         readonly.writer,
         readonly_runtime=readonly,
-        source_observer=lambda: provider.observe_source(execute, proc),
         inventory=lambda client, digest: provider.inventory(client, digest, execute),
         registration=NativeRegistrationBridge(
             root, source.application_database, stopped, now=now, monotonic=monotonic

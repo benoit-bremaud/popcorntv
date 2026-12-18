@@ -506,35 +506,66 @@ unallocated or uncertain other jobs refuse; they never become an assumed empty i
 Independent physical enforcement, all guarded writers, external process lifetime and source/rate
 policy remain a mandatory trusted reader (`NativeEnforcementObservation`). The provider binds
 its fresh output to the actual tracked writer, immutable guard profile, payload root and project.
-No production reader, record auto-approval or boolean fallback is supplied. The local disposable
-quota report cannot approve the real image/installation or instantiate that reader by itself.
+The production reader is `retrieval_enforcement.py` (below). It has no record auto-approval and no
+boolean fallback. The local disposable quota report cannot approve the real image or installation.
 
 `create_native_control_service` assembles the actual controllers, registration/preparation bridges,
 shared source inspector, finite grant reader and strict readonly/writable supervision. It opens no
-socket and starts no process. Operator construction, external lifetime coupling, actual enforcement
-reader and application startup wiring remain required.
+socket and starts no process. The entrypoint below opens the sockets. Application startup wiring
+remains required.
 
 Preparation-only observations keep measuring during an owned journaled transition. Strict
 supervision still refuses pending history, and ordinary writable transfer reads require completed
 promotion. Only the original controller can settle its genuine foreground operation; observing a
 pending writable state cannot adopt/replay an uncertain promotion after restart.
 
-## Acquisition proxy observation
+## Native engine entrypoint and enforcement reader
 
-The configured native service handles `observe_source` through
-`NativeAuthorityProvider.observe_source`. The independent enforcement reader
-must supply a fresh `NativeEnforcementObservation.source` covering the exact
-loopback endpoint, proxy container and image, policy fingerprint, two MiB
-metadata limit and enforced byte rate. Missing evidence refuses acquisition.
-The former separate source callback is no longer accepted by the composition.
+ADR-0049 amendment (D1 to D3): `observe_source` and protocol version 6 are retired; version 6 is
+refused on `control.sock`. The engine serves `control.sock` and `search.sock` (version 7) in the
+same private runtime directory, each with its own frame credential.
 
-Before promotion, the provider holds the installation lock and checks the
-readonly client, tunnel, journal, writer lifetime and enforcement evidence.
-It reads the proxy's Docker state and Linux process membership twice. The
-proxy must share the measured gateway's network namespace and keep the same
-container, image, process start and mount namespace. Run Prowlarr directly
-as the container process and bind it to the configured IPv4 loopback port.
-The same listening socket must appear in both the namespace TCP table and
-the process descriptors on both reads. The returned timestamp uses the
-oldest evidence. These checks do not establish DNS policy or rate enforcement. Those remain independent
-deployment requirements. No service is activated by this code.
+- **Entrypoint**: `scripts/retrieval_native_main.py`, run by the generated unit
+  `retrieval-native-<generation>.service` as
+  `python3 -I /opt/popcorntv/retrieval_native_main.py --generation <generation>`. Any other
+  invocation exits 2. It serves `search.sock` on a non-daemon thread and `control.sock` on the
+  main thread. On SIGTERM or SIGINT the in-flight search is answered, `search.sock` is closed and
+  removed, and only then is the control withdrawal confirmed. Exit 0 means a confirmed
+  withdrawal; any refusal exits 1. No key, query or path is logged.
+- **Enforcement reader**: `scripts/retrieval_enforcement.py` measures each authority fact afresh.
+  A fact it cannot measure reads False:
+  - physical quota: the qualification record below must match the live kernel quota reading;
+  - all writers: every process that mounts the storage device must be the guarded writer;
+  - lifetime: the measured unit package digest must equal the configured one;
+  - source: the fixed guard binary must be in the exact client image, inside the configured
+    network profile, from a fresh observation;
+  - rate: both client download limits must be set and at most the configured maximum.
+- **Gating**: registration, promotion and control all require every fact, so an unqualified
+  host refuses them all.
+
+### Operator provisioning (owner-run, as root)
+
+Agents never install, enable or start the unit, and never write these files. All files live in
+`/etc/popcorntv/retrieval-native/`, owned by `root:1000`, mode `0440`, not links:
+
+| File | Content |
+|---|---|
+| `<generation>.json` | Configuration `popcorntv-native-config-v4`. It includes a second frame credential, `search_credential`, with a different name and key from `credential`, and `prowlarr_port`. |
+| `<generation>.prowlarr.json` | Canonical JSON (sorted keys, no spaces, one final newline): `{"expiresAtMs":<int>,"key":"<16-128 alphanumerics>","name":"<lowercase name>"}`. At most 4 KiB; expiry 90 days away at most. Rotate before it expires: an expired key refuses the start and every search. |
+| `<generation>.qualification.json` | Canonical JSON, at most 4 KiB: `device`, `filesystemUuid` (the storage UUID), `generation`, `hardBytes`, `hardInodes`, `kernelRelease`, `kind` (`popcorntv-native-qualification-v1`), `projectId`. It is written from the owner's own quota qualification on that kernel. A kernel upgrade or a new storage needs a new record. |
+
+The entrypoint and its sibling modules go under `/opt/popcorntv`, owned by root and not
+writable by group or others. `-I` keeps the working directory and `PYTHONPATH` off the import
+path; the entrypoint adds only its own directory.
+
+### Facts not measured honestly yet
+
+These stay False on a real host until an owner decision or qualification. The engine then
+refuses registration and control.
+
+- **All writers**: host processes such as init also see the storage mount. The rule needs a
+  narrower, owner-approved definition of "writer" before it can read True.
+- **Project id**: `inspect_project_quota` (`Q_GETQUOTA`) may need `CAP_SYS_ADMIN` as uid 1000.
+  The project id then reads 0 and physical quota reads False.
+- **Rate unit**: qBittorrent documents `dl_limit` in KiB/s. The reader uses that stricter unit:
+  `limit × 1024 ≤ maximum_rate`. Unlimited (`-1`) or unset reads False.

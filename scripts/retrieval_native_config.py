@@ -6,34 +6,28 @@ import json
 import os
 import stat
 import time
-from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 
 import retrieval_lifetime as lifetime
-from retrieval_authority import NativeEnforcementObservation
 from retrieval_config import Refusal
 from retrieval_dispatch import DispatchBinding
-from retrieval_native_service import (
-    NativeRuntimeConfiguration,
-    compose_native_service,
-    run_native_service,
-)
+from retrieval_native_service import NativeRuntimeConfiguration
 from retrieval_native_socket import NativeSocketCredential
 from retrieval_network import POLICY_FIELDS, RegistrationNetworkProfile
-from retrieval_relocation import RelocationDestination
 from retrieval_view import GuardedClientProfile
 
 _LIMIT = 256 * 1024
 _ROOT = Path("/")
 _GROUP = 1000
-_KIND = "popcorntv-native-config-v3"
+_KIND = "popcorntv-native-config-v4"
 
 
 def _encode(config: NativeRuntimeConfiguration) -> bytes:
     document = asdict(config)
     del document["network"]["binding"]
     document["credential"]["key"] = config.credential.key.hex()
+    document["search_credential"]["key"] = config.search_credential.key.hex()
     document["kind"] = _KIND
     return (
         json.dumps(document, sort_keys=True, separators=(",", ":"), default=str) + "\n"
@@ -56,8 +50,9 @@ def _decode(raw: bytes, owner: lifetime.LifetimeBinding) -> NativeRuntimeConfigu
         if not isinstance(network[field], list):
             raise TypeError
         network[field] = tuple(network[field])
-    credential = data["credential"]
+    credential, search = data["credential"], data["search_credential"]
     credential["key"] = bytes.fromhex(credential["key"])
+    search["key"] = bytes.fromhex(search["key"])
     paths = {}
     for field in ("installation_root", "application_database", "socket_path"):
         value = data[field]
@@ -85,6 +80,8 @@ def _decode(raw: bytes, owner: lifetime.LifetimeBinding) -> NativeRuntimeConfigu
         data["lifetime_package_digest"],
         data["hard_bytes"],
         data["hard_inodes"],
+        NativeSocketCredential(**search),
+        data["prowlarr_port"],
     )
     config.validate(time.time_ns() // 1_000_000)
     # Exact round trip rejects unknown fields, duplicates and noncanonical paths.
@@ -93,28 +90,40 @@ def _decode(raw: bytes, owner: lifetime.LifetimeBinding) -> NativeRuntimeConfigu
     return config
 
 
+def read_operator_file(name: str, limit: int) -> bytes:
+    """Read one fixed root:1000, mode 0440 file of the native operator directory.
+
+    Every component is walked without following links; the bytes are returned only when the
+    size is within the limit and the file did not change while it was read.
+    """
+    try:
+        with (
+            lifetime._directory(_ROOT, "etc/popcorntv/retrieval-native") as parent,
+            lifetime._file(parent, name) as fd,
+        ):
+            info = os.fstat(fd)
+            if (
+                info.st_gid != _GROUP
+                or stat.S_IMODE(info.st_mode) != 0o440
+                or not 0 < info.st_size <= limit
+            ):
+                raise ValueError
+            raw = os.read(fd, limit + 1)
+            after = os.fstat(fd)
+            if len(raw) != info.st_size or after.st_ctime_ns != info.st_ctime_ns:
+                raise ValueError
+        return raw
+    except (OSError, ValueError, lifetime.LifetimeRefusal):
+        raise Refusal("native_operator_file_unavailable") from None
+
+
 def load_native_configuration(generation: str) -> NativeRuntimeConfiguration:
     """Accept only a fixed root:1000, mode 0440 file matching the lifetime record."""
     try:
         lifetime.generation_path(generation)
         with lifetime._directory(_ROOT, lifetime._RECORD_DIRECTORY) as parent:
             owner = lifetime._record(parent, generation)
-        with (
-            lifetime._directory(_ROOT, "etc/popcorntv/retrieval-native") as parent,
-            lifetime._file(parent, generation + ".json") as fd,
-        ):
-            info = os.fstat(fd)
-            if (
-                info.st_gid != _GROUP
-                or stat.S_IMODE(info.st_mode) != 0o440
-                or not 0 < info.st_size <= _LIMIT
-            ):
-                raise ValueError
-            raw = os.read(fd, _LIMIT + 1)
-            after = os.fstat(fd)
-            if len(raw) != info.st_size or after.st_ctime_ns != info.st_ctime_ns:
-                raise ValueError
-        return _decode(raw, owner)
+        return _decode(read_operator_file(generation + ".json", _LIMIT), owner)
     except (
         OSError,
         ValueError,
@@ -126,15 +135,3 @@ def load_native_configuration(generation: str) -> NativeRuntimeConfiguration:
         lifetime.LifetimeRefusal,
     ):
         raise Refusal("native_configuration_unavailable") from None
-
-
-def run_configured_generation(
-    generation: str,
-    enforcement: Callable[
-        [DispatchBinding, RelocationDestination | None], NativeEnforcementObservation
-    ],
-) -> None:
-    """Start only from the fixed generation file and an independent enforcement reader."""
-    configuration = load_native_configuration(generation)
-    service = compose_native_service(configuration, enforcement)
-    run_native_service(service, configuration.socket_path)

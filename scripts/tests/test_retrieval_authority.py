@@ -15,7 +15,6 @@ from retrieval_authority import NativeAuthorityProvider, NativeEnforcementObserv
 from retrieval_config import Refusal
 from retrieval_control import NativeTransferController
 from retrieval_dispatch import DispatchBinding, operator_database
-from retrieval_native_socket import NativeSourceObservation
 from retrieval_promotion import MountPromotionController
 from retrieval_rate_grant import NativeRateGrantInspector
 from retrieval_readonly_runtime import ReadonlyRuntimeInspector
@@ -60,8 +59,6 @@ class AuthorityFixture(Fixture):
             monotonic=lambda: self.elapsed,
         )
         self.change = ""
-        self.proxy: NativeSourceObservation | None = None
-        self.proxy_inspections = 0
         self.provider = NativeAuthorityProvider(
             self.readonly_runtime,
             self.preparation,
@@ -100,42 +97,6 @@ class AuthorityFixture(Fixture):
             monotonic=lambda: self.elapsed,
         )
 
-    def install_proxy(self) -> None:
-        self.proxy = NativeSourceObservation(
-            "http://127.0.0.1:19696",
-            "a" * 64,
-            "sha256:" + "b" * 64,
-            self.binding.namespace_id,
-            "e" * 64,
-            2097152,
-            65536,
-            self.now,
-        )
-        self.view.write_proc(301, self.proxy.container_id, self.view.root_mount)
-        base = self.view.proc / "301"
-        (base / "net").mkdir()
-        (base / "fd").mkdir()
-        (base / "fd/4").symlink_to("socket:[12345]")
-        (base / "net/tcp").write_text(
-            "sl local_address rem_address st\n"
-            f"0: 0100007F:{19696:04X} 00000000:0000 0A 0:0 00:0 0 1000 0 12345\n"
-        )
-
-    def inspect_proxy(self, args: list[str], data: bytes, limit: int) -> bytes:
-        assert self.proxy is not None
-        assert args[:5] == ["docker", "inspect", "--type", "container", "--format"]
-        assert args[-1] == self.proxy.container_id and not data and limit == 1024
-        self.proxy_inspections += 1
-        state = "paused" if self.change == "paused" else "running"
-        started = (
-            "second"
-            if self.change == "restart" and self.proxy_inspections == 2
-            else "first"
-        )
-        gateway = "0" * 64 if self.change == "gateway" else self.view.gateway_id
-        image = "wrong" if self.change == "image" else self.proxy.image_id
-        return f"{self.proxy.container_id} {image} {state} 301 {started} container:{gateway}\n".encode()
-
     def enforcement(
         self, binding: DispatchBinding, destination: RelocationDestination | None
     ) -> NativeEnforcementObservation:
@@ -154,7 +115,6 @@ class AuthorityFixture(Fixture):
             True,
             True,
             True,
-            source=self.proxy,
         )
         if self.change in (
             "physical_quota_qualified",
@@ -557,83 +517,3 @@ def test_foreign_inspection_identity_and_malformed_credentials_refuse_categorica
         pytest.raises(Refusal, match="^native_authority_credentials_unavailable$"),
     ):
         h.provider.registration(h.binding)
-
-
-def test_source_uses_oldest_independent_measurement(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    h = AuthorityFixture(tmp_path, monkeypatch)
-    h.install_proxy()
-    assert h.proxy is not None
-    h.proxy = replace(h.proxy, observed_at_ms=h.now - 5000)
-    assert h.provider.observe_source(h.inspect_proxy, h.view.proc) == h.proxy
-    assert h.proxy_inspections == 2
-
-
-@pytest.mark.parametrize(
-    "change",
-    [
-        "absent",
-        "stale_proxy",
-        "source_policy_enforced",
-        "rate_policy_enforced",
-        "gateway",
-        "paused",
-        "restart",
-        "image",
-        "namespace",
-        "membership",
-        "wrong_client",
-        "foreign_origin",
-        "rate",
-        "deadline",
-    ],
-)
-def test_source_refuses_unqualified_proxy(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
-) -> None:
-    h = AuthorityFixture(tmp_path, monkeypatch)
-    h.change = change
-    if change != "absent":
-        h.install_proxy()
-        assert h.proxy is not None
-        if change == "stale_proxy":
-            h.proxy = replace(h.proxy, observed_at_ms=h.now - 5001)
-        elif change == "wrong_client":
-            h.proxy = replace(h.proxy, container_id=h.binding.client_id)
-        elif change == "foreign_origin":
-            h.proxy = replace(h.proxy, origin="http://example.org:9696")
-        elif change == "rate":
-            h.proxy = replace(h.proxy, maximum_bytes_per_second=0)
-        elif change == "namespace":
-            link = h.view.proc / "301/ns/net"
-            link.unlink()
-            link.symlink_to("net:[9999]")
-        elif change == "membership":
-            (h.view.proc / "301/cgroup").write_text("0::/other.scope\n")
-    with pytest.raises(Refusal):
-        h.provider.observe_source(h.inspect_proxy, h.view.proc)
-
-
-@pytest.mark.parametrize(
-    "change", ["wrong_owner", "duplicate", "wildcard", "connected", "port", "truncated"]
-)
-def test_proxy_requires_its_own_loopback_listener(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
-) -> None:
-    h = AuthorityFixture(tmp_path, monkeypatch)
-    h.install_proxy()
-    tcp = h.view.proc / "301/net/tcp"
-    raw = tcp.read_text()
-    tcp.write_text(
-        {
-            "wrong_owner": raw.replace("12345", "54321"),
-            "duplicate": raw + raw.splitlines(keepends=True)[1],
-            "wildcard": raw.replace("0100007F", "00000000"),
-            "connected": raw.replace(" 0A ", " 01 "),
-            "port": raw.replace(f":{19696:04X}", ":0001"),
-            "truncated": raw[:35],
-        }[change]
-    )
-    with pytest.raises(Refusal, match="native_source_listener"):
-        h.provider.observe_source(h.inspect_proxy, h.view.proc)

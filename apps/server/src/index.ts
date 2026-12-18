@@ -33,13 +33,13 @@ const app = await buildApp({
         fetch: globalThis.fetch,
       })
     : null,
-  // The relay shares the control credential and private directory; the engine holds the key.
+  // The relay shares the private directory, not the key; the engine holds the Prowlarr key.
   search: retrievalConfig
     ? createNativeSearchTransport({
         socketPath: join(dirname(retrievalConfig.socketPath), 'search.sock'),
         credential: {
-          ...retrievalConfig.credential,
-          key: Buffer.from(retrievalConfig.credential.key, 'hex'),
+          ...retrievalConfig.searchCredential,
+          key: Buffer.from(retrievalConfig.searchCredential.key, 'hex'),
         },
       })
     : null,

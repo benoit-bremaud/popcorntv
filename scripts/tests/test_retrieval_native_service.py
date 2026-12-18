@@ -263,6 +263,13 @@ def test_configuration_assembles_actual_readers_promotion_grants_and_supervision
         "inodes",
         "network",
         "credential",
+        "search-same-name",
+        "search-same-key",
+        "search-expired",
+        "search-missing",
+        "port-zero",
+        "port-high",
+        "port-bool",
     ],
 )
 def test_configuration_refuses_bad_scope_before_commands(
@@ -303,6 +310,20 @@ def test_configuration_refuses_bad_scope_before_commands(
                 config.network, binding=replace(h.binding, client_id="f" * 64)
             ),
         )
+    elif kind == "search-same-name":
+        search = replace(config.search_credential, name=config.credential.name)
+        config = replace(config, search_credential=search)
+    elif kind == "search-same-key":
+        search = replace(config.search_credential, key=config.credential.key)
+        config = replace(config, search_credential=search)
+    elif kind == "search-expired":
+        search = replace(config.search_credential, expires_at_ms=h.now)
+        config = replace(config, search_credential=search)
+    elif kind == "search-missing":
+        config = replace(config, search_credential=None)  # type: ignore[arg-type]
+    elif kind in ("port-zero", "port-high", "port-bool"):
+        port = {"port-zero": 0, "port-high": 65536, "port-bool": True}[kind]
+        config = replace(config, prowlarr_port=port)
     else:
         config = replace(
             config, credential=replace(config.credential, expires_at_ms=h.now)

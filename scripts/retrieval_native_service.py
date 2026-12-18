@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import logging
 import os
 import re
@@ -60,6 +61,9 @@ class NativeRuntimeConfiguration:
     lifetime_package_digest: str
     hard_bytes: int
     hard_inodes: int
+    # ADR-0049 D2: search.sock has its own frame key, never the control key.
+    search_credential: NativeSocketCredential
+    prowlarr_port: int
 
     def validate(self, now: int) -> None:
         try:
@@ -86,6 +90,11 @@ class NativeRuntimeConfiguration:
             or not isinstance(self.guard, GuardedClientProfile)
             or not isinstance(self.network, RegistrationNetworkProfile)
             or not isinstance(self.credential, NativeSocketCredential)
+            or not isinstance(self.search_credential, NativeSocketCredential)
+            or self.search_credential.name == self.credential.name
+            or not isinstance(self.search_credential.key, bytes)
+            or not isinstance(self.credential.key, bytes)
+            or hmac.compare_digest(self.search_credential.key, self.credential.key)
             or self.network.binding != self.inspection_binding
             or self.socket_path.name != "control.sock"
             or len(os.fsencode(self.socket_path)) > 103
@@ -98,8 +107,10 @@ class NativeRuntimeConfiguration:
                     self.maximum_rate,
                     self.hard_bytes,
                     self.hard_inodes,
+                    self.prowlarr_port,
                 )
             )
+            or not 1 <= self.prowlarr_port <= 65535
             or not 1 <= self.project_id <= 0xFFFFFFFF
             or not 1 <= self.owner_limit_bytes <= 100 * 1024**3
             or not 1 <= self.minimum_inodes <= 2**63 - 1
@@ -113,13 +124,40 @@ class NativeRuntimeConfiguration:
         self.guard.fingerprint()
         self.network.fingerprint()
         self.credential.validate(now)
+        self.search_credential.validate(now)
+
+
+Enforcement = Callable[
+    [DispatchBinding, RelocationDestination | None], NativeEnforcementObservation
+]
+
+
+@dataclass(frozen=True, repr=False)
+class EnforcementParts:
+    """The readers `compose_native_service` built, handed to the enforcement factory.
+
+    The reader measures through these same instances and boundaries; it never receives a
+    qualification flag, a credential or a controller.
+    """
+
+    configuration: NativeRuntimeConfiguration
+    writer: WriterLifecycle
+    readonly_view: RegistrationViewInspector
+    writable_view: WritableViewInspector
+    network: Callable[[DispatchBinding], RegistrationNetworkProfile]
+    execute: Executor
+    proc: Path
+    view_stat: Callable[[Path], os.stat_result]
+    now: Callable[[], int]
+    monotonic: Callable[[], float]
+
+
+EnforcementFactory = Callable[[EnforcementParts], Enforcement]
 
 
 def compose_native_service(
     configuration: NativeRuntimeConfiguration,
-    enforcement: Callable[
-        [DispatchBinding, RelocationDestination | None], NativeEnforcementObservation
-    ],
+    enforcement: EnforcementFactory,
     *,
     execute: Executor = bounded_exchange,
     proc: Path = Path("/proc"),
@@ -237,11 +275,27 @@ def compose_native_service(
         now=now,
         monotonic=monotonic,
     )
+    reader = enforcement(
+        EnforcementParts(
+            configuration,
+            writer,
+            readonly_view,
+            writable_view,
+            network,
+            execute,
+            proc,
+            view_stat,
+            now,
+            monotonic,
+        )
+    )
+    if not callable(reader):
+        raise Refusal("native_runtime_configuration")
     provider = NativeAuthorityProvider(
         readonly,
         preparation,
         writable,
-        enforcement,
+        reader,
         configuration.maximum_rate,
         now=now,
         monotonic=monotonic,
@@ -249,7 +303,6 @@ def compose_native_service(
     return create_native_control_service(
         provider,
         configuration.credential,
-        proc=proc,
         execute=execute,
         promotion_execute=execute,
         now=now,
@@ -267,13 +320,15 @@ def run_native_service(
     socket_path: Path,
     *,
     on_ready: Callable[[], None] = _ready,
+    before_withdrawal: Callable[[], None] = lambda: None,
 ) -> None:
     """Serve one already composed qualified actor on the main thread, then confirm withdrawal.
 
     Callers must compose real readers before this function. It neither creates credentials,
     approves policies, starts clients nor repairs stale sockets. Signals only latch refusal;
-    closing occurs after the existing serialized bounded operation has returned. This runner
-    supplies no deployment CLI until production configuration/enforcement composition exists.
+    closing occurs after the existing serialized bounded operation has returned.
+    `before_withdrawal` runs first on every exit (the entrypoint stops and drains
+    `search.sock` there); control withdrawal follows even when it fails.
     """
     if (
         not isinstance(service, NativeControlService)
@@ -281,6 +336,7 @@ def run_native_service(
         or os.getuid() != 1000
         or os.geteuid() != 1000
         or not callable(on_ready)
+        or not callable(before_withdrawal)
     ):
         raise Refusal("native_service_context_invalid")
     stopping = False
@@ -312,13 +368,16 @@ def run_native_service(
                 endpoint.handle_request()
     finally:
         try:
-            service.begin_shutdown()
-            if endpoint is not None:
-                endpoint.begin_shutdown()
-                endpoint.server_close()
-                confirmed = endpoint.withdrawal_confirmed is True
-            else:
-                confirmed = service.withdraw_owned()
+            try:
+                before_withdrawal()
+            finally:
+                service.begin_shutdown()
+                if endpoint is not None:
+                    endpoint.begin_shutdown()
+                    endpoint.server_close()
+                    confirmed = endpoint.withdrawal_confirmed is True
+                else:
+                    confirmed = service.withdraw_owned()
         finally:
             for restored, previous in old_handlers.items():
                 signal.signal(restored, previous)

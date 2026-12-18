@@ -104,18 +104,6 @@ def _destination(encoded: str) -> RelocationDestination:
     return value
 
 
-@dataclass(frozen=True)
-class NativeSourceObservation:
-    origin: str
-    container_id: str
-    image_id: str
-    network_namespace: str
-    policy_fingerprint: str
-    maximum_metainfo_bytes: int
-    maximum_bytes_per_second: int
-    observed_at_ms: int
-
-
 class NativeControlService:
     """Resolve existing native history and call the real gated controller, never arbitrary commands."""
 
@@ -126,7 +114,6 @@ class NativeControlService:
         writer: WriterLifecycle,
         *,
         now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
-        source_observer: Callable[[], NativeSourceObservation] | None = None,
         inventory: Callable[[dict[str, object], str], int] | None = None,
         registration: NativeRegistrationBridge | None = None,
         preparation: NativePreparationBridge | None = None,
@@ -158,7 +145,6 @@ class NativeControlService:
         ):
             raise Refusal("native_readonly_runtime_unqualified")
         self._accepting = True
-        self._source_observer = source_observer
         self._inventory = inventory
         self._readonly_runtime = readonly_runtime
         self._preparation = preparation
@@ -316,7 +302,7 @@ class NativeControlService:
             keys.add("destination")
         if (
             type(version) is not int
-            or version not in (1, 2, 3, 4, 5, 6)
+            or version not in (1, 2, 3, 4, 5)
             or set(value) != keys
             or _encode(value) != raw
             or (version != 2 and len(raw) > 16 * 1024)
@@ -337,11 +323,11 @@ class NativeControlService:
         ):
             raise Refusal("native_request_stale")
         operation, rate = value.get("operation"), value.get("rate")
-        if version in (4, 6):
+        if version == 4:
             digest = value["binding"]
             if (
-                (version == 4 and self._inventory is None)
-                or operation != ("inventory" if version == 4 else "observe_source")
+                self._inventory is None
+                or operation != "inventory"
                 or rate is not None
                 or not isinstance(digest, str)
                 or re.fullmatch(r"[a-f0-9]{64}", digest) is None
@@ -466,38 +452,7 @@ class NativeControlService:
         request = str(value["requestId"])
         resolved: DispatchBinding | None = None
         try:
-            if value["version"] == 6:
-                if self._readonly_runtime is None or self._source_observer is None:
-                    raise Refusal("native_source_unavailable")
-                scope = self._readonly_runtime.inspection_binding
-                if value["client"] != {
-                    "clientId": scope.client_id,
-                    "installationId": scope.installation_id,
-                    "namespaceId": scope.namespace_id,
-                    "storageId": scope.storage_id,
-                }:
-                    raise Refusal("native_source_client")
-                proof = self._source_observer()
-                if not isinstance(proof, NativeSourceObservation):
-                    raise Refusal("native_source_invalid")
-                _fresh(proof.observed_at_ms, self._now())
-                result = {
-                    "kind": "source",
-                    "requestId": request,
-                    "version": 6,
-                    "snapshot": {
-                        "digest": value["binding"],
-                        "origin": proof.origin,
-                        "containerId": proof.container_id,
-                        "imageId": proof.image_id,
-                        "networkNamespace": proof.network_namespace,
-                        "policyFingerprint": proof.policy_fingerprint,
-                        "maximumMetainfoBytes": proof.maximum_metainfo_bytes,
-                        "maximumBytesPerSecond": proof.maximum_bytes_per_second,
-                        "observedAtMs": proof.observed_at_ms,
-                    },
-                }
-            elif value["version"] == 5:
+            if value["version"] == 5:
                 binding, destination = self._resolve(value)
                 if _record(value["destination"]) != {
                     "device": str(destination.device),

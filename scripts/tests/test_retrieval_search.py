@@ -630,7 +630,7 @@ def contract_exchange(service: NativeSearchService, operation: str) -> bytes:
 
 def contract_frame(name: str) -> bytes:
     item = CONTRACT_RESPONSES[name]
-    body = item["body"].encode()
+    body: bytes = item["body"].encode()
     return struct.pack("!I", len(body)) + body + bytes.fromhex(item["macHex"])
 
 

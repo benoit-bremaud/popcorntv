@@ -24,14 +24,14 @@ def test_package_binds_exact_files_and_protects_native_from_writer_kill() -> Non
     assert package["writer_parent"] == PurePosixPath(package["writer_path"]).name
     assert len(package["native_unit"]) <= 64
     assert len(package["writer_parent"]) <= 64
-    assert len(package["files"]) == 3
-    assert len({file["path"] for file in package["files"]}) == 3
+    assert len(package["files"]) == 4
+    assert len({file["path"] for file in package["files"]}) == 4
     for file in package["files"]:
         assert not file["path"].startswith("/")
         assert ".." not in PurePosixPath(file["path"]).parts
         assert file["mode"] == "0444"
         assert hashlib.sha256(file["content"].encode()).hexdigest() == file["sha256"]
-    helper, drop_in, writer = package["files"]
+    helper, drop_in, writer, base = package["files"]
     assert (
         helper["content"]
         == Path(service.__file__).with_name("retrieval_lifetime.py").read_text()
@@ -48,7 +48,36 @@ def test_package_binds_exact_files_and_protects_native_from_writer_kill() -> Non
     assert "ExecStart=" not in drop_in["content"]
     assert "[Install]" not in writer["content"]
     assert "DefaultDependencies=no" not in writer["content"]
-    assert "native base unit" in " ".join(package["requires"])
+    assert "native entrypoint" in " ".join(package["requires"])
+    assert base["path"] == f"etc/systemd/system/{package['native_unit']}"
+    assert base["content"] == (
+        "[Unit]\nDescription=PopCornTV native retrieval engine\n"
+        "Requires=docker.service\nAfter=docker.service\n"
+        "[Service]\nType=simple\nUser=1000\nGroup=1000\n"
+        f"ExecStart=/usr/bin/python3 -I /opt/popcorntv/retrieval_native_main.py --generation {token}\n"
+        "RuntimeDirectory=popcorntv-retrieval\nRuntimeDirectoryMode=0700\n"
+        "KillMode=control-group\nRestart=no\n"
+    )
+    # Only the generation varies; no [Install] section, so nothing enables it at boot.
+    assert "[Install]" not in base["content"]
+
+
+def test_base_unit_is_bound_by_the_package_digest() -> None:
+    token = uuid4().hex
+    package = service.build_lifetime_service_package(token)
+    changed = json.loads(json.dumps(package))
+    changed["package_digest"] = ""
+    changed["files"][3]["content"] = changed["files"][3]["content"].replace(
+        "Restart=no", "Restart=always"
+    )
+    assert (
+        hashlib.sha256(
+            json.dumps(changed, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        != package["package_digest"]
+    )
+    other = service.build_lifetime_service_package(uuid4().hex)
+    assert other["files"][3]["content"] != package["files"][3]["content"]
 
 
 def test_only_two_fixed_privileged_roles_and_no_ignored_failure() -> None:
@@ -150,12 +179,20 @@ def test_systemd_parser_verifies_offline_graph_and_detects_broken_ordering(
         (units / name).write_text(
             "[Unit]\nDescription=Offline fixture target\nDefaultDependencies=no\n"
         )
-    # The parser receives a synthetic base unit; neither this nor any command is executed.
-    base = "[Unit]\nDescription=Offline parser fixture\nDefaultDependencies=no\n"
+    (units / "docker.service").write_text(
+        "[Unit]\nDescription=Offline fixture daemon\n"
+        "[Service]\nType=simple\nExecStart=/usr/bin/true\n"
+    )
+    # The parser reads the packaged base unit; neither it nor any command is executed.
     if ordering_cycle:
-        base += "After=" + package["writer_parent"] + "\n"
-    base += "[Service]\nType=simple\nExecStart=/usr/bin/true\n"
-    (units / package["native_unit"]).write_text(base)
+        unit = units / package["native_unit"]
+        unit.chmod(0o644)
+        unit.write_text(
+            unit.read_text().replace(
+                "After=docker.service\n",
+                "After=docker.service\nAfter=" + package["writer_parent"] + "\n",
+            )
+        )
     for name in ("usr/bin/true", "usr/bin/python3"):
         executable = tmp_path / name
         executable.parent.mkdir(parents=True, exist_ok=True)

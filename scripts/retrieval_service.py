@@ -12,6 +12,7 @@ from retrieval_lifetime import LifetimeRefusal, generation_path
 
 HELPER_PATH = "usr/local/libexec/popcorntv/retrieval-lifetime.py"
 PYTHON_PATH = "/usr/bin/python3"
+ENTRYPOINT_PATH = "/opt/popcorntv/retrieval_native_main.py"
 
 
 class ServiceFile(TypedDict):
@@ -45,9 +46,10 @@ def _artifact(path: str, content: str) -> ServiceFile:
 def build_lifetime_service_package(generation: str) -> LifetimeServicePackage:
     """Return reviewable exact bytes/identities; the caller receives no executable authority.
 
-    This is a fragment for an independently qualified native base unit, not a native bootstrap.
-    Publication/provisioning must independently protect all destination ancestors and refuse
-    overwrites. Only a canonical generation is caller-controlled; no paths or commands are.
+    The base unit runs the fixed native entrypoint as 1000:1000; the drop-in adds the root
+    lifetime roles. Publication/provisioning must independently protect all destination
+    ancestors and refuse overwrites. Only a canonical generation is caller-controlled; no
+    paths or commands are.
     """
     writer_path = generation_path(generation)
     writer_parent = writer_path.rsplit("/", 1)[1]
@@ -70,6 +72,14 @@ def build_lifetime_service_package(generation: str) -> LifetimeServicePackage:
         "ExecStopPost=\n"
         f"ExecStopPost={role} --withdraw {generation}\n"
     )
+    base_unit = (
+        "[Unit]\nDescription=PopCornTV native retrieval engine\n"
+        "Requires=docker.service\nAfter=docker.service\n"
+        "[Service]\nType=simple\nUser=1000\nGroup=1000\n"
+        f"ExecStart={PYTHON_PATH} -I {ENTRYPOINT_PATH} --generation {generation}\n"
+        "RuntimeDirectory=popcorntv-retrieval\nRuntimeDirectoryMode=0700\n"
+        "KillMode=control-group\nRestart=no\n"
+    )
     writer_slice = (
         "[Unit]\nDescription=PopCornTV generation writer boundary\n"
         f"BindsTo={native_unit}\nAfter={native_unit}\n"
@@ -78,6 +88,7 @@ def build_lifetime_service_package(generation: str) -> LifetimeServicePackage:
         _artifact(HELPER_PATH, helper_text),
         _artifact(f"etc/systemd/system/{native_unit}.d/10-lifetime.conf", drop_in),
         _artifact(f"etc/systemd/system/{writer_parent}", writer_slice),
+        _artifact(f"etc/systemd/system/{native_unit}", base_unit),
     ]
     result: LifetimeServicePackage = {
         "kind": "popcorntv-lifetime-service-package-v1",
@@ -89,7 +100,7 @@ def build_lifetime_service_package(generation: str) -> LifetimeServicePackage:
         "package_digest": "",
         "runtime_authorized": False,
         "requires": [
-            "independently qualified immutable native base unit and entrypoint",
+            "root-owned immutable native entrypoint and its modules under /opt/popcorntv",
             "root-owned immutable Python interpreter, helper and unit installation",
             "root-owned exact boot/parent record and explicit single-use native permit",
             "target systemd/daemon/scope/late-command qualification",

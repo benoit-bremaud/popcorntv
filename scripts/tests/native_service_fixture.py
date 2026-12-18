@@ -56,6 +56,10 @@ def configuration(h: AuthorityFixture, path: Path) -> NativeRuntimeConfiguration
         "a" * 64,
         4096,
         100,
+        NativeSocketCredential(
+            "composed-search-test", bytes(range(32, 64)), h.now + 60000
+        ),
+        9696,
     )
 
 
@@ -63,14 +67,8 @@ def composed(
     h: AuthorityFixture,
     config: NativeRuntimeConfiguration,
     http: Executor | None = None,
-    observe: bool = False,
 ) -> NativeControlService:
-    if observe:
-        h.install_proxy()
-
     def exchange(args: list[str], data: bytes, limit: int) -> bytes:
-        if args[:3] == ["docker", "inspect", "--type"]:
-            return h.inspect_proxy(args, data, limit)
         if args[0] == "findmnt":
             target = h.exchange if "--target" in args else h.view.exchange
             return target(args, data, limit)
@@ -95,7 +93,7 @@ def composed(
 
     return compose_native_service(
         config,
-        h.enforcement,
+        lambda _parts: h.enforcement,
         execute=exchange,
         proc=h.view.proc,
         cgroups=h.cgroups,
@@ -204,9 +202,7 @@ def main() -> None:
             "retrieval_native_service.observe_native_lifetime",
             lambda *args, **kwargs: "a" * 64,
         )
-        endpoint = composed(
-            h, configuration(h, path), http=http, observe=mode == "startup"
-        )
+        endpoint = composed(h, configuration(h, path), http=http)
         if mode == "stale":
             path.write_text("retained")
         if mode == "startup-failure":
