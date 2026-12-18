@@ -31,6 +31,12 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
   waiver 270): fix it here. Busybox, busybox-binsh and ssl_client pinned at `1.37.0-r35` in the
   Prowlarr, Radarr and ingress layers; ingress builder Go 1.27.5; checked-in Caddy manifests
   (`deploy/local-discovery/caddy/`) raise `x/net` 0.62.0 → 0.64.0, as for Gluetun.
+- The rebuilt Prowlarr and Radarr images then failed their scans on new HIGH findings (.NET
+  runtime 10.0.15, `krb5-libs`, `sqlite-libs`). Owner decision: fix them here too (option B,
+  340 / 500, against a discovery waiver with its own issue 380 and a separate PR 330). Prowlarr
+  repinned to nightly `3.2.1.5868-ls39` (.NET 10.0.16); Radarr built with SDK 10.0.405, its
+  `10.0.15` packages raised to `10.0.16` plus a direct `Microsoft.Bcl.Cryptography` `10.0.16`,
+  and `krb5-libs` / `sqlite-libs` pinned in its runtime layer.
 
 ## 2026-12-17 — #490 semver and vite raised above two new advisories
 
