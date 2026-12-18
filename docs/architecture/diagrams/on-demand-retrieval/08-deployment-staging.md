@@ -1,66 +1,107 @@
-# Deployment diagram — on-demand retrieval — native engine on the Pi (staging)
+# Deployment diagram — on-demand retrieval — full Pi staging topology
 
-> **Feature**: epic #306, issue #313 step 3
-> **Related ADRs**: ADR-0035, ADR-0036, ADR-0049 (amendment 2026-12-18)
-> **Realises**: UC40 · **See also**: `03-component.md`, `02-sequence-external-withdrawal.md`
+> **Feature**: epic #306, issue #313 steps 3–4
+> **Related ADRs**: ADR-0035, ADR-0036, ADR-0049 (amendment 2026-12-18), ADR-0050
+> **Realises**: UC40 · **See also**: `03-component.md`, `02-sequence-pi-staging-lifecycle.md`,
+> `02-sequence-external-withdrawal.md`
 
 ## Context
 
-Where the native retrieval engine runs, which root-owned files it reads, and how the server
-container reaches it. The owner installs the unit as root; agents never start it, a real client
-or the tunnel. Nothing here is qualified on the Pi yet. Not covered: the Penpot, Caddy and
-media paths, and the Compose wiring details (#313).
+Where every retrieval piece runs on the Pi, which root-owned files each reads, and which mounts
+cross into containers. Two Compose projects stay separate (ADR-0050, B1): the existing
+`popcorntv-pi-staging` project, extended by the opt-in overlay `compose.retrieval.yml` (F1), and
+the controller-owned `pctv-retrieval-<id>` project. The owner installs, starts and qualifies
+everything; agents never start the unit, a real client or the tunnel. Not covered: Penpot and
+the media library paths.
 
 ## Diagram
 
 ```mermaid
 ---
-title: dep — On-demand retrieval engine (staging)
+title: dep — On-demand retrieval on the Pi (staging)
 ---
 flowchart LR
-  subgraph Pi ["«device» Raspberry Pi host"]
+  Qa(("QA browser on the tailnet"))
+  Net(("Internet via VPN"))
+  subgraph Pi ["«device» Raspberry Pi host (rootful Docker, no userns-remap)"]
     subgraph Systemd ["«executionEnvironment» systemd"]
-      Unit["«artifact» retrieval-native-GEN.service + drop-in 10-lifetime.conf"]
+      Unit["«artifact» retrieval-native-GEN.service + 10-lifetime.conf"]
     end
-    subgraph Py ["«executionEnvironment» python3 -I, User and Group 1000"]
-      Engine["«artifact» retrieval_native_main.py"]
+    subgraph Opt ["/opt/popcorntv (root, files 0444)"]
+      Code["«artifact» retrieval_native_main.py + engine modules + network helper"]
     end
-    subgraph Run ["runtime dir popcorntv-retrieval, mode 0700"]
-      Ctl["control.sock"]
-      Srch["search.sock"]
+    subgraph Py ["«executionEnvironment» python3 -I as 1000:1000"]
+      Engine["«artifact» native engine process"]
     end
-    subgraph Etc ["/etc/popcorntv/retrieval-native"]
-      Cfg["«deploymentSpec» GEN generation config"]
-      Key["«artifact» GEN.prowlarr.json (root:1000, 0440)"]
-      Qual["«artifact» GEN.qualification.json (root, 0440, owner-written)"]
+    subgraph Run ["/run/popcorntv-retrieval (1000, 0700)"]
+      Ctl["control.sock (0600)"]
+      Srch["search.sock (0600)"]
+    end
+    subgraph Etc ["/etc/popcorntv (root)"]
+      SrvCfg["«deploymentSpec» retrieval-server.json (root:1000, 0440)"]
+      subgraph Native ["retrieval-native/ (never mounted)"]
+        Cfg["«deploymentSpec» GEN.json"]
+        Key["«artifact» GEN.prowlarr.json"]
+        Qual["«artifact» GEN.qualification.json"]
+      end
+    end
+    subgraph Usb ["USB disk"]
+      Stage[("/mnt/appdata/popcorntv-staging")]
+      Store[("retrieval storage (ext4, project quota)")]
     end
     subgraph Docker ["«executionEnvironment» Docker"]
-      subgraph Server ["container PopCornTV server"]
-        App["«artifact» server image"]
+      subgraph Staging ["project popcorntv-pi-staging + compose.retrieval.yml"]
+        Caddy["«artifact» Caddy (8443 on tailnet IP)"]
+        App["«artifact» server, retrieval-runtime image, 1000:1000"]
       end
-      subgraph Vpn ["gluetun network namespace (VPN)"]
-        Client["«artifact» client image + client-prowlarr-guard"]
-        Prowlarr["«artifact» Prowlarr"]
+      subgraph Retr ["project pctv-retrieval-ID (controller-owned)"]
+        Gluetun["«artifact» Gluetun v3.41.3-pctv.4"]
+        subgraph Ns ["Gluetun network namespace"]
+          Client["«artifact» guarded qBittorrent + client-prowlarr-guard"]
+          Prowlarr["«artifact» acquisition Prowlarr"]
+        end
       end
     end
   end
-  Unit -->|"ExecStart, Requires and After docker.service"| Engine
+  Qa -->|"HTTPS"| Caddy
+  Caddy -->|"stage bridge"| App
+  App -->|"bind read-only, same path"| Run
+  App -->|"bind read-only, single file"| SrvCfg
+  App -->|"bind read-write, same paths"| Store
+  App --> Stage
+  Unit -->|"ExecStart"| Engine
+  Code -.->|"loaded at start, re-measured by the lifetime digest"| Engine
   Engine --> Ctl
   Engine --> Srch
-  Engine -.->|"read at start and per measurement"| Cfg
-  Engine -.->|"read at start, never argv or env"| Qual
-  Key -.->|"read at start"| Engine
-  App -->|"Unix socket, mounted dir, control credential"| Ctl
-  App -->|"Unix socket, mounted dir, search credential"| Srch
+  Engine -.->|"read at start"| Cfg
+  Engine -.->|"read at start, never argv or env"| Key
+  Engine -.->|"read per measurement"| Qual
   Engine -->|"docker exec -i, key on stdin"| Client
   Client -->|"loopback in namespace"| Prowlarr
-  Vpn -->|"WireGuard tunnel"| Net(("Internet via VPN"))
+  Client --> Store
+  Gluetun -->|"WireGuard"| Net
 ```
 
 ## Notes
 
-- **Unit**: `Restart=no`, `KillMode=control-group`, `ExecStart=/usr/bin/python3 -I /opt/popcorntv/retrieval_native_main.py --generation <gen>`, only drop-in `10-lifetime.conf`; covered by the lifetime package digest.
-- **Sockets**: the server container mounts the socket directory only; each socket has its own named credential (ADR-0049, D2).
-- **Prowlarr key**: lives only in the root-owned file and on the guard's stdin; the server never holds it.
-- **Qualification record**: absent means quota, all-writers and rate read False; registration, promotion and control all refuse (fail-closed).
-- **Pending**: Pi Compose wiring, the owner installation of the unit and the qualification record.
+- **Two projects (B1)**: one `down` of the staging project never touches the tunnel; the
+  retrieval project is driven only by its controller, never by a plain `docker compose up`.
+- **Overlay (F1)**: `compose.retrieval.yml` adds the server's user `1000:1000`, the read-only
+  socket-directory and single-file config binds, `RETRIEVAL_ENABLED=1`, the storage binds and the
+  `retrieval-runtime` image. Without it, staging starts with retrieval disabled.
+- **Never mount `/etc/popcorntv` as a directory**: the gid-1000 server could then read the
+  Prowlarr key (ADR-0049, condition 3). `start.sh` refuses such a mount.
+- **Acquisition Prowlarr (A3)**: created by a fixed Python creator with
+  `--network container:<exact gateway id>`, like the guarded client; separate from the discovery
+  instance (acquisition guide, option A); no host port.
+- **Engine code (C2)**: installed from the verified archive; every module is part of the lifetime
+  package, so any drift reads `lifetime` False and the engine refuses.
+- **ARM64 images (D1)**: built and scanned natively on the Pi from the verified archive, staging
+  stopped during the build.
+- **Restart hazard**: systemd removes and recreates `/run/popcorntv-retrieval` when the unit
+  restarts; the running server then holds a stale mount and refuses, so the owner restarts it.
+- **Capacity**: about 3.5 GiB of container limits with retrieval; the capacity review precedes
+  enabling the overlay.
+- **Fail-closed**: until the owner qualifies the Pi (#509), registration, promotion and control
+  refuse. The server writes the retrieval storage, so `all_writers` cannot pass under its
+  current definition; #509 owns that threat-model decision.

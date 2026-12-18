@@ -183,7 +183,12 @@ automated cases use synthetic or local fixtures (NFR-17).
 
 Amended 2026-12-18 (ADR-0049): the [search relay and enforcement reader](diagrams/on-demand-retrieval/03-component.md#native-engine-process-search-relay-and-enforcement-reader-amended-2026-12-18),
 [metainfo fetch](diagrams/on-demand-retrieval/02-sequence-metainfo-fetch.md) and
-[engine deployment](diagrams/on-demand-retrieval/08-deployment-staging.md) realise REQ-55 on the engine side; implementation pending the code step.
+[engine deployment](diagrams/on-demand-retrieval/08-deployment-staging.md) realise REQ-55 on the engine side; implemented in #313 step 3.
+
+Amended 2026-12-18 (ADR-0050): the full [Pi topology](diagrams/on-demand-retrieval/08-deployment-staging.md),
+the [Pi lifecycle](diagrams/on-demand-retrieval/02-sequence-pi-staging-lifecycle.md) and the
+[tracked lifecycle components](diagrams/on-demand-retrieval/03-component.md#tracked-retrieval-lifecycle-and-installation-on-the-pi-313-step-4-adr-0050)
+realise the staging deployment of REQ-55; implementation pending #313 step 4, qualification #509.
 
 The inactive [native control channel](diagrams/on-demand-retrieval/02-sequence-native-transfer-control.md)
 adds actual application-to-native IPC for fixed commands, authenticated native history resolution,

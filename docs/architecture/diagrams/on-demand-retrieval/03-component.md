@@ -201,3 +201,39 @@ flowchart LR
   opaque locator, then admitted by the existing hash, geometry and tracker checks.
 - **Shutdown**: search stops accepting and drains before control withdrawal (see the
   [withdrawal sequence](02-sequence-external-withdrawal.md)).
+
+## Tracked retrieval lifecycle and installation on the Pi (#313 step 4, ADR-0050)
+
+```mermaid
+---
+title: cmp — Tracked retrieval lifecycle and engine installation
+---
+flowchart LR
+  subgraph Owner ["Owner-run tools (root on the Pi)"]
+    Inst["[component] Engine installer (verified archive to /opt/popcorntv)"]
+    Life["[component] Tracked retrieval lifecycle (start, stop, ordered rebuild)"]
+  end
+  subgraph Creators ["Fixed creators (exact-id readback)"]
+    Gate["[component] Gateway start (compose up gateway only)"]
+    ClientC["[component] GuardedClientCreator"]
+    ProwC["[component] Acquisition Prowlarr creator"]
+  end
+  Pkg[("[artifact] Lifetime package: units, helper, every engine module")]
+  Engine["[component] Native engine (see above)"]
+  Docker["[component] Docker daemon"]
+  Inst -->|"fixed module list, sha256"| Pkg
+  Life --> Gate
+  Life --> ClientC
+  Life --> ProwC
+  Gate --> Docker
+  ClientC -->|"container:exact gateway id"| Docker
+  ProwC -->|"container:exact gateway id"| Docker
+  Engine -->|"re-measures at each check"| Pkg
+```
+
+- **Order**: gateway, then client, then Prowlarr; stop in reverse; a replaced namespace rebuilds
+  client and Prowlarr (A3).
+- **No repository layout at runtime**: the installed engine never reads
+  `deploy/local-retrieval/compose.json`; its pins come with the installation.
+- **Installer and lifecycle never touch the VPN file**: the owner supplies it; tests double
+  Docker, systemd and the filesystem.

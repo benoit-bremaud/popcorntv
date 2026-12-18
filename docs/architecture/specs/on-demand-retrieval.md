@@ -1183,7 +1183,10 @@ may run at a time. Torrent bodies come through the `search.sock` relay (version 
 version 6 `observe_source` request is retired and refused. The engine's production enforcement
 reader measures source policy itself; without it the service declines the request. The local
 fixture supplies synthetic measurements only. Installation and live qualification remain
-owner-run.
+owner-run. On the Pi, [ADR-0050](../decisions/0050-pi-retrieval-topology.md) fixes the topology
+(two Compose projects, opt-in overlay `compose.retrieval.yml`, acquisition Prowlarr made by a
+fixed creator, engine modules in the lifetime package, native ARM64 builds) and the
+[lifecycle order](../diagrams/on-demand-retrieval/02-sequence-pi-staging-lifecycle.md).
 
 The [complete movie sequence](../diagrams/on-demand-retrieval/02-sequence-complete-movie.md)
 records this conservative initial profile, without replacing the progressive target contract.
