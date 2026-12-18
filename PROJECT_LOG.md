@@ -4,6 +4,25 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-18 — #399 design system (phase 6 of epic #401)
+
+- PR #512 merged as `c3ad34e`; closes #399. Branch `docs/399-design-system`.
+- Delivered: DTCG 2025.10 tokens in five sets (primitive, semantic.dark, viewport.web,
+  viewport.tv, component) under `docs/design/design-system/tokens/`; component inventory, UX
+  writing, accessibility review, component handoff; ADR-0050 (DTCG JSON as the token master)
+  and ADR-0051 (custom player controls with an in-player track panel). Avatar colours go
+  through `avatar.fill.*` component tokens; the avatar palette is the identity palette.
+- `scripts/check-design-tokens.mjs` in the gate: types, value shapes, colour hex, aliases, layer
+  closure (semantic → primitive, component → semantic or primitive, viewport → primitive only),
+  own-key lookups only, and the WCAG contrast table (46 pairs). 31 tests, 100 % coverage.
+- Review: three adversarial rounds before the PR (gate open, 0 Must). The first `just gate`
+  failed on the SonarQube gate (4 new issues in the checker: cognitive complexity, unsorted
+  compare, `Set`, `Number.parseInt`); fixed in `6080e06`, then two verify rounds (`44e8bc6`,
+  `6f8864b`: code-unit name order, prototype `$type` refused, tighter refusal tests). Gate
+  attested green on `6f8864b`, no skipped step, no waiver. Codex: no finding.
+- Owner validated the phase on 2026-12-17. Penpot library drawing moved to #496. Follow-ups
+  #492, #493, #494, #495. Blocked first by #490 / #502, merged in PR #504.
+
 ## 2026-12-18 — #502 Gluetun manifests: golang.org/x/net and Go raised
 
 - Trivy refused `golang.org/x/net` v0.62.0 in `deploy/local-retrieval/gluetun/go.mod`
@@ -238,6 +257,7 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
 ## 2026-11-26 — #328 VPN-only retrieval infrastructure
 
 - Branch `feat/328-isolate-retrieval-behind-vpn`; closes #328. First brick of slice 1 of epic #306.
+- Merged: PR #458 `c27c631`, 347 tests.
 - **Decision** (owner, 2026-11-26): targeted port of the unpublished November branches, 380 / 500
   against a rewrite and a full merge; plan P2 (port plus the F01 / F02 fault executors), 430 / 500.
   The three old local branches are left untouched.
@@ -296,6 +316,7 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
 
 ## 2026-11-23 — #396 redesign UX structure: personas, scope, flows, screen inventory
 
+- Merged: PR #430 `3709f5f`.
 - Phase 2 of epic #401, branch `docs/396-ux-personas-flows-inventory`. Personas
   `docs/requirements/06-personas.md` (owner interviewed, child, occasional relative; evidence
   levels; age band only), MoSCoW `07-redesign-moscow.md`, use cases UC35–UC39 and four activity
