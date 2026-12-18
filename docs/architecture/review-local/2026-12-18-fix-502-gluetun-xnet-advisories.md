@@ -26,7 +26,7 @@ Gluetun image (#502), semver and vite raised in the pnpm lock (#490, cherry-pick
 - Round 4 on `1f04562` (#503 absorbed, owner decisions: discovery images could not rebuild,
   `busybox=1.37.0-r32` gone; then Prowlarr / Radarr HIGH findings): Must 1 (README paragraph
   contradicted the spec) · Should 3 (spec tag sentence, Caddy MVS fallout unlisted, log record
-  of the override) · Nice 2 · all fixed except the pin-consistency test (filed) · real-container
+  of the override) · Nice 2 · all fixed except the pin-consistency test (filed as #506) · real-container
   discovery journey passed with the new images.
 - Optional second review (owner's own account): not run (never a gate step).
 
