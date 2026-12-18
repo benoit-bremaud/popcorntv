@@ -106,27 +106,37 @@ export class RetrievalCache {
     this.epoch = repository.beginRecovery();
   }
 
-  /** Resumes a durable eviction before rehashing retained owned objects; no path is adopted. */
+  /**
+   * Resumes a durable eviction before rehashing retained owned objects; no path is adopted.
+   * Rows already reconciled in this epoch are skipped, so a retry resumes the work; every
+   * row is tried before reporting the first failure. Local hashing has no overall deadline
+   * (only stop() or the caller cancel it); each adapter call keeps its own bound.
+   */
   recover(signal?: AbortSignal): Promise<CacheRecovery> {
-    return this.run<Exclude<CacheRecovery, Unavailable>>(async (bounded) => {
-      if (!this.repository.isCurrent(this.epoch)) return { state: 'stale_epoch' };
-      const pending = this.repository.resumeEviction(this.epoch);
-      if (pending && !(await this.finish(pending, bounded)))
-        return { state: 'eviction_unconfirmed' };
-      let count = 0;
-      for (const row of this.repository.list()) {
-        bounded.throwIfAborted();
-        if (!row.cacheObject) return { state: 'reconciliation_required', generationId: row.id };
-        const observed = await this.observe(row, bounded);
-        bounded.throwIfAborted();
-        if (!observed || !(await this.repository.reconcile(this.epoch, observed, bounded)))
-          return { state: 'reconciliation_required', generationId: row.id };
-        count += 1;
-      }
-      return this.repository.isCurrent(this.epoch)
-        ? { state: 'reconciled', count }
-        : { state: 'stale_epoch' };
-    }, signal);
+    return this.run<Exclude<CacheRecovery, Unavailable>>(
+      async (bounded) => {
+        if (!this.repository.isCurrent(this.epoch)) return { state: 'stale_epoch' };
+        const pending = this.repository.resumeEviction(this.epoch);
+        if (pending && !(await this.finish(pending, bounded)))
+          return { state: 'eviction_unconfirmed' };
+        let count = 0;
+        let failed: string | undefined;
+        for (const row of this.repository.list()) {
+          bounded.throwIfAborted();
+          if (row.reconciledEpoch === this.epoch) count += 1;
+          else if (!row.cacheObject) {
+            if (!this.repository.release(this.epoch, row.id)) failed ??= row.id;
+          } else if (await this.reconcileRow(row, bounded)) count += 1;
+          else failed ??= row.id;
+        }
+        if (!this.repository.isCurrent(this.epoch)) return { state: 'stale_epoch' };
+        return failed
+          ? { state: 'reconciliation_required', generationId: failed }
+          : { state: 'reconciled', count };
+      },
+      signal,
+      false,
+    );
   }
 
   /** Stops exact idle transfers before deleting bytes, remeasuring after every eviction. */
@@ -199,16 +209,16 @@ export class RetrievalCache {
 
   /** Refreshes local verified ranges without turning provider completion hints into permission. */
   refresh(generationId: string, signal?: AbortSignal): Promise<CacheRefresh> {
-    return this.run<Exclude<CacheRefresh, Unavailable>>(async (bounded) => {
-      const row = this.repository.list().find((candidate) => candidate.id === generationId);
-      if (!row) return { state: 'reconciliation_required' };
-      const observed = await this.observe(row, bounded);
-      bounded.throwIfAborted();
-      const ranges = observed
-        ? await this.repository.reconcile(this.epoch, observed, bounded)
-        : undefined;
-      return ranges ? { state: 'reconciled', ranges } : { state: 'reconciliation_required' };
-    }, signal);
+    return this.run<Exclude<CacheRefresh, Unavailable>>(
+      async (bounded) => {
+        const row = this.repository.list().find((candidate) => candidate.id === generationId);
+        if (!row) return { state: 'reconciliation_required' };
+        const ranges = await this.reconcileRow(row, bounded);
+        return ranges ? { state: 'reconciled', ranges } : { state: 'reconciliation_required' };
+      },
+      signal,
+      false,
+    );
   }
 
   /** A pin protects allocation only; the verified reader still decides what may be read. */
@@ -242,12 +252,26 @@ export class RetrievalCache {
     }
   }
 
+  private async reconcileRow(
+    row: CacheGeneration,
+    signal: AbortSignal,
+  ): Promise<VerifiedPreparationRange[] | undefined> {
+    const observed = await this.observe(row, signal);
+    signal.throwIfAborted();
+    return observed ? this.repository.reconcile(this.epoch, observed, signal) : undefined;
+  }
+
+  /** Every adapter call is bounded, even inside an operation without an overall deadline. */
+  private adapterSignal(signal: AbortSignal): AbortSignal {
+    return AbortSignal.any([signal, AbortSignal.timeout(this.timeoutMs)]);
+  }
+
   private async observe(
     row: CacheGeneration,
     signal: AbortSignal,
   ): Promise<CacheObservation | undefined> {
     const binding = transfer(row);
-    const observed = await this.transport.observe(binding, signal);
+    const observed = await this.transport.observe(binding, this.adapterSignal(signal));
     signal.throwIfAborted();
     if (
       !observed ||
@@ -263,7 +287,10 @@ export class RetrievalCache {
 
   private async finish(claim: CacheEvictionClaim, signal: AbortSignal): Promise<boolean> {
     const token = claim.token;
-    const proof = await this.transport.retire(transfer(claim.generation), signal);
+    const proof = await this.transport.retire(
+      transfer(claim.generation),
+      this.adapterSignal(signal),
+    );
     signal.throwIfAborted();
     return (
       proof !== undefined && this.repository.finishEviction(this.epoch, token, proof) === 'evicted'
@@ -273,12 +300,13 @@ export class RetrievalCache {
   private async run<T>(
     use: (signal: AbortSignal) => Promise<T>,
     caller?: AbortSignal,
+    deadline = true,
   ): Promise<T | Unavailable> {
     if (this.abort.signal.aborted) return { state: 'stopped' };
     if (this.active) return { state: 'busy' };
     const signal = AbortSignal.any([
       this.abort.signal,
-      AbortSignal.timeout(this.timeoutMs),
+      ...(deadline ? [AbortSignal.timeout(this.timeoutMs)] : []),
       ...(caller ? [caller] : []),
     ]);
     if (signal.aborted) return { state: 'unavailable' };

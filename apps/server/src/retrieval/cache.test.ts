@@ -304,25 +304,84 @@ describe('retrieval cache coordination', () => {
       return deadline.signal;
     });
     const h = fixture();
-    const cache = h.cache();
-    const { generation } = await h.allocate(cache);
+    const first = h.cache();
+    const old = await h.allocate(first, 524_288);
+    h.advance(300_000);
+    const sample = h.files.sample(h.repository.list());
+    const committed =
+      sample.space.cacheBytes +
+      Math.max(0, old.request.reservedBytes - (sample.allocated.get(old.generation.id) ?? 0));
+    const cache = h.cache(committed);
+    await cache.recover();
     let resolve: (value: undefined) => void = () => undefined;
-    h.observe.mockImplementation(
+    h.retire.mockImplementation(
       () =>
         new Promise<undefined>((done) => {
           resolve = done;
         }),
     );
-    const pending = cache.refresh(generation.id);
+    const pending = cache.admit(h.accepted());
     await vi.advanceTimersByTimeAsync(101);
     expect(await pending).toEqual({ state: 'unavailable' });
-    expect(await cache.refresh(generation.id)).toEqual({ state: 'busy' });
+    expect(await cache.refresh(old.generation.id)).toEqual({ state: 'busy' });
     const stopping = cache.stop();
     await vi.advanceTimersByTimeAsync(101);
     expect(await stopping).toBe(false);
     resolve(undefined);
     await vi.runAllTimersAsync();
     expect(await cache.stop()).toBe(true);
+  });
+
+  it('gives each adapter call its own deadline while recovery itself has none', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((delay) => {
+      const deadline = new AbortController();
+      setTimeout(() => deadline.abort(), delay);
+      return deadline.signal;
+    });
+    const h = fixture();
+    const first = h.cache();
+    await h.allocate(first);
+    await h.allocate(first);
+    const restarted = h.cache();
+    h.observe.mockImplementationOnce(
+      (_binding, signal) =>
+        new Promise((_done, fail) => {
+          signal.addEventListener('abort', () => fail(signal.reason), { once: true });
+        }),
+    );
+    const pending = restarted.recover();
+    await vi.advanceTimersByTimeAsync(101);
+    expect(await pending).toEqual({ state: 'unavailable' });
+    expect(await restarted.recover()).toEqual({ state: 'reconciled', count: 2 });
+  });
+
+  it('resumes recovery past reconciled rows, releases unprovisioned promises and reports the first failure', async () => {
+    const h = fixture();
+    const fence = vi.spyOn(h.repository, 'beginRecovery');
+    const first = h.cache();
+    const epoch = fence.mock.results[0]?.value;
+    if (typeof epoch !== 'string') throw new Error('Expected a coordinator epoch');
+    const a = await h.allocate(first);
+    const b = await h.allocate(first);
+    expect(h.repository.reserve(epoch, h.accepted()).state).toBe('reserved');
+    const restarted = h.cache();
+    const observeAll = h.observe.getMockImplementation();
+    h.observe.mockImplementation(async (binding, signal) =>
+      binding.generationId === a.generation.id ? undefined : observeAll?.(binding, signal),
+    );
+    expect(await restarted.recover()).toEqual({
+      state: 'reconciliation_required',
+      generationId: a.generation.id,
+    });
+    const ids = h.repository.list().map((row) => row.id);
+    expect(ids).toEqual(expect.arrayContaining([a.generation.id, b.generation.id]));
+    expect(ids).toHaveLength(2);
+    h.observe.mockClear();
+    if (observeAll) h.observe.mockImplementation(observeAll);
+    expect(await restarted.recover()).toEqual({ state: 'reconciled', count: 2 });
+    expect(h.observe).toHaveBeenCalledOnce();
+    expect(h.observe.mock.calls[0]?.[0]).toMatchObject({ generationId: a.generation.id });
   });
 
   it('never sends a mutable transfer binding or starts IO after caller cancellation', async () => {

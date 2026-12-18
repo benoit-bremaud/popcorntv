@@ -76,7 +76,8 @@ export type CacheReservationResult =
         | 'unconfirmed_attempt'
         | 'reconciliation_required'
         | 'identity_conflict'
-        | 'eviction_in_progress';
+        | 'eviction_in_progress'
+        | 'below_provisioning_allowance';
     };
 
 function natural(value: number): void {
@@ -180,6 +181,9 @@ export class CacheRepository {
         }
         if (rows.some((row) => row.reconciledEpoch !== epoch))
           return { state: 'reconciliation_required' };
+        // A promise that provision() must refuse would never get bytes, nor ever be released.
+        if (request.reservedBytes < this.files.provisioningAllowanceBytes)
+          return { state: 'below_provisioning_allowance' };
         const id = randomUUID();
         const now = this.time();
         const decision = this.decide(
@@ -365,6 +369,29 @@ export class CacheRepository {
           .where(eq(generations.id, row.id))
           .run();
         return ranges;
+      },
+      { behavior: 'immediate' },
+    );
+  }
+
+  /**
+   * Drops a promise from an earlier epoch that never got an owned object: no bytes exist to
+   * delete, so recovery can release it instead of blocking every later admission.
+   */
+  release(epoch: string, id: string): boolean {
+    return this.db.transaction(
+      () => {
+        const row = this.get(id);
+        if (
+          !this.current(epoch) ||
+          !row ||
+          row.cacheObject ||
+          row.reconciledEpoch === epoch ||
+          this.eviction()?.generationId === id ||
+          this.db.select().from(pins).where(eq(pins.generationId, id)).get()
+        )
+          return false;
+        return this.db.delete(generations).where(eq(generations.id, id)).run().changes === 1;
       },
       { behavior: 'immediate' },
     );

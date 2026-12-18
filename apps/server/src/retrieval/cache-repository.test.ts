@@ -736,9 +736,25 @@ describe('owned provisioning and reader pins', () => {
 
   it('rejects a reservation smaller than the provisioning allowance without allocating', () => {
     const h = setup();
-    const row = h.reserve(accepted(h.db, { reservedBytes: 1 }));
-    expect(h.repo.provision(h.epoch, row.id)).toBe(false);
-    expect(() => h.real.create(row.id)).not.toThrow();
+    expect(h.repo.reserve(h.epoch, accepted(h.db, { reservedBytes: 1 }))).toEqual({
+      state: 'below_provisioning_allowance',
+    });
+    expect(h.repo.list()).toEqual([]);
+  });
+
+  it('releases only an unprovisioned, unreconciled and unprotected promise of the current epoch', () => {
+    const h = setup();
+    const row = h.reserve();
+    const provisioned = h.reserve();
+    h.repo.provision(h.epoch, provisioned.id);
+    expect(h.repo.release(h.epoch, row.id)).toBe(false);
+    const other = new CacheRepository(connection(h.path), h.files, h.now);
+    const epoch = other.beginRecovery();
+    expect(other.release(h.epoch, row.id)).toBe(false);
+    expect(other.release(epoch, 'missing')).toBe(false);
+    expect(other.release(epoch, provisioned.id)).toBe(false);
+    expect(other.release(epoch, row.id)).toBe(true);
+    expect(other.list().map((left) => left.id)).toEqual([provisioned.id]);
   });
 
   it('never adopts creation debris and keeps its reservation on exclusive-create failure', () => {
