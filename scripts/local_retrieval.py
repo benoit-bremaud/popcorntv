@@ -51,6 +51,8 @@ TRACE_PROBES = ("trace_ipv4", "trace_ipv6")
 PROBE_KEYS = {*TRACE_PROBES, "resolver_ipv4"}
 PROJECT_PREFIX = "pctv-retrieval-"
 OWNER_LABEL = "org.popcorntv.retrieval"
+# Dependents first: both share the gateway namespace (ADR-0050, tracked lifecycle).
+STOP_ORDER = ("prowlarr", "client", "gluetun")
 PROJECT_LABEL = "com.docker.compose.project"
 CLIENT_PROFILE = "config/qBittorrent"
 WIREGUARD_FILE = "wg0.conf"
@@ -514,7 +516,7 @@ def inspect_owned(
     read = reader if reader is not None else command
     project = PROJECT_PREFIX + identity
     names = owned_names(identity, project, read)
-    expected = {project + "-" + role for role in ("client", "gluetun")}
+    expected = {project + "-" + role for role in STOP_ORDER}
     if not names.issubset(expected):
         raise Refusal("container_ownership")
     if not names:
@@ -899,13 +901,13 @@ def verify(root: Path, identity: str) -> None:
 
 
 def stop(root: Path, identity: str) -> None:
-    """Stop the proven client ID before gateway ID and confirm each stopped state."""
+    """Stop the proven dependent IDs before the gateway ID and confirm each stopped state."""
     if installation_manifest(root)["identity"] != identity:
         raise Refusal("container_ownership")
     containers = json.loads(json.dumps(inspect_owned(identity)))
     by_name = {item["Name"].lstrip("/"): item for item in containers}
     failures = []
-    for role in ("client", "gluetun"):
+    for role in STOP_ORDER:
         item = by_name.get(PROJECT_PREFIX + identity + "-" + role)
         if item is None:
             continue
@@ -935,7 +937,7 @@ def remove_stopped(root: Path, identity: str) -> None:
     by_name = {item["Name"].lstrip("/"): item for item in containers}
     if any(item.get("State", {}).get("Running") is not False for item in containers):
         raise Refusal("removal_requires_stopped_services")
-    for role in ("client", "gluetun"):
+    for role in STOP_ORDER:
         item = by_name.get(PROJECT_PREFIX + identity + "-" + role)
         if item is not None:
             command(["docker", "rm", item["Id"]])
