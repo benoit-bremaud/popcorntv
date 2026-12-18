@@ -97,7 +97,11 @@ class FetchedMetainfo:
     data: bytes
 
 
-def _body(raw: bytes) -> bytes:
+TORRENT_TYPES = frozenset({b"application/x-bittorrent", b"application/octet-stream"})
+
+
+def _body(raw: bytes, types: frozenset[bytes] = TORRENT_TYPES) -> bytes:
+    """Strict single 200 answer with one of the exact content types, identity-encoded."""
     if type(raw) is not bytes or len(raw) > MAX_METAINFO + MAX_HEADER:
         raise Refusal("metainfo_response_budget")
     header, separator, body = raw.partition(b"\r\n\r\n")
@@ -120,8 +124,7 @@ def _body(raw: bytes) -> bytes:
             raise Refusal("metainfo_http_response")
         headers[name] = value.strip()
     if (
-        headers.get(b"content-type", b"").lower()
-        not in {b"application/x-bittorrent", b"application/octet-stream"}
+        headers.get(b"content-type", b"").lower() not in types
         or headers.get(b"content-encoding", b"identity").lower() != b"identity"
         or headers.get(b"transfer-encoding", b"chunked").lower() != b"chunked"
         or (b"content-length" in headers and b"transfer-encoding" in headers)

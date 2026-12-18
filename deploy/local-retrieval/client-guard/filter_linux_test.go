@@ -272,6 +272,7 @@ func TestFixedRolesUseExactProgramsAfterGuard(t *testing.T) {
 		"server-health":   {"/usr/local/bin/node", []string{"/usr/local/bin/node", "-e", "fetch('http://127.0.0.1:3000/health',{redirect:'error',signal:AbortSignal.timeout(3000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"}},
 		"client-http":     {"/usr/bin/curl", []string{"/usr/bin/curl", "--disable", "--silent", "--show-error", "--fail", "--http1.1", "--noproxy", "*", "--proxy", "", "--proto", "=http", "--max-redirs", "0", "--connect-timeout", "3", "--max-time", "8", "--dump-header", "-", "--config", "-"}},
 		"client-metainfo": {"/usr/bin/curl", []string{"/usr/bin/curl", "--disable", "--globoff", "--silent", "--show-error", "--fail", "--http1.1", "--request", "GET", "--noproxy", "*", "--proxy", "", "--proto", "=https", "--proto-redir", "=https", "--interface", "tun0", "--max-redirs", "0", "--max-filesize", "2097152", "--connect-timeout", "3", "--max-time", "8", "--dump-header", "-", "--config", "-"}},
+		"client-prowlarr": {"/usr/bin/curl", []string{"/usr/bin/curl", "--disable", "--globoff", "--silent", "--show-error", "--fail", "--http1.1", "--request", "GET", "--noproxy", "*", "--proxy", "", "--proto", "=http", "--max-redirs", "0", "--max-filesize", "2097152", "--connect-timeout", "3", "--max-time", "20", "--dump-header", "-", "--config", "-"}},
 	}
 	for selected, expected := range targets {
 		t.Run(selected, func(t *testing.T) {

@@ -44,6 +44,8 @@ func fixedCommand(selected string, args []string) (command, error) {
 		return command{"/usr/bin/curl", []string{"/usr/bin/curl", "--disable", "--silent", "--show-error", "--fail", "--http1.1", "--noproxy", "*", "--proxy", "", "--proto", "=http", "--max-redirs", "0", "--connect-timeout", "3", "--max-time", "8", "--dump-header", "-", "--config", "-"}}, nil
 	case "client-metainfo":
 		return command{"/usr/bin/curl", []string{"/usr/bin/curl", "--disable", "--globoff", "--silent", "--show-error", "--fail", "--http1.1", "--request", "GET", "--noproxy", "*", "--proxy", "", "--proto", "=https", "--proto-redir", "=https", "--interface", "tun0", "--max-redirs", "0", "--max-filesize", "2097152", "--connect-timeout", "3", "--max-time", "8", "--dump-header", "-", "--config", "-"}}, nil
+	case "client-prowlarr":
+		return command{"/usr/bin/curl", []string{"/usr/bin/curl", "--disable", "--globoff", "--silent", "--show-error", "--fail", "--http1.1", "--request", "GET", "--noproxy", "*", "--proxy", "", "--proto", "=http", "--max-redirs", "0", "--max-filesize", "2097152", "--connect-timeout", "3", "--max-time", "20", "--dump-header", "-", "--config", "-"}}, nil
 	default:
 		return command{}, errors.New("guard_role_refused")
 	}

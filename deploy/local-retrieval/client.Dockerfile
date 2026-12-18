@@ -21,6 +21,7 @@ RUN --network=none --mount=type=cache,target=/go/pkg/mod \
     go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -X main.role=client-health" -o /out/client-health-guard . && \
     go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -X main.role=client-http" -o /out/client-http-guard . && \
     go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -X main.role=client-metainfo" -o /out/client-metainfo-guard . && \
+    go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -X main.role=client-prowlarr" -o /out/client-prowlarr-guard . && \
     go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -X main.role=client-upload" -o /out/client-upload-guard . && \
     go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" -o /out/client-view-promote ./cmd/client-view-promote && \
     go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -X main.operation=quota-read" -o /out/client-quota-read ./cmd/client-view-promote && \
@@ -31,6 +32,7 @@ COPY --from=guard-build --chmod=0555 /out/client-quota-guard /usr/local/bin/clie
 COPY --from=guard-build --chmod=0555 /out/client-health-guard /usr/local/bin/client-health-guard
 COPY --from=guard-build --chmod=0555 /out/client-http-guard /usr/local/bin/client-http-guard
 COPY --from=guard-build --chmod=0555 /out/client-metainfo-guard /usr/local/bin/client-metainfo-guard
+COPY --from=guard-build --chmod=0555 /out/client-prowlarr-guard /usr/local/bin/client-prowlarr-guard
 COPY --from=guard-build --chmod=0555 /out/client-upload-guard /usr/local/bin/client-upload-guard
 COPY --from=guard-build --chmod=0555 /out/client-view-promote /usr/local/bin/client-view-promote
 COPY --from=guard-build --chmod=0555 /out/client-quota-read /usr/local/bin/client-quota-read

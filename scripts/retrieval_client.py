@@ -66,9 +66,15 @@ class ControlWireReceipt:
     permit: Callable[[], bool] = field(repr=False, compare=False)
 
 
-def bounded_exchange(arguments: list[str], data: bytes, limit: int) -> bytes:
+def bounded_exchange(
+    arguments: list[str], data: bytes, limit: int, *, seconds: float = 12
+) -> bytes:
     """Drain bounded local pipes; failure never attests remote command finality."""
-    if len(data) > MAX_REQUEST or not 1 <= limit <= MAX_RESPONSE:
+    if (
+        len(data) > MAX_REQUEST
+        or not 1 <= limit <= MAX_RESPONSE
+        or not 0 < seconds <= 30
+    ):
         raise Refusal("client_io_budget")
     try:
         child = subprocess.Popen(
@@ -84,7 +90,7 @@ def bounded_exchange(arguments: list[str], data: bytes, limit: int) -> bytes:
     output = bytearray()
     sent = 0
     errors = 0
-    deadline = time.monotonic() + 12
+    deadline = time.monotonic() + seconds
     try:
         with selectors.DefaultSelector() as selector:
             if child.stdin is None or child.stdout is None or child.stderr is None:
@@ -125,7 +131,7 @@ def bounded_exchange(arguments: list[str], data: bytes, limit: int) -> bytes:
     except (OSError, ValueError, subprocess.TimeoutExpired):
         raise Refusal("client_io_unconfirmed") from None
     finally:
-        # A local group kill is cleanup only; remote curl has its own eight-second limit.
+        # A local group kill is cleanup only; remote curl has its own fixed time limit.
         if child.poll() is None:
             try:
                 os.killpg(child.pid, signal.SIGKILL)

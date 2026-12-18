@@ -16,10 +16,15 @@ import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
+import local_retrieval as runtime
+from retrieval_client import MAX_HEADER, MAX_METAINFO, Executor, bounded_exchange
 from retrieval_config import Refusal
+from retrieval_dispatch import DispatchBinding
+from retrieval_metainfo import TORRENT_TYPES, _body
 from retrieval_native_socket import (
     REQUEST_DOMAIN,
     RESPONSE_DOMAIN,
@@ -27,8 +32,9 @@ from retrieval_native_socket import (
     _encode,
     _receive,
 )
+from retrieval_network import RegistrationNetworkObservation
 from retrieval_registration import _record, _uuid
-from retrieval_view import _json
+from retrieval_view import RegistrationViewObservation, _json
 
 VERSION = 7
 MAX_REQUEST = 16 * 1024
@@ -508,3 +514,126 @@ class NativeSearchServer(socketserver.UnixStreamServer):
                     self._path.unlink()
         finally:
             self._lifecycle.release()
+
+
+JSON_TYPES = frozenset({b"application/json", b"application/json; charset=utf-8"})
+ROUTE = re.compile(
+    r"/api/v1/indexer|/api/v1/indexerstatus"
+    r"|/api/v1/search\?[A-Za-z0-9%+=&._~-]{1,1024}"
+    r"|/[1-9][0-9]{0,9}/download\?link=[A-Za-z0-9_-]{1,8192}&file=[A-Za-z0-9%+._~-]{1,4096}"
+)
+GUARD = "/usr/local/bin/client-prowlarr-guard"
+
+
+class ProwlarrGateway:
+    """Fixed GET routes to the acquisition Prowlarr inside the VPN namespace (ADR-0049 condition 4).
+
+    Each exchange runs the fixed guard in the exact client container, key on stdin, bracketed
+    by two typed network observations and an independent permit; any change discards the answer.
+    """
+
+    def __init__(
+        self,
+        root: Path,
+        client_id: str,
+        port: int,
+        key: ProwlarrKey,
+        observe_network: Callable[[], RegistrationNetworkObservation],
+        permit: Callable[[RegistrationNetworkObservation], bool],
+        *,
+        execute: Executor = lambda args, data, limit: bounded_exchange(
+            args, data, limit, seconds=24
+        ),
+        now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
+        monotonic: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._root, self._client, self._port, self._key = (
+            root.absolute(),
+            client_id,
+            port,
+            key,
+        )
+        self._observe, self._permit, self._execute = observe_network, permit, execute
+        self._now, self._clock, self._pid = now, monotonic, os.getpid()
+
+    def _qualified(self) -> RegistrationNetworkObservation:
+        manifest = runtime.installation_manifest(self._root)
+        observed = self._observe()
+        if (
+            not isinstance(observed, RegistrationNetworkObservation)
+            or not isinstance(observed.binding, DispatchBinding)
+            or not isinstance(observed.view, RegistrationViewObservation)
+        ):
+            raise Refusal("search_network_unconfirmed")
+        binding = observed.binding
+        binding.validate()
+        if (
+            os.getpid() != self._pid
+            or re.fullmatch(r"[0-9a-f]{64}", self._client) is None
+            or binding.client_id != self._client
+            or observed.view.binding != binding
+            or (binding.installation_id, binding.storage_id)
+            != (manifest["identity"], manifest["storage_uuid"])
+            or self._permit(observed) is not True
+            or runtime.installation_manifest(self._root) != manifest
+        ):
+            raise Refusal("search_fetch_unqualified")
+        self._fresh(observed)
+        return observed
+
+    def _fresh(self, observed: RegistrationNetworkObservation) -> None:
+        now = self._now()
+        if (
+            type(now) is not int
+            or not 0 <= now <= SAFE_INTEGER
+            or any(
+                type(stamp) is not int or not 0 <= stamp <= now or now - stamp > 5000
+                for stamp in (observed.observed_at_ms, observed.view.observed_at_ms)
+            )
+            or type(observed.handshake_at_ms) is not int
+            or type(observed.maximum_handshake_age_ms) is not int
+            or not 0 <= observed.handshake_at_ms <= now
+            or not 1 <= observed.maximum_handshake_age_ms <= 180_000
+            or now - observed.handshake_at_ms > observed.maximum_handshake_age_ms
+            or re.fullmatch(r"[0-9a-f]{64}", observed.profile_fingerprint) is None
+        ):
+            raise Refusal("search_network_stale")
+
+    def __call__(self, path: str) -> bytes:
+        """GET one fixed route; the answer is returned only if the namespace never changed."""
+        try:
+            if (
+                os.getpid() != self._pid
+                or type(self._port) is not int
+                or not 1 <= self._port <= 65535
+                or not isinstance(path, str)
+                or ROUTE.fullmatch(path) is None
+            ):
+                raise Refusal("search_route_refused")
+            config = (
+                f'url = "http://127.0.0.1:{self._port}{path}"\n'
+                f'header = "X-Api-Key: {self._key.value(self._now())}"\n'
+            )
+            types = TORRENT_TYPES if "/download?" in path else JSON_TYPES
+            started = self._clock()
+            with runtime.locked(self._root):
+                before = self._qualified()
+                raw = self._execute(
+                    ["docker", "exec", "-i", self._client, GUARD],
+                    config.encode("ascii"),
+                    MAX_METAINFO + MAX_HEADER,
+                )
+                data = _body(raw, types)
+                after = self._qualified()
+                if (
+                    before.binding != after.binding
+                    or before.profile_fingerprint != after.profile_fingerprint
+                    or replace(before.view, observed_at_ms=0)
+                    != replace(after.view, observed_at_ms=0)
+                    or self._clock() - started > 24
+                ):
+                    raise Refusal("search_network_changed")
+                self._key.value(self._now())  # Expired mid-flight: discard the answer.
+                return data
+        except (OSError, ValueError, UnicodeError, TypeError, KeyError):
+            raise Refusal("search_fetch_unconfirmed") from None

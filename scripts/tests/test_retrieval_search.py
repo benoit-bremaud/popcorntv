@@ -10,15 +10,19 @@ import struct
 import tempfile
 import threading
 import uuid
+from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from retrieval_client import MAX_HEADER, MAX_METAINFO
 from retrieval_config import Refusal
 from retrieval_native_socket import (
     REQUEST_DOMAIN,
     RESPONSE_DOMAIN,
     NativeSocketCredential,
 )
+from retrieval_network import RegistrationNetworkObservation
 from retrieval_search import (
     LOCATOR_CAPACITY,
     LOCATOR_TTL_MS,
@@ -26,9 +30,11 @@ from retrieval_search import (
     LocatorTable,
     NativeSearchServer,
     NativeSearchService,
+    ProwlarrGateway,
     ProwlarrKey,
     download_route,
 )
+from test_retrieval_launch import Fixture as LaunchFixture
 
 KEY = bytes(range(32))
 API_KEY = "X" * 32  # Synthetic, never a real Prowlarr key.
@@ -405,3 +411,186 @@ def test_close_requires_drain() -> None:
             endpoint.server_close()
         endpoint._lifecycle.release()
         endpoint.server_close()
+
+
+class GatewayFixture(LaunchFixture):
+    """Real lifecycle and network validation; only the guard exec is doubled."""
+
+    def __init__(self, base: Path) -> None:
+        super().__init__(base)
+        self.launch()
+        self.allowed = True
+        self.on_fetch: Callable[[], None] = lambda: None
+        self.raw = b"HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n\r\n[]"
+        self.fetches: list[tuple[list[str], bytes, int]] = []
+        self.key = ProwlarrKey("prowlarr-acquisition", API_KEY, self.now + 86_400_000)
+        self.gateway = ProwlarrGateway(
+            self.root,
+            self.client,
+            9696,
+            self.key,
+            lambda: self.observe_network(self.anchor),
+            self.permit_search,
+            execute=self.exchange_search,
+            now=lambda: self.now,
+            monotonic=lambda: self.elapsed,
+        )
+
+    def permit_search(self, observed: RegistrationNetworkObservation) -> bool:
+        assert observed.binding == self.view.binding
+        return self.allowed
+
+    def exchange_search(self, args: list[str], data: bytes, limit: int) -> bytes:
+        self.fetches.append((args, data, limit))
+        self.on_fetch()
+        return self.raw
+
+
+def test_gateway_runs_the_fixed_guard_with_the_key_on_stdin_only(
+    tmp_path: Path,
+) -> None:
+    h = GatewayFixture(tmp_path)
+    assert h.gateway("/api/v1/indexer") == b"[]"
+    ((args, data, limit),) = h.fetches
+    assert args == [
+        "docker",
+        "exec",
+        "-i",
+        h.client,
+        "/usr/local/bin/client-prowlarr-guard",
+    ]
+    assert API_KEY not in repr(args)
+    assert data == (
+        b'url = "http://127.0.0.1:9696/api/v1/indexer"\n'
+        b'header = "X-Api-Key: ' + API_KEY.encode() + b'"\n'
+    )
+    assert limit == MAX_METAINFO + MAX_HEADER
+    assert h.count("start") == 1  # The fixture launch only.
+
+
+def test_gateway_reads_a_torrent_body_on_the_download_route(tmp_path: Path) -> None:
+    h = GatewayFixture(tmp_path)
+    h.raw = b"HTTP/1.1 200 OK\r\nContent-Type: application/x-bittorrent\r\n\r\nd1:ae"
+    assert h.gateway("/7/download?link=abc&file=Night+of+the+Living+Dead") == b"d1:ae"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/system/status",
+        "/api/v1/indexer/7",
+        "/api/v1/search?q=a b",
+        '/api/v1/search?q="x"',
+        "/0/download?link=a&file=b",
+        "/7/download?file=b&link=a",
+        "http://evil.example/api/v1/indexer",
+        "//evil.example/api/v1/indexer",
+        "/api/v1/indexer\n",
+    ],
+)
+def test_gateway_refuses_any_other_route_before_io(tmp_path: Path, path: str) -> None:
+    h = GatewayFixture(tmp_path)
+    with pytest.raises(Refusal, match="search_route_refused"):
+        h.gateway(path)
+    assert h.fetches == []
+
+
+def test_gateway_needs_the_independent_permit(tmp_path: Path) -> None:
+    h = GatewayFixture(tmp_path)
+    h.allowed = False
+    with pytest.raises(Refusal, match="search_fetch_unqualified"):
+        h.gateway("/api/v1/indexer")
+    assert h.fetches == []
+
+
+def test_gateway_refuses_an_expired_key_before_io(tmp_path: Path) -> None:
+    h = GatewayFixture(tmp_path)
+    h.now = h.key.expires_at_ms
+    with pytest.raises(Refusal):
+        h.gateway("/api/v1/indexer")
+    assert h.fetches == []
+
+
+@pytest.mark.parametrize(
+    "kind", ["expired", "process", "profile", "timeout", "policy-loss"]
+)
+def test_gateway_discards_the_answer_when_the_namespace_changed(
+    tmp_path: Path, kind: str
+) -> None:
+    h = GatewayFixture(tmp_path)
+
+    def change() -> None:
+        if kind == "expired":
+            h.now = h.key.expires_at_ms
+        elif kind == "process":
+            h.view.client_state["Pid"] = 102
+        elif kind == "profile":
+            h.net.profile = replace(h.net.profile, maximum_handshake_age_ms=31_000)
+        elif kind == "timeout":
+            h.elapsed += 25
+        else:
+            h.allowed = False
+
+    h.on_fetch = change
+    with pytest.raises(Refusal):
+        h.gateway("/api/v1/indexer")
+    assert len(h.fetches) == 1
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:9696/x\r\n\r\nr",
+        b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<html>",
+        b"HTTP/1.1 200 OK\r\nContent-Type: application/x-bittorrent\r\n\r\n[]",
+        b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Encoding: gzip\r\n\r\nz",
+        b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n",
+    ],
+)
+def test_gateway_refuses_ambiguous_answers(tmp_path: Path, raw: bytes) -> None:
+    h = GatewayFixture(tmp_path)
+    h.raw = raw
+    with pytest.raises(Refusal):
+        h.gateway("/api/v1/indexer")
+
+
+def test_guard_failure_never_falls_back(tmp_path: Path) -> None:
+    h = GatewayFixture(tmp_path)
+
+    def fail() -> None:
+        raise Refusal("client_io_unconfirmed")
+
+    h.on_fetch = fail
+    with pytest.raises(Refusal, match="client_io_unconfirmed"):
+        h.gateway("/api/v1/indexer")
+    assert len(h.fetches) == 1
+
+
+def test_service_over_the_real_gateway_reports_unavailable_on_a_changed_namespace(
+    tmp_path: Path,
+) -> None:
+    h = GatewayFixture(tmp_path)
+    service = NativeSearchService(
+        NativeSocketCredential("retrieval-search-test", KEY, h.now + 3_600_000),
+        h.key,
+        h.gateway,
+        now=lambda: h.now,
+    )
+
+    def change() -> None:
+        h.view.client_state["Pid"] = 102
+
+    h.on_fetch = change
+    raw = json.dumps(
+        {
+            "issuedAtMs": h.now,
+            "operation": "list_indexers",
+            "requestId": str(uuid.uuid4()),
+            "validUntilMs": h.now + 5000,
+            "version": 7,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode()
+    frame = service.exchange(raw, mac(raw))
+    assert b'"kind":"unavailable"' in frame
