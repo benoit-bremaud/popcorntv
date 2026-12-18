@@ -140,16 +140,17 @@ Server contract unchanged (ADR-0005, 0006, 0007, 0009, 0019).
 
 | Action | Web keyboard | TV remote |
 |---|---|---|
-| Play / pause | Space, K | OK on the transport |
-| Seek ±10 s | ← / → | ← / → on the scrubber or transport |
+| Play / pause | Space, K | OK on the scrubber or on Play / pause |
+| Seek ±10 s | ← / → | ← / → on the scrubber (the initial stop); OK on −10 s / +10 s |
 | Volume | ↑ / ↓, M mutes | TV's own volume keys |
-| Chip row | Tab | ↓ from the transport |
+| Chip row | Tab | ↓ from the scrubber |
 | Subtitles on / off (last chosen track, else the first) | C | the Subtitles chip opens the panel |
 | Full screen | F, double click | n/a (always full screen) |
 | Close the top layer | Escape | Back |
 
 - Back closes in order: track panel, next-episode offer, then the player (history entry per
   ADR-0024).
+- TV focus stops and moves: [TV focus map § 4](../wireframes/2026-12-18-tv-focus-map.md#4-player-s10).
 - Holding ← / → repeats the seek; the scrubber announces `player.position` at the end of a seek,
   not on every step.
 
