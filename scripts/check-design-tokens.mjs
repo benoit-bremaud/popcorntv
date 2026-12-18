@@ -171,7 +171,7 @@ function checkValue(tokens, where, type, value) {
 }
 
 function checkComposite(tokens, where, type, value) {
-  const fields = COMPOSITES[type];
+  const fields = Object.hasOwn(COMPOSITES, type) ? COMPOSITES[type] : undefined;
   assert(fields, `${where}: unknown $type ${type}`);
   assert(isObject(value), `${where}: a ${type} needs an object value`);
   const names = new Set(Object.keys(fields).map((field) => field.replace('?', '')));
@@ -215,7 +215,7 @@ export function sameNames(first, second) {
   const names = (set) =>
     [...flatten(set)]
       .map(([path, { type }]) => `${path}: ${type}`)
-      .sort((a, b) => a.localeCompare(b));
+      .sort((a, b) => Number(a > b) - Number(a < b));
   assert.deepEqual(names(first), names(second), 'viewport sets hold different token names');
 }
 

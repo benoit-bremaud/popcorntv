@@ -207,13 +207,20 @@ test('validate refuses a literal of the wrong shape for its type', () => {
     ['number', Number.NaN, /a number needs a number/],
     ['fontWeight', 0, /a weight from 1 to 1000/],
     ['fontWeight', 'bold', /a weight from 1 to 1000/],
+    ['fontWeight', 1001, /a weight from 1 to 1000/],
     ['fontFamily', [], /a name or a list of names/],
     ['fontFamily', ['Nunito', 3], /a name or a list of names/],
+    ['fontFamily', ['Nunito', ''], /a name or a list of names/],
     ['cubicBezier', [0, 0, 1], /four numbers/],
     ['cubicBezier', [1.2, 0, 1, 1], /four numbers/],
+    ['cubicBezier', [-0.1, 0, 1, 1], /four numbers/],
+    ['cubicBezier', [0, 0, 1.5, 1], /four numbers/],
+    ['cubicBezier', [0, 'x', 1, 1], /four numbers/],
     ['cubicBezier', 'ease', /four numbers/],
     ['strokeStyle', 'wavy', /one of solid/],
     ['gradient', [], /unknown \$type gradient/],
+    ['toString', 1, /unknown \$type toString/],
+    ['constructor', {}, /unknown \$type constructor/],
     ['border', 'solid', /a border needs an object value/],
     ['border', { color: '{color.white}', width: px(1) }, /a border needs its field style/],
     [
@@ -274,6 +281,12 @@ test('sameNames compares the names and types, not the values', () => {
   delete tv.type.label;
   tv.type.body = { $type: 'fontWeight', $value: 600 };
   assert.throws(() => sameNames(web, tv), /viewport sets hold different token names/);
+});
+
+test('sameNames ignores the order of the names', () => {
+  const web = { a: { $type: 'number', $value: 1 }, b: { $type: 'number', $value: 2 } };
+  const tv = { b: { $type: 'number', $value: 2 }, a: { $type: 'number', $value: 1 } };
+  assert.doesNotThrow(() => sameNames(web, tv));
 });
 
 test('ratio matches the WCAG reference values in either order', () => {
