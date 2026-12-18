@@ -79,7 +79,8 @@ docs/architecture/
 | [0045](decisions/0045-delete-after-48-hours-and-keep-a-favourite-third.md) | Delete 48 h after the last playback, keep the first third of a favourite | accepted |
 | [0046](decisions/0046-pick-the-fastest-conforming-source.md) | Pick the fastest conforming source, play a degraded one only by choice | accepted |
 | [0047](decisions/0047-notify-through-bell-push-and-e-mail.md) | Notify through the bell, Web Push and e-mail, chosen per profile | accepted |
-| 0048, 0049 | Reserved by the retrieval branches of #311, #313 and #438 | — |
+| [0048](decisions/0048-enforce-cache-allocation-with-project-quota.md) | Enforce cache allocation with a project quota | accepted — construction only, guarded qualification and activation unapproved |
+| 0049 | Reserved by the retrieval branches of #313 and #438 | — |
 | [0050](decisions/0050-dtcg-json-as-the-design-token-master.md) | DTCG JSON in the repository as the design token master | proposed |
 | [0051](decisions/0051-custom-player-controls-with-an-in-player-track-panel.md) | Custom player controls with an in-player track panel and a next-episode offer | proposed |
 

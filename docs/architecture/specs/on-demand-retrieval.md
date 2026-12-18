@@ -157,13 +157,13 @@ equal/lower-priority prefetches. Active readers, favourite-bearing entries and t
 entry cannot be deleted whole. A playback pressure result requests verified sliding-window
 release or pause; it never grants an allocation or performs deletion.
 
-`retrieval/verified-ranges.ts` reuses the bounded single-file piece verifier from the old #311
-branch. It hashes actual descriptor reads, ignores corrupt/short pieces, joins adjacent valid
+`retrieval/verified-ranges.ts` reuses the bounded single-file piece verifier of the earlier,
+unmerged #311 prototype branch. It hashes actual descriptor reads, ignores corrupt/short pieces, joins adjacent valid
 pieces and fingerprints the ordered layout. Cancellation and read errors invalidate the whole
 observation. Such ranges are observations for reconciliation, not authorization for later reads
 of a mutable file. Filesystem confinement, ownership, persistent generations, restart fencing,
-leases and backend reconciliation remain the next integration work; these modules alone do
-not establish a working cache or enable retrieval.
+pins and backend reconciliation are built by the ledger and coordinator below; no runtime
+registers them yet, so retrieval stays disabled.
 
 ### Persistent cache ledger (#311)
 
@@ -239,16 +239,19 @@ hashing, never usable-byte evidence by themselves. Pins and favourite metadata c
 use the repository's transactional protections.
 
 One asynchronous coordination operation occupies a slot; additional work receives `busy`.
-The default 10 s deadline and caller/shutdown cancellation bound the response. A timed-out
+The default 10 s deadline and caller/shutdown cancellation bound admission and growth. Recovery
+and refresh hash retained bytes, so they have no overall deadline: each adapter call gets its
+own 10 s signal, recovery skips rows already reconciled in the current epoch, releases promises
+of an earlier epoch that never got an owned object and reports the first failed row. A timed-out
 adapter retains its slot until its promise settles, so repeated requests cannot accumulate
 detached work. Late completion checks cancellation before reconciliation or unlink. Shutdown
 returns false when work has not drained; its owned file handles must then remain open.
 
 This composes existing boundaries without registering an application runtime. The guarded
 physical boundary, actual transfer adapter, startup configuration and playback/scheduler
-integration still require their respective qualification and wiring. The fixture tests are
-written against real SQLite/files with a fake transfer adapter; execution is deferred to the
-owner-requested consolidated final validation.
+integration still require their respective qualification and wiring. The fixture tests run
+against real SQLite/files with a fake transfer adapter in `pnpm test`. `touch` records a sheet
+opening and its priority, and a favourite flag that protects the generation from whole eviction.
 
 ### Effective eviction (#311)
 
@@ -397,7 +400,7 @@ this file.
 | Notice timer | [`availabilityEvents`](../../../apps/server/src/discover/availability-check.ts), `startAvailabilityCheck` | « À venir » search cadence (slice 3) |
 | Timers | [`startSerialTimer`](../../../apps/server/src/timer.ts) | deletion and purge sweep |
 | Retrieval scheduler | `apps/server/src/retrieval/scheduler.ts` | planned: priorities, quotas, bandwidth cap |
-| Retrieval cache | `apps/server/src/retrieval/cache.ts` | planned: generations, verified ranges, ceiling, eviction (reuses #311 after review) |
+| Retrieval cache | `apps/server/src/retrieval/cache.ts`, `cache-repository.ts`, `cache-files.ts`, `cache-policy.ts` | built (#311): generations, verified ranges, ceiling, eviction; no runtime registration yet |
 | Retrieval source | `apps/server/src/discover/prowlarr-discovery.ts`, `MovieSourceSearch` | #310 [read-only sheet search](on-demand-source-search.md); version admission (#437), actual retrieval and reviewed VPN wiring remain separate |
 | Deletion sweep | `apps/server/src/retrieval/sweep.ts` | planned: 6 h purge, 48 h deletion, favourite trim |
 | Push and e-mail | `apps/server/src/notifications/channels.ts` | planned, slice 3 (ADR-0047) |

@@ -6,30 +6,32 @@ SEQ-cache-eviction realizes REQ-53 with a durable intent and private quarantine 
 sequenceDiagram
   title sd — UC40 Evict an idle owned generation (backend)
   participant S as Retrieval scheduler
-  participant C as Retrieval cache
-  participant D as SQLite ledger
-  participant A as Source adapter
+  participant C as RetrievalCache coordinator
+  participant D as CacheRepository (SQLite ledger)
+  participant A as CacheTransport (source adapter)
   participant F as Owned cache files
-  S->>C: claimEviction(epoch, candidate, demand)
-  C->>D: recheck policy and protections, persist singleton intent
+  S->>C: admit(request)
+  C->>D: reserve(epoch, request)
+  D-->>C: evict(idle candidate)
+  C->>D: claimEviction(epoch, candidate, demand)
+  D->>D: recheck policy and protections, persist singleton intent
   D-->>C: durable token
-  C-->>S: claim
-  S->>A: remove exact transfer and close its descriptors
-  A-->>S: terminal identity proof or unconfirmed
+  C->>A: retire(frozen exact binding, deadline signal)
+  A-->>C: terminal identity proof or none
   alt [terminal proof confirmed]
-    S->>C: finishEviction(epoch, token, proof)
-    C->>D: lock and recheck epoch, intent, pins, favourite
-    D-->>C: protected or eligible
+    C->>D: finishEviction(epoch, token, proof)
+    D->>D: lock and recheck epoch, intent, pins, favourite
     opt [eligible]
-      C->>F: move over private empty pending slot
-      F-->>C: validate bound directory and payload, unlink, fsync
-      C->>D: delete intent and generation atomically
-      D-->>C: commit
+      D->>F: move over private empty pending slot
+      F-->>D: validate bound directory and payload, unlink, fsync
+      D->>D: delete intent and generation atomically
     end
-    C-->>S: evicted or unconfirmed
-  else [source stop unconfirmed]
-    S->>C: cancel only if directory is still unmoved
-    C-->>S: retained allocation and invalidated recovery evidence
+    D-->>C: evicted or protected
+    C->>D: reserve(epoch, request) again, within the eviction budget
+    C-->>S: admitted, pressure or eviction_budget_exhausted
+  else [no proof or deadline reached]
+    C-->>S: eviction_unconfirmed, intent and byte promise retained
+    Note over C,D: later admissions answer eviction_in_progress until recover() resumes the intent
   end
 ```
 

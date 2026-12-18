@@ -150,6 +150,25 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
   three discovery images (Radarr, Prowlarr, ingress) pin `busybox` / `busybox-binsh` / `ssl_client` 1.37.0-r32 and `libcrypto3` /
   `libssl3` 3.5.10-r0, no waiver.
 
+## 2026-12-18 — #311 cache ceiling floor and review round 1
+
+- Owner chose a free reserve of max(15 %, 2 GiB) for the REQ-53 ceiling (MCDA 445/500,
+  option A), aligned in REQ-53, T-53, the spec and `cacheCeiling`.
+- Adversarial round 1 closed the push gate with 5 Must: typecheck, an unprovisionable
+  reservation wedging admission, recovery never finishing past its deadline, the ceiling
+  formula and the stale ADR index. All five fixed on the branch; round 2 pending.
+
+## 2026-12-07 — Cache quota guard
+
+- The unguarded quota qualification failed on the operator fixture
+  (`qualification_probe_identity_qualification_child_project_escape`): a child could change
+  its project ID. See [ADR-0048](docs/architecture/decisions/0048-enforce-cache-allocation-with-project-quota.md)
+  § Qualification outcome.
+- Owner accepted construction of guard option A, a process-local seccomp filter (390/500
+  against deferred activation C 360, namespace mapping B 335, payload pool D 265), without
+  deployment or a new privileged experiment. The margin over C is sensitive to the
+  maintenance weight.
+
 ## 2026-12-04 — Cache physical allocation direction
 
 - Owner validated [ADR-0048](docs/architecture/decisions/0048-enforce-cache-allocation-with-project-quota.md)
