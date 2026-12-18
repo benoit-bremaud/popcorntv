@@ -67,7 +67,8 @@ export interface CacheEvictionClaim {
 
 /** Allocation proposals are distinct from a provisioned payload or a playback permission. */
 export type CacheReservationResult =
-  | { readonly state: 'reserved' | 'already_reserved'; readonly generation: CacheGeneration }
+  | { readonly state: 'reserved'; readonly generation: CacheGeneration }
+  | { readonly state: 'already_reserved'; readonly generation: CacheGeneration }
   | Exclude<CacheDecision, { state: 'reserve' }>
   | {
       readonly state:
