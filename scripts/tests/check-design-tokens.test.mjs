@@ -501,3 +501,9 @@ test('the command line checks the master, refuses an unknown option and runs thr
   assert.equal(linked.status, 0, linked.stderr);
   assert.match(linked.stdout, /design tokens: ok/);
 });
+
+test('sameNames orders names that locale collation ties', () => {
+  const web = { é: { $type: 'number', $value: 1 }, é: { $type: 'number', $value: 2 } };
+  const tv = { é: { $type: 'number', $value: 2 }, é: { $type: 'number', $value: 1 } };
+  assert.doesNotThrow(() => sameNames(web, tv));
+});
