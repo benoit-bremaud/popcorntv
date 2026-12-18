@@ -110,75 +110,73 @@ export function resolve(tokens, path, seen = []) {
   return { value: target.value, type: token.type ?? target.type };
 }
 
+function checkColor(where, value, fail) {
+  const { colorSpace, components, alpha = 1, hex } = isObject(value) ? value : {};
+  if (!HEX.test(hex ?? '')) assert.fail(`${where}: colour without a #rrggbb hex`);
+  if (!['srgb', 'oklch'].includes(colorSpace)) fail('an srgb or oklch colour space');
+  if (!Array.isArray(components) || components.length !== 3 || !components.every(isNumber)) {
+    fail('three numeric components');
+  }
+  if (!isNumber(alpha) || alpha < 0 || alpha > 1) fail('an alpha from 0 to 1');
+  const computed = hexOf(value);
+  assert.equal(hex, computed, `${where}: hex ${hex} does not match its components (${computed})`);
+}
+
+function checkMeasure(type, value, fail) {
+  const units = type === 'dimension' ? ['px', 'rem'] : ['ms', 's'];
+  if (!isObject(value) || !isNumber(value.value) || !units.includes(value.unit)) {
+    fail(`{ value, unit } with a unit in ${units.join(', ')}`);
+  }
+}
+
+function checkFontFamily(value, fail) {
+  const names = Array.isArray(value) ? value : [value];
+  if (!names.length || !names.every((name) => typeof name === 'string' && name)) {
+    fail('a name or a list of names');
+  }
+}
+
+function checkCubicBezier(value, fail) {
+  const valid =
+    Array.isArray(value) &&
+    value.length === 4 &&
+    value.every(isNumber) &&
+    [value[0], value[2]].every((x) => x >= 0 && x <= 1);
+  if (!valid) fail('four numbers with x1 and x2 from 0 to 1');
+}
+
+/** One checker per simple DTCG type; the other types are composites. */
+const SIMPLE_CHECKS = {
+  color: (where, type, value, fail) => checkColor(where, value, fail),
+  dimension: (where, type, value, fail) => checkMeasure(type, value, fail),
+  duration: (where, type, value, fail) => checkMeasure(type, value, fail),
+  number: (where, type, value, fail) => isNumber(value) || fail('a number'),
+  fontWeight: (where, type, value, fail) =>
+    (isNumber(value) && value >= 1 && value <= 1000) || fail('a weight from 1 to 1000'),
+  fontFamily: (where, type, value, fail) => checkFontFamily(value, fail),
+  cubicBezier: (where, type, value, fail) => checkCubicBezier(value, fail),
+  strokeStyle: (where, type, value, fail) =>
+    STROKE_STYLES.includes(value) || fail(`one of ${STROKE_STYLES.join(', ')}`),
+};
+
 /** Check a literal value against its DTCG type; `where` names it in the messages. */
 function checkValue(tokens, where, type, value) {
   if (typeof value === 'string') {
     assert(!/[{}]/.test(value), `${where}: a brace outside a whole alias`);
   }
   const fail = (shape) => assert.fail(`${where}: a ${type} needs ${shape}`);
-  switch (type) {
-    case 'color': {
-      const { colorSpace, components, alpha = 1, hex } = isObject(value) ? value : {};
-      if (!HEX.test(hex ?? '')) assert.fail(`${where}: colour without a #rrggbb hex`);
-      if (!['srgb', 'oklch'].includes(colorSpace)) fail('an srgb or oklch colour space');
-      if (!Array.isArray(components) || components.length !== 3 || !components.every(isNumber)) {
-        fail('three numeric components');
-      }
-      if (!isNumber(alpha) || alpha < 0 || alpha > 1) fail('an alpha from 0 to 1');
-      const computed = hexOf(value);
-      assert.equal(
-        hex,
-        computed,
-        `${where}: hex ${hex} does not match its components (${computed})`,
-      );
-      return;
-    }
-    case 'dimension':
-    case 'duration': {
-      const units = type === 'dimension' ? ['px', 'rem'] : ['ms', 's'];
-      if (!isObject(value) || !isNumber(value.value) || !units.includes(value.unit)) {
-        fail(`{ value, unit } with a unit in ${units.join(', ')}`);
-      }
-      return;
-    }
-    case 'number':
-      if (!isNumber(value)) fail('a number');
-      return;
-    case 'fontWeight':
-      if (!(isNumber(value) && value >= 1 && value <= 1000)) fail('a weight from 1 to 1000');
-      return;
-    case 'fontFamily': {
-      const names = Array.isArray(value) ? value : [value];
-      if (!names.length || !names.every((name) => typeof name === 'string' && name)) {
-        fail('a name or a list of names');
-      }
-      return;
-    }
-    case 'cubicBezier':
-      if (
-        !Array.isArray(value) ||
-        value.length !== 4 ||
-        !value.every(isNumber) ||
-        [value[0], value[2]].some((x) => x < 0 || x > 1)
-      ) {
-        fail('four numbers with x1 and x2 from 0 to 1');
-      }
-      return;
-    case 'strokeStyle':
-      if (!STROKE_STYLES.includes(value)) fail(`one of ${STROKE_STYLES.join(', ')}`);
-      return;
-    default:
-      checkComposite(tokens, where, type, value);
-  }
+  const check = Object.hasOwn(SIMPLE_CHECKS, type) ? SIMPLE_CHECKS[type] : null;
+  if (check) check(where, type, value, fail);
+  else checkComposite(tokens, where, type, value);
 }
 
 function checkComposite(tokens, where, type, value) {
   const fields = COMPOSITES[type];
   assert(fields, `${where}: unknown $type ${type}`);
   assert(isObject(value), `${where}: a ${type} needs an object value`);
-  const names = Object.keys(fields).map((field) => field.replace('?', ''));
+  const names = new Set(Object.keys(fields).map((field) => field.replace('?', '')));
   for (const key of Object.keys(value)) {
-    assert(names.includes(key), `${where}: a ${type} has no field ${key}`);
+    assert(names.has(key), `${where}: a ${type} has no field ${key}`);
   }
   for (const [field, subtype] of Object.entries(fields)) {
     const name = field.replace('?', '');
@@ -214,13 +212,16 @@ export function validate(tokens) {
 
 /** The two viewport sets must hold the same names and types, so one layout serves web and TV. */
 export function sameNames(first, second) {
-  const names = (set) => [...flatten(set)].map(([path, { type }]) => `${path}: ${type}`).sort();
+  const names = (set) =>
+    [...flatten(set)]
+      .map(([path, { type }]) => `${path}: ${type}`)
+      .sort((a, b) => a.localeCompare(b));
   assert.deepEqual(names(first), names(second), 'viewport sets hold different token names');
 }
 
 function luminance(hex) {
   const channel = (index) => {
-    const value = parseInt(hex.slice(index, index + 2), 16) / 255;
+    const value = Number.parseInt(hex.slice(index, index + 2), 16) / 255;
     return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
   };
   return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
