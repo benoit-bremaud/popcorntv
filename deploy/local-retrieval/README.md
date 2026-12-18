@@ -529,7 +529,7 @@ same private runtime directory, each with its own frame credential.
 
 - **Entrypoint**: `scripts/retrieval_native_main.py`, run by the generated unit
   `retrieval-native-<generation>.service` as
-  `python3 -I /opt/popcorntv/retrieval_native_main.py --generation <generation>`. Any other
+  `python3 -I /opt/popcorntv/scripts/retrieval_native_main.py --generation <generation>`. Any other
   invocation exits 2. It serves `search.sock` on a non-daemon thread and `control.sock` on the
   main thread. On SIGTERM or SIGINT the in-flight search is answered, `search.sock` is closed and
   removed, and only then is the control withdrawal confirmed. Exit 0 means a confirmed
@@ -556,9 +556,11 @@ Agents never install, enable or start the unit, and never write these files. All
 | `<generation>.prowlarr.json` | Canonical JSON (sorted keys, no spaces, one final newline): `{"expiresAtMs":<int>,"key":"<16-128 alphanumerics>","name":"<lowercase name>"}`. At most 4 KiB; expiry 90 days away at most. Rotate before it expires: an expired key refuses the start and every search. |
 | `<generation>.qualification.json` | Canonical JSON, at most 4 KiB: `device`, `filesystemUuid` (the storage UUID), `generation`, `hardBytes`, `hardInodes`, `kernelRelease`, `kind` (`popcorntv-native-qualification-v1`), `projectId`. It is written from the owner's own quota qualification on that kernel. A kernel upgrade or a new storage needs a new record. |
 
-The entrypoint and its sibling modules go under `/opt/popcorntv`, owned by root and not
-writable by group or others. `-I` keeps the working directory and `PYTHONPATH` off the import
-path; the entrypoint adds only its own directory.
+The engine goes under `/opt/popcorntv` with the repository layout (`scripts/`,
+`deploy/local-retrieval/compose.json` and `probes.json`), owned by root, files `0444`. `-I`
+keeps the working directory and `PYTHONPATH` off the import path; the entrypoint adds only its
+own directory. Every installed file is in the lifetime package (`ENGINE_FILES`, ADR-0050): a
+changed or missing file changes the measured digest, so lifetime reads False.
 
 ### Facts not measured honestly yet
 

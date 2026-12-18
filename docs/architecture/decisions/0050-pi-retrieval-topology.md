@@ -98,8 +98,10 @@ Sensitivity: F2 overtakes only when simplicity reaches about 50.
 - New owner-run tools: an engine installer and a tracked retrieval lifecycle (gateway, client,
   Prowlarr in order, reverse stop, ordered rebuild). Tests double Docker, systemd and the
   filesystem.
-- The installed engine no longer reads `deploy/local-retrieval/compose.json`.
-- The lifetime package gains every engine module; each code upgrade is a new generation.
+- The installed engine keeps the repository layout under `/opt/popcorntv` (`scripts/`,
+  `deploy/local-retrieval/`), so it reads its own installed `compose.json`, never a checkout.
+- The lifetime package (v2) gains every engine module, `compose.json`, `probes.json` and the
+  network helper; each code upgrade is a new generation.
 - The server container runs `1000:1000` with read-only binds of `/run/popcorntv-retrieval` and of
   `retrieval-server.json` alone; mounting `/etc/popcorntv` as a directory is refused.
 - An engine restart leaves the running server on a stale mount: it refuses until restarted.

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import modulefinder
 import subprocess
 from pathlib import Path, PurePosixPath
 from unittest.mock import patch
@@ -24,14 +25,15 @@ def test_package_binds_exact_files_and_protects_native_from_writer_kill() -> Non
     assert package["writer_parent"] == PurePosixPath(package["writer_path"]).name
     assert len(package["native_unit"]) <= 64
     assert len(package["writer_parent"]) <= 64
-    assert len(package["files"]) == 4
-    assert len({file["path"] for file in package["files"]}) == 4
+    count = 4 + len(service.ENGINE_FILES)
+    assert len(package["files"]) == count
+    assert len({file["path"] for file in package["files"]}) == count
     for file in package["files"]:
         assert not file["path"].startswith("/")
         assert ".." not in PurePosixPath(file["path"]).parts
         assert file["mode"] == "0444"
         assert hashlib.sha256(file["content"].encode()).hexdigest() == file["sha256"]
-    helper, drop_in, writer, base = package["files"]
+    helper, drop_in, writer, base = package["files"][:4]
     assert (
         helper["content"]
         == Path(service.__file__).with_name("retrieval_lifetime.py").read_text()
@@ -48,13 +50,13 @@ def test_package_binds_exact_files_and_protects_native_from_writer_kill() -> Non
     assert "ExecStart=" not in drop_in["content"]
     assert "[Install]" not in writer["content"]
     assert "DefaultDependencies=no" not in writer["content"]
-    assert "native entrypoint" in " ".join(package["requires"])
+    assert "engine installed from a verified archive" in " ".join(package["requires"])
     assert base["path"] == f"etc/systemd/system/{package['native_unit']}"
     assert base["content"] == (
         "[Unit]\nDescription=PopCornTV native retrieval engine\n"
         "Requires=docker.service\nAfter=docker.service\n"
         "[Service]\nType=simple\nUser=1000\nGroup=1000\n"
-        f"ExecStart=/usr/bin/python3 -I /opt/popcorntv/retrieval_native_main.py --generation {token}\n"
+        f"ExecStart=/usr/bin/python3 -I /opt/popcorntv/scripts/retrieval_native_main.py --generation {token}\n"
         "RuntimeDirectory=popcorntv-retrieval\nRuntimeDirectoryMode=0700\n"
         "KillMode=control-group\nRestart=no\n"
     )
@@ -234,3 +236,90 @@ def test_cli_refuses_unavailable_or_invalid_helper_source(
     assert json.loads(capsys.readouterr().out) == {
         "refused": "lifetime_helper_unavailable"
     }
+
+
+def _engine_closure() -> set[str]:
+    scripts = Path(service.__file__).resolve().parent
+    finder = modulefinder.ModuleFinder(path=[str(scripts)])
+    finder.run_script(str(scripts / "retrieval_native_main.py"))
+    files = (getattr(module, "__file__", None) for module in finder.modules.values())
+    return {
+        "scripts/" + Path(file).name
+        for file in files
+        if isinstance(file, str) and Path(file).resolve().parent == scripts
+    }
+
+
+def test_engine_files_are_the_exact_import_closure_and_its_data() -> None:
+    modules = {path for path in service.ENGINE_FILES if path.endswith(".py")}
+    assert modules == _engine_closure()
+    assert set(service.ENGINE_FILES) - modules == {
+        "deploy/local-retrieval/compose.json",
+        "deploy/local-retrieval/probes.json",
+        "scripts/retrieval-network-read.sh",
+    }
+    assert list(service.ENGINE_FILES) == sorted(set(service.ENGINE_FILES))
+
+
+def test_engine_files_are_measured_at_the_installed_layout() -> None:
+    package = service.build_lifetime_service_package(uuid4().hex)
+    root = Path(service.__file__).resolve().parents[1]
+    engine = package["files"][4:]
+    assert [file["path"] for file in engine] == [
+        "opt/popcorntv/" + relative for relative in service.ENGINE_FILES
+    ]
+    for file, relative in zip(engine, service.ENGINE_FILES, strict=True):
+        assert file["mode"] == "0444"
+        assert file["content"] == (root / relative).read_text()
+    # local_retrieval.ROOT is the parent of scripts/, so the installed tree reads its pins.
+    assert service.ENTRYPOINT_PATH == "/opt/popcorntv/scripts/retrieval_native_main.py"
+    assert package["kind"] == "popcorntv-lifetime-service-package-v2"
+
+
+def test_any_engine_drift_changes_the_digest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = uuid4().hex
+    original = service.build_lifetime_service_package(token)["package_digest"]
+    root = Path(service.__file__).resolve().parents[1]
+    for relative in service.ENGINE_FILES:
+        copy = tmp_path / relative
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_bytes((root / relative).read_bytes())
+    monkeypatch.setattr(service, "_ENGINE_SOURCE", tmp_path)
+    assert service.build_lifetime_service_package(token)["package_digest"] == original
+    drifted = tmp_path / "deploy/local-retrieval/compose.json"
+    drifted.write_text(drifted.read_text() + " ")
+    assert service.build_lifetime_service_package(token)["package_digest"] != original
+
+
+@pytest.mark.parametrize("case", ["missing", "empty", "oversize", "binary"])
+def test_unavailable_engine_file_is_refused(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    case: str,
+) -> None:
+    root = Path(service.__file__).resolve().parents[1]
+    for relative in service.ENGINE_FILES:
+        copy = tmp_path / relative
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_bytes((root / relative).read_bytes())
+    target = tmp_path / "scripts/retrieval_search.py"
+    if case == "missing":
+        target.unlink()
+    else:
+        target.write_bytes(
+            {
+                "empty": b"",
+                "oversize": b"#" * (service.ENGINE_FILE_LIMIT + 1),
+                "binary": b"\xff",
+            }[case]
+        )
+    monkeypatch.setattr(service, "_ENGINE_SOURCE", tmp_path)
+    monkeypatch.setattr(
+        "sys.argv", ["retrieval_service.py", "--generation", uuid4().hex]
+    )
+    assert service.main() == 1
+    refused = json.loads(capsys.readouterr().out)["refused"]
+    assert refused == "lifetime_engine_unavailable"

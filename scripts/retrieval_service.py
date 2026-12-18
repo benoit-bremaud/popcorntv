@@ -12,7 +12,51 @@ from retrieval_lifetime import LifetimeRefusal, generation_path
 
 HELPER_PATH = "usr/local/libexec/popcorntv/retrieval-lifetime.py"
 PYTHON_PATH = "/usr/bin/python3"
-ENTRYPOINT_PATH = "/opt/popcorntv/retrieval_native_main.py"
+# The installed engine keeps the repository layout, so `local_retrieval.ROOT` resolves to it.
+ENGINE_ROOT = "opt/popcorntv"
+ENTRYPOINT_PATH = f"/{ENGINE_ROOT}/scripts/retrieval_native_main.py"
+ENGINE_FILE_LIMIT = 256 * 1024
+# Every file the running engine imports or reads (ADR-0050, C2): any drift changes the digest.
+# `test_retrieval_service` recomputes the import closure of the entrypoint against this list.
+ENGINE_FILES = (
+    "deploy/local-retrieval/compose.json",
+    "deploy/local-retrieval/probes.json",
+    "scripts/cache_quota_inspection.py",
+    "scripts/local_retrieval.py",
+    "scripts/retrieval-network-read.sh",
+    "scripts/retrieval_archive.py",
+    "scripts/retrieval_authority.py",
+    "scripts/retrieval_client.py",
+    "scripts/retrieval_config.py",
+    "scripts/retrieval_control.py",
+    "scripts/retrieval_dispatch.py",
+    "scripts/retrieval_enforcement.py",
+    "scripts/retrieval_lifetime.py",
+    "scripts/retrieval_metainfo.py",
+    "scripts/retrieval_native_config.py",
+    "scripts/retrieval_native_lifetime.py",
+    "scripts/retrieval_native_main.py",
+    "scripts/retrieval_native_preparation.py",
+    "scripts/retrieval_native_registration.py",
+    "scripts/retrieval_native_service.py",
+    "scripts/retrieval_native_socket.py",
+    "scripts/retrieval_network.py",
+    "scripts/retrieval_promotion.py",
+    "scripts/retrieval_quota_reader.py",
+    "scripts/retrieval_rate_grant.py",
+    "scripts/retrieval_readonly_runtime.py",
+    "scripts/retrieval_registration.py",
+    "scripts/retrieval_relocation.py",
+    "scripts/retrieval_removal.py",
+    "scripts/retrieval_retirement.py",
+    "scripts/retrieval_runtime.py",
+    "scripts/retrieval_search.py",
+    "scripts/retrieval_service.py",
+    "scripts/retrieval_source_pin.py",
+    "scripts/retrieval_view.py",
+    "scripts/retrieval_writer.py",
+)
+_ENGINE_SOURCE = Path(__file__).resolve().parent.parent
 
 
 class ServiceFile(TypedDict):
@@ -41,6 +85,18 @@ def _artifact(path: str, content: str) -> ServiceFile:
         "sha256": hashlib.sha256(content.encode("utf-8")).hexdigest(),
         "content": content,
     }
+
+
+def _engine_file(relative: str) -> ServiceFile:
+    try:
+        with (_ENGINE_SOURCE / relative).open("rb") as stream:
+            raw = stream.read(ENGINE_FILE_LIMIT + 1)
+        if not raw or len(raw) > ENGINE_FILE_LIMIT:
+            raise ValueError
+        content = raw.decode("utf-8")
+    except (OSError, ValueError):
+        raise LifetimeRefusal("lifetime_engine_unavailable") from None
+    return _artifact(f"{ENGINE_ROOT}/{relative}", content)
 
 
 def build_lifetime_service_package(generation: str) -> LifetimeServicePackage:
@@ -89,9 +145,10 @@ def build_lifetime_service_package(generation: str) -> LifetimeServicePackage:
         _artifact(f"etc/systemd/system/{native_unit}.d/10-lifetime.conf", drop_in),
         _artifact(f"etc/systemd/system/{writer_parent}", writer_slice),
         _artifact(f"etc/systemd/system/{native_unit}", base_unit),
+        *(_engine_file(relative) for relative in ENGINE_FILES),
     ]
     result: LifetimeServicePackage = {
-        "kind": "popcorntv-lifetime-service-package-v1",
+        "kind": "popcorntv-lifetime-service-package-v2",
         "generation": generation,
         "native_unit": native_unit,
         "writer_parent": writer_parent,
@@ -100,7 +157,7 @@ def build_lifetime_service_package(generation: str) -> LifetimeServicePackage:
         "package_digest": "",
         "runtime_authorized": False,
         "requires": [
-            "root-owned immutable native entrypoint and its modules under /opt/popcorntv",
+            "root-owned immutable engine installed from a verified archive",
             "root-owned immutable Python interpreter, helper and unit installation",
             "root-owned exact boot/parent record and explicit single-use native permit",
             "target systemd/daemon/scope/late-command qualification",
