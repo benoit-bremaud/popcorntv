@@ -4,7 +4,7 @@ The pre-push review of the combined advisory fix: `golang.org/x/net` and the Go 
 Gluetun image (#502), semver and vite raised in the pnpm lock (#490, cherry-picked from PR #501).
 
 - Date: 2026-12-18
-- Commits: 035c547 (round 1), 861cf34 (round 2)
+- Commits: 035c547 (round 1), 861cf34 (round 2), d428cba (round 3)
 - Scope: branch diff `origin/main...HEAD` — `deploy/local-retrieval/` (`gluetun/go.mod`,
   `gluetun/go.sum`, `gluetun.Dockerfile`, `docker-bake.hcl`, `compose.json`, `README.md`),
   `apps/web/package.json`, `pnpm-lock.yaml`, `PROJECT_LOG.md`, the #328 QA record
@@ -18,6 +18,11 @@ Gluetun image (#502), semver and vite raised in the pnpm lock (#490, cherry-pick
 - Round 2 on `861cf34` (`verify`): every round 1 finding fixed; the cherry-picked #490 commits are
   identical to 980d99c / 43486d9 / 9ba903b except for the log position (already two rounds on PR
   #501: Must 0, Should 0; Nice filed as #499) · Must 0 · Should 0 · Nice 1 · Push gate: open.
+- Round 3 on `d428cba` (`verify`): the two Debian entries checked in a throwaway container
+  (libsqlite3 linked only by liblastlog2, no sqlite3 shell; no dpkg-source or libdpkg-perl) · Must 0
+  · Should 1 (pinned Gluetun image missing from the local daemon: rebuilt, same ID `sha256:9b2075c3…`,
+  scan clean) · Nice 3 (header cites #502, statements state what was verified, this report) ·
+  Push gate: open.
 - Optional second review (owner's own account): not run (never a gate step).
 
 ## Pre-merge gate (head SHA 861cf34)
