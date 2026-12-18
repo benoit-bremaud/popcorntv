@@ -1,0 +1,1026 @@
+<!doctype html>
+<!-- Direction D "Spatial gallery" (#397): the five style-tile boards, drawn with a real three.js
+     scene instead of Penpot. Design prototype only, never product code.
+     ?board=tile | home-tv | player-tv | profiles-tv | home-phone   (?webgl forces the WebGL 2 backend)
+     three r187 and the fonts load from public CDNs for the drawing; the product self-hosts (NFR-14).
+     Rendered to PNG by render.mjs in this folder. Every title and name is fictional. -->
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>D · Spatial gallery</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=block"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --ground: #05060b;
+        --surface: #0f1220;
+        --raised: #191d30;
+        --ink: #eef1ff;
+        --muted: #97a0c3;
+        --accent: #5ce1ff;
+        --on-accent: #05060b;
+        --aurora: #8b7bff;
+        --glass: rgb(15 18 32 / 0.72);
+        --hairline: rgb(238 241 255 / 0.14);
+        --display: 'Space Grotesk', system-ui, sans-serif;
+        --body: 'Inter', system-ui, sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        background: var(--ground);
+        color: var(--ink);
+        font: 400 16px/1.45 var(--body);
+      }
+      .board {
+        position: relative;
+        overflow: hidden;
+        background: var(--ground);
+      }
+      .board canvas {
+        position: absolute;
+        inset: 0;
+        display: block;
+      }
+      .layer {
+        position: absolute;
+        inset: 0;
+      }
+      .safe {
+        position: absolute;
+        inset: 54px 96px;
+        border: 2px dashed rgb(92 225 255 / 0.35);
+        pointer-events: none;
+      }
+      .icon {
+        display: inline-block;
+        width: 1em;
+        height: 1em;
+        background: currentColor;
+        -webkit-mask: var(--src) center / contain no-repeat;
+        mask: var(--src) center / contain no-repeat;
+        vertical-align: -0.14em;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5em;
+        height: 2.3em;
+        padding: 0 1.1em;
+        border-radius: 999px;
+        font: 600 1em/1 var(--body);
+        color: var(--ink);
+        background: var(--glass);
+        border: 1px solid var(--hairline);
+        backdrop-filter: blur(18px);
+      }
+      .btn.primary {
+        background: var(--accent);
+        color: var(--on-accent);
+        border-color: transparent;
+      }
+      .btn.ghost {
+        background: transparent;
+      }
+      .btn.focused {
+        outline: 3px solid var(--ink);
+        outline-offset: 4px;
+        box-shadow: 0 0 32px rgb(92 225 255 / 0.55);
+      }
+      .display {
+        font: 700 80px/1.02 var(--display);
+        letter-spacing: -0.02em;
+        margin: 0;
+        background: linear-gradient(100deg, var(--ink) 35%, #bdf3ff 70%, var(--accent));
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        filter: drop-shadow(0 0 28px rgb(92 225 255 / 0.35));
+      }
+      .kicker {
+        font: 600 24px/1 var(--body);
+        color: var(--accent);
+        letter-spacing: 0.02em;
+      }
+      .meta {
+        font: 400 24px/1.3 var(--body);
+        color: var(--muted);
+      }
+      .body-tv {
+        font: 400 28px/1.42 var(--body);
+      }
+      .row-title {
+        font: 700 34px/1 var(--display);
+        margin: 0;
+      }
+      .label {
+        position: absolute;
+        transform: translateX(-50%);
+        text-align: center;
+        white-space: nowrap;
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js",
+          "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js",
+          "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import * as THREE from 'three/webgpu';
+      import { pass, mrt, output, emissive, vec4, reflector, uv, vec2 } from 'three/tsl';
+      import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+      import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+      const params = new URLSearchParams(location.search);
+      const board = params.get('board') ?? 'home-tv';
+      const forceWebGL = params.has('webgl');
+      const root = document.getElementById('root');
+      const css = getComputedStyle(document.documentElement);
+      const token = (name) => css.getPropertyValue(name).trim();
+      const ICON_BASE = 'https://cdn.jsdelivr.net/npm/iconoir@7.12.1/icons/regular/';
+      const icon = (name, size) =>
+        `<span class="icon" style="--src:url(${ICON_BASE}${name}.svg);font-size:${size}px"></span>`;
+
+      // Fictional catalogue: [title, colour a, colour b, progress 0..1 or null, watched]
+      const TITLES = [
+        ['Les marées d’octobre', '#1d3a5c', '#0a1222', 0.3, false],
+        ['Atlas des orages', '#3b2a66', '#0c0a1f', 0.7, false],
+        ['Petit phare', '#14514f', '#071615', 0.15, false],
+        ['Le dernier train pour Sète', '#5a2f4f', '#140a14', 0.5, false],
+        ['Odyssée des glaces', '#2a5a7a', '#081520', 0.8, false],
+        ['Mémoires d’un renard', '#5c3b1e', '#170e07', 0.2, false],
+        ['Ciel de craie', '#3c4766', '#0b0e18', 0.6, false],
+        ['La nuit du projectionniste', '#2b2f52', '#090a16', 0.4, false],
+      ];
+
+      await document.fonts.load('700 64px "Space Grotesk"');
+      await document.fonts.load('400 28px "Inter"');
+
+      // ---------- textures (canvas, so the drawing needs no image asset) ----------
+      function roundRect(ctx, x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, r);
+      }
+
+      function wrap(ctx, text, maxWidth) {
+        const words = text.split(' ');
+        const lines = [];
+        let line = '';
+        for (const word of words) {
+          const next = line ? `${line} ${word}` : word;
+          if (ctx.measureText(next).width > maxWidth && line) {
+            lines.push(line);
+            line = word;
+          } else line = next;
+        }
+        lines.push(line);
+        return lines;
+      }
+
+      function posterCanvas([title, a, b, progress, watched], { noImage = false } = {}) {
+        const c = document.createElement('canvas');
+        c.width = 512;
+        c.height = 768;
+        const ctx = c.getContext('2d');
+        roundRect(ctx, 0, 0, 512, 768, 36);
+        ctx.clip();
+        if (noImage) {
+          ctx.fillStyle = token('--raised');
+          ctx.fillRect(0, 0, 512, 768);
+        } else {
+          const g = ctx.createLinearGradient(0, 0, 512, 768);
+          g.addColorStop(0, a);
+          g.addColorStop(1, b);
+          ctx.fillStyle = g;
+          ctx.fillRect(0, 0, 512, 768);
+          // Abstract key art seeded by the title: a glowing orb, orbit rings, layered ridges
+          let seed = [...title].reduce((n, ch) => n + ch.charCodeAt(0), 0);
+          const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+          const ox = 140 + rnd() * 230;
+          const oy = 170 + rnd() * 150;
+          const halo = ctx.createRadialGradient(ox, oy, 0, ox, oy, 300);
+          halo.addColorStop(0, 'rgba(255,255,255,0.55)');
+          halo.addColorStop(0.18, 'rgba(160,230,255,0.35)');
+          halo.addColorStop(1, 'rgba(139,123,255,0)');
+          ctx.fillStyle = halo;
+          ctx.fillRect(0, 0, 512, 768);
+          ctx.strokeStyle = 'rgba(200,240,255,0.35)';
+          for (let k = 0; k < 3; k++) {
+            ctx.lineWidth = 3 - k;
+            ctx.beginPath();
+            ctx.ellipse(ox, oy, 110 + k * 46, 34 + k * 14, -0.35 + rnd() * 0.2, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          for (let k = 0; k < 3; k++) {
+            ctx.fillStyle = `rgba(5,6,11,${0.35 + k * 0.2})`;
+            ctx.beginPath();
+            ctx.moveTo(0, 768);
+            let x = 0;
+            ctx.lineTo(0, 470 + k * 70 + rnd() * 40);
+            while (x < 512) {
+              x += 60 + rnd() * 90;
+              ctx.lineTo(Math.min(x, 512), 420 + k * 75 + rnd() * 90);
+            }
+            ctx.lineTo(512, 768);
+            ctx.fill();
+          }
+          const sheen = ctx.createLinearGradient(0, 0, 512, 768);
+          sheen.addColorStop(0.3, 'rgba(255,255,255,0)');
+          sheen.addColorStop(0.42, 'rgba(180,240,255,0.16)');
+          sheen.addColorStop(0.47, 'rgba(255,180,255,0.1)');
+          sheen.addColorStop(0.56, 'rgba(255,255,255,0)');
+          ctx.fillStyle = sheen;
+          ctx.fillRect(0, 0, 512, 768);
+          const veil = ctx.createLinearGradient(0, 420, 0, 768);
+          veil.addColorStop(0, 'rgba(5,6,11,0)');
+          veil.addColorStop(1, 'rgba(5,6,11,0.9)');
+          ctx.fillStyle = veil;
+          ctx.fillRect(0, 420, 512, 348);
+        }
+        ctx.fillStyle = token('--ink');
+        ctx.font = '700 58px "Space Grotesk"';
+        const lines = wrap(ctx, title, noImage ? 420 : 440);
+        const lh = 62;
+        const y0 = noImage ? 384 - (lines.length * lh) / 2 + 36 : 700 - lines.length * lh;
+        ctx.textAlign = noImage ? 'center' : 'left';
+        lines.forEach((l, i) => ctx.fillText(l, noImage ? 256 : 36, y0 + i * lh + 36));
+        if (progress != null && !noImage) {
+          ctx.fillStyle = 'rgba(238,241,255,0.22)';
+          ctx.fillRect(36, 724, 440, 10);
+          ctx.fillStyle = token('--accent');
+          ctx.fillRect(36, 724, 440 * progress, 10);
+        }
+        if (watched) {
+          ctx.fillStyle = token('--accent');
+          ctx.beginPath();
+          ctx.arc(452, 60, 30, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = token('--on-accent');
+          ctx.lineWidth = 8;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(438, 60);
+          ctx.lineTo(449, 72);
+          ctx.lineTo(468, 48);
+          ctx.stroke();
+        }
+        return c;
+      }
+
+      function avatarCanvas(letter, a, b) {
+        const c = document.createElement('canvas');
+        c.width = c.height = 512;
+        const ctx = c.getContext('2d');
+        roundRect(ctx, 0, 0, 512, 512, 72);
+        ctx.clip();
+        const g = ctx.createLinearGradient(0, 0, 512, 512);
+        g.addColorStop(0, a);
+        g.addColorStop(1, b);
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 512, 512);
+        ctx.fillStyle = token('--ink');
+        ctx.font = `700 ${letter === '+' ? 220 : 240}px "Space Grotesk"`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(letter, 256, letter === '+' ? 250 : 270);
+        return c;
+      }
+
+      function auroraCanvas() {
+        const c = document.createElement('canvas');
+        c.width = 1600;
+        c.height = 900;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = token('--ground');
+        ctx.fillRect(0, 0, 1600, 900);
+        const blob = (x, y, rad, col) => {
+          const r = ctx.createRadialGradient(x, y, 0, x, y, rad);
+          r.addColorStop(0, col);
+          r.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = r;
+          ctx.fillRect(0, 0, 1600, 900);
+        };
+        blob(1150, 300, 640, 'rgba(42,90,122,0.95)');
+        blob(1420, 600, 460, 'rgba(139,123,255,0.6)');
+        blob(880, 140, 420, 'rgba(92,225,255,0.35)');
+        blob(300, 120, 360, 'rgba(255,92,214,0.16)');
+        // aurora curtains: soft vertical bands along a wave
+        ctx.globalCompositeOperation = 'lighter';
+        for (let x = 520; x < 1600; x += 6) {
+          const top = 90 + Math.sin(x / 120) * 60 + Math.sin(x / 37) * 14;
+          const len = 260 + Math.sin(x / 90) * 90;
+          const band = ctx.createLinearGradient(0, top, 0, top + len);
+          const hue = x < 1050 ? '92,225,255' : '139,123,255';
+          band.addColorStop(0, `rgba(${hue},0)`);
+          band.addColorStop(0.65, `rgba(${hue},${0.05 + 0.04 * Math.sin(x / 23) ** 2})`);
+          band.addColorStop(1, `rgba(${hue},0)`);
+          ctx.fillStyle = band;
+          ctx.fillRect(x, top, 6, len);
+        }
+        let s = 11;
+        const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+        for (let i = 0; i < 260; i++) {
+          ctx.fillStyle = `rgba(230,240,255,${0.2 + rnd() * 0.6})`;
+          ctx.fillRect(rnd() * 1600, rnd() * 520, rnd() < 0.1 ? 2.4 : 1.4, rnd() < 0.1 ? 2.4 : 1.4);
+        }
+        ctx.globalCompositeOperation = 'source-over';
+        // a fictional glacier ridge, flat shapes only
+        ctx.fillStyle = 'rgba(200,225,245,0.18)';
+        ctx.beginPath();
+        ctx.moveTo(600, 900);
+        ctx.lineTo(980, 470);
+        ctx.lineTo(1120, 560);
+        ctx.lineTo(1290, 380);
+        ctx.lineTo(1600, 700);
+        ctx.lineTo(1600, 900);
+        ctx.fill();
+        return c;
+      }
+
+      function filmStillCanvas() {
+        const c = auroraCanvas();
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = 'rgba(5,6,11,0.25)';
+        ctx.fillRect(0, 0, 1600, 900);
+        return c;
+      }
+
+      const tex = (canvas) => {
+        const t = new THREE.CanvasTexture(canvas);
+        t.colorSpace = THREE.SRGBColorSpace;
+        t.anisotropy = 8;
+        return t;
+      };
+
+      // ---------- geometry: a rounded card (face + glass slab + optional emissive rim) ----------
+      function roundedShape(w, h, r) {
+        const s = new THREE.Shape();
+        const x = -w / 2;
+        const y = -h / 2;
+        s.moveTo(x + r, y);
+        s.lineTo(x + w - r, y);
+        s.quadraticCurveTo(x + w, y, x + w, y + r);
+        s.lineTo(x + w, y + h - r);
+        s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+        s.lineTo(x + r, y + h);
+        s.quadraticCurveTo(x, y + h, x, y + h - r);
+        s.lineTo(x, y + r);
+        s.quadraticCurveTo(x, y, x + r, y);
+        return s;
+      }
+
+      function faceGeometry(w, h, r) {
+        const g = new THREE.ShapeGeometry(roundedShape(w, h, r), 12);
+        const pos = g.attributes.position;
+        const uvs = g.attributes.uv;
+        for (let i = 0; i < pos.count; i++)
+          uvs.setXY(i, pos.getX(i) / w + 0.5, pos.getY(i) / h + 0.5);
+        return g;
+      }
+
+      function card(canvas, w, h, { focused = false, dim = 1 } = {}) {
+        const r = w * 0.07;
+        const group = new THREE.Group();
+        const face = new THREE.Mesh(
+          faceGeometry(w, h, r),
+          new THREE.MeshPhysicalMaterial({
+            map: tex(canvas),
+            roughness: 0.32,
+            clearcoat: 1,
+            clearcoatRoughness: 0.08,
+            color: new THREE.Color(dim, dim, dim),
+          }),
+        );
+        face.position.z = 0.045;
+        const slab = new THREE.Mesh(
+          new THREE.ExtrudeGeometry(roundedShape(w, h, r), {
+            depth: 0.03,
+            bevelEnabled: true,
+            bevelThickness: 0.008,
+            bevelSize: 0.008,
+            bevelSegments: 3,
+            curveSegments: 12,
+          }),
+          new THREE.MeshPhysicalMaterial({
+            color: 0x0f1220,
+            roughness: 0.15,
+            metalness: 0.2,
+            clearcoat: 1,
+            iridescence: 0.6,
+          }),
+        );
+        group.add(slab, face);
+        if (focused) {
+          const rim = new THREE.Mesh(
+            faceGeometry(w + 0.07, h + 0.07, r + 0.035),
+            new THREE.MeshStandardMaterial({
+              color: 0x000000,
+              emissive: new THREE.Color(token('--accent')),
+              emissiveIntensity: 3.6,
+            }),
+          );
+          rim.position.z = -0.005;
+          group.add(rim);
+        }
+        return group;
+      }
+
+      // ---------- renderer + scene shared by every 3D board ----------
+      async function stage(host, width, height) {
+        const renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL });
+        renderer.setPixelRatio(1);
+        renderer.setSize(width, height);
+        renderer.toneMapping = THREE.NeutralToneMapping;
+        renderer.toneMappingExposure = 1;
+        await renderer.init();
+        renderer.domElement.setAttribute('role', 'img');
+        host.prepend(renderer.domElement);
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(token('--ground'));
+        scene.fog = new THREE.Fog(token('--ground'), 9.5, 17);
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        const room = new RoomEnvironment();
+        scene.environment = pmrem.fromScene(room, 0.04).texture;
+        scene.environmentIntensity = 0.45;
+        room.dispose();
+        pmrem.dispose();
+
+        const key = new THREE.DirectionalLight(0xdfe8ff, 1.6);
+        key.position.set(-3, 4, 6);
+        scene.add(key);
+        const rimLight = new THREE.PointLight(new THREE.Color(token('--aurora')), 18, 12);
+        rimLight.position.set(4, 1.5, 1);
+        scene.add(rimLight);
+        return { renderer, scene };
+      }
+
+      let floorY = null;
+      const glowCanvas = (draw, w = 512, h = 512) => {
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        draw(c.getContext('2d'), w, h);
+        return c;
+      };
+      const additive = (map, colour, intensity) =>
+        new THREE.MeshStandardMaterial({
+          color: 0x000000,
+          emissive: new THREE.Color(colour),
+          emissiveMap: map,
+          emissiveIntensity: intensity,
+          transparent: true,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+          fog: false,
+        });
+
+      function addFloor(scene, y) {
+        floorY = y;
+        const grid = glowCanvas(
+          (ctx, w, h) => {
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            for (let i = 0; i <= w; i += 24) {
+              ctx.moveTo(i, 0);
+              ctx.lineTo(i, h);
+            }
+            for (let i = 0; i <= h; i += 24) {
+              ctx.moveTo(0, i);
+              ctx.lineTo(w, i);
+            }
+            ctx.stroke();
+            ctx.globalCompositeOperation = 'destination-in';
+            const side = ctx.createLinearGradient(0, 0, w, 0);
+            side.addColorStop(0, 'rgba(0,0,0,0)');
+            side.addColorStop(0.15, 'rgba(0,0,0,1)');
+            side.addColorStop(0.85, 'rgba(0,0,0,1)');
+            side.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = side;
+            ctx.fillRect(0, 0, w, h);
+            const fade = ctx.createLinearGradient(0, 0, 0, h);
+            fade.addColorStop(0, 'rgba(0,0,0,0)');
+            fade.addColorStop(0.55, 'rgba(0,0,0,0.55)');
+            fade.addColorStop(1, 'rgba(0,0,0,0.15)');
+            ctx.fillStyle = fade;
+            ctx.fillRect(0, 0, w, h);
+          },
+          1280,
+          512,
+        );
+        const gridTex = new THREE.CanvasTexture(grid);
+        gridTex.wrapS = gridTex.wrapT = THREE.ClampToEdgeWrapping;
+        const gridMesh = new THREE.Mesh(
+          new THREE.PlaneGeometry(40, 16),
+          additive(gridTex, token('--accent'), 0.06),
+        );
+        gridMesh.rotation.x = -Math.PI / 2;
+        gridMesh.position.set(0, y + 0.004, -2);
+        scene.add(gridMesh);
+        const reflection = reflector({ resolution: 0.5 });
+        reflection.target.rotateX(-Math.PI / 2);
+        reflection.target.position.y = y;
+        scene.add(reflection.target);
+        const floorMat = new THREE.MeshBasicNodeMaterial();
+        floorMat.colorNode = reflection.mul(0.3);
+        const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 20), floorMat);
+        floor.rotation.x = -Math.PI / 2;
+        floor.position.y = y;
+        scene.add(floor);
+      }
+
+      function addDust(scene, count, spread) {
+        const pos = new Float32Array(count * 3);
+        let seed = 7;
+        const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+        for (let i = 0; i < count; i++) {
+          pos[i * 3] = (rnd() - 0.5) * spread;
+          pos[i * 3 + 1] = (rnd() - 0.3) * spread * 0.5;
+          pos[i * 3 + 2] = -rnd() * 6;
+        }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        const m = new THREE.PointsMaterial({
+          color: 0x9fdcff,
+          size: 0.018,
+          transparent: true,
+          opacity: 0.55,
+        });
+        scene.add(new THREE.Points(g, m));
+      }
+
+      function pipeline(renderer, scene, camera) {
+        const rp = new THREE.RenderPipeline(renderer);
+        const scenePass = pass(scene, camera);
+        scenePass.setMRT(mrt({ output, emissive: vec4(emissive, output.a) }));
+        const color = scenePass.getTextureNode('output');
+        rp.outputNode = color.add(bloom(scenePass.getTextureNode('emissive'), 0.85, 0.5, 0));
+        return rp;
+      }
+
+      // The focused title is lit from above: a cyan spot and a glowing pool on the floor
+      const poolMap = new THREE.CanvasTexture(
+        glowCanvas((ctx, w, h) => {
+          const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+          g.addColorStop(0, 'rgba(255,255,255,1)');
+          g.addColorStop(0.35, 'rgba(255,255,255,0.35)');
+          g.addColorStop(1, 'rgba(255,255,255,0)');
+          ctx.fillStyle = g;
+          ctx.fillRect(0, 0, w, h);
+        }),
+      );
+      function spotlight(scene, c, w, h) {
+        // A real cyan spot above the card lights its top edge and the floor around it
+        const k = 1 / c.scale.x;
+        const spot = new THREE.SpotLight(
+          new THREE.Color(token('--accent')),
+          40,
+          9,
+          0.42,
+          0.85,
+          1.2,
+        );
+        spot.position.set(0, 3.2 * k, 1.2 * k);
+        spot.target = c;
+        c.add(spot);
+        if (floorY == null) return;
+        const pool = new THREE.Mesh(
+          new THREE.PlaneGeometry(w * 2.6, w * 1.3),
+          additive(poolMap, token('--accent'), 0.9),
+        );
+        pool.rotation.x = -Math.PI / 2;
+        pool.position.set(0, (floorY + 0.01 - c.position.y) * k, 0);
+        pool.scale.setScalar(k);
+        c.add(pool);
+      }
+
+      // Arc of cards: x along the row, pushed back as it leaves the focus, turned toward the camera
+      function arcRow(scene, items, { y, w, h, gap, focusIndex, curve, dimRest = 0.5 }) {
+        const placed = [];
+        items.forEach((item, i) => {
+          const dx = (i - focusIndex) * (w + gap);
+          const focused = i === focusIndex;
+          const c = card(item.canvas, w, h, { focused, dim: focused ? 1 : dimRest });
+          const z = -curve * dx * dx + (focused ? 0.45 : 0);
+          c.position.set(dx + (item.offsetX ?? 0), y + (focused ? 0.06 : 0), z);
+          c.rotation.y = Math.atan(2 * curve * dx) * 0.9;
+          if (focused) {
+            c.scale.setScalar(1.06);
+            spotlight(scene, c, w, h);
+          }
+          scene.add(c);
+          placed.push(c);
+        });
+        return placed;
+      }
+
+      function project(obj, camera, width, height, dy = 0) {
+        camera.updateMatrixWorld();
+        const v = new THREE.Vector3(0, dy, 0).applyMatrix4(obj.matrixWorld).project(camera);
+        return { x: ((v.x + 1) / 2) * width, y: ((1 - v.y) / 2) * height };
+      }
+
+      async function finish(renderer, rp, extra = {}) {
+        for (let i = 0; i < 3; i++) rp.render();
+        const info = renderer.info.render;
+        window.__stats = {
+          backend: renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl2',
+          drawCalls: info.drawCalls ?? info.calls,
+          triangles: info.triangles,
+          ...extra,
+        };
+        window.__ready = true;
+      }
+
+      // ---------- boards ----------
+      function frame(width, height) {
+        const el = document.createElement('div');
+        el.className = 'board';
+        el.style.width = `${width}px`;
+        el.style.height = `${height}px`;
+        root.append(el);
+        return el;
+      }
+
+      async function homeTv() {
+        const W = 1920;
+        const H = 1080;
+        const el = frame(W, H);
+        const { renderer, scene } = await stage(el, W, H);
+        const camera = new THREE.PerspectiveCamera(34, W / H, 0.1, 60);
+        camera.position.set(0, 0.35, 9);
+        camera.lookAt(0, -0.2, 0);
+
+        const back = new THREE.Mesh(
+          new THREE.PlaneGeometry(32, 12.4),
+          new THREE.MeshBasicMaterial({ map: tex(auroraCanvas()), fog: false }),
+        );
+        back.position.set(2.4, 1.2, -8);
+        scene.add(back);
+        addFloor(scene, -2.42);
+        addDust(scene, 260, 14);
+
+        // The focused title leads the row, its left edge on the 96 px safe-area line
+        const items = [TITLES[1], TITLES[0], ...TITLES.slice(2)].map((t) => ({
+          canvas: posterCanvas(t),
+        }));
+        const row = arcRow(scene, items, {
+          y: -1.62,
+          w: 0.95,
+          h: 1.42,
+          gap: 0.2,
+          focusIndex: 0,
+          curve: 0.016,
+        });
+        scene.updateMatrixWorld();
+        camera.updateMatrixWorld();
+        const edge = new THREE.Vector3(-0.95 / 2, 0, 0)
+          .applyMatrix4(row[0].matrixWorld)
+          .project(camera);
+        const shift =
+          ((96 + 8) / W - (edge.x + 1) / 2) *
+          2 *
+          Math.tan(THREE.MathUtils.degToRad(17)) *
+          (9 - 0.45) *
+          (W / H);
+        row.forEach((c) => (c.position.x += shift));
+        scene.updateMatrixWorld();
+        renderer.domElement.setAttribute(
+          'aria-label',
+          'Rangée Continuer à regarder en arc, affiche Atlas des orages en avant à gauche',
+        );
+
+        const firstTop = project(row[0], camera, W, H, 0.71);
+        const rp = pipeline(renderer, scene, camera);
+
+        el.insertAdjacentHTML(
+          'beforeend',
+          `<div class="layer" style="bottom:400px;background:linear-gradient(90deg, rgb(5 6 11 / 0.92) 0%, rgb(5 6 11 / 0.55) 42%, rgb(5 6 11 / 0) 70%);mask-image:linear-gradient(180deg,#000 70%,transparent)"></div>
+          <div class="layer">
+            <nav style="position:absolute;left:96px;right:96px;top:62px;display:flex;align-items:center;gap:56px;font:500 28px var(--body);color:var(--muted)">
+              <span style="font:700 30px var(--display);color:var(--ink);letter-spacing:0.01em">popcorn<span style="color:var(--accent)">tv</span></span>
+              <span style="color:var(--ink);padding:10px 22px;border-radius:999px;background:var(--glass);border:1px solid var(--hairline)">Accueil</span>
+              <span>Films</span><span>Séries</span><span>Documentaires</span><span>Découvrir</span>
+              <span style="margin-left:auto;display:flex;gap:36px;align-items:center;color:var(--ink)">${icon('search', 34)}${icon('bell', 34)}
+                <span style="width:46px;height:46px;border-radius:50%;background:linear-gradient(135deg,#2a5a7a,#8b7bff)"></span></span>
+            </nav>
+            <section style="position:absolute;left:96px;top:176px;width:900px">
+              <div class="kicker">Reprendre · 42 min restantes</div>
+              <h1 class="display" style="margin:18px 0 22px">Odyssée des glaces</h1>
+              <div class="meta">2026 · 1 h 52 · Aventure · ★ 7,8 · VF, VOSTFR</div>
+              <p class="body-tv" style="margin:18px 0 34px;max-width:860px">Une glaciologue relève les capteurs d’une base polaire. Au troisième jour, la radio capte une voix qui connaît son nom.</p>
+              <div style="display:flex;gap:24px;font-size:28px">
+                <span class="btn primary focused">${icon('play', 30)}Reprendre</span>
+                <span class="btn">Bande-annonce</span>
+                <span class="btn ghost">${icon('info-circle', 30)}Plus d’infos</span>
+              </div>
+            </section>
+            <h2 class="row-title" style="position:absolute;left:96px;top:${Math.round(firstTop.y - 72)}px">Continuer à regarder</h2>
+          </div>
+          <div class="safe"></div>`,
+        );
+        await finish(renderer, rp, { board: 'home-tv' });
+      }
+
+      async function profilesTv() {
+        const W = 1920;
+        const H = 1080;
+        const el = frame(W, H);
+        const { renderer, scene } = await stage(el, W, H);
+        const camera = new THREE.PerspectiveCamera(34, W / H, 0.1, 60);
+        camera.position.set(0, 0.2, 9);
+        camera.lookAt(0, 0, 0);
+        const back = new THREE.Mesh(
+          new THREE.PlaneGeometry(32, 12.4),
+          new THREE.MeshBasicMaterial({ map: tex(auroraCanvas()), color: 0x55596b, fog: false }),
+        );
+        back.position.set(0, 1, -9);
+        scene.add(back);
+        addDust(scene, 200, 14);
+        const people = [
+          ['A', '#2a5a7a', '#121a33', 'Alex'],
+          ['M', '#5c3b1e', '#1a0f08', 'Monique'],
+          ['L', '#3b2a66', '#100b22', 'Léa'],
+          ['+', '#191d30', '#0f1220', 'Ajouter'],
+        ];
+        const items = people.map(([l, a, b]) => ({ canvas: avatarCanvas(l, a, b) }));
+        const cards = arcRow(scene, items, {
+          y: 0,
+          w: 1.5,
+          h: 1.5,
+          gap: 0.55,
+          focusIndex: 0,
+          curve: 0.03,
+          dimRest: 0.7,
+        });
+        cards.forEach((c) => (c.position.x -= 1.5 * (1.5 + 0.55)));
+        scene.updateMatrixWorld();
+        renderer.domElement.setAttribute('aria-label', 'Quatre profils en arc, Alex en avant');
+        const rp = pipeline(renderer, scene, camera);
+        const labels = cards
+          .map((c, i) => {
+            const p = project(c, camera, W, H, -0.75 * (i === 0 ? 1.06 : 1));
+            const name = people[i][3];
+            const child =
+              name === 'Léa'
+                ? '<div style="margin-top:12px"><span class="btn" style="font:500 22px var(--body);height:42px;padding:0 18px">Enfant</span></div>'
+                : '';
+            return `<div class="label" style="left:${p.x}px;top:${p.y + 28}px;font:500 32px var(--body);color:${i === 0 ? 'var(--ink)' : 'var(--muted)'}">${name}${child}</div>`;
+          })
+          .join('');
+        el.insertAdjacentHTML(
+          'beforeend',
+          `<div class="layer">
+            <h1 style="position:absolute;top:210px;width:100%;text-align:center;font:700 64px var(--display);margin:0">Qui regarde ?</h1>
+            ${labels}
+            <div style="position:absolute;bottom:150px;width:100%;text-align:center;font-size:28px"><span class="btn">Gérer les profils</span></div>
+          </div>
+          <div class="safe"></div>`,
+        );
+        await finish(renderer, rp, { board: 'profiles-tv' });
+      }
+
+      async function homePhone() {
+        const W = 390;
+        const H = 844;
+        const el = frame(W, H);
+        const { renderer, scene } = await stage(el, W, H);
+        const camera = new THREE.PerspectiveCamera(40, W / H, 0.1, 60);
+        camera.position.set(0, 0, 9);
+        camera.lookAt(0, -0.4, 0);
+        const back = new THREE.Mesh(
+          new THREE.PlaneGeometry(14, 8),
+          new THREE.MeshBasicMaterial({ map: tex(auroraCanvas()), fog: false }),
+        );
+        back.position.set(-2.2, 3.2, -7);
+        scene.add(back);
+        addFloor(scene, -3.4);
+        addDust(scene, 90, 6);
+        const items = TITLES.slice(1, 5).map((t) => ({ canvas: posterCanvas(t) }));
+        const row = arcRow(scene, items, {
+          y: -1.9,
+          w: 1.1,
+          h: 1.64,
+          gap: 0.2,
+          focusIndex: 0,
+          curve: 0.05,
+        });
+        row.forEach((c) => (c.position.x -= 0.62));
+        scene.updateMatrixWorld();
+        renderer.domElement.setAttribute(
+          'aria-label',
+          'Rangée Continuer à regarder, affiche Atlas des orages en avant',
+        );
+        const firstTop = project(row[0], camera, W, H, 0.93);
+        const rp = pipeline(renderer, scene, camera);
+        el.insertAdjacentHTML(
+          'beforeend',
+          `<div class="layer" style="background:linear-gradient(180deg, rgb(5 6 11 / 0) 20%, rgb(5 6 11 / 0.85) 46%, rgb(5 6 11 / 0) 62%)"></div>
+          <div class="layer">
+            <div style="position:absolute;left:16px;right:16px;top:52px;display:flex;align-items:center">
+              <span style="font:700 20px var(--display)">popcorn<span style="color:var(--accent)">tv</span></span>
+              <span style="margin-left:auto;display:flex;gap:22px">${icon('search', 24)}${icon('bell', 24)}</span>
+            </div>
+            <section style="position:absolute;left:16px;right:16px;top:190px">
+              <div style="font:600 13px var(--body);color:var(--accent)">À la une</div>
+              <h1 style="font:700 34px/1.05 var(--display);letter-spacing:-0.02em;margin:10px 0 10px">Le dernier train pour Sète</h1>
+              <div style="font:400 13px var(--body);color:var(--muted)">2026 · 1 h 52 · Drame</div>
+              <div style="display:flex;gap:12px;margin-top:18px;font-size:16px">
+                <span class="btn primary">${icon('play', 18)}Reprendre</span>
+                <span class="btn">${icon('plus', 18)}Ma liste</span>
+              </div>
+            </section>
+            <h2 style="position:absolute;left:16px;top:${Math.round(firstTop.y - 44)}px;font:700 20px var(--display);margin:0">Continuer à regarder</h2>
+            <nav style="position:absolute;left:0;right:0;bottom:0;height:84px;display:flex;justify-content:space-around;align-items:center;background:var(--glass);backdrop-filter:blur(18px);border-top:1px solid var(--hairline);font:500 12px var(--body);color:var(--muted)">
+              ${[
+                ['play', 'Accueil', true],
+                ['search', 'Recherche'],
+                ['star', 'Découvrir'],
+                ['user', 'Profil'],
+              ]
+                .map(
+                  ([n, l, on]) =>
+                    `<span style="display:grid;justify-items:center;gap:6px;color:${on ? 'var(--accent)' : 'inherit'}">${icon(n, 24)}${l}</span>`,
+                )
+                .join('')}
+            </nav>
+          </div>`,
+        );
+        await finish(renderer, rp, { board: 'home-phone' });
+      }
+
+      async function playerTv() {
+        // The player keeps 3D off: the film is the content, controls are a glass layer (spec § 2 D).
+        const W = 1920;
+        const H = 1080;
+        const el = frame(W, H);
+        const still = filmStillCanvas();
+        still.style.cssText = 'position:absolute;inset:0;width:100%;height:100%';
+        el.append(still);
+        const glass =
+          'background:var(--glass);backdrop-filter:blur(24px);border:1px solid var(--hairline)';
+        const ctl = (n, l) =>
+          `<span style="display:grid;justify-items:center;gap:10px;font:400 22px var(--body);color:var(--muted)"><span style="color:var(--ink)">${icon(n, 44)}</span>${l}</span>`;
+        el.insertAdjacentHTML(
+          'beforeend',
+          `<div class="layer" style="background:linear-gradient(180deg, rgb(5 6 11 / 0.7) 0%, rgb(5 6 11 / 0) 22%, rgb(5 6 11 / 0) 60%, rgb(5 6 11 / 0.85) 100%)"></div>
+          <div class="layer">
+            <div style="position:absolute;left:96px;top:70px;display:flex;gap:28px;align-items:center">
+              ${icon('nav-arrow-left', 40)}
+              <div><div style="font:700 36px var(--display)">Odyssée des glaces</div><div class="meta">Aventure · 2026</div></div>
+            </div>
+            <div style="position:absolute;left:50%;transform:translateX(-50%);top:700px;padding:10px 26px;border-radius:14px;background:rgb(5 6 11 / 0.8);font:500 40px var(--body)">Tu entends la radio ? Elle dit mon nom.</div>
+            <div style="position:absolute;right:96px;top:300px;width:520px;padding:28px 0;border-radius:28px;${glass}">
+              <div style="padding:0 32px 14px;font:700 30px var(--display)">Sous-titres</div>
+              ${[['Désactivés'], ['Français', 'check'], ['Français (SDH)', '', true], ['Anglais']]
+                .map(
+                  ([l, ic, f]) =>
+                    `<div style="display:flex;align-items:center;gap:16px;margin:4px 16px;padding:14px 16px;border-radius:16px;font:400 30px var(--body);${f ? 'background:rgb(92 225 255 / 0.14);outline:3px solid var(--accent);outline-offset:-3px' : ''}"><span style="width:30px;color:var(--accent)">${ic ? icon(ic, 30) : ''}</span>${l}</div>`,
+                )
+                .join('')}
+            </div>
+            <div style="position:absolute;left:96px;right:96px;bottom:70px;padding:28px 36px;border-radius:32px;${glass}">
+              <div style="display:flex;justify-content:space-between;font:500 24px var(--body)"><span>1:10:24</span><span>−42:13</span></div>
+              <div style="position:relative;height:8px;margin:14px 0 26px;border-radius:4px;background:rgb(238 241 255 / 0.2)">
+                <div style="position:absolute;left:0;width:76%;height:100%;border-radius:4px;background:rgb(238 241 255 / 0.32)"></div>
+                <div style="position:absolute;left:0;width:62%;height:100%;border-radius:4px;background:var(--accent);box-shadow:0 0 18px rgb(92 225 255 / 0.7)"></div>
+                <div style="position:absolute;left:62%;top:50%;width:26px;height:26px;margin:-13px;border-radius:50%;background:var(--ink)"></div>
+              </div>
+              <div style="display:flex;align-items:center;gap:48px">
+                ${ctl('rewind', '−10 s')}
+                <span class="btn primary focused" style="width:96px;height:96px;padding:0;justify-content:center">${icon('pause', 48)}</span>
+                ${ctl('forward', '+10 s')}
+                <span style="margin-left:auto;display:flex;gap:56px">${ctl('closed-captions-tag', 'Sous-titres')}${ctl('sound-high', 'Audio')}${ctl('skip-next', 'Suivant')}${ctl('maximize', 'Plein écran')}</span>
+              </div>
+            </div>
+          </div>
+          <div class="safe"></div>`,
+        );
+        window.__stats = { board: 'player-tv', backend: 'none (2D)' };
+        window.__ready = true;
+      }
+
+      async function tile() {
+        const W = 1440;
+        const el = frame(W, 1960);
+        el.style.padding = '64px';
+        const swatch = (name, hex, role, note, dark) =>
+          `<div><div style="height:110px;border-radius:18px;padding:14px;background:${hex};color:${dark ? 'var(--ground)' : 'var(--ink)'};border:1px solid var(--hairline);display:flex;flex-direction:column;justify-content:space-between;font:500 16px var(--body)"><span>${name}</span><span style="font-size:13px">${note}</span></div><div style="margin-top:8px;font:400 13px var(--body);color:var(--muted)">${hex} · ${role}</div></div>`;
+        const section = (t) =>
+          `<div style="margin:40px 0 18px;padding-bottom:12px;border-bottom:1px solid var(--hairline);font:500 15px var(--body);letter-spacing:0.14em;color:var(--muted);text-transform:uppercase">${t}</div>`;
+        el.innerHTML = `
+          <h1 style="font:700 56px var(--display);margin:0;letter-spacing:-0.02em">D · Spatial gallery</h1>
+          <p style="font:400 22px var(--body);color:var(--muted);margin:10px 0 4px">The catalogue is a gallery in depth: the chosen poster steps out of the arc and catches the light.</p>
+          <p style="font:400 15px var(--body);color:var(--muted);margin:0">Boldness spent on: real depth and light around the focused poster. Dark only · WCAG 2.2 AA · French strings · text stays HTML over the canvas</p>
+          ${section('Colour · role · contrast')}
+          <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:14px">
+            ${swatch('Ground', '#05060b', 'page', 'ink 18.0:1')}
+            ${swatch('Surface', '#0f1220', 'glass panels', 'ink 16.6:1')}
+            ${swatch('Raised', '#191d30', 'menus, cards', 'ink 14.8:1')}
+            ${swatch('Ink', '#eef1ff', 'text', 'on ground 18.0:1', true)}
+            ${swatch('Muted ink', '#97a0c3', 'meta', 'on ground 7.8:1', true)}
+            ${swatch('Accent fill', '#5ce1ff', 'one primary action', 'label 13.2:1', true)}
+            ${swatch('Aurora', '#8b7bff', 'light only, never text', 'in the 3D light', true)}
+          </div>
+          ${section('Type · TV 1920 (phone 390)')}
+          <div style="font:700 80px/1.02 var(--display);letter-spacing:-0.02em">Le dernier train pour Sète</div>
+          <div style="font:400 14px var(--body);color:var(--muted);margin:6px 0 18px">Display · Space Grotesk 700 · 80 (34)</div>
+          <div style="font:700 52px/1.05 var(--display)">Reprendre la lecture</div>
+          <div style="font:400 14px var(--body);color:var(--muted);margin:6px 0 18px">Title · Space Grotesk 700 · 52 (24)</div>
+          <div style="font:400 28px var(--body)">Une glaciologue relève les capteurs d’une base polaire.</div>
+          <div style="font:400 14px var(--body);color:var(--muted);margin:6px 0 18px">Body · Inter 400 · 28 (16)</div>
+          <div style="font:400 24px var(--body);color:var(--muted)">2026 · 1 h 52 · Aventure · 7,8</div>
+          <div style="font:400 14px var(--body);color:var(--muted);margin-top:6px">Meta · Inter 400 · 24 (13)</div>
+          ${section('Icons · Iconoir regular, 1.5 stroke, round caps')}
+          <div style="display:flex;gap:34px;font-size:38px">${['play', 'pause', 'nav-arrow-left', 'search', 'bell', 'user', 'closed-captions-tag', 'sound-high', 'rewind', 'forward', 'skip-next', 'check', 'plus', 'star', 'info-circle', 'maximize'].map((n) => icon(n, 38)).join('')}</div>
+          ${section('Poster · rest · focus · watched · progress · no image (live three.js)')}
+          <div id="strip" style="position:relative;height:420px;margin:0 -64px"></div>
+          ${section('Buttons · primary · glass · ghost · focused')}
+          <div style="display:flex;gap:24px;font-size:24px">
+            <span class="btn primary">${icon('play', 26)}Lecture</span>
+            <span class="btn">Bande-annonce</span>
+            <span class="btn ghost">${icon('plus', 26)}Ma liste</span>
+            <span class="btn primary focused">${icon('play', 26)}Lecture</span>
+          </div>
+          ${section('Depth · motion · fallback')}
+          <div style="font:400 19px/1.7 var(--body)">
+            — Focus: the poster leaves the arc (+0.45 depth), turns to face you, scale 1.06, a cyan spot light pools on the floor, glowing cyan rim, 240 ms ease-out.<br>
+            — Rest: posters follow the arc and sit at 50 % light over a faint cyan floor grid; depth fog fades the far ones into the ground; every title stays sharp.<br>
+            — Backdrop: the title’s image as a far plane, slow parallax (≤ 2 %) on focus change; dust in the light, still when paused.<br>
+            — Player: no 3D while the film plays; glass controls only.<br>
+            — Reduced motion or no WebGL: the same layout flat in 2D, ring and glow kept, no depth, no parallax.
+          </div>`;
+        const strip = el.querySelector('#strip');
+        const SW = W;
+        const SH = 420;
+        const { renderer, scene } = await stage(strip, SW, SH);
+        const camera = new THREE.PerspectiveCamera(30, SW / SH, 0.1, 60);
+        camera.position.set(0, 0.15, 9);
+        camera.lookAt(0, 0, 0);
+        addFloor(scene, -1.3);
+        const states = [
+          {
+            canvas: posterCanvas(['La nuit du projectionniste', '#2b2f52', '#090a16', null, false]),
+          },
+          { canvas: posterCanvas(['Les marées d’octobre', '#1d3a5c', '#0a1222', null, false]) },
+          { canvas: posterCanvas(['Atlas des orages', '#3b2a66', '#0c0a1f', null, true]) },
+          { canvas: posterCanvas(['Petit phare', '#14514f', '#071615', 0.35, false]) },
+          {
+            canvas: posterCanvas(['Le dernier train pour Sète', '', '', null, false], {
+              noImage: true,
+            }),
+          },
+        ];
+        arcRow(scene, states, { y: 0, w: 1.3, h: 1.95, gap: 0.62, focusIndex: 1, curve: 0.0 });
+        scene.children.filter((o) => o.isGroup).forEach((g) => (g.position.x -= 1.92 * 0.5 + 1.4));
+        scene.updateMatrixWorld();
+        renderer.domElement.setAttribute('aria-label', 'Cinq états d’affiche en 3D');
+        const rp = pipeline(renderer, scene, camera);
+        const groups = scene.children.filter((o) => o.isGroup);
+        const names = ['rest', 'focus', 'watched', 'progress', 'no image'];
+        strip.insertAdjacentHTML(
+          'beforeend',
+          groups
+            .map((g, i) => {
+              const p = project(g, camera, SW, SH, -1.08);
+              return `<div class="label" style="left:${p.x}px;top:${p.y + 6}px;font:400 15px var(--body);color:var(--muted)">${names[i]}</div>`;
+            })
+            .join(''),
+        );
+        await finish(renderer, rp, { board: 'tile' });
+      }
+
+      const boards = {
+        tile,
+        'home-tv': homeTv,
+        'player-tv': playerTv,
+        'profiles-tv': profilesTv,
+        'home-phone': homePhone,
+      };
+      try {
+        await boards[board]();
+      } catch (error) {
+        window.__error = String(error?.stack ?? error);
+        window.__ready = true;
+      }
+    </script>
+  </body>
+</html>

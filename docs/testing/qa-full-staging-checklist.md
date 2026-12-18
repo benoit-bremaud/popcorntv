@@ -112,7 +112,7 @@ is preparation shorthand, never permission for a scanner or mutation.
 | [ ] | SEC-08/09/10 | Check safe error/status metadata, bundle/source-map exposure and observed outbound hosts. Record status/size only for sensitive-path cards; do not collect secret file bodies or probe third parties. |
 | [ ] | SEC-12 | Use product-session transitions on disposable fixtures, then approved protected reads to confirm invalidation; preserve the real owner's session. Record any unsupported security-specific mutation as BLOCKED. |
 | [ ] | SEC-13/15/17/19 | Follow only approved read-only cards for path/query/template input, state/authorization boundaries, sensitive-path status and verb/unknown-route handling. Do not expand payloads or follow an out-of-scope redirect. |
-| [ ] | SEC-18 | Link the exact deployed image's vulnerability/SBOM evidence and approved scoped exceptions. Recheck picomatch proof/expiry (exclusive 2026-12-01) and #352 assumptions; existing acceptance never covers a new finding. |
+| [ ] | SEC-18 | Link the exact deployed image's vulnerability/SBOM evidence and approved scoped exceptions. Recheck the picomatch hardening proof (no classified advisory since #472) and #352 assumptions; existing acceptance never covers a new finding. |
 | [ ] | SEC-14/16/20/21/22 | Upload, OAuth/JWT, native mobile, firmware and LLM cases are N/A only when those features are absent at the deployed SHA. Application opaque setup/redeem tokens remain in the product/session cases. |
 
 If #327 services are deployed as part of this staging session, separately record
