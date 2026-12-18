@@ -31,7 +31,7 @@ one direction can be recorded in ADR-0042.
 - **What each tile shows** (owner, 2026-11-23): palette with roles and contrast; type scale at
   TV and phone size; icon set; image treatment (poster, backdrop, veil under text); poster states
   including focus; buttons; motion principles; then four boards — a home hero at TV 1920, a row
-  at phone 390, the player controls (style only, D5 stays with #399) and *Who's watching?* with
+  at phone 390, the player controls (style only, D5 decided in ADR-0051, #399) and *Who's watching?* with
   the child badge.
 
 ## 2. The four directions
@@ -198,6 +198,6 @@ Every TV board shows the 5 % safe area as a dashed guide. Observations from draw
 
 ## 6. Next steps
 
-1. The design system (#399) turns C's values into tokens (`tokens.css`) and spends the boldness on
+1. The design system (#399) turns C's values into tokens (DTCG JSON, ADR-0050) and spends the boldness on
    the focused poster's size and ring, the weak point of C on identity.
 2. The wireframes (#398) stay grey; C applies from the mockups (step 7).

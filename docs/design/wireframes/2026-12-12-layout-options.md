@@ -31,7 +31,7 @@ Scores 0–5, totals out of 500.
 - S06 B: *Continue watching* opens the page, one click to resume; no billboard.
 - S09 B: poster left, actions, tracks and *Where to watch* above the fold, episodes as a row.
 - S10 B: large centred transport targets, audio, subtitles and next episode as chips in a
-  bottom sheet. Final player controls stay decision D5 in #399.
+  bottom sheet. Final player controls: ADR-0051 (#399).
 
 ## Lot 1 — chosen layouts across breakpoints and states
 

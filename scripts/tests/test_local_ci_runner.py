@@ -100,6 +100,12 @@ sys.exit(1 if os.environ.get('CI_TEST_FAIL_TOOL')==name or (os.environ.get('CI_T
         self.assertIn('--test-coverage-lines=90', dependency_tests)
         self.assertIn('--test-coverage-branches=80', dependency_tests)
         self.assertIn('--test-coverage-functions=90', dependency_tests)
+        self.assertIn(['node', 'scripts/check-design-tokens.mjs'], commands)
+        token_tests = next(c for c in commands if 'scripts/tests/check-design-tokens.test.mjs' in c)
+        for required in ('--test-coverage-include=scripts/check-design-tokens.mjs',
+                         '--test-coverage-lines=90', '--test-coverage-branches=80',
+                         '--test-coverage-functions=90'):
+            self.assertIn(required, token_tests)
         # The day's date renews the cached `apt-get upgrade` layer of the scanned image (#444).
         build = next(c for c in commands if c[:2] == ['docker', 'build'])
         self.assertRegex(build[build.index('--build-arg') + 1], r'^APT_UPGRADE_DATE=\d{4}-\d{2}-\d{2}$')

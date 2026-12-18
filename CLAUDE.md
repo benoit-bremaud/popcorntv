@@ -104,6 +104,9 @@ spacing / typography, tests with every feature (Vitest unit, Playwright e2e late
   ruff, mypy strict, pytest). `mise x -- just fast | check | gate` — local signed gate
   (`scripts/local-ci.py`, spec `docs/architecture/specs/local-gate-operation.md`);
   `mise x -- just merge <n>` is the only merge path.
+- `node scripts/check-design-tokens.mjs` — validates the redesign token master
+  (`docs/design/design-system/tokens/`, ADR-0050) and its contrast table, in the gate; `--write`
+  regenerates the table.
 - `mise x -- just retrieval-check` (component suite, in the gate) · `retrieval-contract` (Docker
   inspect semantics). Owner-run only, with the real VPN file: `retrieval-build`, `retrieval-init
   /abs/storage /abs/wireguard.conf`, `retrieval-start | retrieval-status | retrieval-stop /abs/storage`,

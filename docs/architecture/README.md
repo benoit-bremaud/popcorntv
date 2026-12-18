@@ -71,7 +71,7 @@ docs/architecture/
 | [0034](decisions/0034-verify-pieces-before-progressive-playback.md) | Verify pieces before progressive playback | accepted — bounded construction, source diversity retained |
 | [0035](decisions/0035-share-retrieval-vpn-namespace.md) | Share the retrieval client's dedicated VPN namespace | accepted |
 | [0036](decisions/0036-local-discovery-topology-and-gate-scope.md) | Local discovery topology and gate scope | accepted |
-| [0037](decisions/0037-penpot-design-tool-and-token-direction.md) | Penpot as the design tool, `tokens.css` as the token source | accepted |
+| [0037](decisions/0037-penpot-design-tool-and-token-direction.md) | Penpot as the design tool (decision 2, `tokens.css` as the token source, superseded by ADR-0050 once accepted) | accepted |
 | [0040](decisions/0040-play-local-trailers-and-hand-off-remote-ones.md) | Play local trailers, hand remote ones off to a personal device | accepted |
 | [0041](decisions/0041-give-views-and-titles-their-own-path.md) | Give views and titles their own path | accepted |
 | [0043](decisions/0043-start-playback-from-a-sheet-prefetch.md) | Start playback from a sheet prefetch (revises ADR-0034) | accepted |
@@ -79,6 +79,9 @@ docs/architecture/
 | [0045](decisions/0045-delete-after-48-hours-and-keep-a-favourite-third.md) | Delete 48 h after the last playback, keep the first third of a favourite | accepted |
 | [0046](decisions/0046-pick-the-fastest-conforming-source.md) | Pick the fastest conforming source, play a degraded one only by choice | accepted |
 | [0047](decisions/0047-notify-through-bell-push-and-e-mail.md) | Notify through the bell, Web Push and e-mail, chosen per profile | accepted |
+| 0048, 0049 | Reserved by the retrieval branches of #311, #313 and #438 | — |
+| [0050](decisions/0050-dtcg-json-as-the-design-token-master.md) | DTCG JSON in the repository as the design token master | proposed |
+| [0051](decisions/0051-custom-player-controls-with-an-in-player-track-panel.md) | Custom player controls with an in-player track panel and a next-episode offer | proposed |
 
 ## Specifications and QA
 

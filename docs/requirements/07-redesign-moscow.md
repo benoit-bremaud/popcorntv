@@ -29,7 +29,7 @@ or under about 60 % of the total effort, so Should can absorb overruns.
 | M3 | Home: hero with Play / Resume, *Continue watching* first, rows by type and genre | All | G3, J6 | #383, #390 | L |
 | M4 | Poster card with title, progress and watched mark | All | J3, J6 | #382 | M |
 | M5 | Title detail (film and series): synopsis, rating, cast, seasons and episodes, copy, audio and subtitles, mark watched | All | J3, J5 | — | L |
-| M6 | Player: custom controls, documented key map, Space pauses, Back closes, track choice entry point | All | J5, G2, G4 | #415, D5 in #399 | L |
+| M6 | Player: custom controls, documented key map, Space pauses, Back closes, track choice entry point | All | J5, G2, G4 | #415, ADR-0051 (D5) | L |
 | M7 | Search titles and people, no-result state | Alex, Monique | J2 | — | M |
 | M8 | Remote and keyboard navigation everywhere: focus system, D-pad grid, Back closes the top layer | All | G4, NFR-15 | — | L |
 | M9 | TV breakpoint (1920 × 1080 at 3 m): safe margin, 28 px body, focus room | All | D1, NFR-15 | — | M |

@@ -1,0 +1,188 @@
+{
+  "color": {
+    "$type": "color",
+    "background": {
+      "default": {
+        "$value": "{color.night.950}"
+      }
+    },
+    "surface": {
+      "default": {
+        "$value": "{color.night.900}"
+      },
+      "raised": {
+        "$value": "{color.night.850}"
+      }
+    },
+    "border": {
+      "subtle": {
+        "$value": "{color.night.800}"
+      },
+      "strong": {
+        "$value": "{color.night.500}",
+        "$description": "Control boundaries (fields, secondary buttons): 3:1 on every surface"
+      }
+    },
+    "text": {
+      "primary": {
+        "$value": "{color.cream.50}"
+      },
+      "muted": {
+        "$value": "{color.night.400}"
+      },
+      "disabled": {
+        "$value": "{color.night.600}"
+      },
+      "on-action": {
+        "$value": "{color.night.950}"
+      },
+      "on-selected": {
+        "$value": "{color.night.950}"
+      },
+      "on-avatar": {
+        "$value": "{color.white}"
+      },
+      "action": {
+        "$value": "{color.coral.400}",
+        "$description": "Coral as text (links in running text are underlined)"
+      }
+    },
+    "action": {
+      "primary": {
+        "default": {
+          "$value": "{color.coral.500}"
+        },
+        "hover": {
+          "$value": "{color.coral.400}"
+        },
+        "pressed": {
+          "$value": "{color.coral.600}"
+        }
+      },
+      "secondary": {
+        "default": {
+          "$value": "{color.night.850}"
+        },
+        "hover": {
+          "$value": "{color.night.800}"
+        },
+        "pressed": {
+          "$value": "{color.night.900}"
+        }
+      },
+      "danger": {
+        "default": {
+          "$value": "{color.rose.400}"
+        },
+        "hover": {
+          "$value": "{color.rose.300}"
+        },
+        "pressed": {
+          "$value": "{color.rose.500}"
+        }
+      },
+      "disabled": {
+        "$value": "{color.night.800}"
+      }
+    },
+    "selected": {
+      "default": {
+        "$value": "{color.cream.50}",
+        "$description": "Selected chip or tab fill; always with a check icon or an underline"
+      }
+    },
+    "focus": {
+      "ring": {
+        "$value": "{color.butter.500}"
+      },
+      "gap": {
+        "$value": "{color.night.950}",
+        "$description": "Offset gap between a control and its focus ring, so the ring meets 3:1 on any fill"
+      }
+    },
+    "progress": {
+      "track": {
+        "$value": "{color.night.800}"
+      },
+      "fill": {
+        "$value": "{color.coral.500}"
+      }
+    },
+    "skeleton": {
+      "base": {
+        "$value": "{color.night.850}"
+      },
+      "shine": {
+        "$value": "{color.night.800}"
+      }
+    },
+    "badge": {
+      "kids": {
+        "$value": "{color.sky.400}"
+      },
+      "watched": {
+        "$value": "{color.mint.400}"
+      }
+    },
+    "status": {
+      "success": {
+        "text": {
+          "$value": "{color.mint.400}"
+        },
+        "surface": {
+          "$value": "{color.mint.900}"
+        }
+      },
+      "warning": {
+        "text": {
+          "$value": "{color.amber.400}"
+        },
+        "surface": {
+          "$value": "{color.amber.900}"
+        }
+      },
+      "danger": {
+        "text": {
+          "$value": "{color.rose.400}"
+        },
+        "surface": {
+          "$value": "{color.rose.900}"
+        }
+      },
+      "info": {
+        "text": {
+          "$value": "{color.sky.400}"
+        },
+        "surface": {
+          "$value": "{color.sky.900}"
+        }
+      }
+    },
+    "scrim": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.0706, 0.102, 0.1804],
+        "alpha": 0.8,
+        "hex": "#121a2e"
+      },
+      "$description": "Veil behind dialogs and sheets"
+    },
+    "veil": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.0706, 0.102, 0.1804],
+        "alpha": 0.92,
+        "hex": "#121a2e"
+      },
+      "$description": "Backdrop veil under text (left or bottom edge of a backdrop)"
+    },
+    "hover-overlay": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.9608, 0.9373, 0.9098],
+        "alpha": 0.08,
+        "hex": "#f5efe8"
+      }
+    }
+  }
+}
