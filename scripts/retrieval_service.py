@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
+if __name__ == "__main__":
+    # Run as `python3 -I` by the installer: add only this root-owned package directory.
+    sys.path.insert(0, str(Path(__file__).absolute().parent))
+
 import argparse
 import hashlib
 import json
-from pathlib import Path
 from typing import TypedDict
 
 from retrieval_lifetime import LifetimeRefusal, generation_path
