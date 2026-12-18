@@ -16,17 +16,17 @@ owner, never by an agent (NFR-17).
   The Compose pins are selected per architecture by the controller, so Dependabot does not
   watch them: refresh this pin by hand, with a new scan.
 - Gluetun: stable source commit `3d1e20c5551e9cae1f9d938dc7b7214a6987f27e`,
-  version `v3.41.3-popcorntv.2` (image tag `popcorntv-gluetun:v3.41.3-pctv.2`). Its checked-in Go manifests patch the vulnerable
-  dependencies; Go 1.27.4 and supported Alpine 3.24 are pinned in the Dockerfile.
-- Tested local Gluetun Docker image ID:
-  `sha256:1d2c6d22e99e230e09e02768736fc4aa985594a148f6ca851f85364f60fce535`.
+  version `v3.41.3-popcorntv.4` (image tag `popcorntv-gluetun:v3.41.3-pctv.4`). Its checked-in Go manifests patch the vulnerable
+  dependencies; Go 1.27.5 and supported Alpine 3.24 are pinned in the Dockerfile.
+- Local Gluetun Docker image ID (build tests, Trivy scans and contract only; connected start pending, see the QA record):
+  `sha256:9b2075c3ac0449b4c8466338083190de1a4b0aa34c4e449c34e52afaa83618f9`.
   Compose uses this immutable local ID, not a floating build tag. A cold rebuild can
   produce another image identity; inspect and scan it, then review an explicit pin
-  update before adoption. The `.2` build includes pinned `wg` for read-only F02 peer observation. Do not silently substitute an image or publish a private registry.
+  update before adoption. The build includes pinned `wg` for read-only F02 peer observation. Do not silently substitute an image or publish a private registry.
 
 The original stable Gluetun image had 41 HIGH matches/37 distinct CVEs. A first rebuilt
 runtime still had three HIGH Alpine matches and was refused. The final complete runtime
-passed the blocking startup scans. OpenVPN 2.7.7 is retained only because stable Gluetun
+passed the blocking startup scans. OpenVPN 2.7.10 is retained only because stable Gluetun
 unconditionally probes its version under the compatibility name `openvpn2.6`; the alias
 reports the actual version. Only kernel WireGuard is configured or qualified.
 
@@ -164,7 +164,9 @@ the pinned engine, and qualify real runtime behavior on ARM64 before adopting it
 A native ARM64 candidate was built and scanned on 2026-11-18; its identity and the ARM64
 qBittorrent manifest are the `ARM64_RETRIEVAL_IMAGES` pins of the controller, which selects
 them on an ARM64 host and refuses an image of another platform. ARM64 runtime qualification
-is owner-run and pending.
+is owner-run and pending. That pin still names the `.2` candidate (`klauspost/compress`
+v1.18.7, CVE-2026-116591; `golang.org/x/net` and Go stdlib before the #502 fixes; OpenVPN
+2.7.7): rebuild natively from `.4` and re-pin before adoption (#483).
 
 ## Cleanup ownership proof
 

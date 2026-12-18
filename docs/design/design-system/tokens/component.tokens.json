@@ -1,0 +1,137 @@
+{
+  "button": {
+    "radius": {
+      "$value": "{radius.full}",
+      "$type": "dimension"
+    },
+    "primary": {
+      "$type": "color",
+      "background": {
+        "$value": "{color.action.primary.default}"
+      },
+      "text": {
+        "$value": "{color.text.on-action}"
+      }
+    },
+    "secondary": {
+      "$type": "color",
+      "background": {
+        "$value": "{color.action.secondary.default}"
+      },
+      "text": {
+        "$value": "{color.text.primary}"
+      }
+    },
+    "danger": {
+      "$type": "color",
+      "background": {
+        "$value": "{color.action.danger.default}"
+      },
+      "text": {
+        "$value": "{color.text.on-action}"
+      }
+    },
+    "quiet": {
+      "$type": "color",
+      "text": {
+        "$value": "{color.text.action}"
+      }
+    }
+  },
+  "poster": {
+    "radius": {
+      "$value": "{radius.md}",
+      "$type": "dimension"
+    },
+    "focus-scale": {
+      "$value": "{scale.focus}",
+      "$type": "number"
+    }
+  },
+  "chip": {
+    "radius": {
+      "$value": "{radius.full}",
+      "$type": "dimension"
+    }
+  },
+  "sheet": {
+    "radius": {
+      "$value": "{radius.lg}",
+      "$type": "dimension"
+    }
+  },
+  "dialog": {
+    "radius": {
+      "$value": "{radius.lg}",
+      "$type": "dimension"
+    }
+  },
+  "player": {
+    "$type": "dimension",
+    "transport-web": {
+      "$value": "{size.control.xl}"
+    },
+    "transport-tv": {
+      "$value": "{size.control.2xl}"
+    },
+    "scrubber-web": {
+      "$value": {
+        "value": 6,
+        "unit": "px"
+      }
+    },
+    "scrubber-tv": {
+      "$value": {
+        "value": 10,
+        "unit": "px"
+      }
+    },
+    "side-web": {
+      "$value": "{size.control.md}"
+    },
+    "side-tv": {
+      "$value": "{size.control.xl}"
+    },
+    "thumb-web": {
+      "$value": {
+        "value": 16,
+        "unit": "px"
+      }
+    },
+    "thumb-tv": {
+      "$value": {
+        "value": 24,
+        "unit": "px"
+      }
+    }
+  },
+  "avatar": {
+    "fill": {
+      "$type": "color",
+      "red": {
+        "$value": "{color.avatar.red}"
+      },
+      "amber": {
+        "$value": "{color.avatar.amber}"
+      },
+      "green": {
+        "$value": "{color.avatar.green}"
+      },
+      "teal": {
+        "$value": "{color.avatar.teal}"
+      },
+      "blue": {
+        "$value": "{color.avatar.blue}"
+      },
+      "violet": {
+        "$value": "{color.avatar.violet}"
+      },
+      "pink": {
+        "$value": "{color.avatar.pink}"
+      },
+      "slate": {
+        "$value": "{color.avatar.slate}"
+      }
+    }
+  }
+}

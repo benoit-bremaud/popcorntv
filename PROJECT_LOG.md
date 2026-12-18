@@ -4,6 +4,152 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-18 — #399 design system (phase 6 of epic #401)
+
+- PR #512 merged as `c3ad34e`; closes #399. Branch `docs/399-design-system`.
+- Delivered: DTCG 2025.10 tokens in five sets (primitive, semantic.dark, viewport.web,
+  viewport.tv, component) under `docs/design/design-system/tokens/`; component inventory, UX
+  writing, accessibility review, component handoff; ADR-0050 (DTCG JSON as the token master)
+  and ADR-0051 (custom player controls with an in-player track panel). Avatar colours go
+  through `avatar.fill.*` component tokens; the avatar palette is the identity palette.
+- `scripts/check-design-tokens.mjs` in the gate: types, value shapes, colour hex, aliases, layer
+  closure (semantic → primitive, component → semantic or primitive, viewport → primitive only),
+  own-key lookups only, and the WCAG contrast table (46 pairs). 31 tests, 100 % coverage.
+- Review: three adversarial rounds before the PR (gate open, 0 Must). The first `just gate`
+  failed on the SonarQube gate (4 new issues in the checker: cognitive complexity, unsorted
+  compare, `Set`, `Number.parseInt`); fixed in `6080e06`, then two verify rounds (`44e8bc6`,
+  `6f8864b`: code-unit name order, prototype `$type` refused, tighter refusal tests). Gate
+  attested green on `6f8864b`, no skipped step, no waiver. Codex: no finding.
+- Owner validated the phase on 2026-12-17. Penpot library drawing moved to #496. Follow-ups
+  #492, #493, #494, #495. Blocked first by #490 / #502, merged in PR #504.
+
+## 2026-12-18 — #502 Gluetun manifests: golang.org/x/net and Go raised
+
+- Trivy refused `golang.org/x/net` v0.62.0 in `deploy/local-retrieval/gluetun/go.mod`
+  (CVE-2026-97044, CVE-2026-97047, HIGH, fixed in v0.64.0); `make scan-source-security` turned
+  `just gate` red on every branch (found on PR #501, #490); no waiver. Each fix kept the other's
+  gate red, so the owner merged both in one PR: #490's three commits cherry-picked here, PR #501
+  superseded (MCDA 440 / 500; a scoped waiver on either PR to merge the other first scored 255).
+- Resolved with the pinned Go image against the pinned Gluetun v3.41.3 source: `go get`
+  v0.64.0 then `go mod tidy` (stale sums removed). Minimum version selection also raised
+  `x/crypto` 0.60.0, `x/sys` 0.50.0, `x/text` 0.44.0, `x/mod` 0.42.0, `x/sync` 0.25.0, `x/tools`
+  0.52.0, and added `golang.org/x/crypto/openpgp` v0.1.0-deprecated (split out of `x/crypto`;
+  reached only from a ProtonMail test package, not linked into the binary).
+- The image scan then refused the Go 1.27.4 stdlib in the binary (same advisories plus
+  CVE-2026-97048/97049/97050/97053, fixed in 1.27.5): builder raised to `golang:1.27.5-alpine3.24`.
+- Version `v3.41.3-popcorntv.4`; AMD64 image rebuilt (Go tests pass), Trivy image and source
+  scans clean, Compose pin moved to `sha256:9b2075c3…`. The ARM64 pin still names the `.2`
+  candidate: native rebuild is owner-run (#483). Connected start on `.4` pending (owner-run).
+- The gate's image scan then refused two new unfixed HIGH Debian 13 CVEs in the app image,
+  blocking main as well: `libsqlite3-0` CVE-2026-119586 and `dpkg` CVE-2026-91094. Owner chose
+  scoped `.trivyignore.yaml` entries (MCDA 485 / 500, against removing the packages 270 and a merge
+  waiver 210), as for #110, #409 and #444: purl-scoped, expiry 2027-02-07, re-check #116.
+- #503 absorbed: `.trivyignore.yaml` is a discovery path, so the gate rebuilt the discovery
+  images and failed on `busybox=1.37.0-r32`, no longer served by Alpine. Owner decision (MCDA
+  420 / 500, against a separate #503 PR 340 that hits the same Debian findings, and a discovery
+  waiver 270): fix it here. Busybox, busybox-binsh and ssl_client pinned at `1.37.0-r35` in the
+  Prowlarr, Radarr and ingress layers; ingress builder Go 1.27.5; checked-in Caddy manifests
+  (`deploy/local-discovery/caddy/`) raise `x/net` 0.62.0 → 0.64.0, as for Gluetun; minimum
+  version selection also raises `x/crypto` 0.60.0, `x/sync` 0.25.0, `x/term` 0.48.0, `x/sys`
+  0.50.0, `x/text` 0.44.0, `x/tools` 0.52.0.
+- The rebuilt Prowlarr and Radarr images then failed their scans on new HIGH findings (.NET
+  runtime 10.0.15, `krb5-libs`, `sqlite-libs`). Owner decision: fix them here too (option B,
+  340 / 500), an owner override of the top score (a discovery waiver with its own issue, 380;
+  a separate PR scored 330): fix in place, no waiver. Prowlarr
+  repinned to nightly `3.2.1.5868-ls39` (.NET 10.0.16); Radarr built with SDK 10.0.405, its
+  `10.0.15` packages raised to `10.0.16` plus a direct `Microsoft.Bcl.Cryptography` `10.0.16`,
+  and `krb5-libs` / `sqlite-libs` pinned in its runtime layer.
+
+## 2026-12-17 — #490 semver and vite raised above two new advisories
+
+- `node scripts/check-dependencies.mjs` (OSV) turned `just check` red on every branch from
+  2026-12-15 (semver) and 2026-12-16 (vite), found on #399: semver 7.8.5 (GHSA-rfgr-cjwv-66j6,
+  ReDoS in range parsing, fixed in 7.8.6) and vite 8.3.4 (GHSA-p4f5-76q4-ffq7, network-exposed
+  dev server RCE, fixed in 8.3.7).
+- vite: `apps/web` range `^8.3.8`, lock held on the 8.3 patch line (8.3.8); a fresh caret
+  resolution would take the 8.4 minor (8.4.4, rolldown 1.5), left to the normal update flow.
+  Forced by vite 8.3.8: postcss 8.5.35, rolldown 1.2.19 (with its optional wasm32 binding chain,
+  not installed here) and a second source-map-js (1.3.0).
+- semver: transitive only (fastify, typescript-estree, make-dir); the lock entry was raised to
+  7.8.6 within the existing ranges, no override. `pnpm update -r semver` was not used: it also
+  re-resolved Babel to a two-day-old 7.29.20.
+- No scanner ignore, no waiver. No script or config passes `--host` to the Vite dev server
+  (`vite preview` in the local-CI Playwright config binds `127.0.0.1`).
+- Staging images built before this fix still carry semver 7.8.5 in the server's production
+  dependencies until their next rebuild.
+
+## 2026-12-13 — #487 Penpot workspace tree and design study map
+
+- Owner decision: apply the full workspace tree of skill `design-study` § 1 in the Penpot team
+  PopCornTV — `00_readme`, `01_foundations`, `10_components`, `20_surfaces`, `50_work`,
+  `90_archive` (ids in `CLAUDE.md` § Penpot). `00_readme` holds a workspace map board.
+- `04_wireframes` (#398, validated) promoted from `50_work` to `20_surfaces`.
+- Direction D (spatial gallery, three.js renders) imported into `90_archive/02_art-direction`,
+  page `D · Spatial gallery`: five raster boards, locked, with a note that ADR-0042 chose C.
+- Repository order: MCDA A 480 / 500 (study map `docs/design/README.md`, no file moved) against
+  relay files 405 and moving every deliverable under `docs/design/` 330 (broken links).
+- Three empty projects outside the tree (`mobile-app`, `remote-control`, `website`) left to the
+  owner.
+
+## 2026-12-13 — #398 low-fidelity wireframes (PR #480, `8c89348`)
+
+- Phase 4 of epic #401: grey wireframes of every inventoried screen (S01–S19, R1–R3, states X2,
+  X3, X6) in Penpot, recorded in `docs/design/wireframes/2026-12-12-layout-options.md`.
+- Owner chose layout B for S06 (Shelves first 420), S09 (Poster column 405) and S10 (Centred
+  controls + bottom sheet 430); each lot validated by the owner.
+- Merged after #482 cleared the Trivy finding that turned the gate red. High-fidelity pass split
+  to #481; follow-ups #478, #479.
+
+## 2026-12-13 — #482 Gluetun manifests: klauspost/compress raised
+
+- Trivy 0.76.0 refused `github.com/klauspost/compress` v1.18.7 in
+  `deploy/local-retrieval/gluetun/go.mod` (CVE-2026-116591, zstd decoder denial of service,
+  fixed in v1.20.2); `make scan-source-security` turned `just gate` red on every PR (found on
+  #480). Owner chose a fix PR (MCDA 400 / 500 against a separate waiver 385 and a waiver in #480 330).
+- Resolved with the pinned Go 1.27.4 image against the pinned Gluetun v3.41.3 source:
+  `go get` v1.20.2 then `go mod tidy` (stale sums only removed).
+- The image no longer rebuilt: Alpine dropped `openvpn=2.7.7-r0`; pin raised to `2.7.10-r0`.
+- Version `v3.41.3-popcorntv.3`; AMD64 image rebuilt (Go tests pass), Trivy image and source
+  scans clean, Compose pin moved to `sha256:22695624…`. The ARM64 pin still names the `.2`
+  candidate: native rebuild is owner-run (#483).
+
+## 2026-12-09 — #397 art direction: four style tiles, direction C chosen (ADR-0042)
+
+- Phase 3 of epic #401, branch `docs/397-art-direction-style-tiles`, PR #452. Spec
+  `specs/redesign-art-direction.md`: directions A velvet house, B projection booth, C evening living
+  room drawn in Penpot (*02 · Art direction*, 15 boards), D spatial gallery added by the owner and
+  rendered from a three.js r187 scene (`docs/design/style-tiles/d-spatial-gallery/`, 5 boards,
+  94–130 draw calls on WebGL 2; frame rate not measured, software GPU); D then accentuated at
+  the owner's request (spot light pool, emissive floor grid, aurora, bloom).
+- **Deviation from the plan of 2026-11-22**: the household preference test at the card-sort
+  session is dropped (owner, 2026-12-09); the MCDA alone decides.
+- **Decision** (owner, 2026-12-09): six criteria, performance on TV hardware and build cost added
+  with D; balanced weights 25 / 20 / 15 / 15 / 10 / 15 validated; C 425, B 420, A 405, D 385.
+  ADR-0042 adopts C and supersedes ADR-0004's look. Close call: two weight points moved from
+  performance to identity make B win.
+
+## 2026-12-09 — #472 picomatch classification retired, vulnerable dependencies bumped
+
+- The classification of GHSA-fc5q-39xc-vjpf on the patched `picomatch@4.0.7` expired on
+  2026-12-01; every `just check` and `just gate` failed at `scripts/check-dependencies.mjs:44`.
+- The advisory was withdrawn on 2026-11-18. The owner first chose a renewal; the adversarial
+  review found the withdrawal and 8 new advisories published 2026-12-01 to 2026-12-04: on
+  `cross-spawn` (dev only, eslint) and on `glob` / `minimatch` (production, via
+  `@fastify/static` in the server image; staging images built before this fix carry them).
+- **Decision** (owner, 2026-12-09, MCDA 455 / 500 against removing the patch 400 and renewing
+  345): retire the classification and the expiry, keep the patch and its proof as hardening;
+  the check now refuses every OSV finding.
+- Lockfile: `cross-spawn` 7.0.6 → 7.1.2, `glob` 14.0.3 → 14.0.8, `minimatch` 11.0.4 → 11.0.10
+  (override under `@typescript-eslint/typescript-estree` raised), `@isaacs/nonrecursive-glob-match`
+  1.0.3 → 1.1.0 with glob. Changing the override re-resolved `@babel/code-frame` 7.29.7 →
+  7.29.17 (plus its `@babel/runtime` and `@babel/helper-validator-identifier`) under
+  `@testing-library/dom`, test-only. OSV exit 0 on both lockfiles.
+- The test change touches `DISCOVERY_PATHS`, so the gate rebuilt Radarr: its Trivy scan refused
+  seven HIGH Alpine findings (busybox CVE-2026-140044; OpenSSL CVE-2026-107494, CVE-2026-124709).
+  Owner chose to fix them here (MCDA 460 / 500 against a separate PR 420 and a waiver 215): the
+  three discovery images (Radarr, Prowlarr, ingress) pin `busybox` / `busybox-binsh` / `ssl_client` 1.37.0-r32 and `libcrypto3` /
+  `libssl3` 3.5.10-r0, no waiver.
+
 ## 2026-12-04 — Cache physical allocation direction
 
 - Owner validated [ADR-0048](docs/architecture/decisions/0048-enforce-cache-allocation-with-project-quota.md)
@@ -121,6 +267,7 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
 ## 2026-11-26 — #328 VPN-only retrieval infrastructure
 
 - Branch `feat/328-isolate-retrieval-behind-vpn`; closes #328. First brick of slice 1 of epic #306.
+- Merged: PR #458 `c27c631`, 347 tests.
 - **Decision** (owner, 2026-11-26): targeted port of the unpublished November branches, 380 / 500
   against a rewrite and a full merge; plan P2 (port plus the F01 / F02 fault executors), 430 / 500.
   The three old local branches are left untouched.
@@ -179,6 +326,7 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
 
 ## 2026-11-23 — #396 redesign UX structure: personas, scope, flows, screen inventory
 
+- Merged: PR #430 `3709f5f`.
 - Phase 2 of epic #401, branch `docs/396-ux-personas-flows-inventory`. Personas
   `docs/requirements/06-personas.md` (owner interviewed, child, occasional relative; evidence
   levels; age band only), MoSCoW `07-redesign-moscow.md`, use cases UC35–UC39 and four activity
@@ -286,6 +434,25 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
   a 90-day expiry (owner action, pending), and ADR-0004 moved to accepted as the baseline.
 - Follow-ups: #406 (unused `enable-prepl-server` flag), #407 (token mirror procedure, export
   limits).
+
+## 2026-11-20 — #378 UI audit baseline and redesign backlog
+
+- Baseline UI audit of the whole web player at `e02ee78` (19 screens at 390 / 768 / 1440,
+  API mocked): 25 / 40 on eight scored dimensions, no Must, nine Should, five Nice, two
+  to confirm on local staging. Report and 12 screenshots:
+  `docs/architecture/qa/2026-11-20-ui-review-web.md`. Not run: the player, real artwork,
+  Firefox / WebKit, a touch device, a screen reader.
+- **Decisions** (owner, 2026-11-20): the front end is redesigned in full; the design is
+  drawn and tracked in the self-hosted Penpot, not Figma; two or three art directions are
+  explored (one evolves "velvet house") before one is chosen by MCDA. Plan in nine bricks,
+  owner validation at the end of each phase.
+- **Backlog** on Project #71: epic #401; bricks #378 (this one), #393 Penpot adoption,
+  #394 quick wins and visual baselines, #395 framing, #396 UX structure, #397 art
+  direction, #398 wireframes, #399 design system and mockups, #400 implementation;
+  findings 1–14 as #379–#392. Overlapping #170, #171, #261, #265, #297 go with the quick
+  wins; #243 and #303 stay independent.
+- An empty Penpot project "PopCornTV" exists on the local instance (2.19.3); its volumes
+  have no backup yet (#393).
 
 ## 2026-11-18 — Local discovery qualification (PR #351)
 

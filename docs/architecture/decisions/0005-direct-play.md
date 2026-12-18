@@ -1,6 +1,9 @@
 # ADR-0005 — Direct play: browser-side pure decider, own single-range streaming route
 
-- Status: accepted (owner validated the weights, #7 chat, 2026-10-23)
+- Status: accepted (owner validated the weights, #7 chat, 2026-10-23). The native `<video>`
+  controls of the player are replaced by the custom controls of
+  [ADR-0051](0051-custom-player-controls-with-an-in-player-track-panel.md) in the redesign, once
+  accepted; the direct-play decision and the streaming route stand.
 - Date: 2026-10-23
 - Deciders: owner
 - Related: UC5 ([spec](../specs/direct-play.md)), ADR-0001, ADR-0004, issue #7
