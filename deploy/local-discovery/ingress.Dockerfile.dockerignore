@@ -1,1 +1,6 @@
 **
+!deploy/
+!deploy/local-discovery/
+!deploy/local-discovery/caddy/
+!deploy/local-discovery/caddy/go.mod
+!deploy/local-discovery/caddy/go.sum

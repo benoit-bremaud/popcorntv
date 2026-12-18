@@ -4,6 +4,61 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-18 — #502 Gluetun manifests: golang.org/x/net and Go raised
+
+- Trivy refused `golang.org/x/net` v0.62.0 in `deploy/local-retrieval/gluetun/go.mod`
+  (CVE-2026-97044, CVE-2026-97047, HIGH, fixed in v0.64.0); `make scan-source-security` turned
+  `just gate` red on every branch (found on PR #501, #490); no waiver. Each fix kept the other's
+  gate red, so the owner merged both in one PR: #490's three commits cherry-picked here, PR #501
+  superseded (MCDA 440 / 500; a scoped waiver on either PR to merge the other first scored 255).
+- Resolved with the pinned Go image against the pinned Gluetun v3.41.3 source: `go get`
+  v0.64.0 then `go mod tidy` (stale sums removed). Minimum version selection also raised
+  `x/crypto` 0.60.0, `x/sys` 0.50.0, `x/text` 0.44.0, `x/mod` 0.42.0, `x/sync` 0.25.0, `x/tools`
+  0.52.0, and added `golang.org/x/crypto/openpgp` v0.1.0-deprecated (split out of `x/crypto`;
+  reached only from a ProtonMail test package, not linked into the binary).
+- The image scan then refused the Go 1.27.4 stdlib in the binary (same advisories plus
+  CVE-2026-97048/97049/97050/97053, fixed in 1.27.5): builder raised to `golang:1.27.5-alpine3.24`.
+- Version `v3.41.3-popcorntv.4`; AMD64 image rebuilt (Go tests pass), Trivy image and source
+  scans clean, Compose pin moved to `sha256:9b2075c3…`. The ARM64 pin still names the `.2`
+  candidate: native rebuild is owner-run (#483). Connected start on `.4` pending (owner-run).
+- The gate's image scan then refused two new unfixed HIGH Debian 13 CVEs in the app image,
+  blocking main as well: `libsqlite3-0` CVE-2026-119586 and `dpkg` CVE-2026-91094. Owner chose
+  scoped `.trivyignore.yaml` entries (MCDA 485 / 500, against removing the packages 270 and a merge
+  waiver 210), as for #110, #409 and #444: purl-scoped, expiry 2027-02-07, re-check #116.
+- #503 absorbed: `.trivyignore.yaml` is a discovery path, so the gate rebuilt the discovery
+  images and failed on `busybox=1.37.0-r32`, no longer served by Alpine. Owner decision (MCDA
+  420 / 500, against a separate #503 PR 340 that hits the same Debian findings, and a discovery
+  waiver 270): fix it here. Busybox, busybox-binsh and ssl_client pinned at `1.37.0-r35` in the
+  Prowlarr, Radarr and ingress layers; ingress builder Go 1.27.5; checked-in Caddy manifests
+  (`deploy/local-discovery/caddy/`) raise `x/net` 0.62.0 → 0.64.0, as for Gluetun; minimum
+  version selection also raises `x/crypto` 0.60.0, `x/sync` 0.25.0, `x/term` 0.48.0, `x/sys`
+  0.50.0, `x/text` 0.44.0, `x/tools` 0.52.0.
+- The rebuilt Prowlarr and Radarr images then failed their scans on new HIGH findings (.NET
+  runtime 10.0.15, `krb5-libs`, `sqlite-libs`). Owner decision: fix them here too (option B,
+  340 / 500), an owner override of the top score (a discovery waiver with its own issue, 380;
+  a separate PR scored 330): fix in place, no waiver. Prowlarr
+  repinned to nightly `3.2.1.5868-ls39` (.NET 10.0.16); Radarr built with SDK 10.0.405, its
+  `10.0.15` packages raised to `10.0.16` plus a direct `Microsoft.Bcl.Cryptography` `10.0.16`,
+  and `krb5-libs` / `sqlite-libs` pinned in its runtime layer.
+
+## 2026-12-17 — #490 semver and vite raised above two new advisories
+
+- `node scripts/check-dependencies.mjs` (OSV) turned `just check` red on every branch from
+  2026-12-15 (semver) and 2026-12-16 (vite), found on #399: semver 7.8.5 (GHSA-rfgr-cjwv-66j6,
+  ReDoS in range parsing, fixed in 7.8.6) and vite 8.3.4 (GHSA-p4f5-76q4-ffq7, network-exposed
+  dev server RCE, fixed in 8.3.7).
+- vite: `apps/web` range `^8.3.8`, lock held on the 8.3 patch line (8.3.8); a fresh caret
+  resolution would take the 8.4 minor (8.4.4, rolldown 1.5), left to the normal update flow.
+  Forced by vite 8.3.8: postcss 8.5.35, rolldown 1.2.19 (with its optional wasm32 binding chain,
+  not installed here) and a second source-map-js (1.3.0).
+- semver: transitive only (fastify, typescript-estree, make-dir); the lock entry was raised to
+  7.8.6 within the existing ranges, no override. `pnpm update -r semver` was not used: it also
+  re-resolved Babel to a two-day-old 7.29.20.
+- No scanner ignore, no waiver. No script or config passes `--host` to the Vite dev server
+  (`vite preview` in the local-CI Playwright config binds `127.0.0.1`).
+- Staging images built before this fix still carry semver 7.8.5 in the server's production
+  dependencies until their next rebuild.
+
 ## 2026-12-13 — #487 Penpot workspace tree and design study map
 
 - Owner decision: apply the full workspace tree of skill `design-study` § 1 in the Penpot team
