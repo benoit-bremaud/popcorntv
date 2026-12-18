@@ -1,41 +1,46 @@
 # Sequence diagram — bounded VPN metainfo acquisition
 
-SEQ-metainfo-fetch obtains private unadmitted metadata through qualified VPN egress without registering a transfer or allocating cache bytes.
+SEQ-metainfo-fetch obtains private unadmitted metadata through the search relay (ADR-0049, amended 2026-12-18) without registering a transfer or allocating cache bytes.
 
 ```mermaid
 sequenceDiagram
-  title sd — UC40 Fetch bounded metainfo for an exact selected source
-  participant E as Qualified source engine (pending)
-  participant F as MetainfoFetcher
-  participant L as Installation lifecycle lock
-  participant N as Native view and network observers
-  participant P as Independent source and egress policy (pending)
-  participant C as Exact confined client in VPN namespace
-  participant S as Pinned HTTPS provider endpoint
-  E->>F: fetch(exact destination, public IP pin, expiry, rate grant)
-  F->>F: validate selection and fixed HTTPS destination
-  F->>L: acquire exclusive existing lock
-  F->>N: observe actual process/view and matched exported policy
-  N-->>F: typed fresh original namespace evidence
-  F->>P: qualify native policy, exact source and aggregate rate
-  P-->>F: current permission or refusal
-  F->>F: recheck manifest and evidence freshness
-  F->>C: fixed bounded curl with private stdin URL and resolve pin
-  C->>S: one literal HTTPS GET on tun0
-  S-->>C: bounded HTTP response without redirect
-  C-->>F: private bounded stdout or categorical IO failure
-  F->>F: validate status, headers, encoding and byte bounds
-  F->>N: repeat actual process/view and policy observation
-  F->>P: recheck current source and egress permit
-  alt [same identity/profile and fresh qualified destination]
-    F-->>E: immutable unadmitted bytes
+  title sd — UC40 Fetch bounded metainfo for a candidate by locator
+  participant E as Source engine (server)
+  participant T as native-search-transport
+  participant S as NativeSearchServer (search.sock, v7)
+  participant G as ProwlarrGateway
+  participant N as RegistrationNetworkInspector
+  participant X as ProductionEnforcementReader
+  participant C as client-prowlarr-guard in client container
+  participant P as Prowlarr in VPN namespace
+  E->>T: read_metainfo(opaque locator)
+  T->>S: bounded frame, search credential, request UUID and HMAC
+  S->>S: peer, credential, freshness, schema, rate limit, single search slot
+  S->>S: resolve locator (unknown or expired: refusal)
+  S->>G: fixed torrent-body request
+  G->>N: observe network (before)
+  G->>X: permit: source and lifetime facts
+  X-->>G: current permission or refusal
+  G->>C: docker exec -i, Prowlarr key on stdin
+  C->>P: one fixed GET, no redirect
+  P-->>C: bounded body
+  C-->>G: bounded stdout or categorical failure
+  G->>N: observe network (after)
+  alt [same profile, fresh permit, bounded valid body]
+    G-->>S: body
+    S-->>T: base64 body under the 4 MiB frame bound
+    T-->>E: immutable unadmitted bytes
     Note over E: Bencode, hash, layout and tracker admission still required
   else [changed, expired, malformed or failed evidence]
-    F-->>E: categorical refusal without fallback
+    G-->>S: categorical refusal
+    S-->>T: search unavailable
+    T-->>E: categorical refusal without fallback
   end
-  F->>L: release lock
 ```
 
-The engine and actual local proof/profile acquisition remain unconfigured. Packet syntax and
-provider metadata never grant egress permission. No host HTTP client, saved source URL, browser
-input, payload file or registration/cache attempt is created by this operation.
+The server holds no Prowlarr key, URL or origin and no longer calls `observe_source`. Locators are
+lost on engine restart; the server searches again. Packet syntax and provider metadata never grant
+egress permission. No host HTTP client, saved source URL, browser input, payload file or
+registration/cache attempt is created by this operation. The earlier direct fetcher flow
+with a public IP pin is superseded; see
+[guarded client creation](02-sequence-guarded-client-creation.md) for the client image.

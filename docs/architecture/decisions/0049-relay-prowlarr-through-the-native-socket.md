@@ -126,3 +126,27 @@ at 40 (isolation 40, coherence 20) F and C reach 340 and B 320; with isolation a
   working and source search is unavailable.
 - Tests use synthetic Prowlarr answers and a doubled guard execution only. A real indexer, the
   real VPN file and the tunnel stay owner-run.
+
+## Amendment (2026-12-18)
+
+Owner decisions for #313 step 3, validated 2026-12-18. Scores are design judgments, not measurements.
+
+- **D1 — meaning of `source_policy_enforced`.** It now means every source fetch goes only through
+  the fixed guard binary in the exact client container image, inside the VPN namespace whose
+  network profile fingerprint is the configured one, measured from the guard profile image id,
+  the guard binary presence and a fresh typed `RegistrationNetworkObservation`. No proxy origin
+  remains; `source` is always None in production. MCDA: A (guard-based measurement) 430/500,
+  C 385, B 200. Reason: it measures the real egress path instead of an origin string.
+- **D2 — two credentials.** `control.sock` and `search.sock` use two independent named frame
+  credentials in the same configuration; the server reads both and rate limiting is per
+  credential. MCDA: B (two keys) 445/500, C 355, A (one shared key) 320. Reason: a search flood
+  or a leaked search key cannot reach transfer control.
+- **D3 — retire protocol version 6.** `observe_source` is removed (code and tests, in the code
+  step); the server no longer calls it. MCDA: retire 440/500, keep-refusing 325. Reason: dead
+  surface that only refuses is still attack surface and test weight.
+
+Consequences: the enforcement reader `scripts/retrieval_enforcement.py` measures every authority
+boolean; unqualified quota, all-writers and rate read False, so registration passes while
+promotion and control refuse. The entrypoint `scripts/retrieval_native_main.py` and the generated
+unit follow the [component](../diagrams/on-demand-retrieval/03-component.md) and
+[deployment](../diagrams/on-demand-retrieval/08-deployment-staging.md) diagrams.

@@ -2,11 +2,17 @@
 
 SEQ-native-transfer-control preserves exact-job control uncertainty across application and provider restarts.
 
+Amended 2026-12-18: the independent authority's `_qualify` step calls the production
+`ProductionEnforcementReader` (`scripts/retrieval_enforcement.py`), which measures every boolean;
+the unqualified quota, all-writers and rate facts read False until the owner qualifies the Pi, so
+registration passes while promotion and control refuse. Protocol version 6 (`observe_source`) is
+retired (ADR-0049 amendment D3).
+
 Concrete provider composition is implemented in `NativeAuthorityProvider`. The service factory
 shares the exact source inspector, writer and guard profile across registration, preparation,
 transfer, finite grants and supervision. Independent physical/all-writer/lifetime/source/rate
-qualification remains a mandatory external reader, with no production implementation or default
-approval supplied here. The disposable quota report is not that qualification.
+qualification is read by the production enforcement reader (see the amendment above); quota,
+all-writers and rate stay False until the owner qualifies the Pi. The disposable quota report is not that qualification.
 
 Preparation measurement may observe its controller's pending intent without granting mutation.
 Strict supervision and ordinary writable transfer inspection still require settled history.
@@ -27,22 +33,27 @@ sequenceDiagram
   participant F as Actual cache descriptors
   participant R as Concrete writable runtime inspector
   participant A as Independent physical qualification and grant authority
+  participant X as ProductionEnforcementReader
   participant J as Existing locked operator journal
   participant Q as Exact immutable client
   E->>D: retain durable writer barrier and temporary operation pin
-  E->>T: immutable selectors and fixed operation; retain cache pin
+  E->>T: immutable selectors and fixed operation, retain cache pin
   T->>S: bounded half-closed frame, request UUID and HMAC
   S->>S: peer identity, credential, freshness and canonical schema
   S->>J: read-only resolve completed dispatch and relocation
   S->>N: original native binding and generation, fixed operation
   N->>A: require independently qualified physical policy, credentials and grant
+  A->>X: _qualify: read enforcement observation
+  X->>X: re-measure writer, guard profile, root device/inode, project id, lifetime digest
+  X->>X: qualification record vs live quota, all-writers scan, rate limit, guarded source
+  X-->>A: typed observation (unmeasured or unqualified facts are False)
   alt [concrete runtime composition configured]
     N->>R: original binding and exact generation
     R->>W: require settled live PID/start identity
     R->>J: require exact completed promotion policy and origin
     R->>R: source ownership and first inherited project/quota reading
     R->>F: actual guarded writable process and mount identity
-    R->>R: compare exported network policy; re-read quota limits
+    R->>R: compare exported network policy, re-read quota limits
     R->>W: recheck same writer incarnation
     R->>R: recheck retained source and promotion history
     R-->>N: oldest inspection-only observation or refusal
@@ -50,7 +61,7 @@ sequenceDiagram
   N->>P: original binding and exact generation, under lifecycle lock
   P->>D: fresh accepted registration, epoch, retained writer barrier and reservation
   P->>F: readonly no-follow descriptors and actual birth timestamps
-  P->>D: separate fresh snapshot; require unchanged source and barrier
+  P->>D: separate fresh snapshot, require unchanged source and barrier
   P-->>N: oldest observation time, never continuous lease or quota authority
   end
   N->>J: require completed dispatch and relocation, no conflicting intent
@@ -64,11 +75,11 @@ sequenceDiagram
     N->>J: commit complete
     N-->>S: fresh exact transfer snapshot
   else [unknown receipt or readback]
-    N-->>S: refusal; durable started command remains
+    N-->>S: refusal, durable started command remains
     S->>W: fence exact owned client after releasing controller lock
     W-->>S: positively observed exit or unconfirmed withdrawal
   end
-  S-->>T: authenticated snapshot or unavailable; response EOF
+  S-->>T: authenticated snapshot or unavailable, response EOF
   T-->>E: settle private operation after socket close
   E->>E: release cache operation pin only after private idle
 ```
@@ -82,5 +93,5 @@ application traffic. It checks recorded writer/promotion identity, source/barrie
 policy/rate authority. Failure latches the channel unavailable and attempts independent writer
 fencing; only withdrawal is retried after that latch. Graceful close drains and attempts owned
 writer fencing, exposing confirmation separately. No shutdown result grants cache eviction.
-External process-death/lifetime qualification, native authority construction and IPC activation
-remain separate implementation and operator qualification steps.
+The entrypoint and unit compose the reader by design; owner qualification of quota, all-writers
+and rate on the Pi remains a separate operator step.

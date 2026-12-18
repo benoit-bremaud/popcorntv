@@ -1,9 +1,9 @@
 # Component diagram — on-demand retrieval
 
-The system view and inactive process-guard detail identify retrieval boundaries and their dependencies.
+The system view and process-guard detail identify retrieval boundaries and their dependencies.
 
 > **Feature**: epic #306 redefined by #434
-> **Related ADRs**: ADR-0028, ADR-0034, ADR-0043, ADR-0044, ADR-0047
+> **Related ADRs**: ADR-0028, ADR-0034, ADR-0043, ADR-0044, ADR-0047, ADR-0049
 
 ## Diagram
 
@@ -62,7 +62,7 @@ flowchart LR
 Dependency rule: routes and sweep depend on the cache and the scheduler; nothing in
 `packages/shared` imports the server; the source adapter is injected.
 
-## Inactive payload-process guard detail
+## Payload-process guard detail
 
 Source: [implementation boundaries](../../specs/on-demand-retrieval.md#code-map),
 [entrypoint decision and checkpoint](../../review-local/2026-12-08-feat-313-progressive-playback.md#payload-writer-entrypoint-design--2026-12-12).
@@ -74,10 +74,10 @@ not an activated acquisition-to-playback runtime. Mermaid approximates UML compo
 title: cmp — Payload process guard modules
 ---
 flowchart LR
-  Wire["[component] PrivateClientSession / MetainfoFetcher"]
+  Wire["[component] PrivateClientSession (payload and registration)"]
   Launcher["[component] Image startup and Docker healthcheck launcher"]
   subgraph Guard ["client-guard source; fixed roles in separate artifacts"]
-    Private["[component] client-http / client-metainfo / client-upload"]
+    Private["[component] client-http / client-upload"]
     Startup["[component] client-init / server-init"]
     Health["[component] client-health / server-health"]
     Filter["[component] quotaFilter and sandbox preflight"]
@@ -101,36 +101,11 @@ flowchart LR
 - Roles are fixed at build time; none accepts a caller-selected executable, shell source or role.
 - Server/media descendants inherit the startup filter. Fresh health/private execs install it independently.
 - The finite root mount-transition helper is separate, never a payload writer and not an authority provider.
-- Actual native image/profile validation, physical quota and runtime inheritance qualification remain pending.
+- Source search and torrent bodies do not use these roles: they go through `client-prowlarr-guard` and the search relay (see the engine view below).
+- Actual native image/profile validation, physical quota and runtime inheritance qualification remain pending owner qualification on the Pi.
 
 
-## Inactive native control channel
-
-```mermaid
-flowchart LR
-  Engine["[component] Movie retrieval engine / retained cache pin"]
-  Control["[component] Transfer coordinator"]
-  Transport["[component] TypeScript native control transport"]
-  Socket["[component] Python authenticated Unix socket service"]
-  History["[database] Completed native source/generation history"]
-  Native["[component] Native transfer controller"]
-  Authority["[interface] Independent writable and policy authority"]
-  Writer["[component] Independent owned writer lifecycle"]
-  Engine --> Control
-  Control --> Transport
-  Transport -->|"bounded authenticated selectors"| Socket
-  Socket -->|"resolve read-only"| History
-  Socket --> Native
-  Native --> Authority
-  Socket -->|"withdraw on resolved native failure"| Writer
-```
-
-The socket passes no host paths or caller-provided authority. It is not activated by application
-startup. Native authority construction and continuous supervision remain required; local drain or
-unconfirmed withdrawal cannot authorize cache eviction. See the [control sequence](02-sequence-native-transfer-control.md).
-
-
-## Inactive concrete writable runtime measurements
+## Concrete writable runtime measurements
 
 ```mermaid
 flowchart LR
@@ -158,3 +133,70 @@ application request proof objects are not accepted. Measurements bind the same i
 profile, settled PID/start ticks, original promotion, source generation and filesystem device.
 Quota limits remain inspection-only. Concrete measurements strengthen the independently required
 policy callback; they do not activate the application, create physical enforcement or grant rates.
+
+
+## Native engine process, search relay and enforcement reader (amended 2026-12-18)
+
+The single engine view: the engine exposes two sockets with independent credentials, and the production enforcement reader supplies
+every authority boolean from a measurement. Source: [ADR-0049](../../decisions/0049-relay-prowlarr-through-the-native-socket.md)
+and its amendment. Quota, all-writers and rate read False until the owner qualifies the Pi; the owner installs the unit.
+
+```mermaid
+---
+title: cmp — Native engine, search relay and enforcement reader
+---
+flowchart LR
+  subgraph Server ["apps/server"]
+    Disc["[component] prowlarr-discovery + metainfo reader"]
+    SearchTx["[component] native-search-transport (search key)"]
+    CtlTx["[component] native control transport (control key)"]
+  end
+  subgraph Engine ["Native engine process (retrieval_native_main.py)"]
+    Main["[component] Entrypoint: composition, signals, shutdown order"]
+    Ctl["[component] Control socket service (control.sock)"]
+    Srch["[component] NativeSearchServer (search.sock, v7)"]
+    SrchSvc["[component] NativeSearchService + locator table"]
+    Gw["[component] ProwlarrGateway"]
+    Reader["[component] ProductionEnforcementReader"]
+    Auth["[component] Authority provider and transfer controller"]
+    Obs["[component] RegistrationNetworkInspector"]
+  end
+  subgraph Host ["Host evidence"]
+    Qual[("[database] Qualification record (root, 0440)")]
+    Proc[("[database] /proc mountinfo, cgroup, seccomp")]
+    Quota[("[database] Project quota inspection")]
+  end
+  subgraph Vpn ["VPN namespace"]
+    Guard["[component] client-prowlarr-guard (fixed binary in client image)"]
+    Prowlarr["[component] Prowlarr"]
+  end
+  Disc --> SearchTx
+  SearchTx -->|"v7: list_indexers, search, read_metainfo"| Srch
+  CtlTx -->|"fixed transfer operations"| Ctl
+  Main --> Ctl
+  Main --> Srch
+  Srch --> SrchSvc
+  SrchSvc --> Gw
+  Gw -->|"docker exec -i, key on stdin"| Guard
+  Guard --> Prowlarr
+  Gw -->|"before and after observation"| Obs
+  Gw -->|"permit: source and lifetime facts"| Reader
+  Ctl --> Auth
+  Auth -->|"_qualify: read enforcement"| Reader
+  Reader --> Qual
+  Reader --> Proc
+  Reader --> Quota
+  Reader -->|"guard profile image id, binary presence, fresh observation"| Obs
+```
+
+- **Two credentials**: `control.sock` and `search.sock` use separate named frame keys from one
+  configuration; rate limiting is per credential (D2).
+- **Enforcement reader**: every boolean of `NativeEnforcementObservation` is measured. Unqualified
+  quota, all-writers and rate read False: registration passes, promotion and control refuse.
+- **`source_policy_enforced`** means the fixed guard binary in the exact client image, inside the
+  namespace with the configured network profile fingerprint (D1). No proxy origin; `source` is
+  always None in production.
+- **Search relay**: the server never holds the Prowlarr key or a URL; torrent bodies are read by
+  opaque locator, then admitted by the existing hash, geometry and tracker checks.
+- **Shutdown**: search stops accepting and drains before control withdrawal (see the
+  [withdrawal sequence](02-sequence-external-withdrawal.md)).

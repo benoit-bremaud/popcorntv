@@ -181,6 +181,10 @@ automated cases use synthetic or local fixtures (NFR-17).
 | NFR-18 egress and privacy | DFD | ADR-0047 | T-NFR-18: network test, no profile data to sources or channels | 1, 3 | accepted design |
 | NFR-19 retention | UC44 | — | T-NFR-19: retention sweep | 4 | accepted design |
 
+Amended 2026-12-18 (ADR-0049): the [search relay and enforcement reader](diagrams/on-demand-retrieval/03-component.md#native-engine-process-search-relay-and-enforcement-reader-amended-2026-12-18),
+[metainfo fetch](diagrams/on-demand-retrieval/02-sequence-metainfo-fetch.md) and
+[engine deployment](diagrams/on-demand-retrieval/08-deployment-staging.md) realise REQ-55 on the engine side; implementation pending the code step.
+
 The inactive [native control channel](diagrams/on-demand-retrieval/02-sequence-native-transfer-control.md)
 adds actual application-to-native IPC for fixed commands, authenticated native history resolution,
 independent owned-writer withdrawal on control failure and cache pin retention through private
