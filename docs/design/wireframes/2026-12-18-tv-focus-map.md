@@ -154,7 +154,7 @@ arrow does at a group's edge when R3 does not settle it), **Back**.
 | S10 Player | See § 4 | Scrubber (decision 3) | — | § 4 |
 | S11 Trailer, local | Sound on / off · Stop, under the action row | Sound on | ← / → between the two; ↑ → action row, focus on Trailer | Stops the trailer, focus on Trailer |
 | S11 remote (TV) | QR code (not a stop) · Close | Close | — | Closes, focus on Trailer |
-| S11 none, error, child | Trailer hidden (none, child) or `EmptyState` action "Back" (error) | — | — | Focus on the action row |
+| S11 none, error, child remote | Trailer hidden (no trailer; child account whose trailer is remote only, ADR-0040) or `EmptyState` action "Back" (error); a child account keeps a local trailer, as S11 local | — | — | Focus on the action row |
 
 ### Discover, panels and pairing
 
@@ -184,7 +184,7 @@ arrow does at a group's edge when R3 does not settle it), **Back**.
 | Track panel (`Sheet`) | Audio list · Subtitles list (radio, roving focus) | The selected item of the list its chip opened | Closes the panel, focus on the chip |
 | Next-episode offer | Next episode · Stay here | Next episode; the stop held before is remembered | Stay here: closes the offer, focus back where it was |
 | Buffering | unchanged | unchanged | As the state underneath |
-| Ended | Next episode (not on a child account) · Start over · Back | Next episode; on a child account, Back (J4, F13) | Closes the player |
+| Ended | Next episode (only when one follows, never on a child account) · Start over · Back | Next episode when present; otherwise Start over; on a child account, Back (J4, F13) | Closes the player |
 | Error | Resume where I was · Back | Resume where I was | Closes the player |
 | Taken over | Back | Back | Closes the player |
 
