@@ -4,6 +4,21 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-18 — #446 TV focus map (epic #401)
+
+- PR #520 merged as `5c5884e`; closes #446. Branch `docs/446-tv-focus-navigation`.
+- Delivered: `docs/design/wireframes/2026-12-18-tv-focus-map.md` (13 common rules, TV left rail,
+  stop tables for the 15 TV screens and their states, S10 player states, checks for #411) and
+  `docs/architecture/diagrams/redesign/05-state-player-focus.md`; handoff TV key table aligned.
+- Decisions (MCDA): rail entered with ← at the first column and Back at a section root (430/500);
+  no wrap at row ends (410/500); scrubber as the player's initial stop (435/500).
+- Scope: the owner amended the done criterion (option A, 435/500; waiting for #466 scored 300,
+  Penpot through the browser RPC 310). The Penpot overlay on `04_wireframes` moves to #496.
+- Review: docs-only, no adversarial round. Codex: 2 findings (Ended initial stop without a next
+  episode; child accounts keep local trailers, ADR-0040), fixed in `bbd0541`. A first `just gate`
+  ran while that commit landed and refused the moved head; re-run green and attested on
+  `bbd0541`, no skipped step, no waiver.
+
 ## 2026-12-18 — #399 design system (phase 6 of epic #401)
 
 - PR #512 merged as `c3ad34e`; closes #399. Branch `docs/399-design-system`.
