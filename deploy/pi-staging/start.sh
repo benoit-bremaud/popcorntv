@@ -7,6 +7,14 @@ if [ "${PCTV_STAGE_HOST:-}" != 'popcorntv-staging.bb-homelab.local' ]; then
     exit 1
 fi
 
+case "${PCTV_STAGE_RETRIEVAL:-0}" in
+0 | 1) ;;
+*)
+    printf '%s\n' 'pi-staging.retrieval_refused:mode_invalid' >&2
+    exit 1
+    ;;
+esac
+
 stage_dir=$(CDPATH='' cd -P "$(dirname "$0")" && pwd)
 unset DOCKER_CONTEXT DOCKER_HOST
 sh "$stage_dir/check-storage.sh"
@@ -66,6 +74,21 @@ for role, key in (("app", "PCTV_STAGE_IMAGE"), ("caddy", "PCTV_STAGE_CADDY_IMAGE
         sys.exit(f"pi-staging.image_refused:{role}_identity_unconfirmed")
 PY
 
-exec docker --host unix:///var/run/docker.sock compose \
-    --project-name popcorntv-pi-staging --env-file /dev/null \
-    -f "$stage_dir/compose.yml" up -d --wait
+# Retrieval stays off unless the owner opts in (ADR-0050, F1); the engine must already run.
+case "${PCTV_STAGE_RETRIEVAL:-0}" in
+0)
+    exec docker --host unix:///var/run/docker.sock compose \
+        --project-name popcorntv-pi-staging --env-file /dev/null \
+        -f "$stage_dir/compose.yml" up -d --wait
+    ;;
+1)
+    paths=$(python3 -I "$stage_dir/check-retrieval.py" "$stage_dir" "${PCTV_RETRIEVAL_GENERATION:-}") || exit 1
+    PCTV_RETRIEVAL_CACHE=$(printf '%s\n' "$paths" | sed -n 1p)
+    PCTV_RETRIEVAL_QUARANTINE=$(printf '%s\n' "$paths" | sed -n 2p)
+    PCTV_RETRIEVAL_WRITER=$(printf '%s\n' "$paths" | sed -n 3p)
+    export PCTV_RETRIEVAL_CACHE PCTV_RETRIEVAL_QUARANTINE PCTV_RETRIEVAL_WRITER
+    exec docker --host unix:///var/run/docker.sock compose \
+        --project-name popcorntv-pi-staging --env-file /dev/null \
+        -f "$stage_dir/compose.yml" -f "$stage_dir/compose.retrieval.yml" up -d --wait
+    ;;
+esac
