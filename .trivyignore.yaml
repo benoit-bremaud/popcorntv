@@ -56,6 +56,14 @@ vulnerabilities:
     purls: *sqlite
     expired_at: 2027-02-07
     statement: 'Debian libsqlite3 is unused; better-sqlite3 bundles and statically links its own SQLite. Re-check: #116.'
+  - id: CVE-2026-119586
+    purls: *sqlite
+    expired_at: 2027-02-07
+    statement: 'Debian libsqlite3 is unused (no sqlite3 shell, no .recover); better-sqlite3 bundles and statically links its own SQLite. Re-check: #116.'
+  - id: CVE-2026-91094
+    purls: [pkg:deb/debian/dpkg]
+    expired_at: 2027-02-07
+    statement: 'dpkg from the base image; the running container never unpacks a package or a quilt source. Debian status affected, no fix. Re-check: #116.'
   - id: CVE-2026-76844
     purls: &zlib [pkg:deb/debian/zlib1g]
     expired_at: 2027-02-07

@@ -35,6 +35,12 @@ Gluetun image (#502), semver and vite raised in the pnpm lock (#490, cherry-pick
   IMAGE=popcorntv-gluetun:v3.41.3-pctv.4` clean (image `sha256:9b2075c3…`).
 - `check-dependencies.mjs` (OSV): findings 0 on `pnpm-lock.yaml` (419 packages) and `uv.lock`.
 
+- `just gate` on `dab739d`: every step green (SonarQube gate passed) except `make scan-docker-image`
+  on the app image: two new unfixed HIGH Debian 13 CVEs, `libsqlite3-0` CVE-2026-119586 and `dpkg`
+  CVE-2026-91094 (blocking main too). Owner decision (MCDA 485 / 500): two purl-scoped
+  `.trivyignore.yaml` entries, expiry 2027-02-07, re-check #116, as for #110, #409 and #444. Image
+  scan clean with them.
+
 ## 🔴 Must Have
 
 _None._

@@ -21,6 +21,10 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
 - Version `v3.41.3-popcorntv.4`; AMD64 image rebuilt (Go tests pass), Trivy image and source
   scans clean, Compose pin moved to `sha256:9b2075c3…`. The ARM64 pin still names the `.2`
   candidate: native rebuild is owner-run (#483). Connected start on `.4` pending (owner-run).
+- The gate's image scan then refused two new unfixed HIGH Debian 13 CVEs in the app image,
+  blocking main as well: `libsqlite3-0` CVE-2026-119586 and `dpkg` CVE-2026-91094. Owner chose
+  scoped `.trivyignore.yaml` entries (MCDA 485 / 500, against removing the packages 270 and a merge
+  waiver 210), as for #110, #409 and #444: purl-scoped, expiry 2027-02-07, re-check #116.
 - Follow-up #503: the discovery ingress image still builds on Go 1.27.4 and links `x/net`
   v0.62.0 (busybox pins also behind); not in the gate's default scope.
 
