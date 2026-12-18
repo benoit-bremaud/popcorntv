@@ -259,7 +259,7 @@ def test_missing_kernel_birthtime_refuses(
     class Unsupported:
         pass
 
-    monkeypatch.setattr(pins.ctypes, "CDLL", lambda *_args, **_kwargs: Unsupported())
+    monkeypatch.setattr(ctypes, "CDLL", lambda *_args, **_kwargs: Unsupported())
     file = tmp_path / "payload"
     file.touch(mode=0o600)
     with (
