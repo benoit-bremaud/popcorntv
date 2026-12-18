@@ -25,8 +25,12 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
   blocking main as well: `libsqlite3-0` CVE-2026-119586 and `dpkg` CVE-2026-91094. Owner chose
   scoped `.trivyignore.yaml` entries (MCDA 485 / 500, against removing the packages 270 and a merge
   waiver 210), as for #110, #409 and #444: purl-scoped, expiry 2027-02-07, re-check #116.
-- Follow-up #503: the discovery ingress image still builds on Go 1.27.4 and links `x/net`
-  v0.62.0 (busybox pins also behind); not in the gate's default scope.
+- #503 absorbed: `.trivyignore.yaml` is a discovery path, so the gate rebuilt the discovery
+  images and failed on `busybox=1.37.0-r32`, no longer served by Alpine. Owner decision (MCDA
+  420 / 500, against a separate #503 PR 340 that hits the same Debian findings, and a discovery
+  waiver 270): fix it here. Busybox, busybox-binsh and ssl_client pinned at `1.37.0-r35` in the
+  Prowlarr, Radarr and ingress layers; ingress builder Go 1.27.5; checked-in Caddy manifests
+  (`deploy/local-discovery/caddy/`) raise `x/net` 0.62.0 → 0.64.0, as for Gluetun.
 
 ## 2026-12-17 — #490 semver and vite raised above two new advisories
 

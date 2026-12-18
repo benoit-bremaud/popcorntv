@@ -290,11 +290,14 @@ All three images are scanned before startup. Locally patched Prowlarr, rebuilt R
 to validated immutable image IDs and started with those same IDs. Caddy 2.11.9's
 stock image failed on go-jose/v3 and x/net. The local proxy therefore rebuilds
 unmodified official Caddy commit `7ce9f0823762109fc67911f95f6af1a697345ab7` with
-Go 1.27.4 and `-mod=readonly`; this upstream graph uses go-jose/v4 4.1.9 and x/net
-0.62.0. The source archive SHA-256 is
+Go 1.27.5 and `-mod=readonly`; this upstream graph uses go-jose/v4 4.1.9. Checked-in
+manifests (`deploy/local-discovery/caddy/go.mod`, `go.sum`), resolved with the pinned
+compiler against that commit, raise `golang.org/x/net` from 0.62.0 to 0.64.0 for
+CVE-2026-97044 and CVE-2026-97047 (#503); Go 1.27.5 clears the stdlib CVEs of 1.27.4.
+The source archive SHA-256 is
 `23ab43a740477cdfbcecb129010add212003a49089db9145f36e04227856625d`.
 The compiler image is pinned at
-`sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf`.
+`sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868`.
 The actual rebuilt artifact passes the existing HIGH/CRITICAL scan with no new
 suppression. This is an unreleased local snapshot, not an upstream stable release.
 
@@ -306,7 +309,8 @@ in addition to the existing Radarr source/ImageSharp labels, before scanning and
 starting the same immutable IDs. All three Compose images use `pull_policy: never`.
 On 2026-12-09 (#472) both layers, and the ingress image, also pin `busybox`, `busybox-binsh` and `ssl_client`
 `1.37.0-r32` and `libcrypto3` / `libssl3` `3.5.10-r0`, for CVE-2026-140044,
-CVE-2026-107494 and CVE-2026-124709; no waiver added. The tags and the package label are
+CVE-2026-107494 and CVE-2026-124709; no waiver added. On 2026-12-18 (#503) the three busybox pins move to
+`1.37.0-r35` for CVE-2026-124747 and CVE-2026-38754 (`-r32` is no longer served). The tags and the package label are
 unchanged, so an image built before #472 still passes the label check: the HIGH/CRITICAL
 image scan before every start is the control that refuses it. `apk add` runs without
 `--upgrade`, so only the pinned packages move.

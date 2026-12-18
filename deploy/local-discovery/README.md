@@ -25,7 +25,7 @@ an upstream stable release. Source and base pins do not promise byte-identical
 builds across future package-registry changes; scan the actual image every time.
 
 Both application images upgrade only native OS packages: `libxml2` to `2.13.9-r5` for the
-six HIGH findings of #464, and `busybox` / `busybox-binsh` / `ssl_client` to `1.37.0-r32` and
+six HIGH findings of #464, and `busybox` / `busybox-binsh` / `ssl_client` to `1.37.0-r35` (#503; `-r32` for #472) and
 `libcrypto3` / `libssl3` to `3.5.10-r0` for the seven HIGH findings of #472; the ingress image
 gets the same #472 packages. Prowlarr keeps the reviewed upstream
 application and digest-pinned base; Radarr keeps its existing source rebuild. This narrow
