@@ -137,6 +137,16 @@ describe('cache pressure actions', () => {
     });
   });
 
+  it('reads a stamp after now as just opened when the clock stepped back', () => {
+    expect(decide([entry('ahead', { lastOpenedAt: now + 1 })])).toEqual({
+      state: 'pressure',
+      action: 'refuse_preparation',
+    });
+    expect(
+      decide([entry('ahead', { lastPlayedAt: now + 1 }), entry('older', { lastPlayedAt: now })]),
+    ).toEqual({ state: 'evict', entryId: 'older', reason: 'idle_playback' });
+  });
+
   it('ignores empty entries that cannot free allocation', () => {
     expect(decide([entry('empty', { bytes: 0 })]).state).toBe('pressure');
   });
@@ -189,8 +199,6 @@ describe('cache pressure actions', () => {
     for (const bad of [
       entry('x', { activeReaders: -1 }),
       entry('x', { favouriteBytes: 11 * G }),
-      entry('x', { lastOpenedAt: now + 1 }),
-      entry('x', { lastPlayedAt: now + 1 }),
       entry('x', { priority: NaN }),
       entry(''),
     ])

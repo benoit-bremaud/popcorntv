@@ -67,7 +67,7 @@ export function cacheCeiling(space: CacheSpace, ownerLimit = DEFAULT_CACHE_LIMIT
   return Number(capacity < 0n ? 0n : capacity < BigInt(ownerLimit) ? capacity : BigInt(ownerLimit));
 }
 
-function validateEntries(entries: readonly CacheEntry[], now: number): void {
+function validateEntries(entries: readonly CacheEntry[]): void {
   const ids = new Set<string>();
   for (const entry of entries) {
     if (typeof entry.id !== 'string' || !entry.id || ids.has(entry.id))
@@ -82,12 +82,9 @@ function validateEntries(entries: readonly CacheEntry[], now: number): void {
     ])
       natural(value);
     if (entry.lastPlayedAt !== null) natural(entry.lastPlayedAt);
-    if (
-      entry.favouriteBytes > entry.bytes ||
-      entry.lastOpenedAt > now ||
-      (entry.lastPlayedAt !== null && entry.lastPlayedAt > now)
-    )
-      throw new RangeError('Invalid cache metadata');
+    // A stamp after `now` means the clock stepped back: it reads as "just now", never as
+    // corruption, so a clock step cannot block every later decision.
+    if (entry.favouriteBytes > entry.bytes) throw new RangeError('Invalid cache metadata');
   }
 }
 
@@ -119,7 +116,7 @@ export function decideCacheReservation(
     throw new RangeError('Invalid cache request');
   const ceilingBytes = cacheCeiling(space, ownerLimit);
   if (committedBytes < space.cacheBytes) throw new RangeError('Unaccounted cache allocation');
-  validateEntries(entries, now);
+  validateEntries(entries);
   if (BigInt(committedBytes) + BigInt(request.bytes) <= BigInt(ceilingBytes))
     return { state: 'reserve', ceilingBytes };
 
