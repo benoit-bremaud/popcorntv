@@ -10,6 +10,74 @@ const REPROBE_COVER_ART = readFileSync(
   'utf8',
 );
 
+describe('cache migrations 0013 and 0014', () => {
+  it('preserves accepted attempts and historical trial tables, with constrained new records', () => {
+    const client = new Database(':memory:');
+    client.pragma('foreign_keys = ON');
+    try {
+      migrate(client, '', '0012_movie-source-search.sql');
+      client.exec(`
+        INSERT INTO preparation_demands (id, kind, tmdb_id, created_at) VALUES ('d', 'movie', 1, 'now');
+        INSERT INTO preparation_targets (id, demand_id, kind, tmdb_id, season, episode, created_at) VALUES ('t', 'd', 'movie', 1, -1, -1, 'now');
+        INSERT INTO preparation_attempts (id, target_id, backend, state, upstream_reference, created_at, updated_at) VALUES ('a', 't', 'fixture', 'accepted', 'reference', 'now', 'now');
+        CREATE TABLE preparation_generations (id text PRIMARY KEY, marker text);
+        INSERT INTO preparation_generations VALUES ('old', 'retained');
+      `);
+      const before = client.prepare('SELECT * FROM preparation_attempts').all();
+
+      client.transaction(() =>
+        migrate(client, '0012_movie-source-search.sql', '0013_retrieval-cache-ledger.sql'),
+      )();
+
+      expect(client.prepare('SELECT * FROM preparation_attempts').all()).toEqual(before);
+      expect(client.prepare('SELECT * FROM preparation_generations').all()).toEqual([
+        { id: 'old', marker: 'retained' },
+      ]);
+      const insert = client.prepare(`INSERT INTO retrieval_cache_generations
+        (id, attempt_id, backend, upstream_reference, source_id, layout_fingerprint, expected_bytes, reserved_bytes, last_opened_at, priority)
+        VALUES (?, 'a', 'fixture', 'reference', 'source', ?, 8, 4096, 0, 1)`);
+      insert.run('g', 'a'.repeat(64));
+      expect(
+        client
+          .prepare('SELECT verified_ranges, coverage_revision FROM retrieval_cache_generations')
+          .get(),
+      ).toEqual({ verified_ranges: '[]', coverage_revision: 0 });
+      expect(() => insert.run('duplicate', 'a'.repeat(64))).toThrow(/UNIQUE/);
+      expect(() =>
+        client.exec('UPDATE retrieval_cache_generations SET reserved_bytes = -1'),
+      ).toThrow(/CHECK/);
+      expect(() =>
+        client.exec("UPDATE retrieval_cache_generations SET verified_ranges = '{}' "),
+      ).toThrow(/CHECK/);
+      expect(() =>
+        client.exec("INSERT INTO retrieval_cache_pins VALUES ('pin', 'missing')"),
+      ).toThrow(/FOREIGN KEY/);
+      expect(() => client.exec("INSERT INTO retrieval_cache_runtime VALUES (2, 'epoch')")).toThrow(
+        /CHECK/,
+      );
+      migrate(client, '0013_retrieval-cache-ledger.sql', '0014_retrieval-cache-eviction.sql');
+      client.exec(
+        "INSERT INTO retrieval_cache_eviction VALUES (1, 'synthetic-token', 'g', 'unplayed_prefetch')",
+      );
+      expect(() =>
+        client.exec(
+          "INSERT INTO retrieval_cache_eviction VALUES (2, 'other', 'g', 'idle_playback')",
+        ),
+      ).toThrow(/CHECK/);
+      expect(() => client.exec("UPDATE retrieval_cache_eviction SET reason = 'unknown'")).toThrow(
+        /CHECK/,
+      );
+      expect(() => client.exec("DELETE FROM retrieval_cache_generations WHERE id = 'g'")).toThrow(
+        /FOREIGN KEY/,
+      );
+      expect(client.pragma('foreign_key_check')).toEqual([]);
+      expect(client.pragma('integrity_check')).toEqual([{ integrity_check: 'ok' }]);
+    } finally {
+      client.close();
+    }
+  });
+});
+
 describe('migration 0003 reprobe-cover-art', () => {
   it('clears the fingerprint of files whose stored probe holds cover art only', () => {
     const db = openDatabase(':memory:');

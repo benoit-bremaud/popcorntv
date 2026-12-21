@@ -4,6 +4,18 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-21 — #311 cache ledger, coordinator and ceiling floor
+
+- Owner chose (2026-12-18) a free reserve of max(15 %, 2 GiB) for the REQ-53 ceiling (MCDA 445/500,
+  option A), aligned in REQ-53, T-53, the spec and `cacheCeiling`.
+- Adversarial round 1 closed the push gate with 5 Must: typecheck, an unprovisionable
+  reservation wedging admission, recovery never finishing past its deadline, the ceiling
+  formula and the stale ADR index. Round 2 found the old 15 % text left in the glossary and
+  the disk-pressure activity diagram; fixed, and ADR-0044 carries an amendment note.
+- Adversarial rounds 3 and 4: a silent per-row catch fixed; push gate open on `f932d47`.
+  Shoulds and Nices filed as #521–#526. `Refs #311`: runtime integration and the guarded
+  quota qualification remain.
+
 ## 2026-12-21 — #116 OpenSSL waivers retired
 
 - CVE-2026-124709 and CVE-2026-107494 (waivers expiring 2026-12-22) are fixed in
@@ -196,6 +208,27 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
   Owner chose to fix them here (MCDA 460 / 500 against a separate PR 420 and a waiver 215): the
   three discovery images (Radarr, Prowlarr, ingress) pin `busybox` / `busybox-binsh` / `ssl_client` 1.37.0-r32 and `libcrypto3` /
   `libssl3` 3.5.10-r0, no waiver.
+
+## 2026-12-07 — Cache quota guard
+
+- The unguarded quota qualification failed on the operator fixture
+  (`qualification_probe_identity_qualification_child_project_escape`): a child could change
+  its project ID. See [ADR-0048](docs/architecture/decisions/0048-enforce-cache-allocation-with-project-quota.md)
+  § Qualification outcome.
+- Owner accepted construction of guard option A, a process-local seccomp filter (390/500
+  against deferred activation C 360, namespace mapping B 335, payload pool D 265), without
+  deployment or a new privileged experiment. The margin over C is sensitive to the
+  maintenance weight.
+
+## 2026-12-04 — Cache physical allocation direction
+
+- Owner validated [ADR-0048](docs/architecture/decisions/0048-enforce-cache-allocation-with-project-quota.md)
+  option A and weights: kernel-enforced project quota, 410/500 versus deferred activation
+  360 and a preallocated payload pool 265. This approves code/prototype construction,
+  not a live mount, quota change, deployment or data migration. Current Pi quota support
+  remains unqualified. Existing root checkout and historical worktrees remain preserved.
+- #311's local construction and remaining acceptance limits are recorded in the
+  [cache checkpoint](docs/architecture/review-local/2026-12-04-feat-311-cache-ceiling.md).
 
 ## 2026-11-29 — #312 configurable start buffer target (PR #469)
 

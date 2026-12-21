@@ -126,9 +126,11 @@ over quota is queued and the sheet says so; it is never dropped silently.
 
 ## 6. Cache ceiling and deletion (ADR-0044, ADR-0045)
 
-- Ceiling = min(owner value, cache usage + free space of the cache volume − 15 % of the volume),
-  owner value 100 GiB by default; recomputed before every reservation. The cache usage is added
-  because its bytes already lower the reported free space: 15 % of the volume always stays free.
+- Ceiling = min(owner value, cache usage + free space of the cache volume − max(15 % of the
+  volume, 2 GiB)), owner value 100 GiB by default; recomputed before every reservation. The cache
+  usage is added because its bytes already lower the reported free space: max(15 %, 2 GiB) of the
+  volume always stays free. The 2 GiB floor is the #328 reserve, the same rule the quota
+  inspection sizes the project with (owner decision 2026-12-18, ADR-0048).
 - Eviction under pressure: [activity](../diagrams/on-demand-retrieval/07-activity-disk-pressure.md).
   A playback with nothing left to evict keeps a sliding window: it releases its own played pieces
   behind a 30 s back buffer, never a favourite third; if that frees nothing, it pauses with a
@@ -138,6 +140,148 @@ over quota is queued and the sheet says so; it is never dropped silently.
 - Files under `MEDIA_ROOT` are out of reach: the cache lives under its own root (`RETRIEVAL_DIR`,
   planned), confined like the other paths, on the dedicated filesystem of #328 whose controller
   refuses a mount that shares a tree with `MEDIA_ROOT` or an undeclared library.
+
+### Local cache policy boundary (#311)
+
+`retrieval/cache-policy.ts` implements the pure ceiling and pressure decision. Volume values
+are safe integer byte quantities measured on the cache volume; the 15% share of the reserve rounds upward.
+Committed bytes include physical cache allocation and outstanding allocation promises. The
+coordinator must hold its reservation lock while sampling and applying a decision.
+
+A decision reserves, selects one owned generation for eviction, or reports pressure. After
+eviction the coordinator must measure again; moving allocated cache bytes to free space does
+not itself increase the ceiling. Requests larger than that ceiling cannot purge unrelated
+titles. Unplayed prefetches precede idle played titles; timestamps and then identity resolve
+ties. Recent unplayed sheets retain the five-minute protection from ACT-disk-pressure against
+equal/lower-priority prefetches. Active readers, favourite-bearing entries and the requested
+entry cannot be deleted whole. A playback pressure result requests verified sliding-window
+release or pause; it never grants an allocation or performs deletion.
+
+`retrieval/verified-ranges.ts` reuses the bounded single-file piece verifier of the earlier,
+unmerged #311 prototype branch. It hashes actual descriptor reads, ignores corrupt/short pieces, joins adjacent valid
+pieces and fingerprints the ordered layout. Cancellation and read errors invalidate the whole
+observation. Such ranges are observations for reconciliation, not authorization for later reads
+of a mutable file. Filesystem confinement, ownership, persistent generations, restart fencing,
+pins and backend reconciliation are built by the ledger and coordinator below; no runtime
+registers them yet, so retrieval stays disabled.
+
+### Persistent cache ledger (#311)
+
+The cache ledger uses the existing SQLite database. A generation binds one accepted preparation
+attempt to its namespaced backend reference, source identity, expected logical length and layout
+fingerprint. The cache's new tables use the `retrieval_cache_` prefix, separate from historical
+trial tables. Physical allocation budgets and logical file length are distinct: a partial
+prefetch may reserve less than the whole file, while filesystem blocks may exceed its length.
+
+Every reservation holds an immediate SQLite transaction. Its synchronous sampler reads only the
+held cache root, includes directory/orphan allocation and reports each owned generation's directory
+and payload blocks. Committed allocation is physical cache allocation plus each generation's remaining
+promise, `max(reserved allocation − current owned generation allocation, 0)`. This avoids counting
+materialized bytes twice or losing outstanding promises. Missing or changed owned objects close
+admission. An eviction result is a proposal only, never permission to unlink a pathname.
+
+An explicit recovery epoch fences earlier coordinators in SQLite. Recovery clears historical
+coverage and marks every retained generation unconfirmed, preserving its reservation and reader
+pins. New reservations wait until all retained generations are reconciled. The trusted source
+adapter must prove the same accepted attempt, backend reference, source, layout and VPN readiness
+before descriptor bytes are rehashed. The epoch and coverage revision are compared again after
+asynchronous reads, preventing stale observations from committing. Failed, cancelled or partial
+recovery keeps admission closed. No submission or restart of a transfer happens in this module.
+
+Reader pins are durable, explicit and opaque. Recovery never silently drops pins left by another
+coordinator. A pin can be released only by its exact generation/token pair after its reader
+closes. Clearing a pin abandoned by a crash requires an exclusive reader-shutdown proof in the
+future coordinator, not a guessed timeout. Coverage metadata itself never authorizes playback.
+
+The filesystem adapter holds a Linux directory descriptor, rejects symlinked root components,
+and rejects overlap with the declared library root, including ancestor inode aliases. Generations
+use UUID directories and a fixed payload name, exclusive creation and a persisted device/inode/
+birth-time identity. Payloads must be regular, single-link files on the cache device. Replacing
+a pathname never changes an already-open read descriptor. Unknown files are not adopted or
+deleted. The deployment's dedicated-filesystem and mount-option proof remains owned by #328.
+
+Owned generation directories consume their reservation alongside payload blocks. Shared cache-root
+allocation remains charged globally. Provisioning uses the same configured owner limit as every
+reservation, requires an explicit deployment-qualified metadata allowance and checks additional
+shared-directory headroom before creation. An observed overrun retains the object/promise but
+invalidates reconciliation and closes admission. The allowance is an assumption to qualify on the
+supported filesystem, not a bound proved by `statfs.bsize`: sampling cannot prove that a transient
+physical ceiling was never crossed. Production activation still needs an enforceable allocation
+boundary or a qualified preprovisioned inventory. No default allowance or runtime activation is
+introduced here. The 64 KiB used by disposable test fixtures is not an approved deployment value.
+
+Threat boundary: backend metadata is untrusted until the adapter's admission proof. A persisted
+range, logical sparse length, old process token or pathname alone is insufficient evidence.
+Only trusted local coordination calls this ledger; no browser endpoint exposes backend references,
+cache paths or these methods. Tests use disposable files and SQLite databases, without services.
+Recovery ordering: [SEQ-cache-recovery](../diagrams/on-demand-retrieval/02-sequence-cache-recovery.md).
+Record relationships: [cache design classes](../diagrams/on-demand-retrieval/04-class-cache-ledger.md).
+
+### Cache coordination (#311)
+
+`retrieval/cache.ts` composes the ledger and a trusted adapter for **existing** transfers.
+It submits no job and exposes no HTTP endpoint. Construction fences the previous epoch.
+Recovery resumes a retained eviction with fresh terminal proof, then rehashes each owned
+generation. An empty cache still checks the epoch before reporting reconciliation; a fenced
+coordinator cannot infer readiness from an empty list. Unprovisioned retained reservations
+remain explicitly unresolved until their accepted request resumes provisioning.
+
+Admission and growth re-run the pressure policy after each completed physical eviction.
+The exact transfer must be terminal and its descriptors closed before ledger completion can
+unlink the owned payload. An unknown proof preserves the durable intent and reservation.
+Work is bounded per request (16 evictions by default); exhausting that budget is an explicit
+retryable state. Larger retries require explicit promise growth instead of silently granting
+more bytes than the existing reservation. Admission allocates storage, not playback permission.
+
+Observations must match the requested generation, attempt, backend, source and upstream
+reference before entering reconciliation. Provider hints remain inputs to descriptor-based
+hashing, never usable-byte evidence by themselves. Pins and favourite metadata continue to
+use the repository's transactional protections.
+
+One asynchronous coordination operation occupies a slot; additional work receives `busy`.
+The default 10 s deadline and caller/shutdown cancellation bound admission and growth. Recovery
+and refresh hash retained bytes, so they have no overall deadline: each adapter call gets its
+own 10 s signal, recovery skips rows already reconciled in the current epoch, releases promises
+of an earlier epoch that never got an owned object and reports the first failed row. A timed-out
+adapter retains its slot until its promise settles, so repeated requests cannot accumulate
+detached work. Late completion checks cancellation before reconciliation or unlink. Shutdown
+returns false when work has not drained; its owned file handles must then remain open.
+
+This composes existing boundaries without registering an application runtime. The guarded
+physical boundary, actual transfer adapter, startup configuration and playback/scheduler
+integration still require their respective qualification and wiring. The fixture tests run
+against real SQLite/files with a fake transfer adapter in `pnpm test`. `touch` records a sheet
+opening and its priority, and a favourite flag that protects the generation from whole eviction.
+
+### Effective eviction (#311)
+
+A single durable eviction intent serializes destructive work. Claiming it recomputes the pressure
+policy inside the SQLite write transaction, then blocks new pins, growth and protection changes
+on that generation. Every allocation waits while an eviction is unresolved. The source adapter
+must prove the same transfer was removed and its descriptors closed before physical deletion.
+
+Deletion requires a pre-provisioned private quarantine, on the same filesystem and outside every
+backend-writable bind and `MEDIA_ROOT`. Its fixed empty `pending` directory is prepared before
+activation. The adapter holds both roots and renames the entire generation over that empty slot.
+It then validates the persisted directory and payload identities in the private namespace before
+unlinking only the fixed payload. Unknown or substituted content is retained, never recursively
+removed. The emptied generation directory becomes the next quarantine slot, so an eviction does
+not create a new directory or insert a new quarantine name under disk pressure.
+
+The intent commits before filesystem mutation. A crash after rename or unlink leaves its exact
+directory identity and intent available for retry. The reservation is released only after owned
+deletion succeeds and the intent/generation rows are deleted in one transaction. If that commit
+fails, the empty bound quarantine directory proves the same authorized deletion on retry. Only
+one intent may occupy the slot. Epoch changes fence old finalizers, and the new coordinator must
+renew the stopped-transfer proof. `resumeEviction(epoch)` returns the retained claim without
+authorizing deletion. Every retry completes the rename/unlink durability barriers even if the
+bound directory is already empty. Cancellation is allowed only before the directory has moved,
+and invalidates recovery evidence without freeing a reservation.
+
+The declared backend-writable roots must come from the #328 verified bind inventory, not from
+a browser. The current module does not establish that connected-service proof. The quarantine
+layout and provisioning margin remain subject to the deployment allocation qualification above.
+Ordering: [SEQ-cache-eviction](../diagrams/on-demand-retrieval/02-sequence-cache-eviction.md).
 
 ## 7. Version pick (ADR-0046)
 
@@ -220,7 +364,7 @@ and [Node.js 22 filesystem reference](https://nodejs.org/docs/latest-v22.x/api/f
 
 ## 9. Measurements left to the owner
 
-`m`, the 1 GiB / 10 % cap, the 100 GiB default and the 15 % reserve are estimates. The owner
+`m`, the 1 GiB / 10 % cap, the 100 GiB default and the max(15 %, 2 GiB) reserve are estimates. The owner
 measures them on staging with real titles (NFR-16, NFR-17); the agent never triggers a real
 retrieval. Any change goes through ADR-0044.
 
@@ -256,7 +400,7 @@ this file.
 | Notice timer | [`availabilityEvents`](../../../apps/server/src/discover/availability-check.ts), `startAvailabilityCheck` | « À venir » search cadence (slice 3) |
 | Timers | [`startSerialTimer`](../../../apps/server/src/timer.ts) | deletion and purge sweep |
 | Retrieval scheduler | `apps/server/src/retrieval/scheduler.ts` | planned: priorities, quotas, bandwidth cap |
-| Retrieval cache | `apps/server/src/retrieval/cache.ts` | planned: generations, verified ranges, ceiling, eviction (reuses #311 after review) |
+| Retrieval cache | `apps/server/src/retrieval/cache.ts`, `cache-repository.ts`, `cache-files.ts`, `cache-policy.ts` | built (#311): generations, verified ranges, ceiling, eviction; no runtime registration yet |
 | Retrieval source | `apps/server/src/discover/prowlarr-discovery.ts`, `MovieSourceSearch` | #310 [read-only sheet search](on-demand-source-search.md); version admission (#437), actual retrieval and reviewed VPN wiring remain separate |
 | Deletion sweep | `apps/server/src/retrieval/sweep.ts` | planned: 6 h purge, 48 h deletion, favourite trim |
 | Push and e-mail | `apps/server/src/notifications/channels.ts` | planned, slice 3 (ADR-0047) |

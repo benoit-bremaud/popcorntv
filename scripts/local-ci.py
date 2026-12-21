@@ -15,6 +15,9 @@ ATTEST = ['sh', str(ROOT / 'scripts/attest.sh')]
 SEMGREP = 'semgrep/semgrep:1.181.0@sha256:81474464c1f07483ba0682a44787fd93c91397419762a04abe2bafaae396304b'
 REPORT = None
 PYTHON_SOURCES = ('scripts/local_discovery.py', 'scripts/check_python_tests.py',
+                  'scripts/cache_quota_inspection.py', 'scripts/tests/test_cache_quota_inspection.py',
+                  'scripts/cache_quota_qualification.py', 'scripts/tests/test_cache_quota_qualification.py',
+                  'scripts/cache_quota_guard.py', 'scripts/tests/test_cache_quota_guard.py',
                   'scripts/tests/test_discovery.py', 'scripts/tests/test_python_completeness.py',
                   'scripts/tests/test_discovery_runtime.py')
 # Everything that builds, scans, runs or tests the discovery images and their controller, including
@@ -99,6 +102,9 @@ def check():
         ['uv', 'run', '--frozen', '--group', 'ci', 'mypy', *PYTHON_SOURCES],
         ['uv', 'run', '--frozen', '--group', 'ci', 'python', 'scripts/check_python_tests.py',
          '-q', 'scripts/tests/test_discovery.py', 'scripts/tests/test_python_completeness.py',
+         'scripts/tests/test_cache_quota_inspection.py', '--cov=cache_quota_inspection',
+         'scripts/tests/test_cache_quota_qualification.py', '--cov=cache_quota_qualification',
+         'scripts/tests/test_cache_quota_guard.py', '--cov=cache_quota_guard',
          '--cov=local_discovery', '--cov=check_python_tests', '--cov-branch',
          '--cov-fail-under=90', '--cov-report=term', '--cov-report=json:coverage/python.json',
          '--cov-report=xml:coverage/python.xml'],

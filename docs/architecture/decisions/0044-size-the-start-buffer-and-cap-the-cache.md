@@ -80,6 +80,10 @@ Options:
 Sensitivity: halving "never fill the disk" (35 → 17.5, others × 82.5/65) gives C 398.5, A 371.3,
 B 311.2: C holds.
 
+Amended 2026-12-18 (owner, #311): the reserve is max(15 % of the volume, 2 GiB), so a small
+volume keeps at least 2 GiB free; the rest of option C stands (MCDA 445/500, recorded in
+`PROJECT_LOG.md`).
+
 **Decision: C.** Fallback **A** (335/500): drop the free-space term. Activation cost: one setting;
 drop-in, at the risk of filling the disk.
 
