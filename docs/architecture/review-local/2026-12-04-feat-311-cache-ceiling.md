@@ -355,7 +355,12 @@ support, application activation or #311 completion; those remain separate accept
 - Round 3 on `7983765`: all fixed; new Must: the per-row catch failed `log-coverage.mjs`;
   Should: ADR-0048 item 3 still named the 15 % reserve. Push gate: closed.
 - Round 4 on `f932d47`: both fixed, no new Must or Should. **Push gate: open.**
-- Optional second review (owner's own account): not run.
+- Codex review of PR #535 on `e643e2b`: impossible growth could evict unrelated generations;
+  `create()` past 4096 generations wedged every sample. Both fixed in `f14f764`.
+- Round 5 on `f14f764`: both Codex fixes confirmed; Should: no ledger-level growth test.
+- Round 6 on `131de07`: test added (fails without the fix), claim re-check carries the total.
+  Must 0 · Should 0 · Nice 0. **Push gate: open.**
+- Optional second review (owner's own account): Codex on PR #535, 2 findings, both fixed.
 
 ### Pre-merge gate (pre-push, head `f932d47`)
 
