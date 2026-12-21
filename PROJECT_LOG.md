@@ -4,6 +4,13 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-21 — #116 OpenSSL waivers retired
+
+- CVE-2026-124709 and CVE-2026-107494 (waivers expiring 2026-12-22) are fixed in
+  trixie-security `3.5.10-1~deb13u1` (DSA-6682-1); the runtime image's `apt-get upgrade`
+  installs it, so both entries are removed, not extended. The rebuilt image scans clean with
+  the SQLite FTS5 waivers of #531.
+
 ## 2026-12-21 — #528 Debian libsqlite3 FTS5 CVEs accepted
 
 - PR #531 merged as `5f25b51`; closes #528. `make scan-docker-image` turned `just gate` red on
