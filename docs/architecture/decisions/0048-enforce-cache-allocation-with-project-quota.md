@@ -67,7 +67,7 @@ keep activation disabled, preserving all data and code without inventing a weake
    identities. All runtime-writable retrieval data, including client state and quarantine,
    must share the enforced project. Exclude the library and backend access to quarantine.
    This includes every runtime-writable subtree on the dedicated volume, not just payloads.
-3. Bound the project's hard bytes below both owner limit and the actual volume's 15% reserve,
+3. Bound the project's hard bytes below both owner limit and the actual volume's max(15 %, 2 GiB) reserve,
    accounting conservatively for fixed space outside the project. Enforce a finite inode limit.
    Cache and quarantine must share the project so their rename is valid under inheritance.
 4. Verify filesystem UUID/device, quota accounting/enforcement flags, inheritance, byte/inode

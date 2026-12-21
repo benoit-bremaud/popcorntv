@@ -262,6 +262,10 @@ export class RetrievalCache {
       return (await this.reconcileRow(row, signal)) !== undefined;
     } catch {
       signal.throwIfAborted();
+      this.logger.warn(
+        { event: 'retrieval.cache_row_unconfirmed', generationId: row.id },
+        'Cache row could not be reconciled',
+      );
       const straggler = this.straggler;
       if (straggler) await untilAborted(straggler, this.adapterSignal(signal));
       this.straggler = undefined;
