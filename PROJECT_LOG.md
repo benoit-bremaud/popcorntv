@@ -4,6 +4,17 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-21 — #116 OpenSSL waivers retired, SQLite FTS5 waivers added
+
+- CVE-2026-124709 and CVE-2026-107494 (waivers expiring 2026-12-22) are fixed in
+  trixie-security `3.5.10-1~deb13u1` (DSA-6682-1); the runtime image's `apt-get upgrade`
+  installs it, so both entries are removed, not extended.
+- The rebuilt image surfaced CVE-2026-154739 and CVE-2026-154740 (FTS5 heap overflows) on the
+  unused Debian `libsqlite3-0`, which `util-linux` pulls in and which cannot be removed
+  cleanly; Debian marks them no-dsa. Owner chose a scoped waiver until 2027-02-07 (MCDA
+  470/500 against force-removal 320 and no waiver 310). The bundled SQLite of better-sqlite3
+  carries the same code without exposure today: #532.
+
 ## 2026-12-18 — #399 design system (phase 6 of epic #401)
 
 - PR #512 merged as `c3ad34e`; closes #399. Branch `docs/399-design-system`.
