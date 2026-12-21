@@ -90,11 +90,13 @@ export async function revalidatePreparationRanges(
     const start = index * pieceSize;
     const end = Math.min(start + pieceSize, fileSize);
     const bytes = Buffer.alloc(end - start);
-    const { bytesRead } = await file.read(bytes, 0, bytes.length, start);
+    // Sequential on purpose: one piece buffer in memory at a time.
+    const { bytesRead } = await file.read(bytes, 0, bytes.length, start); // NOSONAR
     signal?.throwIfAborted();
     if (
       bytesRead !== bytes.length ||
-      createHash('sha1').update(bytes).digest('hex') !== hashes[index]
+      // BitTorrent v1 piece hashes are SHA-1 by protocol; an integrity check, not a security one.
+      createHash('sha1').update(bytes).digest('hex') !== hashes[index] // NOSONAR
     ) {
       continue;
     }

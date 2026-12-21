@@ -125,12 +125,14 @@ export class RetrievalCache {
           return { state: 'eviction_unconfirmed' };
         let count = 0;
         let failed: string | undefined;
+        // One row at a time on purpose: each reconciliation owns the adapter slot.
         for (const row of this.repository.list()) {
           bounded.throwIfAborted();
           if (row.reconciledEpoch === this.epoch) count += 1;
           else if (!row.cacheObject) {
             if (!this.repository.release(this.epoch, row.id)) failed ??= row.id;
-          } else if (await this.reconcileOrFail(row, bounded)) count += 1;
+          } else if (await this.reconcileOrFail(row, bounded))
+            count += 1; // NOSONAR
           else failed ??= row.id;
         }
         if (!this.repository.isCurrent(this.epoch)) return { state: 'stale_epoch' };
@@ -167,17 +169,7 @@ export class RetrievalCache {
           continue;
         }
         if (result.state !== 'reserved' && result.state !== 'already_reserved') return result;
-        if (result.generation.reservedBytes < snapshot.reservedBytes)
-          return { state: 'reservation_growth_required' };
-        if (
-          !result.generation.cacheObject &&
-          !this.repository.provision(this.epoch, result.generation.id)
-        )
-          return { state: 'provisioning_refused' };
-        const current = this.repository.list().find((row) => row.id === result.generation.id);
-        if (!current || current.reconciledEpoch !== this.epoch)
-          return { state: 'reconciliation_required' };
-        return { state: 'admitted', generation: current };
+        return this.settle(result.generation, snapshot.reservedBytes);
       }
       return { state: 'eviction_budget_exhausted' };
     }, signal);
@@ -299,8 +291,7 @@ export class RetrievalCache {
     );
     signal.throwIfAborted();
     if (
-      !observed ||
-      observed.generationId !== binding.generationId ||
+      observed?.generationId !== binding.generationId ||
       observed.attemptId !== binding.attemptId ||
       observed.backend !== binding.backend ||
       observed.upstreamReference !== binding.upstreamReference ||
@@ -308,6 +299,19 @@ export class RetrievalCache {
     )
       return undefined;
     return observed;
+  }
+
+  /** Turns a held reservation into an admission once it covers the request and is provisioned. */
+  private settle(
+    generation: CacheGeneration,
+    reservedBytes: number,
+  ): Exclude<CacheAdmission, Unavailable> {
+    if (generation.reservedBytes < reservedBytes) return { state: 'reservation_growth_required' };
+    if (!generation.cacheObject && !this.repository.provision(this.epoch, generation.id))
+      return { state: 'provisioning_refused' };
+    const current = this.repository.list().find((row) => row.id === generation.id);
+    if (current?.reconciledEpoch !== this.epoch) return { state: 'reconciliation_required' };
+    return { state: 'admitted', generation: current };
   }
 
   private async finish(claim: CacheEvictionClaim, signal: AbortSignal): Promise<boolean> {

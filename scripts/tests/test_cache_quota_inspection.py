@@ -85,7 +85,8 @@ def test_bound_read_and_units(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         return attributes()
 
     def limits(fd: int, project: int) -> quota._Quota:
-        assert fd == seen[0] and project == 42
+        assert fd == seen[0]
+        assert project == 42
         os.fstat(fd)
         return quota._Quota(4, 4, 2049, 100, 100, 3, 0, 0, 15)
 
@@ -175,7 +176,8 @@ def test_read_only_syscall(
         syscall = Syscall()
 
     def library(name: object, *, use_errno: bool) -> Library:
-        assert name is None and use_errno
+        assert name is None
+        assert use_errno
         return Library()
 
     monkeypatch.setattr(ctypes, "CDLL", library)

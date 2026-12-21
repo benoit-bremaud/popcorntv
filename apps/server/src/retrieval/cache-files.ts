@@ -131,6 +131,72 @@ function matches(actual: CacheFileIdentity, expected: CacheFileIdentity): void {
     throw new Error('Cache identity changed');
 }
 
+/** Refuses a cache root that contains, or sits inside, the permanent library. */
+function assertOutsideLibrary(cache: readonly number[], root: number, mediaRoot: string): void {
+  const library = walk(mediaRoot);
+  try {
+    const last = library.at(-1);
+    if (
+      last === undefined ||
+      cache.some((fd) => sameDirectory(fd, last)) ||
+      library.some((fd) => sameDirectory(fd, root))
+    )
+      throw new Error('Cache overlaps permanent media');
+  } finally {
+    library.forEach(closeSync);
+  }
+}
+
+/** Refuses a quarantine that overlaps `path` either way. */
+function assertDisjoint(path: string, handles: readonly number[], last: number): void {
+  const other = walk(path);
+  try {
+    const end = other.at(-1);
+    if (
+      end === undefined ||
+      other.some((fd) => sameDirectory(fd, last)) ||
+      handles.some((fd) => sameDirectory(fd, end))
+    )
+      throw new Error('Quarantine overlaps a writable or library root');
+  } finally {
+    other.forEach(closeSync);
+  }
+}
+
+/** Opens the private quarantine root on the cache device and returns its held descriptor. */
+function openQuarantine(
+  roots: CacheEvictionRoots,
+  permanent: readonly string[],
+  device: bigint,
+): number {
+  if (roots.writerRoots.length === 0) throw new Error('Backend writable roots are undeclared');
+  const handles = walk(roots.quarantineRoot);
+  const last = handles.at(-1);
+  if (last === undefined) throw new Error('Quarantine unavailable');
+  let kept: number | undefined;
+  try {
+    const stat = fstatSync(last, { bigint: true });
+    if (
+      stat.dev !== device ||
+      (stat.mode & 0o077n) !== 0n ||
+      stat.uid !== BigInt(process.getuid?.() ?? -1)
+    )
+      throw new Error('Quarantine must be private on the cache device');
+    for (const path of [...permanent, ...roots.writerRoots]) assertDisjoint(path, handles, last);
+    const slot = openSync(`/proc/self/fd/${last}/pending`, DIRECTORY);
+    try {
+      if (fstatSync(slot, { bigint: true }).dev !== device)
+        throw new Error('Quarantine slot changed device');
+    } finally {
+      closeSync(slot);
+    }
+    kept = last;
+    return last;
+  } finally {
+    handles.filter((fd) => fd !== kept).forEach(closeSync);
+  }
+}
+
 /**
  * Holds the pre-provisioned Linux root across path replacement. The declared library
  * root is mandatory (null explicitly means no library). Deployment separately proves
@@ -150,71 +216,19 @@ export function openCacheFiles(
   const cache = walk(cacheRoot);
   const root = cache.at(-1);
   if (root === undefined) throw new Error('Cache root unavailable');
-  let library: number[] = [];
   try {
-    if (mediaRoot !== null) {
-      library = walk(mediaRoot);
-      const last = library.at(-1);
-      if (
-        last === undefined ||
-        cache.some((fd) => sameDirectory(fd, last)) ||
-        library.some((fd) => sameDirectory(fd, root))
-      )
-        throw new Error('Cache overlaps permanent media');
-    }
+    if (mediaRoot !== null) assertOutsideLibrary(cache, root, mediaRoot);
   } catch (error) {
     cache.forEach(closeSync);
     throw error;
-  } finally {
-    library.forEach(closeSync);
   }
   cache.slice(0, -1).forEach(closeSync);
   const device = fstatSync(root, { bigint: true }).dev;
   let quarantine: number | undefined;
   try {
     if (evictionRoots) {
-      if (evictionRoots.writerRoots.length === 0)
-        throw new Error('Backend writable roots are undeclared');
-      const handles = walk(evictionRoots.quarantineRoot);
-      const last = handles.at(-1);
-      if (last === undefined) throw new Error('Quarantine unavailable');
-      try {
-        const stat = fstatSync(last, { bigint: true });
-        if (
-          stat.dev !== device ||
-          (stat.mode & 0o077n) !== 0n ||
-          stat.uid !== BigInt(process.getuid?.() ?? -1)
-        )
-          throw new Error('Quarantine must be private on the cache device');
-        for (const path of [
-          cacheRoot,
-          ...(mediaRoot === null ? [] : [mediaRoot]),
-          ...evictionRoots.writerRoots,
-        ]) {
-          const other = walk(path);
-          try {
-            const end = other.at(-1);
-            if (
-              end === undefined ||
-              other.some((fd) => sameDirectory(fd, last)) ||
-              handles.some((fd) => sameDirectory(fd, end))
-            )
-              throw new Error('Quarantine overlaps a writable or library root');
-          } finally {
-            other.forEach(closeSync);
-          }
-        }
-        const slot = openSync(`/proc/self/fd/${last}/pending`, DIRECTORY);
-        try {
-          if (fstatSync(slot, { bigint: true }).dev !== device)
-            throw new Error('Quarantine slot changed device');
-        } finally {
-          closeSync(slot);
-        }
-        quarantine = last;
-      } finally {
-        handles.filter((fd) => fd !== quarantine).forEach(closeSync);
-      }
+      const permanent = mediaRoot === null ? [cacheRoot] : [cacheRoot, mediaRoot];
+      quarantine = openQuarantine(evictionRoots, permanent, device);
     }
   } catch (error) {
     closeSync(root);
@@ -257,6 +271,85 @@ export function openCacheFiles(
   };
   const exists = (id: string): boolean =>
     lstatSync(`/proc/self/fd/${root}/${id}`, { throwIfNoEntry: false }) !== undefined;
+  /** Allocated bytes of one generation directory; records owned ones in `allocated`. */
+  const sampleGeneration = (
+    name: string,
+    known: ReadonlyMap<string, CacheFileIdentity | null>,
+    allocated: Map<string, number>,
+  ): bigint => {
+    const parent = directory(name);
+    try {
+      const directoryBytes = fstatSync(parent, { bigint: true }).blocks * 512n;
+      const children = readdirSync(`/proc/self/fd/${parent}`);
+      if (children.some((child) => child !== 'payload')) throw new Error('Unknown cache content');
+      if (children.length === 0) return directoryBytes;
+      const fd = openSync(`/proc/self/fd/${parent}/payload`, READ);
+      try {
+        const stat = fstatSync(fd, { bigint: true });
+        const actual = identity(stat, device, fstatSync(parent, { bigint: true }));
+        const bytes = directoryBytes + stat.blocks * 512n;
+        const expected = known.get(name);
+        if (expected) {
+          matches(actual, expected);
+          allocated.set(name, safeNumber(bytes));
+        }
+        return bytes;
+      } finally {
+        closeSync(fd);
+      }
+    } finally {
+      closeSync(parent);
+    }
+  };
+  const quarantinedPayloadBytes = (
+    fd: number,
+    stat: BigIntStats,
+    expected: CacheFileIdentity,
+  ): bigint => {
+    const payload = openSync(`/proc/self/fd/${fd}/payload`, READ);
+    try {
+      const data = fstatSync(payload, { bigint: true });
+      matches(identity(data, device, stat), expected);
+      return data.blocks * 512n;
+    } finally {
+      closeSync(payload);
+    }
+  };
+  /** Allocated bytes of the quarantine; charges a quarantined eviction to its generation. */
+  const sampleQuarantine = (
+    pending: readonly CacheObject[],
+    allocated: Map<string, number>,
+  ): bigint => {
+    if (quarantine === undefined) {
+      if (pending.length) throw new Error('Cache quarantine is not configured');
+      return 0n;
+    }
+    if (readdirSync(`/proc/self/fd/${quarantine}`).some((name) => name !== 'pending'))
+      throw new Error('Unknown quarantine content');
+    const rootBytes = fstatSync(quarantine, { bigint: true }).blocks * 512n;
+    const fd = slot();
+    try {
+      const stat = fstatSync(fd, { bigint: true });
+      const slotBytes = stat.blocks * 512n;
+      const children = readdirSync(`/proc/self/fd/${fd}`);
+      if (children.some((name) => name !== 'payload'))
+        throw new Error('Unknown quarantine content');
+      const object = pending[0];
+      if (!object || exists(object.id)) {
+        if (children.length) throw new Error('Unclaimed quarantine content');
+        return rootBytes + slotBytes;
+      }
+      if (!object.cacheObject) throw new Error('Unbound cache eviction');
+      sameGenerationDirectory(fd, object.cacheObject);
+      const payloadBytes = children.length
+        ? quarantinedPayloadBytes(fd, stat, object.cacheObject)
+        : 0n;
+      allocated.set(object.id, safeNumber(slotBytes + payloadBytes));
+      return rootBytes + slotBytes + payloadBytes;
+    } finally {
+      closeSync(fd);
+    }
+  };
 
   return {
     provisioningAllowanceBytes,
@@ -298,65 +391,8 @@ export function openCacheFiles(
       let total = fstatSync(root, { bigint: true }).blocks * 512n;
       const pending = objects.filter((object) => object.evicting);
       if (pending.length > 1) throw new Error('Multiple cache evictions');
-      for (const name of names) {
-        const parent = directory(name);
-        try {
-          const directoryBytes = fstatSync(parent, { bigint: true }).blocks * 512n;
-          total += directoryBytes;
-          const children = readdirSync(`/proc/self/fd/${parent}`);
-          if (children.some((child) => child !== 'payload'))
-            throw new Error('Unknown cache content');
-          if (children.length === 0) continue;
-          const fd = openSync(`/proc/self/fd/${parent}/payload`, READ);
-          try {
-            const stat = fstatSync(fd, { bigint: true });
-            const actual = identity(stat, device, fstatSync(parent, { bigint: true }));
-            total += stat.blocks * 512n;
-            const expected = known.get(name);
-            if (expected) {
-              matches(actual, expected);
-              allocated.set(name, safeNumber(directoryBytes + stat.blocks * 512n));
-            }
-          } finally {
-            closeSync(fd);
-          }
-        } finally {
-          closeSync(parent);
-        }
-      }
-      if (quarantine !== undefined) {
-        if (readdirSync(`/proc/self/fd/${quarantine}`).some((name) => name !== 'pending'))
-          throw new Error('Unknown quarantine content');
-        total += fstatSync(quarantine, { bigint: true }).blocks * 512n;
-        const fd = slot();
-        try {
-          const stat = fstatSync(fd, { bigint: true });
-          total += stat.blocks * 512n;
-          const children = readdirSync(`/proc/self/fd/${fd}`);
-          if (children.some((name) => name !== 'payload'))
-            throw new Error('Unknown quarantine content');
-          const object = pending[0];
-          if (object && !exists(object.id)) {
-            if (!object.cacheObject) throw new Error('Unbound cache eviction');
-            sameGenerationDirectory(fd, object.cacheObject);
-            let bytes = stat.blocks * 512n;
-            if (children.length) {
-              const payload = openSync(`/proc/self/fd/${fd}/payload`, READ);
-              try {
-                const data = fstatSync(payload, { bigint: true });
-                matches(identity(data, device, stat), object.cacheObject);
-                bytes += data.blocks * 512n;
-                total += data.blocks * 512n;
-              } finally {
-                closeSync(payload);
-              }
-            }
-            allocated.set(object.id, safeNumber(bytes));
-          } else if (children.length) throw new Error('Unclaimed quarantine content');
-        } finally {
-          closeSync(fd);
-        }
-      } else if (pending.length) throw new Error('Cache quarantine is not configured');
+      for (const name of names) total += sampleGeneration(name, known, allocated);
+      total += sampleQuarantine(pending, allocated);
       for (const object of objects) {
         if (object.cacheObject && !allocated.has(object.id))
           throw new Error('Owned cache object missing');

@@ -102,7 +102,8 @@ def test_command_boundary(monkeypatch: pytest.MonkeyPatch, exit_code: int) -> No
 
     def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         assert args == ["/usr/bin/example", "literal;argument"]
-        assert kwargs["timeout"] == 60 and kwargs["stdin"] == subprocess.DEVNULL
+        assert kwargs["timeout"] == 60
+        assert kwargs["stdin"] == subprocess.DEVNULL
         assert kwargs["env"] == {
             "PATH": harness.SYSTEM_PATH,
             "LC_ALL": "C",
@@ -177,9 +178,11 @@ def test_partial_write_requires_subsequent_edquot(
     monkeypatch.setattr(Path, "open", lambda *args, **kwargs: Writer())
     if count:
         result = harness.bounded_allocation(tmp_path, "write")
-        assert result["errno"] == errno.EDQUOT and result["completed_units"] == 1
+        assert result["errno"] == errno.EDQUOT
+        assert result["completed_units"] == 1
         peak = result["peak_owned_bytes"]
-        assert isinstance(peak, int) and peak >= count
+        assert isinstance(peak, int)
+        assert peak >= count
     else:
         with pytest.raises(QuotaRefusal, match="short_write"):
             harness.bounded_allocation(tmp_path, "write")
@@ -205,7 +208,8 @@ def test_preallocation_refusal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: int
 ) -> None:
     def allocate(fd: int, offset: int, length: int) -> None:
-        assert offset == 0 and length in {harness.MIB, 2 * harness.HARD_BYTES}
+        assert offset == 0
+        assert length in {harness.MIB, 2 * harness.HARD_BYTES}
         assert os.fstat(fd).st_size == 0
         if length == harness.MIB:
             return
@@ -261,11 +265,9 @@ def test_worker_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
                 "--no-new-privs",
             )
         )
-        assert (
-            str(backend) in args
-            and "--byte-budget" in args
-            and "--inode-budget" in args
-        )
+        assert str(backend) in args
+        assert "--byte-budget" in args
+        assert "--inode-budget" in args
         return '{"operation":"write","errno":122}'
 
     monkeypatch.setattr(harness, "command", command)
@@ -634,7 +636,8 @@ def test_fixture_lifecycle(
         if name == "setpriv":
             return json.dumps(harness.plan())
         if name == "mkfs.ext4":
-            assert args[-1].endswith("/fixture.ext4") and "/owned-" in args[-1]
+            assert args[-1].endswith("/fixture.ext4")
+            assert "/owned-" in args[-1]
             if fault == "format":
                 raise QuotaRefusal("synthetic_format")
         if name == "mount":
@@ -673,7 +676,8 @@ def test_fixture_lifecycle(
             harness.qualify()
     else:
         report = harness.qualify()
-        assert report["runtime_authorized"] is False and report["unmounted"] is True
+        assert report["runtime_authorized"] is False
+        assert report["unmounted"] is True
     fixture = next(tmp_path.iterdir())
     assert (fixture / "fixture.ext4").is_file()
     assert (fixture / "report.json").exists() == (not fault)

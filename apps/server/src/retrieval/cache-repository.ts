@@ -12,7 +12,7 @@ import {
 } from '../db/schema.js';
 import type { CacheFiles, CacheSample } from './cache-files.js';
 import { decideCacheReservation, DEFAULT_CACHE_LIMIT_BYTES } from './cache-policy.js';
-import type { CacheDecision, CacheEntry, CacheReservation } from './cache-policy.js';
+import type { CacheDecision, CacheEntry, CacheKind, CacheReservation } from './cache-policy.js';
 import {
   fingerprintPreparationLayout,
   revalidatePreparationRanges,
@@ -155,7 +155,7 @@ export class CacheRepository {
   reserve(
     epoch: string,
     request: CacheGenerationRequest,
-    kind: 'prefetch' | 'playback' | 'favourite' = 'prefetch',
+    kind: CacheKind = 'prefetch',
   ): CacheReservationResult {
     validate(request);
     return this.db.transaction(
@@ -188,12 +188,8 @@ export class CacheRepository {
         const now = this.time();
         const decision = this.decide(
           rows,
-          id,
-          request.reservedBytes,
-          kind,
-          request.priority,
+          { entryId: id, bytes: request.reservedBytes, kind, priority: request.priority },
           now,
-          this.ownerLimit,
         );
         if (decision.state !== 'reserve') return decision;
         const generation = this.db
@@ -213,7 +209,7 @@ export class CacheRepository {
     epoch: string,
     id: string,
     targetBytes: number,
-    kind: 'prefetch' | 'playback' | 'favourite',
+    kind: CacheKind,
   ):
     | CacheDecision
     | {
@@ -235,16 +231,13 @@ export class CacheRepository {
           return { state: 'reconciliation_required' };
         if (targetBytes < row.reservedBytes)
           throw new RangeError('Cache growth cannot shrink a reservation');
-        const decision = this.decide(
-          rows,
-          id,
-          targetBytes - row.reservedBytes,
+        const decision = this.decide(rows, {
+          entryId: id,
+          bytes: targetBytes - row.reservedBytes,
           kind,
-          row.priority,
-          this.time(),
-          this.ownerLimit,
-          targetBytes,
-        );
+          priority: row.priority,
+          totalBytes: targetBytes,
+        });
         if (decision.state === 'reserve')
           this.db
             .update(generations)
@@ -279,15 +272,12 @@ export class CacheRepository {
         // The deployment-qualified allowance covers shared-root metadata growth.
         // This is a separate headroom check, not an inference from filesystem block size.
         if (
-          this.decide(
-            this.list(),
-            id,
-            allowance,
-            'prefetch',
-            row.priority,
-            this.time(),
-            this.ownerLimit,
-          ).state !== 'reserve'
+          this.decide(this.list(), {
+            entryId: id,
+            bytes: allowance,
+            kind: 'prefetch',
+            priority: row.priority,
+          }).state !== 'reserve'
         )
           return false;
         const cacheObject = this.files.create(id);
@@ -297,8 +287,12 @@ export class CacheRepository {
           .where(eq(generations.id, id))
           .run();
         if (
-          this.decide(this.list(), id, 0, 'prefetch', row.priority, this.time(), this.ownerLimit)
-            .state !== 'reserve'
+          this.decide(this.list(), {
+            entryId: id,
+            bytes: 0,
+            kind: 'prefetch',
+            priority: row.priority,
+          }).state !== 'reserve'
         ) {
           this.db
             .update(generations)
@@ -352,8 +346,7 @@ export class CacheRepository {
         if (
           !this.current(epoch) ||
           this.eviction()?.generationId === row.id ||
-          !current ||
-          current.coverageRevision !== row.coverageRevision ||
+          current?.coverageRevision !== row.coverageRevision ||
           current.expectedBytes !== row.expectedBytes ||
           current.layoutFingerprint !== row.layoutFingerprint ||
           !this.sameBinding(current, row) ||
@@ -476,15 +469,7 @@ export class CacheRepository {
         if (rows.some((row) => row.reconciledEpoch !== epoch)) return undefined;
         const row = rows.find((candidate) => candidate.id === id);
         if (!row?.cacheObject) return undefined;
-        const decision = this.decide(
-          rows,
-          demand.entryId,
-          demand.bytes,
-          demand.kind,
-          demand.priority,
-          this.time(),
-          this.ownerLimit,
-        );
+        const decision = this.decide(rows, demand);
         if (decision.state !== 'evict' || decision.entryId !== id) return undefined;
         if (!this.files.canCancelEviction(id, row.cacheObject)) return undefined;
         const token = randomUUID();
@@ -516,7 +501,7 @@ export class CacheRepository {
     return this.db.transaction(
       () => {
         const pending = this.eviction();
-        if (!this.current(epoch) || !pending || pending.token !== token) return false;
+        if (!this.current(epoch) || pending?.token !== token) return false;
         const row = this.get(pending.generationId);
         if (!row?.cacheObject || !this.files.canCancelEviction(row.id, row.cacheObject))
           return false;
@@ -547,7 +532,7 @@ export class CacheRepository {
         () => {
           if (!this.current(epoch)) return { state: 'stale_epoch' as const };
           const pending = this.eviction();
-          if (!pending || pending.token !== token || pending.generationId !== proof.generationId)
+          if (pending?.token !== token || pending.generationId !== proof.generationId)
             return { state: 'unconfirmed' as const };
           const row = this.get(pending.generationId);
           if (
@@ -631,13 +616,8 @@ export class CacheRepository {
 
   private decide(
     rows: readonly CacheGeneration[],
-    entryId: string,
-    bytes: number,
-    kind: 'prefetch' | 'playback' | 'favourite',
-    priority: number,
-    now: number,
-    ownerLimit: number,
-    totalBytes?: number,
+    demand: CacheReservation,
+    now = this.time(),
   ): CacheDecision {
     const pending = this.eviction();
     const sample: CacheSample = this.files.sample(
@@ -672,9 +652,9 @@ export class CacheRepository {
       sample.space,
       Number(committed),
       entries,
-      { entryId, bytes, kind, priority, ...(totalBytes === undefined ? {} : { totalBytes }) },
+      demand,
       now,
-      ownerLimit,
+      this.ownerLimit,
     );
   }
 }

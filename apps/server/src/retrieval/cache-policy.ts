@@ -17,11 +17,14 @@ export interface CacheEntry {
   readonly priority: number;
 }
 
+/** Why a cache allocation is wanted; favourites outrank playback, which outranks prefetch. */
+export type CacheKind = 'prefetch' | 'playback' | 'favourite';
+
 /** Additional promised allocation, excluding bytes already committed to this entry. */
 export interface CacheReservation {
   readonly entryId: string;
   readonly bytes: number;
-  readonly kind: 'prefetch' | 'playback' | 'favourite';
+  readonly kind: CacheKind;
   readonly priority: number;
   /** Growth only: the whole reservation once granted, which must fit the ceiling alone. */
   readonly totalBytes?: number;
@@ -66,7 +69,8 @@ export function cacheCeiling(space: CacheSpace, ownerLimit = DEFAULT_CACHE_LIMIT
   const floor = BigInt(MIN_FREE_RESERVE_BYTES);
   const reserve = share > floor ? share : floor;
   const capacity = cached + available - reserve;
-  return Number(capacity < 0n ? 0n : capacity < BigInt(ownerLimit) ? capacity : BigInt(ownerLimit));
+  if (capacity < 0n) return 0;
+  return Number(capacity < BigInt(ownerLimit) ? capacity : BigInt(ownerLimit));
 }
 
 function validateEntries(entries: readonly CacheEntry[]): void {
@@ -147,7 +151,9 @@ export function decideCacheReservation(
   candidates.sort((a, b) => {
     const tier = Number(a.lastPlayedAt !== null) - Number(b.lastPlayedAt !== null);
     const time = (a.lastPlayedAt ?? a.lastOpenedAt) - (b.lastPlayedAt ?? b.lastOpenedAt);
-    return tier || time || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    if (tier || time) return tier || time;
+    if (a.id === b.id) return 0;
+    return a.id < b.id ? -1 : 1;
   });
   const oldest = candidates[0];
   if (oldest)
