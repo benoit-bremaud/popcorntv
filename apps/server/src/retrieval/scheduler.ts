@@ -109,6 +109,7 @@ interface Job {
   signature: string | undefined;
   failures: number;
   retryAtMs: number;
+  failedAtMs: number;
   touchedAt: number;
 }
 
@@ -117,6 +118,8 @@ const MAX_JOBS = 512;
 const MAX_CONSUMERS = 4096;
 const MAX_ACCOUNT_CONSUMERS = 64;
 const MAX_TARGET_CONSUMERS = 64;
+/** One account cannot fill a shared title and lock the other accounts out of it. */
+const MAX_ACCOUNT_TARGET_CONSUMERS = 8;
 const EMPTY: ScheduledProgress = {
   complete: false,
   startBufferFull: false,
@@ -259,6 +262,9 @@ export class RetrievalScheduler {
         [...this.interests.values()].filter((item) => item.targetId === targetId).length >=
           MAX_TARGET_CONSUMERS ||
         [...this.interests.values()].filter(
+          (item) => item.targetId === targetId && item.accountId === principal.accountId,
+        ).length >= MAX_ACCOUNT_TARGET_CONSUMERS ||
+        [...this.interests.values()].filter(
           (item) => item.accountId === principal.accountId && !this.satisfied(item),
         ).length >= MAX_ACCOUNT_CONSUMERS
       )
@@ -315,11 +321,14 @@ export class RetrievalScheduler {
     return this.observe(principal, consumerId) ?? this.status('stopped');
   }
 
-  /** Explicit retry bypasses backoff only for a currently authorized owner of the interest. */
+  /** Explicit retry bypasses a failure backoff once, only for an authorized owner of the interest. */
   async retry(principal: SchedulerPrincipal, consumerId: string): Promise<RetrievalScheduleStatus> {
     const interest = this.interests.get(key(principal, consumerId));
     if (!this.policy(principal) || !interest) return this.status('not_allowed');
-    this.job(interest.targetId).retryAtMs = 0;
+    const job = this.job(interest.targetId);
+    // Without a failure there is nothing to retry; half the current backoff bounds source attempts.
+    if (job.observation?.failure && this.time() >= job.failedAtMs + backoffMs(job.failures) / 2)
+      job.retryAtMs = 0;
     await this.tick();
     return this.observe(principal, consumerId) ?? this.status('stopped');
   }
@@ -366,11 +375,16 @@ export class RetrievalScheduler {
   async stop(): Promise<boolean> {
     this.closed = true;
     this.abort.abort();
-    if (this.active) {
+    const pending = this.active;
+    if (pending) {
       try {
-        await untilAborted(this.active, AbortSignal.timeout(this.timeoutMs));
+        await untilAborted(pending, AbortSignal.timeout(this.timeoutMs));
       } catch {
-        if (this.active) return false;
+        this.logger.warn(
+          { event: 'retrieval.scheduler.stop_unconfirmed' },
+          'Retrieval scheduler stop timed out',
+        );
+        if (this.active === pending) return false;
       }
     }
     return (
@@ -563,7 +577,8 @@ export class RetrievalScheduler {
       job.retryAtMs = 0;
     } else if (!previousFailure || attempted) {
       job.failures = Math.min(job.failures + 1, 6);
-      job.retryAtMs = this.time() + Math.min(30_000, 1000 * 2 ** (job.failures - 1));
+      job.failedAtMs = this.time();
+      job.retryAtMs = job.failedAtMs + backoffMs(job.failures);
     }
   }
 
@@ -604,6 +619,7 @@ export class RetrievalScheduler {
         signature: undefined,
         failures: 0,
         retryAtMs: 0,
+        failedAtMs: 0,
         touchedAt: this.time(),
       };
       this.jobs.set(targetId, job);
@@ -623,8 +639,10 @@ export class RetrievalScheduler {
     const complete = [...this.jobs.values()]
       .filter(
         (job) =>
+          // Never-granted or vanished jobs have nothing left to stop once their demand is gone.
           !job.mayRun &&
-          job.signature !== undefined &&
+          !job.unconfirmed &&
+          (job.observation === undefined || job.signature !== undefined) &&
           [...this.interests.values()]
             .filter((interest) => interest.targetId === job.targetId)
             .every((interest) => this.satisfied(interest)),
@@ -656,6 +674,11 @@ export class RetrievalScheduler {
   ): RetrievalScheduleStatus {
     return { state, reason, retryAtMs };
   }
+}
+
+/** Bounded exponential backoff: 1 s, doubling, at most 30 s. */
+function backoffMs(failures: number): number {
+  return Math.min(30_000, 1000 * 2 ** Math.max(0, failures - 1));
 }
 
 /** Drives retries and progress at one-second cadence, with an injectable serial timer. */

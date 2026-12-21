@@ -299,9 +299,72 @@ describe('retrieval scheduling control', () => {
     const stop = h.scheduler.stop();
     await vi.advanceTimersByTimeAsync(101);
     expect(await stop).toBe(false);
+    expect(h.logger.warn).toHaveBeenCalledWith(
+      { event: 'retrieval.scheduler.stop_unconfirmed' },
+      'Retrieval scheduler stop timed out',
+    );
     settle([]);
     await vi.runAllTimersAsync();
     expect(await h.scheduler.stop()).toBe(true);
+  });
+
+  it('forgets closed never-granted demands instead of refusing every new title', async () => {
+    const h = fixture();
+    h.scheduler.configure({ ...DEFAULT_SCHEDULER_SETTINGS, linkBytesPerSecond: 0 });
+    const actor = h.principal('a');
+    for (let index = 0; index < 512; index += 1) {
+      expect((await h.scheduler.request(actor, `c${index}`, `t${index}`)).state).toBe('queued');
+      await h.scheduler.close(actor, `c${index}`);
+    }
+    expect((await h.scheduler.request(actor, 'next', 'fresh')).state).toBe('queued');
+    expect(h.apply).not.toHaveBeenCalled();
+  });
+
+  it('keeps unfinished queued demand when the job table is full', async () => {
+    const h = fixture();
+    h.scheduler.configure({ ...DEFAULT_SCHEDULER_SETTINGS, linkBytesPerSecond: 0 });
+    for (let index = 0; index < 512; index += 1)
+      await h.scheduler.request(h.principal(`u${index % 8}`), `c${index}`, `t${index}`);
+    expect((await h.scheduler.request(h.principal('late'), 'c', 'fresh')).state).toBe('busy');
+  });
+
+  it('caps one account per title so another account can still join it', async () => {
+    const h = fixture();
+    const a = h.principal('a');
+    for (let index = 0; index < 8; index += 1)
+      expect((await h.scheduler.request(a, `c${index}`, 'movie')).state).not.toBe('busy');
+    expect(await h.scheduler.request(a, 'c8', 'movie')).toMatchObject({ state: 'busy' });
+    expect((await h.scheduler.request(h.principal('b'), 'c0', 'movie')).state).not.toBe('busy');
+  });
+
+  it('bypasses a failure backoff only after half of it and never without a failure', async () => {
+    const h = fixture();
+    const actor = h.principal('a');
+    await h.scheduler.request(actor, 'play', 'movie', 'playback');
+    let calls = h.apply.mock.calls.length;
+    await h.scheduler.retry(actor, 'play');
+    expect(h.apply).toHaveBeenCalledTimes(calls);
+    const original = h.jobs.get('movie');
+    if (!original) throw new Error('Expected running target');
+    h.jobs.set('movie', {
+      ...original,
+      failure: 'source',
+      running: false,
+      downloadLimitBytesPerSecond: 0,
+    });
+    await h.scheduler.tick();
+    calls = h.apply.mock.calls.length;
+    h.advance(499);
+    expect(await h.scheduler.retry(actor, 'play')).toMatchObject({ retryAtMs: 1_001_000 });
+    expect(h.apply).toHaveBeenCalledTimes(calls);
+    h.advance(1);
+    await h.scheduler.retry(actor, 'play');
+    expect(h.apply.mock.calls.length).toBeGreaterThan(calls);
+    expect(h.scheduler.observe(actor, 'play')).toMatchObject({
+      state: 'source_unavailable',
+      retryAtMs: 1_000_500 + 2000,
+    });
+    expect((await h.scheduler.retry(h.principal('b'), 'play')).state).toBe('not_allowed');
   });
 
   it('uses a serial one-second timer and stops it before draining transfers', async () => {
