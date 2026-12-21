@@ -128,14 +128,9 @@ export class RetrievalCache {
         // One row at a time on purpose: each reconciliation owns the adapter slot.
         for (const row of this.repository.list()) {
           bounded.throwIfAborted();
-          if (row.reconciledEpoch === this.epoch) count += 1;
-          else if (!row.cacheObject) {
-            if (!this.repository.release(this.epoch, row.id)) failed ??= row.id;
-          } else {
-            const reconciled = await this.reconcileOrFail(row, bounded); // NOSONAR
-            if (reconciled) count += 1;
-            else failed ??= row.id;
-          }
+          const outcome = await this.recoverRow(row, bounded); // NOSONAR
+          if (outcome === 'reconciled') count += 1;
+          else if (outcome === 'failed') failed ??= row.id;
         }
         if (!this.repository.isCurrent(this.epoch)) return { state: 'stale_epoch' };
         return failed
@@ -145,6 +140,17 @@ export class RetrievalCache {
       signal,
       false,
     );
+  }
+
+  /** Skips a row reconciled in this epoch, releases an unprovisioned one, rehashes the rest. */
+  private async recoverRow(
+    row: CacheGeneration,
+    signal: AbortSignal,
+  ): Promise<'reconciled' | 'released' | 'failed'> {
+    if (row.reconciledEpoch === this.epoch) return 'reconciled';
+    if (!row.cacheObject)
+      return this.repository.release(this.epoch, row.id) ? 'released' : 'failed';
+    return (await this.reconcileOrFail(row, signal)) ? 'reconciled' : 'failed';
   }
 
   /** Stops exact idle transfers before deleting bytes, remeasuring after every eviction. */
