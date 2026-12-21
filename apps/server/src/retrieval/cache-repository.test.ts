@@ -68,10 +68,29 @@ function evictionFixture() {
     if (!result) throw new Error('Expected eviction claim');
     return result;
   };
-  return { ...h, row, logger, limited: repo, demand, proof, claim };
+  return { ...h, row, logger, limited: repo, ceiling: committed, demand, proof, claim };
 }
 
 describe('effective cache eviction', () => {
+  it('refuses growth that can never fit without proposing to evict another generation', () => {
+    const h = evictionFixture();
+    const grower = h.reserve();
+    h.repo.provision(h.epoch, grower.id);
+    // The delta fits under the ceiling, the whole target does not.
+    const target = h.ceiling + 1;
+    expect(target - grower.reservedBytes).toBeLessThanOrEqual(h.ceiling);
+    expect(h.limited.grow(h.epoch, grower.id, target, 'playback')).toEqual({
+      state: 'pressure',
+      action: 'release_played_or_pause',
+    });
+    expect(h.limited.list().map((row) => row.id)).toEqual(
+      expect.arrayContaining([h.row.id, grower.id]),
+    );
+    expect(h.limited.list().find((row) => row.id === grower.id)?.reservedBytes).toBe(
+      grower.reservedBytes,
+    );
+  });
+
   it('claims pressure durably, blocks new users, and releases a stopped owned generation', () => {
     const h = evictionFixture();
     const claim = h.claim();

@@ -203,6 +203,7 @@ export class RetrievalCache {
           bytes: targetBytes - row.reservedBytes,
           kind,
           priority: row.priority,
+          totalBytes: targetBytes,
         });
         if (!claim || !(await this.finish(claim, bounded)))
           return { state: 'eviction_unconfirmed' as const };
