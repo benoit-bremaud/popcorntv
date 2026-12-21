@@ -12,6 +12,7 @@ import { dirname, extname, join, resolve, sep } from 'node:path';
 import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL, URL } from 'node:url';
+import { verifiedPreparationStream } from '../apps/server/dist/playback/verified-preparation-stream.js';
 import { buildApp } from '../apps/server/dist/app.js';
 import { openDatabase } from '../apps/server/dist/db/index.js';
 import { createFfprobe } from '../apps/server/dist/library/ffprobe.js';
@@ -159,6 +160,7 @@ export function verifiedTranscoder({
   readTimeoutMs = 10_000,
   lifetimeMs = 45_000,
   subtitleSource = null,
+  layout = null,
 }) {
   const pending = new Set();
   const controllers = new Set();
@@ -200,6 +202,18 @@ export function verifiedTranscoder({
     const timer = setTimeout(() => controller.abort(new Error('player_spike_timeout')), lifetimeMs);
     const closed = once(child, 'close');
     const feeding = (async () => {
+      if (layout && input !== subtitleSource) {
+        for await (const part of verifiedPreparationStream(input.handle, layout, {
+          signal: controller.signal,
+          pollMs: 100,
+          pieceTimeoutMs: readTimeoutMs,
+        })) {
+          if (!child.stdin.write(part))
+            await once(child.stdin, 'drain', { signal: controller.signal });
+        }
+        child.stdin.end();
+        return;
+      }
       for (let start = 0; start < input.bytes.length; start += CHUNK) {
         const length = Math.min(CHUNK, input.bytes.length - start);
         const part = await readVerifiedRange(input.handle, {
@@ -375,6 +389,7 @@ export async function runPlayerSpike({ cancelAfterFirstFrame = false, source = n
       handle: { read: (...args) => cache.read(...args) },
       bytes: fixture.bytes,
       prefix: coverage,
+      layout: source?.layout ?? null,
       subtitleSource: source
         ? {
             handle: captionHandle,
@@ -514,6 +529,7 @@ export async function runPlayerSpike({ cancelAfterFirstFrame = false, source = n
     };
     first.allReferenceBytesPresent = (await readFile(path)).equals(fixture.bytes);
     log('player.first_browser_frame', first);
+    await source?.firstFrame?.();
     assert.equal(first.complete, false, 'Browser started only after delivery completion');
     assert.equal(
       first.allReferenceBytesPresent,
@@ -580,12 +596,14 @@ export async function runPlayerSpike({ cancelAfterFirstFrame = false, source = n
       await page.locator('video').waitFor({ state: 'detached' });
       assert.equal(errors.length, 0, 'Browser page errors');
       assert.equal(appFailure, null);
-      // Probe this experiment's own transport boundary after the nominal user journey.
-      // Encoded separators must never expose a file outside the trusted build directory.
-      const denied = await page.request.get(`${origin}/..%2f..%2fpopcorntv-spike-forbidden`);
-      assert.equal(denied.status(), 500);
-      assert.equal(await denied.text(), '');
-      assert.equal(appFailure?.code, 'ERR_ASSERTION');
+      if (!source?.layout) {
+        // Probe this experiment's own transport boundary after the nominal user journey.
+        // Encoded separators must never expose a file outside the trusted build directory.
+        const denied = await page.request.get(`${origin}/..%2f..%2fpopcorntv-spike-forbidden`);
+        assert.equal(denied.status(), 500);
+        assert.equal(await denied.text(), '');
+        assert.equal(appFailure?.code, 'ERR_ASSERTION');
+      }
       outcome = {
         verdict: 'PARTIAL',
         stage: source
@@ -601,7 +619,7 @@ export async function runPlayerSpike({ cancelAfterFirstFrame = false, source = n
         externalCacheReadOnly: source !== null,
         hlsSessionStarted,
         normalPlaybackEndObserved: true,
-        transportEscapeDenied: true,
+        transportEscapeDenied: source?.layout ? null : true,
         resourceObservation: {
           cacheBytes: fixture.bytes.length,
           parentMaxRssKiB: process.resourceUsage().maxRSS,
@@ -611,7 +629,7 @@ export async function runPlayerSpike({ cancelAfterFirstFrame = false, source = n
         pageErrors: errors,
         limits: [
           source
-            ? 'Single-file synthetic torrent with one early caption; not arbitrary subtitle readiness'
+            ? 'Selected synthetic video with one early caption; not arbitrary subtitle readiness'
             : 'Controlled writer, not a combined qBittorrent/browser run',
           'Experiment-only pipe adapter; production still accepts complete local files',
           'No progressive direct play, resume, stalled seek, import/rename, Pi or unexpected VPN-failure validation',

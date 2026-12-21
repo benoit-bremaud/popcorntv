@@ -17,7 +17,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function fixture(maxConcurrent = 3) {
+function fixture(maxConcurrent = 3, renew?: SchedulerEngine['renew']) {
   let time = 1_000_000;
   const jobs = new Map<string, SchedulerObservation>();
   const policies = new Map<string, RetrievalAccountPolicy>();
@@ -51,7 +51,7 @@ function fixture(maxConcurrent = 3) {
   });
   const logger = { warn: vi.fn() };
   const scheduler = new RetrievalScheduler(
-    { inspect, apply },
+    { inspect, apply, ...(renew ? { renew } : {}) },
     (principal) =>
       profiles.get(principal.profileId) === principal.accountId
         ? policies.get(principal.accountId)
@@ -86,6 +86,80 @@ function fixture(maxConcurrent = 3) {
 }
 
 describe('retrieval scheduling control', () => {
+  it('expires a late browser POST after a lost DELETE, pausing retrieval while retaining bytes', async () => {
+    const h = fixture();
+    const actor = h.principal('a');
+    expect(await h.scheduler.close(actor, 'late')).toBe(false);
+    await h.scheduler.requestTarget(
+      actor,
+      'late',
+      { existingId: 'movie', create: () => 'movie' },
+      'prefetch',
+      true,
+    );
+    expect(h.jobs.get('movie')?.running).toBe(true);
+    expect(h.scheduler.hasAuthorizedDemand('movie')).toBe(true);
+    expect(h.scheduler.hasAuthorizedDemand('other')).toBe(false);
+    h.policies.delete('a');
+    expect(h.scheduler.hasAuthorizedDemand('movie')).toBe(false);
+    h.principal('a');
+    expect(h.scheduler.hasAuthorizedDemand('movie')).toBe(true);
+    h.advance(60_000);
+    expect(h.scheduler.hasAuthorizedDemand('movie')).toBe(false);
+    await h.scheduler.tick();
+    expect(h.scheduler.observe(actor, 'late')).toBeUndefined();
+    expect(h.jobs.get('movie')?.running).toBe(false);
+    expect(h.jobs.has('movie')).toBe(true);
+  });
+
+  it('renews live browser demand without refreshing the sheet age or reviving an expired lease', async () => {
+    const h = fixture();
+    const actor = h.principal('a');
+    await h.scheduler.requestTarget(
+      actor,
+      'sheet',
+      { existingId: 'movie', create: () => 'movie' },
+      'prefetch',
+      true,
+    );
+    const opened = h.trace.flat().at(-1)?.lastSheetOpenedAt;
+    h.advance(59_000);
+    expect(h.scheduler.renew(actor, 'sheet')).toBe(true);
+    await h.scheduler.tick();
+    expect(h.jobs.get('movie')?.running).toBe(true);
+    expect(h.trace.flat().at(-1)?.lastSheetOpenedAt).toBe(opened);
+    h.advance(60_000);
+    expect(h.scheduler.renew(actor, 'sheet')).toBe(false);
+    await h.scheduler.tick();
+    expect(h.jobs.get('movie')?.running).toBe(false);
+  });
+
+  it('keeps session-owned playback after browser lease expiry and refuses ownership conversion', async () => {
+    const h = fixture();
+    const actor = h.principal('a');
+    await h.scheduler.requestTarget(
+      actor,
+      'sheet',
+      { existingId: 'movie', create: () => 'movie' },
+      'prefetch',
+      true,
+    );
+    await h.scheduler.request(actor, 'session', 'movie', 'playback');
+    h.advance(60_000);
+    await h.scheduler.tick();
+    expect(h.jobs.get('movie')?.running).toBe(true);
+    expect(h.scheduler.observe(actor, 'session')?.state).toBe('retrieving');
+    expect(h.scheduler.renew(actor, 'session')).toBe(false);
+    await expect(
+      h.scheduler.requestTarget(
+        actor,
+        'session',
+        { existingId: 'movie', create: () => 'movie' },
+        'prefetch',
+        true,
+      ),
+    ).rejects.toThrow('ownership');
+  });
   it('starts on sheet open, refreshes the same job and never demotes active playback on another open', async () => {
     const h = fixture();
     const actor = h.principal('a');
@@ -321,4 +395,53 @@ describe('retrieval scheduling control', () => {
     expect(await stop()).toBe(true);
     expect(clear).toHaveBeenCalledWith('timer');
   });
+});
+
+it('renews finite authority on stable reconciled ticks without replaying transfer commands', async () => {
+  const renew = vi.fn<NonNullable<SchedulerEngine['renew']>>(async () => true);
+  const h = fixture(3, renew);
+  const actor = h.principal('owner');
+  await h.scheduler.requestTarget(
+    actor,
+    'sheet',
+    { existingId: 'movie', create: () => 'movie' },
+    'prefetch',
+    true,
+  );
+  expect(renew).toHaveBeenCalledTimes(1);
+  h.apply.mockClear();
+  renew.mockClear();
+  expect(await h.scheduler.tick()).toBe('applied');
+  expect(h.apply).not.toHaveBeenCalled();
+  expect(renew).toHaveBeenCalledExactlyOnceWith(
+    expect.arrayContaining([
+      expect.objectContaining({
+        targetId: 'movie',
+        running: true,
+        downloadLimitBytesPerSecond: 700,
+      }),
+    ]),
+    expect.any(AbortSignal),
+  );
+  h.inspect.mockRejectedValueOnce(new Error('Unconfirmed inventory'));
+  renew.mockClear();
+  expect(await h.scheduler.tick()).toBe('unavailable');
+  expect(renew).not.toHaveBeenCalled();
+});
+
+it('reports failed authority renewal without issuing another transfer command', async () => {
+  const renew = vi.fn<NonNullable<SchedulerEngine['renew']>>(async () => true);
+  const h = fixture(3, renew);
+  const actor = h.principal('owner');
+  await h.scheduler.requestTarget(
+    actor,
+    'sheet',
+    { existingId: 'movie', create: () => 'movie' },
+    'prefetch',
+    true,
+  );
+  renew.mockResolvedValue(false);
+  h.apply.mockClear();
+  expect(await h.scheduler.tick()).toBe('unavailable');
+  expect(h.apply).not.toHaveBeenCalled();
 });

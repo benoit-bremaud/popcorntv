@@ -2,6 +2,10 @@
 
 This separate installation provisions authenticated, locally patched Prowlarr and Radarr images without indexers, download clients, media mounts or external searches.
 
+For the later #313 acquisition configuration, see the
+[operator setup research](prowlarr-acquisition-setup.md). It does not convert this empty
+installation or authorize external indexers here.
+
 ## Build prerequisites
 
 Run commands from the repository root. Install Docker with Buildx/Compose and the

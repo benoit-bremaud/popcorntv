@@ -30,6 +30,7 @@ async function setup(configured = true) {
   const jobs = new Map<string, SchedulerObservation>();
   const controls: SchedulerControl[] = [];
   let adult = true;
+  let now = Date.now();
   const inspect = vi.fn<SchedulerEngine['inspect']>(async () => ({
     complete: true,
     jobs: [...jobs.values()],
@@ -68,6 +69,7 @@ async function setup(configured = true) {
     retrieval: configured
       ? {
           engine: { inspect, apply },
+          now: () => now,
           authorize: (principal) =>
             profiles.exists(principal.accountId, principal.profileId)
               ? { adult, group: 'household' }
@@ -95,6 +97,9 @@ async function setup(configured = true) {
     url,
     consumer,
     headers,
+    advance: (amount: number) => {
+      now += amount;
+    },
     setAdult: (value: boolean) => {
       adult = value;
     },
@@ -208,6 +213,34 @@ it('reports missing runtime configuration without creating durable demand', asyn
     n: 0,
   });
   expect(h.apply).not.toHaveBeenCalled();
+});
+
+it('renews only an owned unexpired browser consumer without creating a new demand', async () => {
+  const h = await setup();
+  await h.post();
+  h.advance(59_000);
+  expect(
+    (await h.app.inject({ method: 'POST', url: `${h.consumer}/heartbeat`, headers: h.headers }))
+      .statusCode,
+  ).toBe(204);
+  expect(
+    (
+      await h.app.inject({
+        method: 'POST',
+        url: `${h.consumer}/heartbeat`,
+        headers: { cookie: h.viewer.cookie, origin: TEST_PUBLIC_URL },
+      })
+    ).statusCode,
+  ).toBe(404);
+  h.advance(60_000);
+  expect(
+    (await h.app.inject({ method: 'POST', url: `${h.consumer}/heartbeat`, headers: h.headers }))
+      .statusCode,
+  ).toBe(404);
+  expect((await h.app.inject({ url: h.consumer, headers: h.headers })).statusCode).toBe(404);
+  expect(h.db.$client.prepare('SELECT count(*) AS n FROM preparation_targets').get()).toEqual({
+    n: 1,
+  });
 });
 
 it('refuses excess pending consumers before creating more durable targets', async () => {

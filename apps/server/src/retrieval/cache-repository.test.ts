@@ -11,6 +11,7 @@ import {
   preparationDemands as demands,
   preparationTargets as targets,
   retrievalCachePins as pins,
+  retrievalCacheWriters as writers,
   retrievalCacheEviction as eviction,
 } from '../db/schema.js';
 import { openCacheFiles } from './cache-files.js';
@@ -909,4 +910,57 @@ it('discards a proof when the accepted attempt is retired during file IO', async
   };
   await expect(h.repo.reconcile(epoch, h.observation(row))).resolves.toBeUndefined();
   expect(h.repo.list()[0]).toMatchObject({ verifiedRanges: [], reconciledEpoch: null });
+});
+
+describe('durable writer ownership', () => {
+  it('survives ordinary unpin and coordinator recovery', async () => {
+    const h = setup();
+    const row = h.reserve();
+    expect(h.repo.retainWriter(h.epoch, row.id)).toBe(false);
+    h.repo.provision(h.epoch, row.id);
+    expect(h.repo.retainWriter(h.epoch, row.id)).toBe(true);
+    const retained = h.db.select().from(writers).all();
+    expect(retained).toHaveLength(1);
+    const reader = h.repo.pin(h.epoch, row.id, false);
+    if (!reader) throw new Error('Expected operation pin');
+    expect(h.repo.retainWriter(h.epoch, row.id)).toBe(true);
+    expect(h.repo.unpin(row.id, retained[0]?.token ?? '')).toBe(false);
+    expect(h.repo.unpin(row.id, reader)).toBe(true);
+    expect(h.db.select().from(writers).all()).toEqual(retained);
+    const other = new CacheRepository(connection(h.path), h.files, h.now);
+    const epoch = other.beginRecovery();
+    expect(other.retainWriter(epoch, row.id)).toBe(false);
+    await other.reconcile(epoch, h.observation(row));
+    expect(other.retainWriter(epoch, row.id)).toBe(true);
+    expect(h.db.select().from(writers).all()).toEqual(retained);
+  });
+
+  it('allows an idle eviction claim but releases writer ownership only with exact terminal proof', () => {
+    const h = evictionFixture();
+    expect(h.limited.retainWriter(h.epoch, h.row.id)).toBe(true);
+    const retained = h.db.select().from(writers).all();
+    const claim = h.claim();
+    expect(h.limited.retainWriter(h.epoch, h.row.id)).toBe(false);
+    expect(
+      h.limited.finishEviction(h.epoch, claim.token, {
+        ...h.proof,
+        descriptorsClosed: false as true,
+      }),
+    ).toBe('unconfirmed');
+    expect(h.db.select().from(writers).all()).toEqual(retained);
+    expect(h.limited.finishEviction(h.epoch, claim.token, h.proof)).toBe('evicted');
+    expect(h.db.select().from(writers).all()).toEqual([]);
+  });
+
+  it('keeps reader exclusion and retains writer ownership after cancelled eviction', () => {
+    const h = evictionFixture();
+    h.limited.retainWriter(h.epoch, h.row.id);
+    const reader = h.limited.pin(h.epoch, h.row.id, false);
+    expect(h.limited.claimEviction(h.epoch, h.row.id, h.demand)).toBeUndefined();
+    if (!reader) throw new Error('Expected reader');
+    h.limited.unpin(h.row.id, reader);
+    const claim = h.claim();
+    expect(h.limited.cancelEviction(h.epoch, claim.token)).toBe(true);
+    expect(h.db.select().from(writers).all()).toHaveLength(1);
+  });
 });

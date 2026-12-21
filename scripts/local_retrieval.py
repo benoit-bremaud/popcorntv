@@ -51,6 +51,8 @@ TRACE_PROBES = ("trace_ipv4", "trace_ipv6")
 PROBE_KEYS = {*TRACE_PROBES, "resolver_ipv4"}
 PROJECT_PREFIX = "pctv-retrieval-"
 OWNER_LABEL = "org.popcorntv.retrieval"
+# Dependents first: both share the gateway namespace (ADR-0050, tracked lifecycle).
+STOP_ORDER = ("prowlarr", "client", "gluetun")
 PROJECT_LABEL = "com.docker.compose.project"
 CLIENT_PROFILE = "config/qBittorrent"
 WIREGUARD_FILE = "wg0.conf"
@@ -514,7 +516,7 @@ def inspect_owned(
     read = reader if reader is not None else command
     project = PROJECT_PREFIX + identity
     names = owned_names(identity, project, read)
-    expected = {project + "-" + role for role in ("client", "gluetun")}
+    expected = {project + "-" + role for role in STOP_ORDER}
     if not names.issubset(expected):
         raise Refusal("container_ownership")
     if not names:
@@ -899,13 +901,13 @@ def verify(root: Path, identity: str) -> None:
 
 
 def stop(root: Path, identity: str) -> None:
-    """Stop the proven client ID before gateway ID and confirm each stopped state."""
+    """Stop the proven dependent IDs before the gateway ID and confirm each stopped state."""
     if installation_manifest(root)["identity"] != identity:
         raise Refusal("container_ownership")
     containers = json.loads(json.dumps(inspect_owned(identity)))
     by_name = {item["Name"].lstrip("/"): item for item in containers}
     failures = []
-    for role in ("client", "gluetun"):
+    for role in STOP_ORDER:
         item = by_name.get(PROJECT_PREFIX + identity + "-" + role)
         if item is None:
             continue
@@ -935,10 +937,17 @@ def remove_stopped(root: Path, identity: str) -> None:
     by_name = {item["Name"].lstrip("/"): item for item in containers}
     if any(item.get("State", {}).get("Running") is not False for item in containers):
         raise Refusal("removal_requires_stopped_services")
-    for role in ("client", "gluetun"):
+    for role in STOP_ORDER:
         item = by_name.get(PROJECT_PREFIX + identity + "-" + role)
         if item is not None:
             command(["docker", "rm", item["Id"]])
+
+
+def require_legacy_lifecycle(root: Path) -> None:
+    """Keep the empty-only controller from verifying or replacing tracked clients."""
+    history = root / "dispatch"
+    if history.exists() or history.is_symlink():
+        raise Refusal("tracked_controller_lifecycle_required")
 
 
 def start(root: Path, identity: str) -> None:
@@ -947,6 +956,7 @@ def start(root: Path, identity: str) -> None:
     Any failure after mutation attempts an ordered stop. Failure is never presented
     as readiness and the private installation is retained for diagnosis.
     """
+    require_legacy_lifecycle(root)
     inspect_owned(identity)
     empty_persisted_queue(root)
     verify_network_plan(root, identity)
@@ -976,6 +986,9 @@ def start(root: Path, identity: str) -> None:
 def lifecycle(operation: str, root: Path) -> None:
     """Run one locked lifecycle operation, withdrawing the installation on failure."""
     with locked(root):
+        if operation != "stop":
+            # Refuse before legacy preflight and its automatic cleanup can affect tracked jobs.
+            require_legacy_lifecycle(root)
         # Establish ownership independently of runtime files and expiry so
         # failed preflight/status can still withdraw the owned installation.
         manifest = installation(root, require_reserve=False)

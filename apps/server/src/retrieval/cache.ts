@@ -23,7 +23,13 @@ export interface CacheTransfer {
 /** Trusted adapter for existing transfers; both operations must honor cancellation. */
 export interface CacheTransport {
   observe(transfer: CacheTransfer, signal: AbortSignal): Promise<CacheObservation | undefined>;
-  retire(transfer: CacheTransfer, signal: AbortSignal): Promise<CacheEvictionProof | undefined>;
+  retire(
+    transfer: CacheTransfer &
+      Pick<CacheGeneration, 'expectedBytes' | 'layoutFingerprint'> & {
+        readonly cacheObject: NonNullable<CacheGeneration['cacheObject']>;
+      },
+    signal: AbortSignal,
+  ): Promise<CacheEvictionProof | undefined>;
 }
 
 type Unavailable = { readonly state: 'busy' | 'stopped' | 'unavailable' };
@@ -226,9 +232,21 @@ export class RetrievalCache {
     );
   }
 
-  /** A pin protects allocation only; the verified reader still decides what may be read. */
-  pin(generationId: string): string | undefined {
-    return this.abort.signal.aborted ? undefined : this.repository.pin(this.epoch, generationId);
+  /** Read-only fence for held readers; stopping/recovery invalidates future emitted bytes. */
+  isCurrent(): boolean {
+    return !this.abort.signal.aborted && this.repository.isCurrent(this.epoch);
+  }
+
+  /** Operation pins protect allocation without recording playback; no pin grants byte access. */
+  pin(generationId: string, usage: 'playback' | 'operation' = 'playback'): string | undefined {
+    return this.abort.signal.aborted
+      ? undefined
+      : this.repository.pin(this.epoch, generationId, usage === 'playback');
+  }
+
+  /** Survives local commands, cancellation and stop; only terminal eviction can clear it. */
+  retainWriter(generationId: string): boolean {
+    return !this.abort.signal.aborted && this.repository.retainWriter(this.epoch, generationId);
   }
 
   /** Old exact pins may be released after stop or epoch fencing. */
@@ -324,7 +342,14 @@ export class RetrievalCache {
 
   private async finish(claim: CacheEvictionClaim, signal: AbortSignal): Promise<boolean> {
     const token = claim.token;
-    const binding = transfer(claim.generation);
+    const { cacheObject, expectedBytes, layoutFingerprint } = claim.generation;
+    if (!cacheObject) return false;
+    const binding = Object.freeze({
+      ...transfer(claim.generation),
+      expectedBytes,
+      layoutFingerprint,
+      cacheObject: Object.freeze({ ...cacheObject }),
+    });
     const proof = await this.adapter((bounded) => this.transport.retire(binding, bounded), signal);
     signal.throwIfAborted();
     return (

@@ -57,6 +57,7 @@ export function registerRetrievalSchedulerRoutes(
               create: () => deps.targets.ensureMovie(params.data.tmdbId),
             },
             action === '' ? 'prefetch' : 'early_play',
+            true,
           ),
           true,
         );
@@ -69,6 +70,21 @@ export function registerRetrievalSchedulerRoutes(
         return reply.code(503).send(apiError('internal'));
       }
     });
+
+  app.post(
+    '/profiles/:profileId/retrieval/consumers/:consumerId/heartbeat',
+    async (request, reply) => {
+      const params = consumerParams.safeParse(request.params);
+      if (!params.success) return reply.code(400).send(invalid(params.error.issues));
+      const principal = { accountId: callerOf(request).userId, profileId: params.data.profileId };
+      if (!deps.profiles.exists(principal.accountId, principal.profileId))
+        return reply.code(404).send(apiError('profile_not_found'));
+      if (request.body !== undefined) return reply.code(400).send(apiError('invalid_request'));
+      return reply
+        .code(deps.scheduler?.renew(principal, params.data.consumerId) ? 204 : 404)
+        .send();
+    },
+  );
 
   for (const method of ['GET', 'DELETE', 'POST'] as const)
     app.route({

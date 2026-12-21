@@ -4,10 +4,11 @@ const MAX_PIECE_BYTES = 4 * 1024 * 1024;
 /** Bounds both layout metadata and completion hints before any file read. */
 export const MAX_PREPARATION_PIECES = 65_536;
 
-/** Admitted single-file v1 layout; hashes are transport piece hashes in file order. */
+/** Selected file v1 layout; hashes are transport piece hashes in file order. */
 export interface PreparationPieceLayout {
   readonly fileSize: number;
   readonly pieceSize: number;
+  readonly tailPaddingBytes?: number;
   readonly pieceHashes: readonly string[];
 }
 
@@ -35,6 +36,9 @@ function normalizePieceHashes(layout: PreparationPieceLayout): string[] {
     !Number.isSafeInteger(pieceSize) ||
     pieceSize < 1 ||
     pieceSize > MAX_PIECE_BYTES ||
+    (layout.tailPaddingBytes !== undefined &&
+      (layout.tailPaddingBytes <= 0 ||
+        layout.tailPaddingBytes !== (pieceSize - (fileSize % pieceSize)) % pieceSize)) ||
     pieceHashes.length > MAX_PREPARATION_PIECES ||
     pieceHashes.length !== Math.ceil(fileSize / pieceSize)
   ) {
@@ -50,12 +54,41 @@ function normalizePieceHashes(layout: PreparationPieceLayout): string[] {
   return hashes;
 }
 
+/** Freeze validated metadata once and return the exact private buffer which passed its digest. */
+export function createVerifiedPreparationReader(layout: PreparationPieceLayout) {
+  const hashes = normalizePieceHashes(layout);
+  const { fileSize, pieceSize } = layout;
+  const padding = layout.tailPaddingBytes ?? 0;
+  return Object.freeze({
+    fileSize,
+    pieceSize,
+    pieceCount: hashes.length,
+    async read(
+      file: PreparationPieceReader,
+      index: number,
+      signal?: AbortSignal,
+    ): Promise<Buffer | undefined> {
+      signal?.throwIfAborted();
+      if (!Number.isSafeInteger(index) || index < 0 || index >= hashes.length)
+        throw new RangeError('Invalid preparation piece index');
+      const start = index * pieceSize;
+      const bytes = Buffer.alloc(Math.min(pieceSize, fileSize - start));
+      const { bytesRead } = await file.read(bytes, 0, bytes.length, start);
+      signal?.throwIfAborted();
+      if (bytesRead !== bytes.length) return undefined;
+      const digest = createHash('sha1').update(bytes);
+      if (padding && index === hashes.length - 1) digest.update(Buffer.alloc(padding));
+      return digest.digest('hex') === hashes[index] ? bytes : undefined;
+    },
+  });
+}
+
 /** Binds a generation to the exact ordered single-file layout, independent of hash casing. */
 export function fingerprintPreparationLayout(layout: PreparationPieceLayout): string {
   const hashes = normalizePieceHashes(layout);
-  return createHash('sha256')
-    .update(JSON.stringify([layout.fileSize, layout.pieceSize, hashes]))
-    .digest('hex');
+  const identity: unknown[] = [layout.fileSize, layout.pieceSize, hashes];
+  if (layout.tailPaddingBytes) identity.push(layout.tailPaddingBytes);
+  return createHash('sha256').update(JSON.stringify(identity)).digest('hex');
 }
 
 /**
@@ -71,14 +104,14 @@ export async function revalidatePreparationRanges(
   signal?: AbortSignal,
 ): Promise<VerifiedPreparationRange[]> {
   signal?.throwIfAborted();
-  const { fileSize, pieceSize } = layout;
-  const hashes = normalizePieceHashes(layout);
+  const reader = createVerifiedPreparationReader(layout);
+  const { pieceSize } = reader;
   if (completedPieces.length > MAX_PREPARATION_PIECES) {
     throw new RangeError('Too many preparation piece hints');
   }
   const candidates = new Set<number>();
   for (const index of completedPieces) {
-    if (!Number.isInteger(index) || index < 0 || index >= hashes.length) {
+    if (!Number.isInteger(index) || index < 0 || index >= reader.pieceCount) {
       throw new RangeError('Invalid preparation piece hint');
     }
     candidates.add(index);
@@ -88,18 +121,9 @@ export async function revalidatePreparationRanges(
   for (const index of [...candidates].sort((a, b) => a - b)) {
     signal?.throwIfAborted();
     const start = index * pieceSize;
-    const end = Math.min(start + pieceSize, fileSize);
-    const bytes = Buffer.alloc(end - start);
-    // Sequential on purpose: one piece buffer in memory at a time.
-    const { bytesRead } = await file.read(bytes, 0, bytes.length, start); // NOSONAR
-    signal?.throwIfAborted();
-    if (
-      bytesRead !== bytes.length ||
-      // BitTorrent v1 piece hashes are SHA-1 by protocol; an integrity check, not a security one.
-      createHash('sha1').update(bytes).digest('hex') !== hashes[index] // NOSONAR
-    ) {
-      continue;
-    }
+    const bytes = await reader.read(file, index, signal);
+    if (bytes === undefined) continue;
+    const end = start + bytes.length;
     const previous = ranges.at(-1);
     if (previous?.end === start) {
       previous.end = end;

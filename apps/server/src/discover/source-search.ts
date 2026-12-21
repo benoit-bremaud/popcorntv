@@ -7,6 +7,8 @@ export interface SourceCandidate {
   readonly expectedBytes: number;
   readonly seeders: number;
   readonly originalLanguage: string | null;
+  /** Private key-free Prowlarr proxy locator; never part of a public source response. */
+  readonly metainfoPath?: string;
 }
 
 /** Persistence boundary: the coordinator does not depend on SQLite or its concrete adapter. */

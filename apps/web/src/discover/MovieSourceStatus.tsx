@@ -12,7 +12,7 @@ const labels: Record<SourceSearchState | 'failed' | 'loading', string> = {
   idle: 'Source search is waiting.',
   searching: 'A source search is already in progress. Check again shortly.',
   loading: 'Searching sources…',
-  sources_found: 'Sources found. Playback preparation is not available yet.',
+  sources_found: 'Sources found. Playback readiness is checked separately.',
   inconclusive: 'No confirmed source yet. You can check again later.',
   unsupported: 'This film cannot be matched to a source yet.',
   not_configured: 'Source search is not configured.',
