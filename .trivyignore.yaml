@@ -72,14 +72,6 @@ vulnerabilities:
     purls: [pkg:deb/debian/dpkg]
     expired_at: 2027-02-07
     statement: 'dpkg-source and libdpkg-perl (Dpkg::Source::Quilt) are not installed; the uid 1000 process never runs dpkg. Debian status affected, no fix. Re-check: #116.'
-  - id: CVE-2026-76844
-    purls: &zlib [pkg:deb/debian/zlib1g]
-    expired_at: 2027-02-07
-    statement: 'System zlib; Node bundles its own zlib and FFmpeg is static, so no untrusted stream reaches it. Re-check: #116.'
-  - id: CVE-2026-85091
-    purls: *zlib
-    expired_at: 2027-02-07
-    statement: 'System zlib; Node bundles its own zlib and FFmpeg is static, so no untrusted stream reaches it. Re-check: #116.'
   - id: CVE-2026-9538
     purls: [pkg:deb/debian/perl-base]
     expired_at: 2027-02-07
