@@ -4,6 +4,19 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-21 — #528 Debian libsqlite3 FTS5 CVEs accepted
+
+- PR #531 merged as `5f25b51`; closes #528. `make scan-docker-image` turned `just gate` red on
+  every branch (found on PR #527): CVE-2026-154739 and CVE-2026-154740, HIGH, in Debian
+  `libsqlite3-0` 3.46.1-7+deb13u2, no Debian fix.
+- Owner decision (MCDA): dated waiver 440/500; waiting for Debian 345 (blocks every merge);
+  removing the package 335. Scoped to the package, expires 2027-02-07, re-check #116. Only
+  liblastlog2 links Debian libsqlite3; the three older sqlite statements, which said "unused",
+  were aligned; `SECURITY.md` points to the waiver header.
+- Review: two adversarial rounds (0 Must; 2 Should and 1 Nice fixed). Gate attested green on
+  `62beb3b`. Codex: no finding. Follow-ups #529 (SQLite 3.53.4 bundled in better-sqlite3, FTS5
+  on) and #530 (DS-0002 missing from `SECURITY.md`).
+
 ## 2026-12-18 — #446 TV focus map (epic #401)
 
 - PR #520 merged as `5c5884e`; closes #446. Branch `docs/446-tv-focus-navigation`.
