@@ -11,6 +11,18 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
   installs it, so both entries are removed, not extended. The rebuilt image scans clean with
   the SQLite FTS5 waivers of #531.
 
+## 2026-12-21 — #116 four stale Trivy waivers dropped
+
+- PR #536 merged as `0a6a587`; refs #116 (the standing re-check issue stays open).
+- Removed: CVE-2026-85091 (zlib), CVE-2026-124709 and CVE-2026-107494 (OpenSSL, due to expire
+  on 2026-12-22) and CVE-2026-76844, which Debian lists as webpack-dev-middleware (the zlib
+  attribution was likely a typo). Trivy 0.76.0 on the gate image without the ignore file reports
+  none of them; the image's `apt-get upgrade` installs the fixed `libssl3t64` and `zlib1g`. The
+  15 remaining entries all still match. #409 and #444 left the waiver header.
+- Review: adversarial round 1 found 1 Must (stale header), fixed in `4fbc9d8`; round 2 clean.
+  Gate attested green on `4fbc9d8`. Codex: no finding. Follow-up #533 (arm64 Pi image never
+  scanned).
+
 ## 2026-12-21 — #528 Debian libsqlite3 FTS5 CVEs accepted
 
 - PR #531 merged as `5f25b51`; closes #528. `make scan-docker-image` turned `just gate` red on
