@@ -352,7 +352,38 @@ describe('retrieval cache coordination', () => {
     );
     const pending = restarted.recover();
     await vi.advanceTimersByTimeAsync(101);
+    const timedOut = h.observe.mock.calls[0]?.[0].generationId;
+    expect(await pending).toEqual({ state: 'reconciliation_required', generationId: timedOut });
+    expect(h.observe).toHaveBeenCalledTimes(2);
+    expect(await restarted.recover()).toEqual({ state: 'reconciled', count: 2 });
+  });
+
+  it('ends recovery as unavailable and keeps the slot while an adapter ignores its deadline', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((delay) => {
+      const deadline = new AbortController();
+      setTimeout(() => deadline.abort(), delay);
+      return deadline.signal;
+    });
+    const h = fixture();
+    const first = h.cache();
+    await h.allocate(first);
+    await h.allocate(first);
+    const restarted = h.cache();
+    let resolve: (value: undefined) => void = () => undefined;
+    h.observe.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((done) => {
+          resolve = done;
+        }),
+    );
+    const pending = restarted.recover();
+    await vi.advanceTimersByTimeAsync(201);
     expect(await pending).toEqual({ state: 'unavailable' });
+    expect(h.observe).toHaveBeenCalledOnce();
+    expect(await restarted.recover()).toEqual({ state: 'busy' });
+    resolve(undefined);
+    await vi.runAllTimersAsync();
     expect(await restarted.recover()).toEqual({ state: 'reconciled', count: 2 });
   });
 

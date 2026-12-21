@@ -91,6 +91,8 @@ export class RetrievalCache {
   private readonly epoch: string;
   private readonly abort = new AbortController();
   private active: Promise<unknown> | undefined;
+  /** An adapter call that outlived its deadline; the slot stays occupied until it settles. */
+  private straggler: Promise<void> | undefined;
 
   constructor(
     private readonly repository: CacheRepository,
@@ -110,7 +112,9 @@ export class RetrievalCache {
    * Resumes a durable eviction before rehashing retained owned objects; no path is adopted.
    * Rows already reconciled in this epoch are skipped, so a retry resumes the work; every
    * row is tried before reporting the first failure. Local hashing has no overall deadline
-   * (only stop() or the caller cancel it); each adapter call keeps its own bound.
+   * (only stop() or the caller cancel it); each adapter call keeps its own bound. A row whose
+   * adapter call fails counts as failed once that call has settled; an adapter that ignores
+   * its deadline ends the recovery as unavailable and keeps the slot.
    */
   recover(signal?: AbortSignal): Promise<CacheRecovery> {
     return this.run<Exclude<CacheRecovery, Unavailable>>(
@@ -126,7 +130,7 @@ export class RetrievalCache {
           if (row.reconciledEpoch === this.epoch) count += 1;
           else if (!row.cacheObject) {
             if (!this.repository.release(this.epoch, row.id)) failed ??= row.id;
-          } else if (await this.reconcileRow(row, bounded)) count += 1;
+          } else if (await this.reconcileOrFail(row, bounded)) count += 1;
           else failed ??= row.id;
         }
         if (!this.repository.isCurrent(this.epoch)) return { state: 'stale_epoch' };
@@ -252,6 +256,19 @@ export class RetrievalCache {
     }
   }
 
+  /** Turns one row's failure into a result once its adapter call is known to have settled. */
+  private async reconcileOrFail(row: CacheGeneration, signal: AbortSignal): Promise<boolean> {
+    try {
+      return (await this.reconcileRow(row, signal)) !== undefined;
+    } catch {
+      signal.throwIfAborted();
+      const straggler = this.straggler;
+      if (straggler) await untilAborted(straggler, this.adapterSignal(signal));
+      this.straggler = undefined;
+      return false;
+    }
+  }
+
   private async reconcileRow(
     row: CacheGeneration,
     signal: AbortSignal,
@@ -271,7 +288,10 @@ export class RetrievalCache {
     signal: AbortSignal,
   ): Promise<CacheObservation | undefined> {
     const binding = transfer(row);
-    const observed = await this.transport.observe(binding, this.adapterSignal(signal));
+    const observed = await this.adapter(
+      (bounded) => this.transport.observe(binding, bounded),
+      signal,
+    );
     signal.throwIfAborted();
     if (
       !observed ||
@@ -287,14 +307,33 @@ export class RetrievalCache {
 
   private async finish(claim: CacheEvictionClaim, signal: AbortSignal): Promise<boolean> {
     const token = claim.token;
-    const proof = await this.transport.retire(
-      transfer(claim.generation),
-      this.adapterSignal(signal),
-    );
+    const binding = transfer(claim.generation);
+    const proof = await this.adapter((bounded) => this.transport.retire(binding, bounded), signal);
     signal.throwIfAborted();
     return (
       proof !== undefined && this.repository.finishEviction(this.epoch, token, proof) === 'evicted'
     );
+  }
+
+  /**
+   * Races an adapter call against its own deadline. A call still pending when it loses is kept
+   * as the straggler, so the occupied slot outlives it and work never accumulates.
+   */
+  private async adapter<T>(
+    call: (signal: AbortSignal) => Promise<T>,
+    signal: AbortSignal,
+  ): Promise<T> {
+    const bounded = this.adapterSignal(signal);
+    const pending = call(bounded);
+    try {
+      return await untilAborted(pending, bounded);
+    } catch (error) {
+      this.straggler = pending.then(
+        () => undefined,
+        () => undefined,
+      );
+      throw error;
+    }
   }
 
   private async run<T>(
@@ -310,10 +349,16 @@ export class RetrievalCache {
       ...(caller ? [caller] : []),
     ]);
     if (signal.aborted) return { state: 'unavailable' };
-    const operation = use(signal).finally(() => {
-      this.active = undefined;
-    });
-    this.active = operation;
+    const operation = use(signal);
+    this.active = operation
+      .then(
+        () => this.straggler,
+        () => this.straggler,
+      )
+      .finally(() => {
+        this.active = undefined;
+        this.straggler = undefined;
+      });
     try {
       return await untilAborted(operation, signal);
     } catch {
