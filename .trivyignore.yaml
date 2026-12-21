@@ -1,7 +1,7 @@
 # Accepted Trivy findings. Every entry needs a scope (`paths`, or `purls` for OS packages,
 # which have no file path), `expired_at` and `statement`.
 #
-# #110, #409, #444, #502, #528: unfixed HIGH CVEs in Debian 13 base packages of the runtime
+# #110, #502, #528: unfixed HIGH CVEs in Debian 13 base packages of the runtime
 # image. None is in the media path (FFmpeg is a static upstream build, see Dockerfile); the
 # container runs one non-root Node process and never calls these tools on untrusted input.
 # Debian has no fix yet (status affected / fix_deferred). The image scan runs without
