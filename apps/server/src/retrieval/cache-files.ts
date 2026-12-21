@@ -263,6 +263,9 @@ export function openCacheFiles(
     create(id) {
       available();
       checkId(id);
+      // Refuse before any mutation: an over-limit directory would make every later sample throw.
+      if (readdirSync(`/proc/self/fd/${root}`).length >= MAX_GENERATIONS)
+        throw new Error('Cache inventory limit reached');
       mkdirSync(`/proc/self/fd/${root}/${id}`, { mode: 0o700 });
       const parent = directory(id);
       try {

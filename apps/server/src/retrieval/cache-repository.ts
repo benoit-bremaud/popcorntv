@@ -243,6 +243,7 @@ export class CacheRepository {
           row.priority,
           this.time(),
           this.ownerLimit,
+          targetBytes,
         );
         if (decision.state === 'reserve')
           this.db
@@ -636,6 +637,7 @@ export class CacheRepository {
     priority: number,
     now: number,
     ownerLimit: number,
+    totalBytes?: number,
   ): CacheDecision {
     const pending = this.eviction();
     const sample: CacheSample = this.files.sample(
@@ -670,7 +672,7 @@ export class CacheRepository {
       sample.space,
       Number(committed),
       entries,
-      { entryId, bytes, kind, priority },
+      { entryId, bytes, kind, priority, ...(totalBytes === undefined ? {} : { totalBytes }) },
       now,
       ownerLimit,
     );

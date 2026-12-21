@@ -23,6 +23,8 @@ export interface CacheReservation {
   readonly bytes: number;
   readonly kind: 'prefetch' | 'playback' | 'favourite';
   readonly priority: number;
+  /** Growth only: the whole reservation once granted, which must fit the ceiling alone. */
+  readonly totalBytes?: number;
 }
 
 /** One action only: a coordinator must remeasure space after every physical eviction. */
@@ -107,6 +109,7 @@ export function decideCacheReservation(
   natural(committedBytes);
   natural(request.bytes);
   natural(request.priority);
+  if (request.totalBytes !== undefined) natural(request.totalBytes);
   natural(now);
   if (
     typeof request.entryId !== 'string' ||
@@ -126,7 +129,7 @@ export function decideCacheReservation(
   };
   // Evicting cache allocation moves the same bytes into free space: it cannot raise
   // this ceiling. Do not delete anything for a request that could never fit alone.
-  if (request.bytes > ceilingBytes) return pressure;
+  if (Math.max(request.bytes, request.totalBytes ?? 0) > ceilingBytes) return pressure;
 
   const candidates = entries.filter(
     (entry) =>

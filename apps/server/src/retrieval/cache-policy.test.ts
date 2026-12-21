@@ -147,6 +147,20 @@ describe('cache pressure actions', () => {
     ).toEqual({ state: 'evict', entryId: 'older', reason: 'idle_playback' });
   });
 
+  it('refuses growth whose whole reservation cannot fit, before proposing any eviction', () => {
+    const entries = [entry('old', { lastOpenedAt: 50 })];
+    expect(decide(entries, { bytes: 351 * G, totalBytes: 751 * G })).toEqual({
+      state: 'pressure',
+      action: 'refuse_preparation',
+    });
+    expect(decide(entries, { bytes: 400 * G, totalBytes: 750 * G })).toEqual({
+      state: 'evict',
+      entryId: 'old',
+      reason: 'unplayed_prefetch',
+    });
+    expect(() => decide(entries, { totalBytes: -1 })).toThrow(RangeError);
+  });
+
   it('ignores empty entries that cannot free allocation', () => {
     expect(decide([entry('empty', { bytes: 0 })]).state).toBe('pressure');
   });

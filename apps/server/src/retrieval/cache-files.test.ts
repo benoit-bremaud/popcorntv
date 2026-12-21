@@ -3,6 +3,7 @@ import {
   linkSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   renameSync,
   rmSync,
   statfsSync,
@@ -181,4 +182,12 @@ it('refuses closing during a reader and closes idempotently once it settles', as
   expect(() => h.files.create(randomUUID())).toThrow('closed');
   expect(() => h.files.sample([])).toThrow('closed');
   await expect(h.files.read(h.id, identity, async () => undefined)).rejects.toThrow('closed');
+});
+
+it('refuses a new generation at the inventory limit before creating anything', () => {
+  const h = fixture();
+  for (let index = 0; index < 4096; index += 1) mkdirSync(join(h.cache, randomUUID()));
+  expect(() => h.files.create(h.id)).toThrow('Cache inventory limit reached');
+  expect(readdirSync(h.cache)).toHaveLength(4096);
+  expect(readdirSync(h.cache)).not.toContain(h.id);
 });
