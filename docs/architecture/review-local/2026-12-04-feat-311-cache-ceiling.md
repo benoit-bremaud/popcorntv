@@ -360,6 +360,14 @@ support, application activation or #311 completion; those remain separate accept
 - Round 5 on `f14f764`: both Codex fixes confirmed; Should: no ledger-level growth test.
 - Round 6 on `131de07`: test added (fails without the fix), claim re-check carries the total.
   Must 0 · Should 0 · Nice 0. **Push gate: open.**
+- Pre-merge `just gate` on `f47d7c7`: RED, SonarQube new-code issues 24 (coverage 94.1 %).
+  Fixed in `fec023d`: helpers split out of `sample()` / `openCacheFiles()`, `settle()`,
+  `decide()` takes a `CacheReservation`, `CacheKind` alias, optional chains, split asserts;
+  justified NOSONAR on two sequential awaits and the BitTorrent SHA-1 piece check.
+- Round 7 on `fec023d`: Must 0 · Should 2. The claim only carried `totalBytes` from
+  `fec023d` (the round 6 line above was not yet true at `131de07`); a claim-level test now
+  pins it. One NOSONAR sat on the wrong line after formatting; moved onto the `await`.
+  **Push gate: open.**
 - Optional second review (owner's own account): Codex on PR #535, 2 findings, both fixed.
 
 ### Pre-merge gate (pre-push, head `f932d47`)

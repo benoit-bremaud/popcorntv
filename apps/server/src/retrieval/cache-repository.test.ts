@@ -91,6 +91,14 @@ describe('effective cache eviction', () => {
     );
   });
 
+  it('refuses a growth claim whose whole target no longer fits the ceiling', () => {
+    const h = evictionFixture();
+    const growth = { ...h.demand, totalBytes: h.ceiling + 1 };
+    expect(h.limited.claimEviction(h.epoch, h.row.id, growth)).toBeUndefined();
+    expect(h.db.select().from(eviction).get()).toBeUndefined();
+    expect(h.limited.claimEviction(h.epoch, h.row.id, h.demand)).toBeDefined();
+  });
+
   it('claims pressure durably, blocks new users, and releases a stopped owned generation', () => {
     const h = evictionFixture();
     const claim = h.claim();

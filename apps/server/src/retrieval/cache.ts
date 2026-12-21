@@ -131,9 +131,11 @@ export class RetrievalCache {
           if (row.reconciledEpoch === this.epoch) count += 1;
           else if (!row.cacheObject) {
             if (!this.repository.release(this.epoch, row.id)) failed ??= row.id;
-          } else if (await this.reconcileOrFail(row, bounded))
-            count += 1; // NOSONAR
-          else failed ??= row.id;
+          } else {
+            const reconciled = await this.reconcileOrFail(row, bounded); // NOSONAR
+            if (reconciled) count += 1;
+            else failed ??= row.id;
+          }
         }
         if (!this.repository.isCurrent(this.epoch)) return { state: 'stale_epoch' };
         return failed
