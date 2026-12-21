@@ -156,7 +156,8 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
   option A), aligned in REQ-53, T-53, the spec and `cacheCeiling`.
 - Adversarial round 1 closed the push gate with 5 Must: typecheck, an unprovisionable
   reservation wedging admission, recovery never finishing past its deadline, the ceiling
-  formula and the stale ADR index. All five fixed on the branch; round 2 pending.
+  formula and the stale ADR index. Round 2 found the old 15 % text left in the glossary and
+  the disk-pressure activity diagram; fixed, and ADR-0044 carries an amendment note.
 
 ## 2026-12-07 — Cache quota guard
 

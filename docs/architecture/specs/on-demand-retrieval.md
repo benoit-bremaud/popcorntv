@@ -364,7 +364,7 @@ and [Node.js 22 filesystem reference](https://nodejs.org/docs/latest-v22.x/api/f
 
 ## 9. Measurements left to the owner
 
-`m`, the 1 GiB / 10 % cap, the 100 GiB default and the 15 % reserve are estimates. The owner
+`m`, the 1 GiB / 10 % cap, the 100 GiB default and the max(15 %, 2 GiB) reserve are estimates. The owner
 measures them on staging with real titles (NFR-16, NFR-17); the agent never triggers a real
 retrieval. Any change goes through ADR-0044.
 
