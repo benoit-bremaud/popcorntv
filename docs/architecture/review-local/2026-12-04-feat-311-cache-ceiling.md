@@ -6,11 +6,12 @@ Issue #311 starts with the accepted REQ-53 policy and a bounded verifier reused 
 - Branch: `feat/311-cache-ceiling`, based on `origin/main` `33dfc8560401e09f16314a69f215723e848bef4c`.
 - Durable worktree: `.claude/worktrees/311-cache-ceiling` under the repository root.
 - Source issue: [#311](https://github.com/benoit-bremaud/popcorntv/issues/311).
-- Status: incomplete local checkpoint, not a delivered cache and not ready for a PR.
+- Status: pre-push review passed on `f932d47` (2026-12-21); construction only, runtime
+  integration and guarded quota qualification still pending (see § Pre-push review).
 
 ## Implemented boundary
 
-- Pure ceiling: min(owner limit, cache allocation + available bytes − ceil(15% of volume));
+- Pure ceiling: min(owner limit, cache allocation + available bytes − max(ceil(15% of volume), 2 GiB));
   default owner limit 100 GiB. BigInt intermediates preserve exact arithmetic.
 - Outstanding promises count alongside existing allocation before admitting more bytes.
 - One pressure action at a time: oldest unplayed prefetch, then oldest idle playback;
@@ -336,3 +337,67 @@ support, application activation or #311 completion; those remain separate accept
 - No application registration, actual transfer adapter, playback route, UI wiring or working
   on-demand download is claimed. Continue implementation under the accepted backlog and
   consolidate checks at the agreed final validation.
+
+## Pre-push review — 2026-12-21
+
+- Date: 2026-12-21 · Commit: `f932d47` · Scope: branch diff `origin/main...HEAD`.
+- Checks run: adversarial (fresh Opus reviewer, 4 rounds) · design · docs · tests · security · correctness.
+- Verdict: ship as-is · Must 0 · Should 0 open (filed) · Nice filed.
+
+### Adversarial review (#236)
+
+- Round 1 on `a9a430f`: Must 5 · Should 7 · Nice 3 · Push gate: closed. Musts: typecheck,
+  an unprovisionable reservation wedging admission after restart, recovery never finishing past
+  its deadline, two ceiling formulas, stale ADR index.
+- Round 2 on `5029170`: 4 Musts fixed, 15 %-only text left in the glossary and the
+  disk-pressure activity (Must); new Shoulds: adapter ignoring its signal hangs recovery, an
+  adapter timeout aborts the whole recovery, stale recovery sequence. Push gate: closed.
+- Round 3 on `7983765`: all fixed; new Must: the per-row catch failed `log-coverage.mjs`;
+  Should: ADR-0048 item 3 still named the 15 % reserve. Push gate: closed.
+- Round 4 on `f932d47`: both fixed, no new Must or Should. **Push gate: open.**
+- Optional second review (owner's own account): not run.
+
+### Pre-merge gate (pre-push, head `f932d47`)
+
+| Step | Result |
+|---|---|
+| 1 Tests | ✅ server 1161 · web 513 · shared 162 · Python 350 + 275 · local-ci 74 |
+| 2 Coverage | server 96.71 % stmts / 93.21 % branches / 96.56 % funcs / 98.29 % lines · web 98.61 % stmts · shared 100 % · Python 93.19 % and 95.35 % · docs ⏸ deferred to the pre-merge run |
+| 3 SonarQube | ⏸ deferred to the pre-merge run (`--push`) |
+| 4 Secrets | ✅ gitleaks clean (`origin/main..HEAD`) · no tracked `.env` · diff read: nothing sensitive |
+| 5 E2E/smoke | ⏸ deferred to the pre-merge run (`--push`) |
+
+- Gate: **pre-push green** — `just check` passed on `f932d47`; SonarQube, E2E and doc coverage
+  deferred to `just gate`.
+
+### Decisions
+
+- Owner 2026-12-18: free reserve max(15 %, 2 GiB) (MCDA 445/500), option A.
+
+### 🔴 Must Have
+
+_None._
+
+### 🟡 Should Have (filed)
+
+- #521 retire the attempt of an evicted generation; wire or drop `cancelEviction`.
+- #522 drop reader pins of an earlier epoch; clean a failed cache create.
+- #523 move unlink and space sampling out of the ledger lock.
+- #524 name the project-clamped `statfs` sampler as an activation prerequisite.
+- #525 cache type hygiene, future-stamp clamp, log-event test and docs.
+- #526 quota guard test skips and less mocking.
+
+### 🔵 Nice to Have
+
+- Filed on #525 (see above).
+
+### ⚪ Disagree / Intentional
+
+_None._
+
+### Per-dimension summary
+
+- Adversarial: 4 rounds, gate open · Design: no Must, hygiene to #525 · Docs: spec, UML,
+  traceability and ADR index aligned · Tests: 1161 server tests, recovery and timeout cases
+  added · Security: no Must, pins and debris to #522 · Correctness: recovery resumes, fails per
+  row and keeps the slot for a late adapter.
