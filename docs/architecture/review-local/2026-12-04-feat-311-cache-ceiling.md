@@ -368,6 +368,10 @@ support, application activation or #311 completion; those remain separate accept
   `fec023d` (the round 6 line above was not yet true at `131de07`); a claim-level test now
   pins it. One NOSONAR sat on the wrong line after formatting; moved onto the `await`.
   **Push gate: open.**
+- Pre-merge `just gate` on `3cbb56f`: RED, one SonarQube issue (`recover()` cognitive
+  complexity 17); `836a7cd` moves the per-row step to `recoverRow()`.
+- Round 8 on `836a7cd`: both round 7 Shoulds fixed, extraction behaviour-preserving.
+  Must 0 · Should 0 · Nice 0. **Push gate: open.**
 - Optional second review (owner's own account): Codex on PR #535, 2 findings, both fixed.
 
 ### Pre-merge gate (pre-push, head `f932d47`)
