@@ -1,11 +1,11 @@
 # Accepted Trivy findings. Every entry needs a scope (`paths`, or `purls` for OS packages,
 # which have no file path), `expired_at` and `statement`.
 #
-# #110, #409, #444, #502: unfixed HIGH CVEs in Debian 13 base packages of the runtime image. None is in the
-# media path (FFmpeg is a static upstream build, see Dockerfile); the container runs one
-# non-root Node process and never calls these tools on untrusted input. Debian has no fix
-# yet (status affected / fix_deferred). The image scan runs without --ignore-unfixed, so
-# each entry is what keeps it green; re-check before expiry in #116.
+# #110, #409, #444, #502, #528: unfixed HIGH CVEs in Debian 13 base packages of the runtime
+# image. None is in the media path (FFmpeg is a static upstream build, see Dockerfile); the
+# container runs one non-root Node process and never calls these tools on untrusted input.
+# Debian has no fix yet (status affected / fix_deferred). The image scan runs without
+# --ignore-unfixed, so each entry is what keeps it green; re-check before expiry in #116.
 vulnerabilities:
   - id: CVE-2026-76642
     purls: &util-linux
@@ -47,19 +47,27 @@ vulnerabilities:
   - id: CVE-2026-119373
     purls: &sqlite [pkg:deb/debian/libsqlite3-0]
     expired_at: 2027-02-07
-    statement: 'Debian libsqlite3 is unused; better-sqlite3 bundles and statically links its own SQLite. Re-check: #116.'
+    statement: 'Only liblastlog2 (login, lslogins, pam_lastlog2) links Debian libsqlite3 and the app runs none of them; better-sqlite3 statically links its own SQLite and the app creates no FTS5 table (bundled copy: #529). Re-check: #116.'
   - id: CVE-2026-119374
     purls: *sqlite
     expired_at: 2027-02-07
-    statement: 'Debian libsqlite3 is unused; better-sqlite3 bundles and statically links its own SQLite. Re-check: #116.'
+    statement: 'Only liblastlog2 (login, lslogins, pam_lastlog2) links Debian libsqlite3 and the app runs none of them; better-sqlite3 statically links its own SQLite and the app creates no FTS5 table (bundled copy: #529). Re-check: #116.'
   - id: CVE-2026-119379
     purls: *sqlite
     expired_at: 2027-02-07
-    statement: 'Debian libsqlite3 is unused; better-sqlite3 bundles and statically links its own SQLite. Re-check: #116.'
+    statement: 'Only liblastlog2 (login, lslogins, pam_lastlog2) links Debian libsqlite3 and the app runs none of them; better-sqlite3 statically links its own SQLite. Re-check: #116.'
   - id: CVE-2026-119586
     purls: *sqlite
     expired_at: 2027-02-07
     statement: 'Only liblastlog2 (login, lslogins, pam_lastlog2) links Debian libsqlite3 and the app runs none of them; no sqlite3 shell, so no .recover; better-sqlite3 statically links its own SQLite. Re-check: #116.'
+  - id: CVE-2026-154739
+    purls: *sqlite
+    expired_at: 2027-02-07
+    statement: 'Only liblastlog2 (login, lslogins, pam_lastlog2) links Debian libsqlite3 and the app runs none of them; better-sqlite3 statically links its own SQLite and the app creates no FTS5 table (bundled copy: #529). Re-check: #116.'
+  - id: CVE-2026-154740
+    purls: *sqlite
+    expired_at: 2027-02-07
+    statement: 'Only liblastlog2 (login, lslogins, pam_lastlog2) links Debian libsqlite3 and the app runs none of them; better-sqlite3 statically links its own SQLite and the app creates no FTS5 table (bundled copy: #529). Re-check: #116.'
   - id: CVE-2026-91094
     purls: [pkg:deb/debian/dpkg]
     expired_at: 2027-02-07
