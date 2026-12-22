@@ -145,6 +145,72 @@ def test_kernel_refusal(
         quota.inspect_project_quota(tmp_path, 42)
 
 
+def test_kernel_refusal_before_attributes_carries_no_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def denied(*args: object) -> bytes:
+        raise OSError(errno.EACCES, "private host details")
+
+    monkeypatch.setattr(fcntl, "ioctl", denied)
+    with pytest.raises(quota.QuotaRefusal) as caught:
+        quota.inspect_project_quota(tmp_path, 42)
+    assert not isinstance(caught.value, quota.QuotaLimitsDenied)
+
+
+@pytest.mark.parametrize("error", [errno.EPERM, errno.EACCES])
+def test_denied_limits_after_inheritance_keep_the_held_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: int
+) -> None:
+    monkeypatch.setattr(fcntl, "ioctl", lambda *_: attributes())
+
+    def denied(fd: int, project: int) -> quota._Quota:
+        raise OSError(error, "private host details")
+
+    monkeypatch.setattr(quota, "_read_limits", denied)
+    with pytest.raises(
+        quota.QuotaLimitsDenied, match="^quota_permission_required$"
+    ) as caught:
+        quota.inspect_project_quota(tmp_path, 42)
+    held = tmp_path.stat()
+    assert (caught.value.device, caught.value.inode) == (held.st_dev, held.st_ino)
+    assert caught.value.project_id == 42
+    assert isinstance(caught.value, quota.QuotaRefusal)
+    assert "private" not in repr(caught.value) and caught.value.__cause__ is None
+
+
+@pytest.mark.parametrize("raw", [attributes(43), attributes(flags=0)])
+def test_denied_limits_never_vouch_for_an_uninherited_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raw: bytes
+) -> None:
+    monkeypatch.setattr(fcntl, "ioctl", lambda *_: raw)
+
+    def unreachable(fd: int, project: int) -> quota._Quota:
+        raise AssertionError
+
+    monkeypatch.setattr(quota, "_read_limits", unreachable)
+    with pytest.raises(
+        quota.QuotaRefusal, match="quota_project_not_inherited"
+    ) as caught:
+        quota.inspect_project_quota(tmp_path, 42)
+    assert not isinstance(caught.value, quota.QuotaLimitsDenied)
+
+
+def test_other_limit_errors_stay_unavailable_without_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fcntl, "ioctl", lambda *_: attributes())
+
+    def failing(fd: int, project: int) -> quota._Quota:
+        raise OSError(errno.EOPNOTSUPP, "private host details")
+
+    monkeypatch.setattr(quota, "_read_limits", failing)
+    with pytest.raises(
+        quota.QuotaRefusal, match="^quota_inspection_unavailable$"
+    ) as caught:
+        quota.inspect_project_quota(tmp_path, 42)
+    assert not isinstance(caught.value, quota.QuotaLimitsDenied)
+
+
 @pytest.mark.parametrize(("status", "valid"), [(0, 15), (0, 7), (-1, 15)])
 def test_read_only_syscall(
     monkeypatch: pytest.MonkeyPatch, status: int, valid: int

@@ -17,12 +17,20 @@ import pytest
 import retrieval_enforcement as enforcement
 import retrieval_lifetime as lifetime
 import retrieval_native_config as loader
-from cache_quota_inspection import ProjectQuotaReading, QuotaRefusal
+from cache_quota_inspection import (
+    ProjectQuotaReading,
+    QuotaLimitsDenied,
+    QuotaRefusal,
+)
 from native_service_fixture import composed, configuration
 from retrieval_authority import NativeEnforcementObservation
 from retrieval_config import Refusal
 from retrieval_dispatch import DispatchBinding
-from retrieval_native_service import EnforcementParts, NativeRuntimeConfiguration
+from retrieval_native_service import (
+    EnforcementParts,
+    NativeRuntimeConfiguration,
+    compose_native_service,
+)
 from retrieval_network import RegistrationNetworkObservation, WritableNetworkObservation
 from retrieval_view import WritableViewObservation
 from test_retrieval_authority import AuthorityFixture
@@ -239,7 +247,7 @@ def test_physical_quota_needs_the_record_and_the_live_reading(
         def refused(_path: Path, _project: int) -> Never:
             raise QuotaRefusal("synthetic")
 
-        rig.quota = refused  # type: ignore[method-assign]
+        rig.quota = refused  # type: ignore[method-assign, assignment]
     elif case == "quota-device":
         rig.reading = replace(rig.reading, device=DEVICE + 1)
     observed = rig.observe()
@@ -248,6 +256,41 @@ def test_physical_quota_needs_the_record_and_the_live_reading(
         0 if case in ("quota-refused", "quota-device", "reading-project") else 101
     )
     assert observed.project_id == expected_project
+
+
+@pytest.mark.parametrize(
+    ("case", "project"),
+    [
+        ("matching", 101),
+        ("wrong-device", 0),
+        ("wrong-inode", 0),
+        ("mismatched-project", 0),
+        ("boolean-project", 0),
+        ("permission-before-attributes", 0),
+    ],
+)
+def test_denied_limits_keep_only_a_verified_project_identity(
+    rig: Rig, case: str, project: int
+) -> None:
+    held = {
+        "matching": _stat(stat.S_IFDIR | 0o700),
+        "wrong-device": _stat(stat.S_IFDIR | 0o700, device=DEVICE + 1),
+        "wrong-inode": os.stat_result(
+            (stat.S_IFDIR | 0o700, 4243, DEVICE, 1, 1000, 0, 0, 0, 0, 0)
+        ),
+    }.get(case, _stat(stat.S_IFDIR | 0o700))
+    claimed = {"mismatched-project": 102, "boolean-project": True}.get(case, 101)
+
+    def denied(_path: Path, _project: int) -> Never:
+        if case == "permission-before-attributes":
+            raise QuotaRefusal("quota_permission_required")
+        raise QuotaLimitsDenied(held, claimed)
+
+    rig.quota = denied  # type: ignore[method-assign, assignment]
+    observed = rig.observe()
+    # Identity never substitutes for verified hard limits.
+    _only_false(observed, "physical_quota_qualified")
+    assert observed.project_id == project
 
 
 @pytest.mark.parametrize("case", ["mode", "absent", "oversize"])
@@ -337,6 +380,79 @@ def test_all_writers_refuses_every_unguarded_mount(
     _only_false(rig.observe(), "all_writers_guarded")
 
 
+def _append(rig: Rig, pid: str, *lines: str) -> None:
+    mountinfo = rig.proc / pid / "mountinfo"
+    mountinfo.write_text(mountinfo.read_text() + "".join(line + "\n" for line in lines))
+
+
+def _alias(identifier: int, root: str, options: str) -> str:
+    return f"{identifier} 1 0:38 {root} /alias{identifier} {options} - ext4 /dev/synthetic rw"
+
+
+def test_a_foreign_read_only_downloads_mount_is_not_a_writer(rig: Rig) -> None:
+    _append(rig, "201", _alias(9, "/retrieval/transfer/downloads", "ro,nosuid,nodev"))
+    assert rig.observe().all_writers_guarded is True
+
+
+def test_a_foreign_writable_cache_on_a_disjoint_tree_is_not_a_writer(rig: Rig) -> None:
+    _append(rig, "201", _alias(9, "/retrieval/application", "rw,nosuid,nodev"))
+    assert rig.observe().all_writers_guarded is True
+
+
+@pytest.mark.parametrize(
+    "root",
+    [
+        "/",
+        "/retrieval",
+        "/retrieval/transfer",
+        "/retrieval/transfer/downloads",
+        "/retrieval/transfer/downloads/season",
+    ],
+)
+def test_a_foreign_writable_parent_root_or_descendant_is_refused(
+    rig: Rig, root: str
+) -> None:
+    _append(rig, "201", _alias(9, root, "rw,nosuid,nodev"))
+    _only_false(rig.observe(), "all_writers_guarded")
+
+
+@pytest.mark.parametrize("writable_first", [True, False])
+def test_mixed_aliases_in_one_process_are_refused_in_both_orders(
+    rig: Rig, writable_first: bool
+) -> None:
+    readonly = _alias(9, "/retrieval/transfer/downloads", "ro,nosuid,nodev")
+    writable = _alias(10, "/retrieval/transfer/downloads/x", "rw,nosuid,nodev")
+    _append(
+        rig, "201", *((writable, readonly) if writable_first else (readonly, writable))
+    )
+    _only_false(rig.observe(), "all_writers_guarded")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "garbage",
+        "9 1 0:38 /retrieval/transfer/downloads /x rw,rw - ext4 /dev/synthetic rw",
+        "9 1 0:38 /retrieval/transfer/downloads /x - ext4 /dev/synthetic rw",
+        "1 1 0:38 /retrieval/transfer/downloads /x ro - ext4 /dev/synthetic rw",
+        "9 1 0:38 /retrieval/../x /x ro - ext4 /dev/synthetic rw",
+    ],
+)
+def test_a_malformed_mount_snapshot_is_never_a_guarded_writer(
+    rig: Rig, line: str
+) -> None:
+    _append(rig, "201", line)
+    _only_false(rig.observe(), "all_writers_guarded")
+
+
+def test_the_guarded_writer_is_required_even_in_the_read_only_phase(rig: Rig) -> None:
+    # The fixture client mounts downloads read-only: the writer is found by that alias.
+    assert "ro" in (rig.proc / "101/mountinfo").read_text()
+    status = rig.proc / "101/status"
+    status.write_text(status.read_text().replace("Seccomp_filters:\t2\n", ""))
+    _only_false(rig.observe(), "all_writers_guarded")
+
+
 def test_all_writers_skips_unrelated_processes(rig: Rig) -> None:
     entry = rig.proc / "401"
     entry.mkdir()
@@ -381,7 +497,7 @@ def test_rate_needs_both_limits_within_the_maximum(rig: Rig, case: str) -> None:
     if case in limits:
         rig.preferences = limits[case]
     elif case == "login":
-        rig.http = rig.unavailable  # type: ignore[method-assign]
+        rig.http = rig.unavailable  # type: ignore[method-assign, assignment]
     elif case == "password":
         rig.password = ""
     else:
@@ -391,7 +507,7 @@ def test_rate_needs_both_limits_within_the_maximum(rig: Rig, case: str) -> None:
             rig.h.elapsed += 5
             return original(args, data, limit)
 
-        rig.http = late  # type: ignore[method-assign]
+        rig.http = late  # type: ignore[method-assign, assignment]
     _only_false(rig.observe(), "rate_policy_enforced")
 
 
@@ -556,7 +672,7 @@ def test_production_wiring_reads_false_without_operator_qualification(
         enforcement, "observe_native_lifetime", lambda *args, **kwargs: "a" * 64
     )
     readers: list[enforcement.ProductionEnforcementReader] = []
-    real = native_service_fixture.compose_native_service
+    real = compose_native_service
 
     def capture(parts: EnforcementParts) -> enforcement.ProductionEnforcementReader:
         assert parts.configuration is config

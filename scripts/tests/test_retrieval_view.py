@@ -15,14 +15,16 @@ import local_retrieval as runtime
 import pytest
 from retrieval_config import Refusal, write_private
 from retrieval_dispatch import DispatchBinding
+from retrieval_mounts import verify_payload_mounts
 from retrieval_view import (
     GuardedClientProfile,
     RegistrationViewInspector,
     RegistrationViewObservation,
     WritableViewInspector,
     WritableViewObservation,
-    verify_payload_mounts,
 )
+
+RUNTIME_BINDS = ("dispatch", "config", "prowlarr", "resolv.conf", "application")
 
 
 def writable_inspector(
@@ -245,6 +247,30 @@ class Fixture:
             now=lambda: self.now,
             monotonic=lambda: self.elapsed,
         )
+
+    def runtime_layout(
+        self,
+        parent_options: str = "ro,nodev,nosuid,noexec",
+        names: tuple[str, ...] = RUNTIME_BINDS,
+    ) -> None:
+        """Replace the flat host mount by a read-only parent with writable self-binds."""
+        parent = self.host_mount
+        parent.update(options=parent_options, children=[])
+        children = parent["children"]
+        assert isinstance(children, list)
+        for name in names:
+            fsroot = "/retrieval/" + name
+            children.append(
+                {
+                    "target": str(self.root.parent) + fsroot,
+                    "source": f"{parent['source']}[{fsroot}]",
+                    "fstype": parent["fstype"],
+                    "options": "rw,nodev,nosuid,noexec",
+                    "fsroot": fsroot,
+                    "uuid": parent["uuid"],
+                    "maj:min": parent["maj:min"],
+                }
+            )
 
     def bind(self, source: str, target: str, writable: bool) -> dict[str, object]:
         return {
@@ -896,3 +922,57 @@ def test_profile_rotation_during_writable_observation_withdraws_result(
         pytest.raises(Refusal, match="view_observation_changed"),
     ):
         inspector.observe_locked(h.binding)
+
+
+def _runtime_inspector(h: Fixture) -> RegistrationViewInspector:
+    return RegistrationViewInspector(
+        h.root,
+        execute=h.exchange,
+        proc=h.proc,
+        filesystem=lambda _path: os.statvfs_result(
+            (4096, 4096, 1024 * 1024, 0, 0, 0, 0, 0, 0, 255)
+        ),
+        view_stat=h.view_stat,
+        now=lambda: h.now,
+        monotonic=lambda: h.elapsed,
+        require_runtime_binds=True,
+    )
+
+
+def test_runtime_inspection_accepts_the_read_only_parent_with_five_self_binds(
+    tmp_path: Path,
+) -> None:
+    h = Fixture(tmp_path)
+    h.runtime_layout()
+    with runtime.locked(h.root):
+        result = _runtime_inspector(h).observe_locked(h.binding)
+    assert result.binding == h.binding
+
+
+@pytest.mark.parametrize(
+    "case", ["flat", "writable-parent", "missing-child", "extra-child", "downloads"]
+)
+def test_runtime_inspection_refuses_every_other_host_layout(
+    tmp_path: Path, case: str
+) -> None:
+    h = Fixture(tmp_path)
+    if case == "writable-parent":
+        h.runtime_layout("rw,nodev,nosuid,noexec")
+    elif case == "missing-child":
+        h.runtime_layout(names=RUNTIME_BINDS[:-1])
+    elif case == "extra-child":
+        h.runtime_layout(names=(*RUNTIME_BINDS, "cache"))
+    elif case == "downloads":
+        h.runtime_layout(names=(*RUNTIME_BINDS[:-1], "transfer/downloads"))
+    with runtime.locked(h.root), pytest.raises(Refusal, match="^storage_runtime_"):
+        _runtime_inspector(h).observe_locked(h.binding)
+
+
+def test_legacy_inspection_keeps_the_flat_mount_and_refuses_the_layered_one(
+    tmp_path: Path,
+) -> None:
+    h = Fixture(tmp_path)
+    assert h.observe().binding == h.binding
+    h.runtime_layout()
+    with pytest.raises(Refusal, match="^storage_submounts_forbidden$"):
+        h.observe()

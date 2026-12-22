@@ -68,6 +68,8 @@ def composed(
     config: NativeRuntimeConfiguration,
     http: Executor | None = None,
 ) -> NativeControlService:
+    h.view.runtime_layout()
+
     def exchange(args: list[str], data: bytes, limit: int) -> bytes:
         if args[0] == "findmnt":
             target = h.exchange if "--target" in args else h.view.exchange

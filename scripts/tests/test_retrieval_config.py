@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import socket
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,7 @@ from retrieval_config import (
     GIB,
     MAX_STORAGE,
     Refusal,
+    Storage,
     client_settings,
     prepare_wireguard,
     private_file,
@@ -336,3 +338,199 @@ def test_library_symlinked_into_the_mount_is_refused(tmp_path: Path) -> None:
     alias.symlink_to(mount / "films")
     with pytest.raises(Refusal, match="storage_inside_media_root"):
         reject_media_root(mount, str(alias))
+
+
+RUNTIME_NAMES = ("dispatch", "config", "prowlarr", "resolv.conf", "application")
+
+
+@pytest.fixture
+def layered_mount(mount_record: dict[str, object]) -> dict[str, object]:
+    """A read-only parent volume with exactly the five writable self-binds."""
+    mount_record.update(options="ro,nodev,nosuid,noexec", **{"maj:min": "8:1"})
+    mount_record["children"] = [
+        {
+            "target": f"/dedicated/retrieval/{name}",
+            "source": f"/dev/loop-test[/retrieval/{name}]",
+            "uuid": mount_record["uuid"],
+            "fstype": "ext4",
+            "options": "rw,nodev,nosuid,noexec",
+            "fsroot": f"/retrieval/{name}",
+            "maj:min": "8:1",
+        }
+        for name in RUNTIME_NAMES
+    ]
+    return mount_record
+
+
+def _layered(record: dict[str, object]) -> Storage:
+    return storage_from_mount(
+        Path("/dedicated"),
+        json.dumps({"filesystems": [record]}),
+        MAX_STORAGE,
+        FREE_RESERVE,
+        require_writable=False,
+        require_runtime_binds=True,
+    )
+
+
+def _children(record: dict[str, object]) -> list[dict[str, object]]:
+    children = record["children"]
+    assert isinstance(children, list)
+    return children
+
+
+def test_runtime_layout_accepts_a_read_only_parent_with_the_five_self_binds(
+    layered_mount: dict[str, object],
+) -> None:
+    storage = _layered(layered_mount)
+    assert storage.capacity == MAX_STORAGE and storage.free == FREE_RESERVE
+
+
+def test_runtime_layout_is_refused_for_the_writable_creation_phase(
+    layered_mount: dict[str, object],
+) -> None:
+    with pytest.raises(Refusal, match="^storage_runtime_layout$"):
+        storage_from_mount(
+            Path("/dedicated"),
+            json.dumps({"filesystems": [layered_mount]}),
+            MAX_STORAGE,
+            FREE_RESERVE,
+            require_runtime_binds=True,
+        )
+
+
+def test_the_flat_mount_is_not_a_runtime_layout(
+    mount_record: dict[str, object],
+) -> None:
+    with pytest.raises(Refusal, match="^storage_runtime_layout$"):
+        _layered(mount_record)
+
+
+def test_the_legacy_phases_still_refuse_any_submount(
+    layered_mount: dict[str, object],
+) -> None:
+    mounted = json.dumps({"filesystems": [layered_mount]})
+    for writable in (True, False):
+        with pytest.raises(Refusal, match="^storage_submounts_forbidden$"):
+            storage_from_mount(
+                Path("/dedicated"),
+                mounted,
+                MAX_STORAGE,
+                FREE_RESERVE,
+                require_writable=writable,
+            )
+
+
+def _drop(record: dict[str, object]) -> None:
+    _children(record).pop()
+
+
+def _duplicate(record: dict[str, object]) -> None:
+    _children(record)[-1] = dict(_children(record)[0])
+
+
+def _extra(record: dict[str, object]) -> None:
+    _children(record).append(
+        dict(
+            _children(record)[0],
+            fsroot="/retrieval/other",
+            target="/dedicated/retrieval/other",
+        )
+    )
+
+
+def _writable_parent(record: dict[str, object]) -> None:
+    record["options"] = "rw,nodev,nosuid,noexec"
+
+
+def _both_flags_parent(record: dict[str, object]) -> None:
+    record["options"] = "ro,rw,nodev,nosuid,noexec"
+
+
+def _download_alias(record: dict[str, object]) -> None:
+    _children(record)[0].update(
+        fsroot="/retrieval/transfer/downloads",
+        target="/dedicated/retrieval/transfer/downloads",
+        source="/dev/loop-test[/retrieval/transfer/downloads]",
+    )
+
+
+def _nested(record: dict[str, object]) -> None:
+    _children(record)[0]["children"] = [dict(_children(record)[1])]
+
+
+def _foreign_device(record: dict[str, object]) -> None:
+    _children(record)[0]["maj:min"] = "8:2"
+
+
+def _foreign_uuid(record: dict[str, object]) -> None:
+    _children(record)[0]["uuid"] = "99999999-2222-4333-8444-555555555555"
+
+
+def _foreign_fstype(record: dict[str, object]) -> None:
+    _children(record)[0]["fstype"] = "xfs"
+
+
+def _foreign_source(record: dict[str, object]) -> None:
+    _children(record)[0]["source"] = "/dev/other[/retrieval/dispatch]"
+
+
+def _wrong_target(record: dict[str, object]) -> None:
+    _children(record)[0]["target"] = "/elsewhere/dispatch"
+
+
+def _readonly_child(record: dict[str, object]) -> None:
+    _children(record)[0]["options"] = "ro,nodev,nosuid,noexec"
+
+
+def _exec_child(record: dict[str, object]) -> None:
+    _children(record)[0]["options"] = "rw,nodev,nosuid"
+
+
+def _parent_without_device(record: dict[str, object]) -> None:
+    del record["maj:min"]
+
+
+def _subtree_parent(record: dict[str, object]) -> None:
+    record["fsroot"] = "/subdir"
+
+
+def _malformed_child(record: dict[str, object]) -> None:
+    _children(record)[0] = "dispatch"  # type: ignore[call-overload]
+
+
+def _children_not_a_list(record: dict[str, object]) -> None:
+    record["children"] = {}
+
+
+@pytest.mark.parametrize(
+    ("mutate", "reason"),
+    [
+        (_drop, "storage_runtime_layout"),
+        (_extra, "storage_runtime_layout"),
+        (_writable_parent, "storage_runtime_layout"),
+        (_both_flags_parent, "storage_runtime_layout"),
+        (_parent_without_device, "storage_runtime_layout"),
+        (_subtree_parent, "storage_runtime_layout"),
+        (_children_not_a_list, "storage_runtime_layout"),
+        (_duplicate, "storage_runtime_bind"),
+        (_download_alias, "storage_runtime_bind"),
+        (_nested, "storage_runtime_bind"),
+        (_foreign_device, "storage_runtime_bind"),
+        (_foreign_uuid, "storage_runtime_bind"),
+        (_foreign_fstype, "storage_runtime_bind"),
+        (_foreign_source, "storage_runtime_bind"),
+        (_wrong_target, "storage_runtime_bind"),
+        (_readonly_child, "storage_runtime_bind"),
+        (_exec_child, "storage_runtime_bind"),
+        (_malformed_child, "storage_runtime_bind"),
+    ],
+)
+def test_runtime_layout_refuses_every_deviation(
+    layered_mount: dict[str, object],
+    mutate: Callable[[dict[str, object]], None],
+    reason: str,
+) -> None:
+    mutate(layered_mount)
+    with pytest.raises(Refusal, match=f"^{reason}$"):
+        _layered(layered_mount)

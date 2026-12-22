@@ -45,12 +45,16 @@ class RetrievalOverlayGuardTest(unittest.TestCase):
             listener.bind(str(run / name))
             (run / name).chmod(0o600)
             self.addCleanup(listener.close)
+        self.installation = self.base / 'storage/retrieval'
+        self.application = self.installation / 'application'
         self.paths = []
-        for name in ('cache', 'quarantine', 'writer'):
-            path = self.base / 'storage' / name
+        for name in ('application/cache', 'application/quarantine', 'transfer/downloads'):
+            path = self.installation / name
             path.mkdir(parents=True)
             path.chmod(0o700)
             self.paths.append(str(path))
+        self.application.chmod(0o700)
+        self.mounted = [str(self.application), self.paths[2]]
         self.config = {
             'kind': 'popcorntv-server-retrieval-v1',
             'socketPath': '/run/popcorntv-retrieval/control.sock',
@@ -87,7 +91,8 @@ class RetrievalOverlayGuardTest(unittest.TestCase):
             for path, read_only in (
                 ('/run/popcorntv-retrieval', True),
                 ('/etc/popcorntv/retrieval-server.json', True),
-                *((path, False) for path in self.paths),
+                (self.mounted[0], False),
+                (self.mounted[1], True),
             )
         ]
         return {
@@ -110,7 +115,10 @@ class RetrievalOverlayGuardTest(unittest.TestCase):
             return self.uuid
         self.assertEqual(arguments[-3:], ['config', '--format', 'json'])
         self.assertIn('compose.retrieval.yml', arguments[-4])
-        self.assertEqual(os.environ['PCTV_RETRIEVAL_WRITER'], self.paths[2])
+        self.assertEqual(os.environ['PCTV_RETRIEVAL_APPLICATION'], self.mounted[0])
+        self.assertEqual(os.environ['PCTV_RETRIEVAL_WRITER'], self.mounted[1])
+        self.assertNotIn('PCTV_RETRIEVAL_CACHE', os.environ)
+        self.assertNotIn('PCTV_RETRIEVAL_QUARANTINE', os.environ)
         return json.dumps(self.model)
 
     def check(self, generation=GENERATION):
@@ -121,8 +129,8 @@ class RetrievalOverlayGuardTest(unittest.TestCase):
             self.check(generation)
         self.assertEqual(str(raised.exception), reason)
 
-    def test_returns_the_three_checked_paths_in_overlay_order(self):
-        self.assertEqual(self.check(), self.paths)
+    def test_returns_the_application_and_writer_paths_in_overlay_order(self):
+        self.assertEqual(self.check(), self.mounted)
         self.assertEqual(self.calls, ['systemctl', 'findmnt', 'findmnt', 'findmnt', 'docker'])
 
     def test_refuses_an_unsafe_config_file(self):
@@ -177,6 +185,43 @@ class RetrievalOverlayGuardTest(unittest.TestCase):
                 self.write_config()
                 self.assert_refused('storage_layout_unsupported')
 
+    def test_refuses_a_cache_and_quarantine_layout_that_is_not_one_application_tree(self):
+        other = self.base / 'storage/other'
+        other.mkdir()
+        other.chmod(0o700)
+        cases = {
+            'quarantine_elsewhere': ('quarantineRoot', str(other)),
+            'cache_renamed': ('cacheRoot', str(self.application / 'quarantine')),
+            'writer_elsewhere': ('writerRoots', [str(other)]),
+        }
+        for name, (key, value) in cases.items():
+            with self.subTest(name=name):
+                self.config.update(cacheRoot=self.paths[0], quarantineRoot=self.paths[1],
+                                   writerRoots=[self.paths[2]])
+                self.config[key] = value
+                self.write_config()
+                with self.assertRaises(check_retrieval.CheckRefusal):
+                    self.check()
+
+    def test_refuses_an_application_tree_with_another_entry_or_mode(self):
+        (self.application / 'extra').mkdir()
+        self.assert_refused('storage_directory_unsafe')
+        (self.application / 'extra').rmdir()
+        self.application.chmod(0o750)
+        self.assert_refused('storage_directory_unsafe')
+
+    def test_refuses_cache_and_quarantine_on_different_devices(self):
+        original = Path.stat
+
+        def stat(path, *args, **kwargs):
+            info = original(path, *args, **kwargs)
+            if str(path) != self.paths[1]:
+                return info
+            return os.stat_result((*info[:2], info.st_dev + 1, *info[3:]))
+
+        with mock.patch.object(Path, 'stat', stat):
+            self.assert_refused('storage_directory_unsafe')
+
     def test_refuses_storage_paths_outside_the_allowed_set(self):
         for path in (
             '/etc/popcorntv', '/run/popcorntv-retrieval', '/mnt/appdata/popcorntv-staging/data',
@@ -225,6 +270,11 @@ class RetrievalOverlayGuardTest(unittest.TestCase):
     def test_refuses_a_widened_or_changed_server_model(self):
         cases = {
             'writable_socket_directory': lambda server: server['volumes'][3].update(read_only=False),
+            'writable_writer_bind': lambda server: server['volumes'][6].update(read_only=False),
+            'read_only_application_bind': lambda server: server['volumes'][5].update(read_only=True),
+            'separate_cache_bind': lambda server: server['volumes'].insert(
+                5, {'type': 'bind', 'source': self.paths[0], 'target': self.paths[0], 'read_only': False}),
+            'duplicate_application_bind': lambda server: server['volumes'].append(dict(server['volumes'][5])),
             'moved_target': lambda server: server['volumes'][5].update(target='/data'),
             'extra_bind': lambda server: server['volumes'].append(
                 {'type': 'bind', 'source': '/srv', 'target': '/srv'}),
@@ -241,10 +291,10 @@ class RetrievalOverlayGuardTest(unittest.TestCase):
                     self.check()
 
     def test_main_prints_paths_or_a_categorical_refusal(self):
-        with mock.patch.object(check_retrieval, 'check', return_value=self.paths), \
+        with mock.patch.object(check_retrieval, 'check', return_value=self.mounted), \
                 mock.patch('builtins.print') as printed:
             self.assertEqual(check_retrieval.main([str(self.base), GENERATION]), 0)
-        printed.assert_called_once_with('\n'.join(self.paths))
+        printed.assert_called_once_with('\n'.join(self.mounted))
         for error, expected in (
             (check_retrieval.CheckRefusal('engine_inactive'), 'engine_inactive'),
             (OSError('secret path'), 'retrieval_unconfirmed'),
