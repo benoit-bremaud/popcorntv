@@ -288,6 +288,13 @@ def test_locator_table_is_bounded_and_evicts_oldest() -> None:
         table.resolve("../etc")
 
 
+def test_rate_limit_budgets_a_complete_sixteen_indexer_discovery() -> None:
+    # One inventory, then status, search and status for each of the 16 indexers.
+    h = Harness()
+    for _ in range(1 + 3 * 16):
+        assert h.call(h.request("list_indexers"))["kind"] == "indexers"
+
+
 def test_rate_limit_per_credential_then_recovers() -> None:
     h = Harness()
     for _ in range(RATE_LIMIT):

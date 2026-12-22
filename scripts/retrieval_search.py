@@ -44,7 +44,8 @@ MAX_RELEASES = 100
 LOCATOR_CAPACITY = 1024
 LOCATOR_TTL_MS = 15 * 60_000
 RATE_WINDOW_MS = 60_000
-RATE_LIMIT = 30
+# One complete discovery fits: an inventory, then status, search and status per indexer.
+RATE_LIMIT = 1 + 3 * MAX_INDEXERS
 SAFE_INTEGER = 9007199254740991
 INDEXER_MAX = 2_147_483_647
 REQUEST_KEYS = {"issuedAtMs", "operation", "requestId", "validUntilMs", "version"}
