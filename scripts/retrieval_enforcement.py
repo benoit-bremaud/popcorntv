@@ -88,6 +88,38 @@ def _fresh(stamp: object, now: int) -> bool:
     return type(stamp) is int and 0 <= stamp <= now and now - stamp <= 5000
 
 
+def _process_exited(base: Path) -> bool:
+    """A missing status file alone cannot prove that the process disappeared."""
+    try:
+        status = _read(base / "status")
+    except FileNotFoundError:
+        try:
+            base.stat()
+        except FileNotFoundError:
+            return True
+        return False
+    # A zombie group leader can still have live sibling threads invisible to scandir(/proc).
+    lines = status.split("\n")
+    states = [line for line in lines if line.startswith("State:")]
+    threads = [line for line in lines if line.startswith("Threads:")]
+    return (
+        len(threads) == 1
+        and re.fullmatch(r"Threads:[ \t]+1", threads[0]) is not None
+        and len(states) == 1
+        and re.fullmatch(r"State:[ \t]+Z(?:[ \t]+\(zombie\))?", states[0]) is not None
+    )
+
+
+def _writer_mounts(base: Path) -> str | None:
+    """Skip a failed proc read only with independent evidence of process exit."""
+    try:
+        return _read(base / "mountinfo")
+    except (OSError, UnicodeDecodeError):
+        if _process_exited(base):
+            return None
+        raise
+
+
 class ProductionEnforcementReader:
     """Callable `(binding, destination) -> NativeEnforcementObservation` for the provider.
 
@@ -251,7 +283,10 @@ class ProductionEnforcementReader:
                         continue
                     base = self._proc / entry.name
                     pid = int(entry.name)
-                    access = payload_access(_read(base / "mountinfo"), device)
+                    mounts = _writer_mounts(base)
+                    if mounts is None:
+                        continue
+                    access = payload_access(mounts, device)
                     if access == "absent" or (access == "ro" and pid != writer.pid):
                         continue
                     if not self._guarded(base, pid, writer, binding):
