@@ -46,6 +46,14 @@ function valid(candidate: SourceCandidate): boolean {
   );
 }
 
+/** Best seeded first, with a deterministic order between equals. */
+function preferred(candidates: readonly SourceCandidate[]): SourceCandidate[] {
+  return [...candidates].sort(
+    (a, b) =>
+      b.seeders - a.seeders || a.reference.localeCompare(b.reference) || a.indexerId - b.indexerId,
+  );
+}
+
 /** Join existing durable search/registration state without granting cache or a transfer start. */
 export class MovieSourcePreparation {
   private readonly abort = new AbortController();
@@ -116,12 +124,12 @@ export class MovieSourcePreparation {
     );
   }
 
-  private async work(
+  /** Answers without reading any source: refusals, a busy channel or an existing registration. */
+  private settled(
     targetId: string,
     tmdbId: number,
     signal: AbortSignal,
-  ): Promise<SourcePreparationResult> {
-    signal.throwIfAborted();
+  ): SourcePreparationResult | Promise<SourcePreparationResult> | undefined {
     if (
       !Number.isSafeInteger(tmdbId) ||
       tmdbId < 1 ||
@@ -133,12 +141,32 @@ export class MovieSourcePreparation {
     if (existing) return this.registration.reconcile(existing.attemptId, signal);
     if (!this.registration.canPrepareSource()) return { state: 'busy' };
     if (!this.repository.canPrepare(targetId)) return { state: 'refused' };
-    const candidates = [...this.candidates(tmdbId)].sort(
-      (a, b) =>
-        b.seeders - a.seeders ||
-        a.reference.localeCompare(b.reference) ||
-        a.indexerId - b.indexerId,
-    );
+    return undefined;
+  }
+
+  /** Rechecks authority after the read: another claim, a withdrawn selection or a bad size. */
+  private interrupted(
+    selection: MetainfoSelection,
+    raw: Uint8Array | undefined,
+    signal: AbortSignal,
+  ): SourcePreparationResult | Promise<SourcePreparationResult> | undefined {
+    const claimed = this.repository.findTarget(selection.targetId);
+    if (claimed) return this.registration.reconcile(claimed.attemptId, signal);
+    if (!this.current(selection, signal)) return { state: 'refused' };
+    if (raw && (raw.byteLength < 1 || raw.byteLength > 2 * 1024 * 1024))
+      return { state: 'unavailable' };
+    return undefined;
+  }
+
+  private async work(
+    targetId: string,
+    tmdbId: number,
+    signal: AbortSignal,
+  ): Promise<SourcePreparationResult> {
+    signal.throwIfAborted();
+    const settled = this.settled(targetId, tmdbId, signal);
+    if (settled) return settled;
+    const candidates = preferred(this.candidates(tmdbId));
     if (!candidates.length) return { state: 'no_candidate' };
     let inadmissible = false;
     for (const candidate of candidates.slice(0, 3)) {
@@ -158,11 +186,9 @@ export class MovieSourcePreparation {
         reading = false;
       }
       signal.throwIfAborted();
-      const claimed = this.repository.findTarget(targetId);
-      if (claimed) return this.registration.reconcile(claimed.attemptId, signal);
-      if (!this.current(selection, signal)) return { state: 'refused' };
+      const interrupted = this.interrupted(selection, raw, signal);
+      if (interrupted) return interrupted;
       if (!raw) continue;
-      if (raw.byteLength < 1 || raw.byteLength > 2 * 1024 * 1024) return { state: 'unavailable' };
       const submitted = await this.registration.submit(
         {
           targetId,

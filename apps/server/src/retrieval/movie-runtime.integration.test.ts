@@ -430,7 +430,7 @@ describe.runIf(process.env['FFMPEG_IT'] === '1')('retrieved MP4 journey', () => 
         if (mode === 'late') expect(captions.body).toContain('Fin du film.');
         if (mode === 'partial') {
           expect(delivered).toBeLessThan(bytes.length);
-          expect((await readFile(join(cacheRoot, generation, 'payload'))).length).toBe(delivered);
+          expect(await readFile(join(cacheRoot, generation, 'payload'))).toHaveLength(delivered);
         }
         expect(opened.body).not.toContain(cacheRoot);
         expect(opened.body).not.toContain(reference);

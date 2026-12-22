@@ -41,7 +41,7 @@ export interface MovieRuntimeOptions {
   readonly relocate: MovieRetrievalEngineOptions['relocate'];
   readonly allocation: MovieAllocationProfile;
   readonly authorizedDemand: (targetId: string) => boolean;
-  readonly archiveMovie?: RetrievalServerConfig['archiveMovie'];
+  readonly archiveMovie?: NonNullable<RetrievalServerConfig['archiveMovie']>;
   readonly trackers: () => readonly string[];
   readonly localStatus: (
     tmdbId: number,
@@ -100,8 +100,7 @@ export async function createMovieRuntime(options: MovieRuntimeOptions) {
       async observe(transfer, signal) {
         const row = repository.list().find((item) => item.id === transfer.generationId);
         if (
-          !row ||
-          row.attemptId !== transfer.attemptId ||
+          row?.attemptId !== transfer.attemptId ||
           row.backend !== transfer.backend ||
           row.upstreamReference !== transfer.upstreamReference ||
           !Number.isSafeInteger(row.reservedBytes) ||
@@ -182,7 +181,7 @@ export async function createMovieRuntime(options: MovieRuntimeOptions) {
       },
     },
     // Keep fetching the remaining pieces even when early captions allow playback.
-    startupBytes: async (binding) => binding.expectedBytes,
+    startupBytes: (binding) => Promise.resolve(binding.expectedBytes),
   });
   return {
     engine,

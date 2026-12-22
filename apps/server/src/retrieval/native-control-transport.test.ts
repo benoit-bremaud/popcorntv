@@ -106,7 +106,7 @@ async function fixture(timeoutMs = 1000) {
       const frame = Buffer.concat(chunks);
       const size = frame.readUInt32BE();
       expect(size).toBeLessThanOrEqual(16 * 1024);
-      expect(frame.length).toBe(size + 36);
+      expect(frame).toHaveLength(size + 36);
       const body = frame.subarray(4, -32);
       expect(frame.subarray(-32)).toEqual(
         createHmac('sha256', key).update('pctv-native-request-v1\n').update(body).digest(),

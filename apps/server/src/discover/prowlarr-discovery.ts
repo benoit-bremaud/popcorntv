@@ -19,10 +19,10 @@ function candidateFrom(
   release: RelayedRelease,
   indexerId: number,
   movie: TmdbTitleDetails,
-  configuration: { readonly archiveMovie?: RetrievalServerConfig['archiveMovie'] },
+  configuration: { readonly archiveMovie?: NonNullable<RetrievalServerConfig['archiveMovie']> },
 ): SourceCandidate | undefined {
   const pin = configuration.archiveMovie;
-  const archive = pin && pin.tmdbId === movie.id ? pin : undefined;
+  const archive = pin?.tmdbId === movie.id ? pin : undefined;
   if (
     archive &&
     (indexerId !== archive.indexerId ||
@@ -65,7 +65,7 @@ function candidateFrom(
 
 /** Read-only search relayed by the engine per isolated indexer; results remain unadmitted for #437. */
 export function createProwlarrDiscovery(options: {
-  readonly archiveMovie?: RetrievalServerConfig['archiveMovie'];
+  readonly archiveMovie?: NonNullable<RetrievalServerConfig['archiveMovie']>;
   readonly transport: Pick<NativeSearchTransport, 'listIndexers' | 'search'>;
   readonly metadata: Pick<TmdbClient, 'details'>;
   readonly backoff: Pick<SourceSearchRepository, 'deferred' | 'defer'>;

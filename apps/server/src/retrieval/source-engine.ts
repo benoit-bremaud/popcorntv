@@ -74,19 +74,19 @@ export class MovieRetrievalEngine implements SchedulerEngine {
       const jobs: SchedulerObservation[] = [];
       for (const row of this.options.repository.list()) {
         const binding = this.binding(row);
-        jobs.push(
-          await this.pinned(row, async () => {
-            const result = await this.options.control.observe(binding, signal);
-            if (result.state !== 'confirmed')
-              throw new Error('Owned transfer observation unavailable');
-            if (this.options.grants && result.observation.phase === 'paused') {
-              const target = this.options.registrations.find(row.attemptId)?.targetId;
-              if (!target || !this.options.grants.reconcilePaused(row, target, result.observation))
-                throw new Error('Paused rate grant reconciliation unavailable');
-            }
-            return this.progress(row, binding, result.observation, signal);
-          }),
-        );
+        const observe = async () => {
+          const result = await this.options.control.observe(binding, signal);
+          if (result.state !== 'confirmed')
+            throw new Error('Owned transfer observation unavailable');
+          if (this.options.grants && result.observation.phase === 'paused') {
+            const target = this.options.registrations.find(row.attemptId)?.targetId;
+            if (!target || !this.options.grants.reconcilePaused(row, target, result.observation))
+              throw new Error('Paused rate grant reconciliation unavailable');
+          }
+          return this.progress(row, binding, result.observation, signal);
+        };
+        // One at a time on purpose: the private control channel serves a single operation.
+        jobs.push(await this.pinned(row, observe)); // NOSONAR
       }
       await this.inventory(signal);
       return { complete: true as const, jobs };
@@ -136,15 +136,16 @@ export class MovieRetrievalEngine implements SchedulerEngine {
         [];
       for (const control of captured) {
         signal.throwIfAborted();
-        replies.push({ token: control.token, observation: await this.applyOne(control, signal) });
-        await this.inventory(signal);
+        // In order on purpose: each control is proven by an inventory before the next one.
+        replies.push({ token: control.token, observation: await this.applyOne(control, signal) }); // NOSONAR
+        await this.inventory(signal); // NOSONAR
       }
       return replies;
     });
   }
 
   renew(controls: readonly SchedulerControl[], signal: AbortSignal): Promise<boolean> {
-    return this.serial(async () => {
+    return this.serial(() => {
       signal.throwIfAborted();
       if (!this.options.grants) return true;
       const rows = this.options.repository.list();
@@ -226,8 +227,7 @@ export class MovieRetrievalEngine implements SchedulerEngine {
     if (prepared.state !== 'accepted') throw new Error('Source registration remains unconfirmed');
     const plan = this.options.registrations.find(prepared.plan.attemptId);
     if (
-      !plan ||
-      plan.state !== 'accepted' ||
+      plan?.state !== 'accepted' ||
       plan.dispatchedAtMs === null ||
       plan.targetId !== control.targetId ||
       !(['installationId', 'clientId', 'namespaceId', 'storageId'] as const).every(
@@ -395,7 +395,7 @@ export class MovieRetrievalEngine implements SchedulerEngine {
     return outcome.value;
   }
 
-  private async serial<T>(work: () => Promise<T>): Promise<T> {
+  private async serial<T>(work: () => T | Promise<T>): Promise<T> {
     if (this.active) throw new Error('Source engine busy');
     this.active = true;
     try {

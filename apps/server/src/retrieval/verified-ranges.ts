@@ -76,7 +76,8 @@ export function createVerifiedPreparationReader(layout: PreparationPieceLayout) 
       const { bytesRead } = await file.read(bytes, 0, bytes.length, start);
       signal?.throwIfAborted();
       if (bytesRead !== bytes.length) return undefined;
-      const digest = createHash('sha1').update(bytes);
+      // BitTorrent v1 mandates SHA-1 piece hashes; this checks integrity, not authenticity.
+      const digest = createHash('sha1').update(bytes); // NOSONAR
       if (padding && index === hashes.length - 1) digest.update(Buffer.alloc(padding));
       return digest.digest('hex') === hashes[index] ? bytes : undefined;
     },
@@ -97,6 +98,28 @@ export interface RevalidationProgress {
   readonly budgetBytes?: number;
 }
 
+/** Deduplicates bounded completion hints, refusing any index outside the layout. */
+function pieceCandidates(completedPieces: readonly number[], pieceCount: number): Set<number> {
+  if (completedPieces.length > MAX_PREPARATION_PIECES) {
+    throw new RangeError('Too many preparation piece hints');
+  }
+  const candidates = new Set<number>();
+  for (const index of completedPieces) {
+    if (!Number.isInteger(index) || index < 0 || index >= pieceCount) {
+      throw new RangeError('Invalid preparation piece hint');
+    }
+    candidates.add(index);
+  }
+  return candidates;
+}
+
+/** Extends the last range when the new one is adjacent. */
+function appendRange(ranges: VerifiedPreparationRange[], start: number, end: number): void {
+  const previous = ranges.at(-1);
+  if (previous?.end === start) previous.end = end;
+  else ranges.push({ start, end });
+}
+
 /**
  * Rechecks completion hints against an admitted single-file v1 layout and an owned
  * descriptor. The half-open ranges describe observations for recovery, not proof
@@ -115,29 +138,15 @@ export async function revalidatePreparationRanges(
   signal?.throwIfAborted();
   const reader = createVerifiedPreparationReader(layout);
   const { pieceSize, fileSize } = reader;
-  if (completedPieces.length > MAX_PREPARATION_PIECES) {
-    throw new RangeError('Too many preparation piece hints');
-  }
-  const candidates = new Set<number>();
-  for (const index of completedPieces) {
-    if (!Number.isInteger(index) || index < 0 || index >= reader.pieceCount) {
-      throw new RangeError('Invalid preparation piece hint');
-    }
-    candidates.add(index);
-  }
+  const candidates = pieceCandidates(completedPieces, reader.pieceCount);
   const verified = progress.verified ?? [];
   const budget = progress.budgetBytes ?? Number.POSITIVE_INFINITY;
-  if (!(budget >= 0)) throw new RangeError('Invalid revalidation budget');
+  if (Number.isNaN(budget) || budget < 0) throw new RangeError('Invalid revalidation budget');
   let hashed = 0;
   // Candidates and stored ranges are both sorted and disjoint: one cursor walks the ranges.
   let cursor = 0;
 
   const ranges: VerifiedPreparationRange[] = [];
-  const append = (start: number, end: number) => {
-    const previous = ranges.at(-1);
-    if (previous?.end === start) previous.end = end;
-    else ranges.push({ start, end });
-  };
   for (const index of [...candidates].sort((a, b) => a - b)) {
     signal?.throwIfAborted();
     const start = index * pieceSize;
@@ -147,15 +156,16 @@ export async function revalidatePreparationRanges(
     let range = verified[cursor];
     while (range && range.end < end) range = verified[++cursor];
     if (range && range.start <= start) {
-      append(start, end);
+      appendRange(ranges, start, end);
       continue;
     }
     // The budget bounds one call; the pieces left over are hashed by the next call.
     if (hashed > 0 && hashed + (end - start) > budget) continue;
     hashed += end - start;
-    const bytes = await reader.read(file, index, signal);
+    // One piece at a time on purpose: bounds memory and stops at the first failure or abort.
+    const bytes = await reader.read(file, index, signal); // NOSONAR
     if (bytes === undefined) continue;
-    append(start, start + bytes.length);
+    appendRange(ranges, start, start + bytes.length);
   }
   return ranges;
 }

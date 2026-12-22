@@ -17,7 +17,7 @@ const path = z
       !value.endsWith('/') &&
       !value.includes('\0'),
   );
-const numeric = z.string().regex(/^[1-9][0-9]{0,19}$/);
+const numeric = z.string().regex(/^[1-9]\d{0,19}$/);
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const credential = z.strictObject({
   name: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/),
@@ -34,7 +34,7 @@ const schema = z.strictObject({
     installationId: z.string().regex(/^[a-f0-9]{16}$/),
     clientId: digest,
     storageId: z.uuid(),
-    namespaceId: z.string().regex(/^net:\[[1-9][0-9]{0,19}\]$/),
+    namespaceId: z.string().regex(/^net:\[[1-9]\d{0,19}\]$/),
   }),
   cacheRoot: path,
   quarantineRoot: path,
@@ -58,7 +58,7 @@ const schema = z.strictObject({
   archiveMovie: z
     .strictObject({
       tmdbId: positive.max(2147483647),
-      imdbId: z.string().regex(/^tt[0-9]{7,10}$/),
+      imdbId: z.string().regex(/^tt\d{7,10}$/),
       indexerId: positive.max(2147483647),
       identifier: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/),
       searchTitle: z.string().trim().min(1).max(256),
@@ -83,7 +83,7 @@ export function parseRetrievalConfig(raw: string): RetrievalServerConfig {
       value.searchCredential.name === value.credential.name ||
       value.searchCredential.key === value.credential.key
     )
-      throw new Error();
+      throw new Error('Inconsistent private retrieval configuration');
     for (const tracker of value.trackers) validateTracker(tracker);
     return value;
   } catch {
@@ -100,7 +100,8 @@ export async function loadRetrievalConfig(
   if (enabled !== '1') throw new Error('Invalid RETRIEVAL_ENABLED');
   const parent = '/etc/popcorntv';
   for (const name of ['/', '/etc', parent]) {
-    const directory = await lstat(name);
+    // Parents first on purpose: the outermost unsafe directory refuses before any deeper read.
+    const directory = await lstat(name); // NOSONAR
     if (!directory.isDirectory() || directory.uid !== 0 || (directory.mode & 0o022) !== 0)
       throw new Error('Unsafe retrieval configuration directory');
   }

@@ -190,8 +190,7 @@ export class RegistrationRepository {
       () => {
         const current = this.find(plan.attemptId);
         if (
-          !current ||
-          current.targetId !== plan.targetId ||
+          current?.targetId !== plan.targetId ||
           !same(current, plan) ||
           current.state !== 'uncertain' ||
           current.dispatchedAtMs !== null ||
@@ -226,8 +225,7 @@ export class RegistrationRepository {
   isDispatchCurrent(plan: RegistrationPlan): boolean {
     const current = this.find(plan.attemptId);
     return (
-      current !== undefined &&
-      current.state === 'uncertain' &&
+      current?.state === 'uncertain' &&
       current.dispatchedAtMs !== null &&
       current.targetId === plan.targetId &&
       same(current, plan) &&
@@ -242,8 +240,7 @@ export class RegistrationRepository {
       () => {
         const current = this.find(plan.attemptId);
         return (
-          current !== undefined &&
-          current.targetId === plan.targetId &&
+          current?.targetId === plan.targetId &&
           same(current, plan) &&
           current.dispatchedAtMs !== null &&
           this.preparation.accept(plan.attemptId, current.reference)
@@ -259,14 +256,12 @@ export class RegistrationRepository {
       () => {
         const current = this.find(plan.attemptId);
         if (
-          !current ||
-          current.state !== 'uncertain' ||
+          current?.state !== 'uncertain' ||
           plan.state !== 'uncertain' ||
           current.targetId !== plan.targetId ||
           current.dispatchedAtMs !== plan.dispatchedAtMs ||
           !same(current, plan) ||
-          !proof?.plan ||
-          proof.plan.state !== 'uncertain' ||
+          proof?.plan?.state !== 'uncertain' ||
           proof.plan.attemptId !== current.attemptId ||
           proof.plan.targetId !== current.targetId ||
           proof.plan.dispatchedAtMs !== current.dispatchedAtMs ||

@@ -107,7 +107,7 @@ async function fixture(
       const frame = Buffer.concat(chunks);
       const size = frame.readUInt32BE();
       expect(size).toBeLessThanOrEqual(16 * 1024);
-      expect(frame.length).toBe(size + 36);
+      expect(frame).toHaveLength(size + 36);
       const payload = frame.subarray(4, -32);
       expect(frame.subarray(-32)).toEqual(
         createHmac('sha256', key).update('pctv-native-request-v1\n').update(payload).digest(),
@@ -225,7 +225,7 @@ describe('happy path', () => {
     h.reply({
       value: { kind: 'metainfo', data: Buffer.alloc(MAX_METAINFO, 1).toString('base64') },
     });
-    expect(((await h.transport.readMetainfo(LOCATOR, signal())) as Uint8Array).length).toBe(
+    expect((await h.transport.readMetainfo(LOCATOR, signal())) as Uint8Array).toHaveLength(
       MAX_METAINFO,
     );
   });

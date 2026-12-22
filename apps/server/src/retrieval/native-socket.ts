@@ -127,7 +127,7 @@ export function exchangeNativeFrame(options: {
     socket.once('close', () => {
       clearTimeout(timer);
       signal.removeEventListener('abort', cancel);
-      if (failed || !ended || !response || written !== response.length)
+      if (failed || !ended || written !== response?.length)
         reject(new Error('Private native control unconfirmed'));
       else accept(response);
     });

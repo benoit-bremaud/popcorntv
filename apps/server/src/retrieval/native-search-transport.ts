@@ -230,12 +230,17 @@ export function createNativeSearchTransport(
   };
 }
 
+/** Python's key order for the BMP field names of this protocol; never locale-dependent. */
+function byCodeUnit(a: string, b: string): number {
+  return a < b ? -1 : 1;
+}
+
 /** Python's `json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=False)`. */
 export function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
   if (value !== null && typeof value === 'object')
     return `{${Object.keys(value)
-      .sort()
+      .sort(byCodeUnit)
       .map(
         (field) =>
           `${JSON.stringify(field)}:${canonicalJson((value as Record<string, unknown>)[field])}`,

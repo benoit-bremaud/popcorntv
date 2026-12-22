@@ -43,8 +43,7 @@ export async function startMovieRetrieval(
     repository: new SourceSearchRepository(db),
     // Cached discovery can predate an operator mapping change.
     admit: (selection) =>
-      !pin ||
-      selection.tmdbId !== pin.tmdbId ||
+      selection.tmdbId !== pin?.tmdbId ||
       (selection.indexerId === pin.indexerId &&
         selection.reference === pin.infoHash &&
         selection.expectedBytes === pin.payloadBytes),

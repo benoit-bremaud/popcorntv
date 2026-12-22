@@ -37,6 +37,88 @@ function exact(value: Record<string, unknown>, keys: readonly string[]): boolean
   );
 }
 
+interface RegistrationRequest {
+  readonly artifact: string | null;
+  readonly permit?: () => boolean;
+}
+
+interface PreparationRequest {
+  readonly destination: Readonly<{ device: string; directoryInode: string; inode: string }>;
+}
+
+/** Response kind of each protocol version, version 1 first. */
+const REPLY_KINDS = ['snapshot', 'registration', 'preparation', 'inventory', 'retirement'];
+
+function protocolVersion(
+  operation: string,
+  registration: RegistrationRequest | undefined,
+  preparation: PreparationRequest | undefined,
+): number {
+  if (operation === 'read_retirement') return 5;
+  if (operation === 'inventory') return 4;
+  if (registration) return 2;
+  if (preparation) return 3;
+  return 1;
+}
+
+/** Field order is part of the authenticated frame; both budgets are checked before sealing. */
+function encodeRequest(
+  fields: {
+    readonly binding: object | string;
+    readonly client: QbittorrentClientIdentity;
+    readonly operation: string;
+    readonly rate: number | null;
+    readonly requestId: string;
+    readonly stamp: number;
+    readonly version: number;
+  },
+  registration: RegistrationRequest | undefined,
+  preparation: PreparationRequest | undefined,
+): Buffer {
+  const validUntilMs = fields.stamp + 5000;
+  const body = Buffer.from(
+    JSON.stringify({
+      ...(registration ? { artifact: registration.artifact } : {}),
+      binding: fields.binding,
+      client: fields.client,
+      ...(preparation ? { destination: preparation.destination } : {}),
+      issuedAtMs: fields.stamp,
+      operation: fields.operation,
+      rate: fields.rate,
+      requestId: fields.requestId,
+      validUntilMs,
+      version: fields.version,
+    }),
+    'utf8',
+  );
+  if (
+    body.length > (registration ? MAX_REQUEST : 16 * 1024) ||
+    validUntilMs > Number.MAX_SAFE_INTEGER
+  )
+    throw new Error('Private native request budget');
+  return body;
+}
+
+/** Unwraps an authenticated reply; `undefined` is the engine's explicit "unavailable". */
+function replySnapshot(reply: unknown, version: number, requestId: string): unknown {
+  if (!record(reply) || reply.version !== version || reply.requestId !== requestId)
+    throw new Error('Private native response invalid');
+  if (reply.kind === 'unavailable' && exact(reply, ['kind', 'requestId', 'version']))
+    return undefined;
+  if (
+    reply.kind !== REPLY_KINDS[version - 1] ||
+    !exact(reply, ['kind', 'requestId', 'snapshot', 'version'])
+  )
+    throw new Error('Private native response invalid');
+  return reply.snapshot;
+}
+
+/** Code-unit order, as the engine sorts the same identifiers. */
+function byAttemptId(a: QbittorrentBinding, b: QbittorrentBinding): number {
+  if (a.attemptId < b.attemptId) return -1;
+  return a.attemptId > b.attemptId ? 1 : 0;
+}
+
 export interface NativeControlTransportOptions {
   readonly socketPath: string;
   readonly client: QbittorrentClientIdentity;
@@ -115,7 +197,7 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
     timeoutMs > 45_000 ||
     !/^[a-f0-9]{64}$/.test(client.clientId) ||
     !/^[a-f0-9]{16}$/.test(client.installationId) ||
-    !/^net:\[[1-9][0-9]{0,19}\]$/.test(client.namespaceId) ||
+    !/^net:\[[1-9]\d{0,19}\]$/.test(client.namespaceId) ||
     !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(client.storageId)
   )
     throw new RangeError('Invalid private native control configuration');
@@ -189,10 +271,8 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
     operation: string,
     rate: number | null,
     signal: AbortSignal,
-    registration?: { readonly artifact: string | null; readonly permit?: () => boolean },
-    preparation?: {
-      readonly destination: Readonly<{ device: string; directoryInode: string; inode: string }>;
-    },
+    registration?: RegistrationRequest,
+    preparation?: PreparationRequest,
     internal = false,
   ): Promise<unknown> {
     if (active || (preparing && !internal)) throw new Error('Private native control busy');
@@ -204,38 +284,14 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
       signal.throwIfAborted();
       const stamp = now();
       const requestId = randomUUID();
-      const version =
-        operation === 'read_retirement'
-          ? 5
-          : operation === 'inventory'
-            ? 4
-            : registration
-              ? 2
-              : preparation
-                ? 3
-                : 1;
+      const version = protocolVersion(operation, registration, preparation);
       if (registration?.permit && !registration.permit())
         throw new Error('Private registration dispatch withdrawn');
-      const body = Buffer.from(
-        JSON.stringify({
-          ...(registration ? { artifact: registration.artifact } : {}),
-          binding: selected,
-          client,
-          ...(preparation ? { destination: preparation.destination } : {}),
-          issuedAtMs: stamp,
-          operation,
-          rate,
-          requestId,
-          validUntilMs: stamp + 5000,
-          version,
-        }),
-        'utf8',
+      const body = encodeRequest(
+        { binding: selected, client, operation, rate, requestId, stamp, version },
+        registration,
+        preparation,
       );
-      if (
-        body.length > (registration ? MAX_REQUEST : 16 * 1024) ||
-        stamp + 5000 > Number.MAX_SAFE_INTEGER
-      )
-        throw new Error('Private native request budget');
       const response = await exchangeNativeFrame({
         path,
         frame: sealNativeRequest(key, body),
@@ -246,18 +302,7 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
       });
       credential();
       signal.throwIfAborted();
-      const reply = openNativeResponse(key, requestId, response);
-      if (!record(reply) || reply.version !== version || reply.requestId !== requestId)
-        throw new Error('Private native response invalid');
-      if (reply.kind === 'unavailable' && exact(reply, ['kind', 'requestId', 'version']))
-        return undefined;
-      if (
-        reply.kind !==
-          ['snapshot', 'registration', 'preparation', 'inventory', 'retirement'][version - 1] ||
-        !exact(reply, ['kind', 'requestId', 'snapshot', 'version'])
-      )
-        throw new Error('Private native response invalid');
-      return reply.snapshot;
+      return replySnapshot(openNativeResponse(key, requestId, response), version, requestId);
     } catch {
       // log: n/a — the control coordinator records sanitized uncertainty; no local path or key escapes.
       throw new Error('Private native control unconfirmed');
@@ -293,7 +338,7 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
         !exact(fields, operation === 'set_rate' ? ['hashes', 'limit'] : ['hashes']) ||
         (operation === 'set_rate' &&
           (typeof fields.limit !== 'string' ||
-            !/^[1-9][0-9]*$/.test(fields.limit) ||
+            !/^[1-9]\d*$/.test(fields.limit) ||
             !Number.isSafeInteger(rate) ||
             rate === null ||
             rate > 2_147_483_647))
@@ -418,7 +463,7 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
       inode: identity.inode,
     });
     for (const value of Object.values(destination)) {
-      if (!/^[1-9][0-9]{0,19}$/.test(value) || BigInt(value) >= 2n ** 64n)
+      if (!/^[1-9]\d{0,19}$/.test(value) || BigInt(value) >= 2n ** 64n)
         throw new RangeError('Invalid native preparation identity');
     }
     return destination;
@@ -511,8 +556,7 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
       if (raw === undefined) return false;
       const observed = observeQbittorrentTransfer(binding, client, snapshot(raw), now());
       return (
-        observed !== undefined &&
-        observed.phase === 'paused' &&
+        observed?.phase === 'paused' &&
         observed.vpnReady &&
         observed.ratePolicyEnforced &&
         observed.sequential
@@ -527,9 +571,7 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
   ): Promise<boolean> {
     signal.throwIfAborted();
     if (bindings.length > 129) return false;
-    const jobs = bindings
-      .map(capture)
-      .sort((a, b) => (a.attemptId < b.attemptId ? -1 : a.attemptId > b.attemptId ? 1 : 0));
+    const jobs = bindings.map(capture).sort(byAttemptId);
     for (const field of ['attemptId', 'generationId', 'upstreamReference'] as const) {
       if (new Set(jobs.map((job) => job[field])).size !== jobs.length) return false;
     }

@@ -114,6 +114,83 @@ function validBinding(value: QbittorrentBinding): void {
     throw new RangeError('Invalid owned qBittorrent binding');
 }
 
+function qualifiedAuthority(
+  proof: QbittorrentAuthority,
+  expected: QbittorrentClientIdentity,
+  now: number,
+): boolean {
+  return (
+    Boolean(proof) &&
+    IDENTITY_KEYS.every((key) => proof[key] === expected[key]) &&
+    Number.isSafeInteger(now) &&
+    now >= 0 &&
+    Number.isSafeInteger(proof.observedAtMs) &&
+    proof.observedAtMs >= 0 &&
+    proof.observedAtMs <= now &&
+    now - proof.observedAtMs <= 5000 &&
+    typeof proof.vpnReady === 'boolean' &&
+    typeof proof.ratePolicyEnforced === 'boolean'
+  );
+}
+
+/** Exactly one ownership tag, naming this attempt. */
+function ownedByAttempt(value: string, attemptId: string): boolean {
+  const tags = value
+    .split(',')
+    .map((tag) => tag.trim())
+    .filter((tag) => tag.startsWith('pctv-attempt-'));
+  return tags.length === 1 && tags[0] === `pctv-attempt-${attemptId}`;
+}
+
+function phaseOf(state: string): QbittorrentObservation['phase'] | undefined {
+  if (PAUSED.has(state)) return 'paused';
+  if (RUNNING.has(state)) return 'running';
+  if (FAILED.has(state)) return 'failed';
+  return undefined;
+}
+
+/** Bounded parallel arrays; one unknown hash or state refuses the whole observation. */
+function pieceTelemetry(
+  pieceHashes: unknown,
+  pieceStates: unknown,
+): { hashes: string[]; completed: number[] } | undefined {
+  if (
+    !Array.isArray(pieceHashes) ||
+    !Array.isArray(pieceStates) ||
+    pieceHashes.length > MAX_PREPARATION_PIECES ||
+    pieceStates.length !== pieceHashes.length
+  )
+    return undefined;
+  const hashes: string[] = [];
+  const completed: number[] = [];
+  for (const [index, hash] of pieceHashes.entries()) {
+    if (typeof hash !== 'string') return undefined;
+    hashes.push(hash);
+    const state: unknown = pieceStates[index];
+    if (state === 2) completed.push(index);
+    else if (state !== 0 && state !== 1) return undefined;
+  }
+  return { hashes, completed };
+}
+
+/** VPN, rate policy and sequential mode are all proven by this observation. */
+function qualified(observed: QbittorrentObservation): boolean {
+  return observed.vpnReady && observed.ratePolicyEnforced && observed.sequential;
+}
+function admissible(observed: QbittorrentObservation): boolean {
+  return qualified(observed) && observed.phase !== 'failed';
+}
+/** Zero means unlimited to the client, so it never satisfies a finite grant. */
+function withinGrant(observed: QbittorrentObservation, limit: number): boolean {
+  return (
+    observed.downloadLimitBytesPerSecond !== 0 && observed.downloadLimitBytesPerSecond <= limit
+  );
+}
+
+async function waitFor(ms: number, signal: AbortSignal): Promise<void> {
+  await delay(ms, undefined, { signal });
+}
+
 /** Parses one exact single-file v1 job. Foreign, moving, hybrid and unknown snapshots refuse. */
 export function observeQbittorrentTransfer(
   binding: QbittorrentBinding,
@@ -123,19 +200,7 @@ export function observeQbittorrentTransfer(
 ): QbittorrentObservation | undefined {
   validBinding(binding);
   const proof = raw.authority;
-  if (
-    !proof ||
-    !IDENTITY_KEYS.every((key) => proof[key] === expected[key]) ||
-    !Number.isSafeInteger(now) ||
-    now < 0 ||
-    !Number.isSafeInteger(proof.observedAtMs) ||
-    proof.observedAtMs < 0 ||
-    proof.observedAtMs > now ||
-    now - proof.observedAtMs > 5000 ||
-    typeof proof.vpnReady !== 'boolean' ||
-    typeof proof.ratePolicyEnforced !== 'boolean'
-  )
-    return undefined;
+  if (!qualifiedAuthority(proof, expected, now)) return undefined;
   const info = one(raw.info);
   const file = one(raw.files);
   const props = raw.properties;
@@ -165,45 +230,24 @@ export function observeQbittorrentTransfer(
     typeof info.state !== 'string'
   )
     return undefined;
-  const tags = info.tags
-    .split(',')
-    .map((tag) => tag.trim())
-    .filter((tag) => tag.startsWith('pctv-attempt-'));
-  if (tags.length !== 1 || tags[0] !== `pctv-attempt-${binding.attemptId}`) return undefined;
-  const phase = PAUSED.has(info.state)
-    ? 'paused'
-    : RUNNING.has(info.state)
-      ? 'running'
-      : FAILED.has(info.state)
-        ? 'failed'
-        : undefined;
+  if (!ownedByAttempt(info.tags, binding.attemptId)) return undefined;
+  const phase = phaseOf(info.state);
   const limit = rate(info.dl_limit);
   if (
     !phase ||
     limit === undefined ||
     rate(props.dl_limit) !== limit ||
     typeof props.piece_size !== 'number' ||
-    (props.tailPaddingBytes !== undefined && typeof props.tailPaddingBytes !== 'number') ||
-    !Array.isArray(raw.pieceHashes) ||
-    !Array.isArray(raw.pieceStates) ||
-    raw.pieceHashes.length > MAX_PREPARATION_PIECES ||
-    raw.pieceStates.length !== raw.pieceHashes.length
+    (props.tailPaddingBytes !== undefined && typeof props.tailPaddingBytes !== 'number')
   )
     return undefined;
-  const hashes: string[] = [];
-  const completed: number[] = [];
-  for (const [index, hash] of raw.pieceHashes.entries()) {
-    if (typeof hash !== 'string') return undefined;
-    hashes.push(hash);
-    const state: unknown = raw.pieceStates[index];
-    if (state === 2) completed.push(index);
-    else if (state !== 0 && state !== 1) return undefined;
-  }
+  const pieces = pieceTelemetry(raw.pieceHashes, raw.pieceStates);
+  if (!pieces) return undefined;
   const layout = Object.freeze({
     fileSize: binding.expectedBytes,
     pieceSize: props.piece_size,
     ...(props.tailPaddingBytes === undefined ? {} : { tailPaddingBytes: props.tailPaddingBytes }),
-    pieceHashes: Object.freeze(hashes),
+    pieceHashes: Object.freeze(pieces.hashes),
   });
   try {
     if (fingerprintPreparationLayout(layout) !== binding.layoutFingerprint) return undefined;
@@ -219,7 +263,7 @@ export function observeQbittorrentTransfer(
     ratePolicyEnforced: proof.ratePolicyEnforced,
     sequential: info.seq_dl,
     layout,
-    completedPieces: Object.freeze(completed),
+    completedPieces: Object.freeze(pieces.completed),
   });
 }
 
@@ -240,12 +284,7 @@ export class QbittorrentControl {
     client: QbittorrentClientIdentity,
     private readonly logger: Pick<FastifyBaseLogger, 'warn'>,
     private readonly now: () => number = Date.now,
-    private readonly wait: (ms: number, signal: AbortSignal) => Promise<void> = async (
-      ms,
-      signal,
-    ) => {
-      await delay(ms, undefined, { signal });
-    },
+    private readonly wait: (ms: number, signal: AbortSignal) => Promise<void> = waitFor,
     private readonly timeoutMs = 10_000,
   ) {
     if (
@@ -289,78 +328,67 @@ export class QbittorrentControl {
     const owned = Object.freeze({ ...binding });
     const command = Object.freeze({ ...desired });
     return this.run(async (signal) => {
-      let observed = await this.read(owned, signal);
+      const observed = await this.read(owned, signal);
       if (!observed) return { state: 'unavailable' };
-      if (!command.running) {
-        observed = await this.pause(owned, observed, signal);
-        return observed ? this.confirm(observed) : this.unconfirmed();
-      }
-      if (
-        !observed.vpnReady ||
-        !observed.ratePolicyEnforced ||
-        !observed.sequential ||
-        observed.phase === 'failed'
-      ) {
-        const vpnMissing = !observed.vpnReady;
-        if (observed.phase === 'running') {
-          observed = await this.pause(owned, observed, signal);
-          if (!observed) return this.unconfirmed();
-        }
-        this.writePending = false;
-        return { state: vpnMissing ? 'vpn_unavailable' : 'unsupported' };
-      }
-      // The Web API uses a signed integer rate; clamping can only reduce the scheduler grant.
-      const limit = Math.min(command.downloadLimitBytesPerSecond, 2_147_483_647);
-      if (
-        observed.phase === 'running' &&
-        (observed.downloadLimitBytesPerSecond === 0 || observed.downloadLimitBytesPerSecond > limit)
-      ) {
-        observed = await this.pause(owned, observed, signal);
-        if (!observed) return this.unconfirmed();
-      }
-      // The pause readback is a new authority observation; it can withdraw admission.
-      if (
-        !observed.vpnReady ||
-        !observed.ratePolicyEnforced ||
-        !observed.sequential ||
-        observed.phase === 'failed'
-      ) {
-        this.writePending = false;
-        return { state: observed.vpnReady ? 'unsupported' : 'vpn_unavailable' };
-      }
-      if (observed.downloadLimitBytesPerSecond !== limit) {
-        await this.post('/api/v2/torrents/setDownloadLimit', owned, signal, String(limit));
-        // An older lower cap cannot acknowledge a still-pending increase. Require the exact
-        // requested transition before any later control can rely on its finality.
-        observed = await this.poll(
-          owned,
-          signal,
-          (value) => value.downloadLimitBytesPerSecond === limit,
-        );
-        if (!observed) return this.unconfirmed();
-      }
-      if (
-        !observed.vpnReady ||
-        !observed.ratePolicyEnforced ||
-        !observed.sequential ||
-        observed.phase === 'failed'
-      )
-        return this.refuseRun(owned, observed, signal);
-      if (observed.phase !== 'running') {
-        await this.post('/api/v2/torrents/start', owned, signal);
-        observed = await this.poll(owned, signal, (value) => value.phase === 'running');
-        if (!observed) return this.unconfirmed();
-      }
-      if (
-        !observed.vpnReady ||
-        !observed.ratePolicyEnforced ||
-        !observed.sequential ||
-        observed.downloadLimitBytesPerSecond === 0 ||
-        observed.downloadLimitBytesPerSecond > limit
-      )
-        return this.refuseRun(owned, observed, signal);
-      return this.confirm(observed);
+      if (command.running)
+        return this.start(owned, observed, command.downloadLimitBytesPerSecond, signal);
+      const paused = await this.pause(owned, observed, signal);
+      return paused ? this.confirm(paused) : this.unconfirmed();
     }, caller);
+  }
+
+  /** Admits a run only on proven authority, first pausing a transfer above its new grant. */
+  private async start(
+    owned: QbittorrentBinding,
+    first: QbittorrentObservation,
+    grant: number,
+    signal: AbortSignal,
+  ): Promise<QbittorrentControlResult> {
+    if (!admissible(first)) {
+      if (first.phase === 'running' && !(await this.pause(owned, first, signal)))
+        return this.unconfirmed();
+      return this.inadmissible(first);
+    }
+    // The Web API uses a signed integer rate; clamping can only reduce the scheduler grant.
+    const limit = Math.min(grant, 2_147_483_647);
+    let observed: QbittorrentObservation | undefined = first;
+    if (observed.phase === 'running' && !withinGrant(observed, limit)) {
+      observed = await this.pause(owned, observed, signal);
+      if (!observed) return this.unconfirmed();
+    }
+    // The pause readback is a new authority observation; it can withdraw admission.
+    if (!admissible(observed)) return this.inadmissible(observed);
+    return this.converge(owned, observed, limit, signal);
+  }
+
+  /** Reaches the exact rate, then the running state, each proven by a readback. */
+  private async converge(
+    owned: QbittorrentBinding,
+    first: QbittorrentObservation,
+    limit: number,
+    signal: AbortSignal,
+  ): Promise<QbittorrentControlResult> {
+    let observed: QbittorrentObservation | undefined = first;
+    if (observed.downloadLimitBytesPerSecond !== limit) {
+      await this.post('/api/v2/torrents/setDownloadLimit', owned, signal, String(limit));
+      // An older lower cap cannot acknowledge a still-pending increase. Require the exact
+      // requested transition before any later control can rely on its finality.
+      observed = await this.poll(
+        owned,
+        signal,
+        (value) => value.downloadLimitBytesPerSecond === limit,
+      );
+      if (!observed) return this.unconfirmed();
+    }
+    if (!admissible(observed)) return this.refuseRun(owned, observed, signal);
+    if (observed.phase !== 'running') {
+      await this.post('/api/v2/torrents/start', owned, signal);
+      observed = await this.poll(owned, signal, (value) => value.phase === 'running');
+      if (!observed) return this.unconfirmed();
+    }
+    if (!qualified(observed) || !withinGrant(observed, limit))
+      return this.refuseRun(owned, observed, signal);
+    return this.confirm(observed);
   }
 
   /** Wait for current private IO without withdrawing the channel or granting remote finality. */
@@ -393,6 +421,11 @@ export class QbittorrentControl {
   private confirm(observation: QbittorrentObservation): QbittorrentControlResult {
     this.writePending = false;
     return { state: 'confirmed', observation };
+  }
+  /** Settled refusal of a run: no write is left uncertain. */
+  private inadmissible(observed: QbittorrentObservation): QbittorrentControlResult {
+    this.writePending = false;
+    return { state: observed.vpnReady ? 'unsupported' : 'vpn_unavailable' };
   }
   private unconfirmed(): QbittorrentControlResult {
     if (this.writePending) this.recoveryRequired = true;
@@ -448,7 +481,8 @@ export class QbittorrentControl {
       const observed = await this.read(binding, signal);
       if (!observed) return undefined;
       if (accepts(observed)) return observed;
-      if (attempt < 4) await this.wait(100, signal);
+      // Sequential on purpose: each readback follows the delay after the previous one.
+      if (attempt < 4) await this.wait(100, signal); // NOSONAR
     }
     return undefined;
   }

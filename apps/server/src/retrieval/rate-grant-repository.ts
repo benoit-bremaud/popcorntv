@@ -196,8 +196,7 @@ export class RateGrantRepository {
         }
         if (
           !epoch ||
-          !pending ||
-          pending.epoch !== epoch ||
+          pending?.epoch !== epoch ||
           pending.targetId !== control.targetId ||
           pending.state !== 'pending' ||
           pending.wantedRate !== wanted ||

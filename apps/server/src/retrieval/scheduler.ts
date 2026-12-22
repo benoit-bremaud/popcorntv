@@ -103,6 +103,11 @@ interface Interest extends SchedulerPrincipal {
   seekOffset: number | null;
 }
 
+interface RequestedTarget {
+  readonly existingId: string | undefined;
+  readonly create: () => string;
+}
+
 interface Job {
   readonly targetId: string;
   observation: SchedulerObservation | undefined;
@@ -149,6 +154,16 @@ function key(principal: SchedulerPrincipal, consumerId: string): string {
   identity(principal.profileId);
   identity(consumerId);
   return `${principal.accountId}:${principal.profileId}:${consumerId}`;
+}
+
+function assertSameConsumer(
+  existing: Interest,
+  targetId: string | undefined,
+  browserLease: boolean,
+): void {
+  if ((existing.expiresAtMs !== null) !== browserLease)
+    throw new RangeError('Consumer ownership cannot change');
+  if (existing.targetId !== targetId) throw new RangeError('Consumer target cannot change');
 }
 
 function settings(value: SchedulerSettings): SchedulerSettings {
@@ -262,11 +277,39 @@ export class RetrievalScheduler {
     );
   }
 
+  /** In-memory admission bounds for one more consumer of a known or new target. */
+  private saturated(principal: SchedulerPrincipal, targetId: string | undefined): boolean {
+    const interests = [...this.interests.values()];
+    const sharing = interests.filter((item) => item.targetId === targetId);
+    const owned = interests.filter((item) => item.accountId === principal.accountId);
+    return (
+      ((targetId === undefined || !this.jobs.has(targetId)) && this.jobs.size >= MAX_JOBS) ||
+      this.interests.size >= MAX_CONSUMERS ||
+      sharing.length >= MAX_TARGET_CONSUMERS ||
+      sharing.filter((item) => item.accountId === principal.accountId).length >=
+        MAX_ACCOUNT_TARGET_CONSUMERS ||
+      owned.filter((item) => !this.satisfied(item)).length >= MAX_ACCOUNT_CONSUMERS
+    );
+  }
+
+  /** Records one admitted consumer, creating its durable target only once it can be sequenced. */
+  private enroll(
+    interest: Omit<Interest, 'targetId' | 'sequence'>,
+    target: RequestedTarget,
+  ): string {
+    if (!Number.isSafeInteger(this.sequence + 1))
+      throw new RangeError('Scheduler sequence exhausted');
+    const targetId = target.existingId ?? target.create();
+    identity(targetId);
+    this.interests.set(interest.key, { ...interest, targetId, sequence: this.sequence++ });
+    return targetId;
+  }
+
   /** Reserves bounded in-memory admission before synchronously creating a durable target. */
   async requestTarget(
     principal: SchedulerPrincipal,
     consumerId: string,
-    target: { readonly existingId: string | undefined; readonly create: () => string },
+    target: RequestedTarget,
     intent: RetrievalIntent = 'prefetch',
     browserLease = false,
   ): Promise<RetrievalScheduleStatus> {
@@ -279,43 +322,21 @@ export class RetrievalScheduler {
     if (!this.policy(principal)) return this.status('not_allowed');
     this.expire();
     const existing = this.interests.get(id);
-    if (existing && (existing.expiresAtMs !== null) !== browserLease)
-      throw new RangeError('Consumer ownership cannot change');
-    if (existing && existing.targetId !== targetId)
-      throw new RangeError('Consumer target cannot change');
+    if (existing) assertSameConsumer(existing, targetId, browserLease);
     const at = this.time();
-    if (!existing) {
+    const expiresAtMs = browserLease ? at + BROWSER_RETRIEVAL_LEASE_MS : null;
+    if (existing) {
+      if (RETRIEVAL_PRIORITIES[intent] > RETRIEVAL_PRIORITIES[existing.intent])
+        existing.intent = intent;
+      existing.expiresAtMs = expiresAtMs;
+    } else {
       this.prune();
-      if (
-        ((targetId === undefined || !this.jobs.has(targetId)) && this.jobs.size >= MAX_JOBS) ||
-        this.interests.size >= MAX_CONSUMERS ||
-        [...this.interests.values()].filter((item) => item.targetId === targetId).length >=
-          MAX_TARGET_CONSUMERS ||
-        [...this.interests.values()].filter(
-          (item) => item.targetId === targetId && item.accountId === principal.accountId,
-        ).length >= MAX_ACCOUNT_TARGET_CONSUMERS ||
-        [...this.interests.values()].filter(
-          (item) => item.accountId === principal.accountId && !this.satisfied(item),
-        ).length >= MAX_ACCOUNT_CONSUMERS
-      )
-        return this.status('busy', null, at + 1000);
-      if (!Number.isSafeInteger(this.sequence + 1))
-        throw new RangeError('Scheduler sequence exhausted');
-      targetId ??= target.create();
-      identity(targetId);
-      this.interests.set(id, {
-        ...principal,
-        key: id,
-        consumerId,
-        targetId,
-        intent,
-        sequence: this.sequence++,
-        seekOffset: null,
-        expiresAtMs: browserLease ? at + BROWSER_RETRIEVAL_LEASE_MS : null,
-      });
-    } else if (RETRIEVAL_PRIORITIES[intent] > RETRIEVAL_PRIORITIES[existing.intent])
-      existing.intent = intent;
-    if (existing && browserLease) existing.expiresAtMs = at + BROWSER_RETRIEVAL_LEASE_MS;
+      if (this.saturated(principal, targetId)) return this.status('busy', null, at + 1000);
+      targetId = this.enroll(
+        { ...principal, key: id, consumerId, intent, seekOffset: null, expiresAtMs },
+        target,
+      );
+    }
     // Existing consumers necessarily matched a defined identity above.
     if (targetId === undefined) throw new Error('Missing admitted target');
     const job = this.job(targetId);
@@ -336,7 +357,7 @@ export class RetrievalScheduler {
   renew(principal: SchedulerPrincipal, consumerId: string): boolean {
     this.expire();
     const interest = this.interests.get(key(principal, consumerId));
-    if (this.closed || !this.policy(principal) || !interest || interest.expiresAtMs === null)
+    if (this.closed || !this.policy(principal) || typeof interest?.expiresAtMs !== 'number')
       return false;
     interest.expiresAtMs = this.time() + BROWSER_RETRIEVAL_LEASE_MS;
     return true;

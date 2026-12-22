@@ -2,9 +2,9 @@ import type { RetrievalServerConfig } from './server-config.js';
 import type { FastifyBaseLogger } from 'fastify';
 import { observeQbittorrentTransfer } from './qbittorrent-control.js';
 import type { QbittorrentClientIdentity, QbittorrentSnapshot } from './qbittorrent-control.js';
-import type { RegistrationRepository } from './registration-repository.js';
 import type {
   RegistrationPlan,
+  RegistrationRepository,
   RegistrationRetirementProof,
   RegistrationSelection,
 } from './registration-repository.js';
@@ -121,8 +121,7 @@ export function confirmsStoppedRegistration(
   const info: unknown = Array.isArray(raw.client.info) ? raw.client.info[0] : undefined;
   const props = raw.client.properties;
   return (
-    observed !== undefined &&
-    observed.phase === 'paused' &&
+    observed?.phase === 'paused' &&
     observed.vpnReady &&
     observed.ratePolicyEnforced &&
     observed.sequential &&
@@ -257,8 +256,7 @@ export class QbittorrentRegistration {
         return { state: 'retired', attemptId };
       const plan = this.repository.find(attemptId);
       if (
-        !plan ||
-        plan.state !== 'uncertain' ||
+        plan?.state !== 'uncertain' ||
         !CLIENT_KEYS.every((key) => plan[key] === this.client[key])
       )
         return { state: 'refused' };
