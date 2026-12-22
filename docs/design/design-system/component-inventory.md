@@ -17,7 +17,7 @@ partial, error, stale, offline, unknown, out of range.
 Shared rules, not repeated in the tables:
 
 - **Hover** exists on the web only; the TV and the phone remote have none.
-- **Focus-visible** is the butter ring of [handoff § Focus](handoff.md#focus) on every focusable
+- **Focus-visible** is the cyan ring (ink on a cyan control) of [handoff § Focus](handoff.md#focus) on every focusable
   component, never colour alone.
 - **Dragged**: n/a everywhere except the scrubber thumb — nothing else is moved by drag.
 - **Read-only**: n/a everywhere except the text field — a value that cannot change is drawn as
@@ -38,7 +38,7 @@ Shared rules, not repeated in the tables:
 | `Chip` | Genre filters (S07), player chip row, my providers | filter (toggle), action (opens a panel), with leading icon | rest, hover, focus-visible, pressed, selected (`color.selected.default`, check icon), disabled; loading and error n/a (a filter is applied locally; an action chip opens its panel, which owns those states) | Selected is never colour alone: the check icon is added |
 | `Badge` | Poster, profile tile, title sheet | watched (check), kids, new, count (bell), resolution / audio format (neutral) | nominal; overflowing: count caps at "9+"; unknown: neutral badge hidden rather than "?" | Not focusable; has a text alternative |
 | `Avatar` | S04, S05, header, S15 | sizes header, tile; eight colours; initial or icon | nominal, unknown (no name → person icon) | Colour is decorative; the name is always next to it or in the accessible name |
-| `Icon` | Everywhere | Phosphor bold, sizes sm / md / lg | n/a — not interactive; its control carries the states | Decorative icons are `aria-hidden`; meaningful ones sit in a named control |
+| `Icon` | Everywhere | Iconoir, 1.5 px stroke, sizes sm / md / lg | n/a — not interactive; its control carries the states | Decorative icons are `aria-hidden`; meaningful ones sit in a named control |
 | `ProgressBar` | Poster, episode row, admin scan | determinate, indeterminate | nominal, loading (indeterminate), out of range (clamped to 0–100 %) | `role="progressbar"` with a text value; 3:1 fill on track |
 | `Spinner` | Button, player buffering | sizes sm / lg | loading only | Paired with a `LiveStatus` text; replaced by a static icon under reduced motion |
 | `Skeleton` | X1 on every data view | text line, poster, tile, row | loading only | Final layout, no shimmer under reduced motion |

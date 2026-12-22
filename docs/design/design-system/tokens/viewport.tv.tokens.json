@@ -3,11 +3,11 @@
     "$type": "typography",
     "display": {
       "$value": {
-        "fontFamily": "{font.family.base}",
-        "fontSize": "{font.size.72}",
+        "fontFamily": "{font.family.display}",
+        "fontSize": "{font.size.80}",
         "fontWeight": "{font.weight.bold}",
         "letterSpacing": {
-          "value": 0,
+          "value": -1.6,
           "unit": "px"
         },
         "lineHeight": "{font.line-height.tight}"
@@ -15,7 +15,7 @@
     },
     "title": {
       "$value": {
-        "fontFamily": "{font.family.base}",
+        "fontFamily": "{font.family.display}",
         "fontSize": "{font.size.52}",
         "fontWeight": "{font.weight.bold}",
         "letterSpacing": {
@@ -27,7 +27,7 @@
     },
     "heading": {
       "$value": {
-        "fontFamily": "{font.family.base}",
+        "fontFamily": "{font.family.display}",
         "fontSize": "{font.size.38}",
         "fontWeight": "{font.weight.bold}",
         "letterSpacing": {
@@ -40,7 +40,7 @@
     "body": {
       "$value": {
         "fontFamily": "{font.family.base}",
-        "fontSize": "{font.size.30}",
+        "fontSize": "{font.size.28}",
         "fontWeight": "{font.weight.regular}",
         "letterSpacing": {
           "value": 0,
@@ -52,8 +52,8 @@
     "label": {
       "$value": {
         "fontFamily": "{font.family.base}",
-        "fontSize": "{font.size.30}",
-        "fontWeight": "{font.weight.bold}",
+        "fontSize": "{font.size.28}",
+        "fontWeight": "{font.weight.semibold}",
         "letterSpacing": {
           "value": 0,
           "unit": "px"

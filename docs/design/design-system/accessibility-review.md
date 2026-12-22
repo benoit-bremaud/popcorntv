@@ -34,8 +34,8 @@ simulated colours (below about 0.1 they read as one hue).
 
 | Pair | Deuteranopia | Consequence |
 |---|---:|---|
-| Success text / danger text | 0.054 | Indistinguishable by hue |
-| Primary action (coral) / warning text | 0.073 | Indistinguishable by hue |
+| Success text / danger text | 0.052 | Indistinguishable by hue |
+| Primary action (cyan) / info text | 0.049 | Indistinguishable by hue |
 
 Rule that follows (SC 1.4.1): **no state is carried by colour alone.**
 
@@ -49,9 +49,10 @@ Rule that follows (SC 1.4.1): **no state is carried by colour alone.**
 
 ## Focus
 
-- Ring: `color.focus.ring` (butter), `focus.ring-width` 3 px web / 5 px TV, separated from the
-  component by a `focus.ring-offset` gap of `color.focus.gap`. Ring against gap 12.20:1, against
-  a surface 10.56:1 (SC 2.4.7; exceeds SC 2.4.13 AAA: thicker than 2 px, 3:1 against the
+- Ring: `color.focus.ring` (cyan), `focus.ring-width` 3 px web / 5 px TV, separated from the
+  component by a `focus.ring-offset` gap of `color.focus.gap`. Ring against gap 13.18:1, against
+  a surface 10.85:1; on a cyan control the ring is `color.focus.ring-on-action` (ink, 17.99:1
+  against its gap), so focus never reads as a bigger fill (SC 2.4.7; exceeds SC 2.4.13 AAA: thicker than 2 px, 3:1 against the
   unfocused state).
 - `:focus-visible` on the web; always visible on the TV, where focus is the pointer.
 - The focused poster grows by `scale.focus`; under reduced motion the ring alone marks it.
@@ -93,7 +94,9 @@ Rule that follows (SC 1.4.1): **no state is carried by colour alone.**
 
 ## Text and layout
 
-- Body text 17 px on the web, 30 px on the TV (read at about 3 m); nothing under 14 px / 24 px.
+- Body text 16 px on the web, 28 px on the TV (read at about 3 m); nothing under 14 px / 24 px (brief G6).
+  Inter's large x-height keeps 28 px legible at 3 m; the high-fidelity mockups (#481) check it on
+  the focused poster and the player.
 - Sizes ship in `rem`; the layout holds at 200 % zoom (SC 1.4.4) and reflows at 320 CSS px
   without horizontal scrolling, poster rows excepted as two-dimensional content (SC 1.4.10).
 - Text spacing overrides (SC 1.4.12) are absorbed: no fixed-height text container; clamped

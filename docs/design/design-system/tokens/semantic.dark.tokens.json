@@ -3,71 +3,71 @@
     "$type": "color",
     "background": {
       "default": {
-        "$value": "{color.night.950}"
+        "$value": "{color.deep.950}"
       }
     },
     "surface": {
       "default": {
-        "$value": "{color.night.900}"
+        "$value": "{color.deep.900}"
       },
       "raised": {
-        "$value": "{color.night.850}"
+        "$value": "{color.deep.850}"
       }
     },
     "border": {
       "subtle": {
-        "$value": "{color.night.800}"
+        "$value": "{color.deep.800}"
       },
       "strong": {
-        "$value": "{color.night.500}",
+        "$value": "{color.deep.500}",
         "$description": "Control boundaries (fields, secondary buttons): 3:1 on every surface"
       }
     },
     "text": {
       "primary": {
-        "$value": "{color.cream.50}"
+        "$value": "{color.ink.50}"
       },
       "muted": {
-        "$value": "{color.night.400}"
+        "$value": "{color.deep.400}"
       },
       "disabled": {
-        "$value": "{color.night.600}"
+        "$value": "{color.deep.600}"
       },
       "on-action": {
-        "$value": "{color.night.950}"
+        "$value": "{color.deep.950}"
       },
       "on-selected": {
-        "$value": "{color.night.950}"
+        "$value": "{color.deep.950}"
       },
       "on-avatar": {
         "$value": "{color.white}"
       },
       "action": {
-        "$value": "{color.coral.400}",
-        "$description": "Coral as text (links in running text are underlined)"
+        "$value": "{color.cyan.400}",
+        "$description": "Cyan as text (links in running text are underlined)"
       }
     },
     "action": {
       "primary": {
         "default": {
-          "$value": "{color.coral.500}"
+          "$value": "{color.cyan.500}"
         },
         "hover": {
-          "$value": "{color.coral.400}"
+          "$value": "{color.cyan.400}"
         },
         "pressed": {
-          "$value": "{color.coral.600}"
+          "$value": "{color.cyan.600}"
         }
       },
       "secondary": {
         "default": {
-          "$value": "{color.night.850}"
+          "$value": "{color.deep.850}"
         },
         "hover": {
-          "$value": "{color.night.800}"
+          "$value": "{color.deep.800}"
         },
         "pressed": {
-          "$value": "{color.night.900}"
+          "$value": "{color.deep.900}"
         }
       },
       "danger": {
@@ -82,38 +82,42 @@
         }
       },
       "disabled": {
-        "$value": "{color.night.800}"
+        "$value": "{color.deep.800}"
       }
     },
     "selected": {
       "default": {
-        "$value": "{color.cream.50}",
+        "$value": "{color.ink.50}",
         "$description": "Selected chip or tab fill; always with a check icon or an underline"
       }
     },
     "focus": {
       "ring": {
-        "$value": "{color.butter.500}"
+        "$value": "{color.cyan.500}"
       },
       "gap": {
-        "$value": "{color.night.950}",
+        "$value": "{color.deep.950}",
         "$description": "Offset gap between a control and its focus ring, so the ring meets 3:1 on any fill"
+      },
+      "ring-on-action": {
+        "$value": "{color.ink.50}",
+        "$description": "Ring around a focused cyan control, so focus and the primary fill stay apart (ADR-0052)"
       }
     },
     "progress": {
       "track": {
-        "$value": "{color.night.800}"
+        "$value": "{color.deep.800}"
       },
       "fill": {
-        "$value": "{color.coral.500}"
+        "$value": "{color.cyan.500}"
       }
     },
     "skeleton": {
       "base": {
-        "$value": "{color.night.850}"
+        "$value": "{color.deep.850}"
       },
       "shine": {
-        "$value": "{color.night.800}"
+        "$value": "{color.deep.800}"
       }
     },
     "badge": {
@@ -161,27 +165,47 @@
     "scrim": {
       "$value": {
         "colorSpace": "srgb",
-        "components": [0.0706, 0.102, 0.1804],
+        "components": [0.0196, 0.0235, 0.0431],
         "alpha": 0.8,
-        "hex": "#121a2e"
+        "hex": "#05060b"
       },
       "$description": "Veil behind dialogs and sheets"
     },
     "veil": {
       "$value": {
         "colorSpace": "srgb",
-        "components": [0.0706, 0.102, 0.1804],
+        "components": [0.0196, 0.0235, 0.0431],
         "alpha": 0.92,
-        "hex": "#121a2e"
+        "hex": "#05060b"
       },
       "$description": "Backdrop veil under text (left or bottom edge of a backdrop)"
     },
     "hover-overlay": {
       "$value": {
         "colorSpace": "srgb",
-        "components": [0.9608, 0.9373, 0.9098],
+        "components": [0.9333, 0.9451, 1],
         "alpha": 0.08,
-        "hex": "#f5efe8"
+        "hex": "#eef1ff"
+      }
+    },
+    "glass": {
+      "fill": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.0588, 0.0706, 0.1255],
+          "alpha": 0.72,
+          "hex": "#0f1220"
+        },
+        "$description": "Glass panel fill (bars, menus, player panels); no live blur by default"
+      },
+      "edge": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.9333, 0.9451, 1],
+          "alpha": 0.14,
+          "hex": "#eef1ff"
+        },
+        "$description": "Glass panel and poster 1 px edge; decorative, never a control boundary"
       }
     }
   }

@@ -1,8 +1,8 @@
 # Design system
 
 The tokens, components, wording, accessibility review and handoff specs of the PopCornTV
-redesign (epic #401, step 6 of the design study, #399), built on art direction C (ADR-0042). ADR-0052 replaced C with flat D on 2026-12-22: the colour,
-type and icon tokens change in #481 before the mockups.
+redesign (epic #401, step 6 of the design study, #399), built on art direction C (ADR-0042), then moved to flat direction D (ADR-0052) on 2026-12-22 in
+#481: colour, type, icon and focus-motion tokens.
 
 - Status: repository part **validated** by the owner on 2026-12-17; the Penpot library is drawn
   in #496 (see § Penpot).
@@ -42,9 +42,9 @@ Stated once here; every other document links to this section.
 | Set | File | Holds | Applies |
 |---|---|---|---|
 | Primitive | `primitive.tokens.json` | Raw scales: colour (OKLCH, or sRGB for white and the avatar colours, each with its hex), type, space, size, radius, stroke, shadow, motion, z, breakpoints | Always; colours never read by a component directly |
-| Semantic | `semantic.dark.tokens.json` | Roles: background, surface, text, action, focus, status, progress, skeleton, scrim | Always (single dark theme, ADR-0042) |
+| Semantic | `semantic.dark.tokens.json` | Roles: background, surface, text, action, focus, status, progress, skeleton, scrim | Always (single dark theme, ADR-0052) |
 | Viewport web | `viewport.web.tokens.json` | Type styles, control height, target 44 px, gutters, poster and profile sizes | Web shell, any width (a 1920 px window included) |
-| Viewport TV | `viewport.tv.tokens.json` | The same names with TV values: body 30 px, target 72 px, 5 % safe margin | TV shell, 1920 × 1080 |
+| Viewport TV | `viewport.tv.tokens.json` | The same names with TV values: body 28 px, target 72 px, 5 % safe margin | TV shell, 1920 × 1080 |
 | Component | `component.tokens.json` | Per-component aliases (button, avatar, poster, chip, sheet, dialog, player) | Always |
 
 Rules (the checker enforces the alias direction):
@@ -56,10 +56,11 @@ Rules (the checker enforces the alias direction):
 - An alias points down only: primitive → nothing, semantic → primitive, component → semantic or
   primitive, viewport → primitive.
 - The two viewport sets hold the same names and types, so one layout serves both (D1 B).
-- Translucency stays in the three colour tokens that need it (`color.scrim`, `color.veil`,
-  `color.hover-overlay`); there is no opacity scale.
+- Translucency stays in the colour tokens that need it (`color.scrim`, `color.veil`,
+  `color.hover-overlay`, `color.glass.fill`, `color.glass.edge`) and in `shadow.glow`; there is no
+  opacity scale.
 
-Motion: `duration.press` 120 ms, `duration.ui` 150 ms, `duration.focus` 260 ms,
+Motion: `duration.press` 120 ms, `duration.ui` 150 ms, `duration.focus` 240 ms,
 `duration.overlay` 300 ms, `ease.out` for anything entering or answering an input.
 
 ## Choices made in this brick

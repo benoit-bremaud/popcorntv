@@ -352,7 +352,7 @@ test('contrastTable refuses a translucent colour, a non-colour and a bad require
 test('the committed token master is sound and its contrast table is current', () => {
   const { text, failures } = run(master);
   assert.deepEqual(failures, []);
-  assert.equal(text.split('\n').length - 3, 46);
+  assert.equal(text.split('\n').length - 3, 47);
 });
 
 test('run reports a stale table and --write refreshes it', (t) => {
@@ -366,7 +366,7 @@ test('run reports a stale table and --write refreshes it', (t) => {
 test('run fails on a pair under its requirement and does not write the table', (t) => {
   const directory = copy(t);
   edit(directory, 'tokens/semantic.dark.tokens.json', (data) => {
-    data.color.text.primary.$value = '{color.night.950}';
+    data.color.text.primary.$value = '{color.deep.950}';
   });
   const before = readFileSync(join(directory, 'contrast-table.generated.md'), 'utf8');
   assert.throws(
@@ -489,7 +489,7 @@ const cli = (path, ...flags) => spawnSync(process.execPath, [path, ...flags], { 
 test('the command line checks the master, refuses an unknown option and runs through a link', (t) => {
   const ok = cli(script);
   assert.equal(ok.status, 0, ok.stderr);
-  assert.match(ok.stdout, /design tokens: ok \(46 contrast pairs\)/);
+  assert.match(ok.stdout, /design tokens: ok \(47 contrast pairs\)/);
   const bad = cli(script, '--wirte');
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /unknown option --wirte \(only --write\)/);
