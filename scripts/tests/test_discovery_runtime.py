@@ -22,8 +22,15 @@ from pathlib import Path
 import local_discovery as discovery
 import pytest
 from retrieval_client import MAX_METAINFO
+from retrieval_config import Refusal
 from retrieval_native_socket import NativeSocketCredential
-from retrieval_search import NativeSearchServer, NativeSearchService, ProwlarrKey
+from retrieval_search import (
+    JSON_TYPES,
+    ROUTE,
+    NativeSearchServer,
+    NativeSearchService,
+    ProwlarrKey,
+)
 
 CANARY_IMAGE = "node:22.23.4-trixie-slim@sha256:be1e2a3dc2c4fd68cdfadad2a696a280e0d2749098bee509230174d72fb768c6"
 
@@ -290,7 +297,8 @@ def verify_source_adapter(
 ) -> None:
     """Pass real Prowlarr answers through the engine relay and the TypeScript adapter.
 
-    Only the VPN guard is replaced: this disposable instance has no tunnel to read through.
+    A loopback read replaces ProwlarrGateway, as there is no tunnel here: its route, status,
+    JSON type and size rules are repeated; its network proofs and strict header parsing are not.
     """
     service = discovery.SERVICES[0]
     ingress = next(
@@ -309,14 +317,26 @@ def verify_source_adapter(
     )
     api = discovery.Api(installation, service, published=True, port=port)
 
+    answers: list[str] = []  # Route, status and size only, never a query or a payload.
+
     def gateway(path: str) -> bytes:
+        if ROUTE.fullmatch(path) is None:
+            raise Refusal("search_route_refused")
+        route = path.partition("?")[0]
         request = urllib.request.Request(
             api.base + path,
             headers={"X-Api-Key": api.credential.api_key},
         )
-        with api.opener.open(request, timeout=20) as response:
-            body: bytes = response.read(MAX_METAINFO + 1)
-        assert len(body) <= MAX_METAINFO
+        try:
+            with api.opener.open(request, timeout=20) as response:
+                body: bytes = response.read(MAX_METAINFO + 1)
+                kind = response.headers.get("Content-Type", "").lower().encode()
+        except OSError as error:
+            answers.append(f"{route} {type(error).__name__}")
+            raise
+        answers.append(f"{route} {response.status} {len(body)}")
+        if response.status != 200 or kind not in JSON_TYPES or len(body) > MAX_METAINFO:
+            raise Refusal("search_fetch_unconfirmed")
         return body
 
     key = secrets.token_bytes(32)
@@ -364,7 +384,7 @@ def verify_source_adapter(
             server.shutdown()
             thread.join(5)
             server.server_close()
-    assert result.returncode == 0, result.stderr.strip()
+    assert result.returncode == 0, f"{result.stderr.strip()}; gateway: {answers}"
     assert result.stdout.strip() == "Prowlarr source contract passed"
 
 

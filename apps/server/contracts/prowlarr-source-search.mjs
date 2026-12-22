@@ -4,7 +4,10 @@ import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import process from 'node:process';
 import { createProwlarrDiscovery } from '../src/discover/prowlarr-discovery.ts';
-import { createNativeSearchTransport } from '../src/retrieval/native-search-transport.ts';
+import {
+  createNativeSearchTransport,
+  isSearchLocator,
+} from '../src/retrieval/native-search-transport.ts';
 
 let phase = 'input';
 try {
@@ -39,7 +42,10 @@ try {
   phase = 'metadata';
   assert.ok(
     result.candidates.every(
-      (candidate) => /^[45]{40}$/.test(candidate.reference) && candidate.expectedBytes === 1048576,
+      (candidate) =>
+        /^[45]{40}$/.test(candidate.reference) &&
+        candidate.expectedBytes === 1048576 &&
+        isSearchLocator(candidate.metainfoPath),
     ),
   );
   process.stdout.write('Prowlarr source contract passed\n');
