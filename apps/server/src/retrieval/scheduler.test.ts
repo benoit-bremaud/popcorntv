@@ -328,6 +328,42 @@ describe('retrieval scheduling control', () => {
     expect((await h.scheduler.request(h.principal('late'), 'c', 'fresh')).state).toBe('busy');
   });
 
+  it('keeps scheduling when the engine retains more paused transfers than the job table', async () => {
+    const h = fixture();
+    const actor = h.principal('a');
+    for (let index = 0; index < 513; index += 1) {
+      await h.scheduler.request(actor, `c${index}`, `t${index}`);
+      await h.scheduler.close(actor, `c${index}`);
+    }
+    expect(h.jobs.size).toBe(513);
+    expect([...h.jobs.values()].every((job) => !job.running)).toBe(true);
+    expect((await h.scheduler.request(actor, 'next', 'fresh')).state).toBe('retrieving');
+    expect(h.jobs.get('fresh')?.running).toBe(true);
+    expect(await h.scheduler.stop()).toBe(true);
+    expect(h.jobs.get('fresh')?.running).toBe(false);
+    expect(h.logger.warn).not.toHaveBeenCalled();
+  });
+
+  it('pauses a running orphan even when the job table is full', async () => {
+    const h = fixture();
+    h.scheduler.configure({ ...DEFAULT_SCHEDULER_SETTINGS, linkBytesPerSecond: 0 });
+    for (let index = 0; index < 512; index += 1)
+      await h.scheduler.request(h.principal(`u${index % 8}`), `c${index}`, `t${index}`);
+    h.jobs.set('orphan', {
+      targetId: 'orphan',
+      running: true,
+      downloadLimitBytesPerSecond: 100,
+      complete: false,
+      startBufferFull: false,
+      favouriteThirdFull: false,
+      searchComplete: false,
+      readySeekOffsets: [],
+      failure: null,
+    });
+    expect(await h.scheduler.stop()).toBe(true);
+    expect(h.jobs.get('orphan')?.running).toBe(false);
+  });
+
   it('caps one account per title so another account can still join it', async () => {
     const h = fixture();
     const a = h.principal('a');

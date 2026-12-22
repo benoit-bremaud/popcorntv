@@ -117,6 +117,8 @@ interface Job {
 
 type TickState = 'applied' | 'busy' | 'unavailable' | 'stopped';
 const MAX_JOBS = 512;
+// Sanity bound on an engine reply; retained paused transfers do not count against MAX_JOBS.
+const MAX_INVENTORY = 4096;
 const MAX_CONSUMERS = 4096;
 const MAX_ACCOUNT_CONSUMERS = 64;
 const MAX_TARGET_CONSUMERS = 64;
@@ -420,7 +422,7 @@ export class RetrievalScheduler {
     if (
       inventory.complete !== true ||
       !Array.isArray(inventory.jobs) ||
-      inventory.jobs.length > MAX_JOBS
+      inventory.jobs.length > MAX_INVENTORY
     )
       throw new Error('Incomplete owned transfer inventory');
     const snapshots = new Map<string, SchedulerObservation>();
@@ -438,10 +440,11 @@ export class RetrievalScheduler {
         job.signature = undefined;
         job.lastControlRunning = false;
       }
+    this.prune();
     for (const observed of snapshots.values()) {
+      // Untracked paused transfers need nothing; a running one is tracked even past MAX_JOBS so
+      // that it is paused, then pruned. Admission still enforces MAX_JOBS on new demand.
       if (!this.jobs.has(observed.targetId) && !observed.running) continue;
-      if (!this.jobs.has(observed.targetId) && this.jobs.size >= MAX_JOBS)
-        throw new Error('Owned inventory exceeds capacity');
       this.record(this.job(observed.targetId), observed, false);
     }
     // Re-plan after every acknowledged reduction: arrivals, settings and progress can change.
