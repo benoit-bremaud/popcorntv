@@ -117,7 +117,8 @@ interface Job {
 
 type TickState = 'applied' | 'busy' | 'unavailable' | 'stopped';
 const MAX_JOBS = 512;
-// Sanity bound on an engine reply; retained paused transfers do not count against MAX_JOBS.
+// Fail-closed bound on an engine reply, the cache's own generation limit (cache-files.ts).
+// MAX_JOBS bounds admission of new targets; untracked paused transfers are ignored.
 const MAX_INVENTORY = 4096;
 const MAX_CONSUMERS = 4096;
 const MAX_ACCOUNT_CONSUMERS = 64;
@@ -440,13 +441,13 @@ export class RetrievalScheduler {
         job.signature = undefined;
         job.lastControlRunning = false;
       }
-    this.prune();
     for (const observed of snapshots.values()) {
       // Untracked paused transfers need nothing; a running one is tracked even past MAX_JOBS so
-      // that it is paused, then pruned. Admission still enforces MAX_JOBS on new demand.
+      // that it is paused, then forgettable under pressure.
       if (!this.jobs.has(observed.targetId) && !observed.running) continue;
       this.record(this.job(observed.targetId), observed, false);
     }
+    this.prune();
     // Re-plan after every acknowledged reduction: arrivals, settings and progress can change.
     for (let round = 0; round < 3; round += 1) {
       signal.throwIfAborted();
@@ -644,19 +645,29 @@ export class RetrievalScheduler {
   }
 
   private prune(): void {
+    if (this.jobs.size < MAX_JOBS && this.interests.size < MAX_CONSUMERS) return;
+    const demanded = new Set([...this.interests.values()].map((interest) => interest.targetId));
     const complete = [...this.jobs.values()]
       .filter(
         (job) =>
-          // Never-granted or vanished jobs have nothing left to stop once their demand is gone.
+          // Paused, vanished or never-granted jobs owe the engine nothing once their demand is
+          // gone: no pause after a running control, no unsent sheet timestamp.
           !job.mayRun &&
           !job.unconfirmed &&
+          !job.lastControlRunning &&
           (job.observation === undefined ||
-            (job.signature !== undefined && !job.lastControlRunning)) &&
+            job.signature !== undefined ||
+            job.lastSheetOpenedAt === null) &&
           [...this.interests.values()]
             .filter((interest) => interest.targetId === job.targetId)
             .every((interest) => this.satisfied(interest)),
       )
-      .sort((a, b) => a.touchedAt - b.touchedAt);
+      // Jobs without consumers go first, so satisfied consumer state is kept longest.
+      .sort(
+        (a, b) =>
+          Number(demanded.has(a.targetId)) - Number(demanded.has(b.targetId)) ||
+          a.touchedAt - b.touchedAt,
+      );
     while (
       (this.jobs.size >= MAX_JOBS || this.interests.size >= MAX_CONSUMERS) &&
       complete.length

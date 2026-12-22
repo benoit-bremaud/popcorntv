@@ -17,6 +17,20 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+function pausedTransfer(targetId: string): SchedulerObservation {
+  return {
+    targetId,
+    running: false,
+    downloadLimitBytesPerSecond: 0,
+    complete: false,
+    startBufferFull: false,
+    favouriteThirdFull: false,
+    searchComplete: false,
+    readySeekOffsets: [],
+    failure: null,
+  };
+}
+
 function fixture(maxConcurrent = 3) {
   let time = 1_000_000;
   const jobs = new Map<string, SchedulerObservation>();
@@ -342,6 +356,27 @@ describe('retrieval scheduling control', () => {
     expect(await h.scheduler.stop()).toBe(true);
     expect(h.jobs.get('fresh')?.running).toBe(false);
     expect(h.logger.warn).not.toHaveBeenCalled();
+  });
+
+  it('ignores untracked paused transfers so they never fill the job table', async () => {
+    const h = fixture();
+    for (let index = 0; index < 512; index += 1)
+      h.jobs.set(`kept${index}`, pausedTransfer(`kept${index}`));
+    const actor = h.principal('a');
+    expect((await h.scheduler.request(actor, 'x', 'fresh')).state).toBe('retrieving');
+    expect((await h.scheduler.request(actor, 'y', 'fresh2')).state).toBe('retrieving');
+  });
+
+  it('refuses an engine reply above the inventory bound without controlling anything', async () => {
+    const h = fixture();
+    for (let index = 0; index < 4097; index += 1)
+      h.jobs.set(`r${index}`, pausedTransfer(`r${index}`));
+    expect(await h.scheduler.tick()).toBe('unavailable');
+    expect(h.apply).not.toHaveBeenCalled();
+    expect(h.logger.warn).toHaveBeenCalledWith(
+      { event: 'retrieval.scheduler.cycle_unconfirmed' },
+      'Retrieval scheduling could not be confirmed',
+    );
   });
 
   it('pauses a running orphan even when the job table is full', async () => {

@@ -45,8 +45,26 @@ M1–M3, S1, S3, S4, S5 confirmed fixed; S9 partly (complexity left to SonarQube
 | N1 | Pruning a failed job resets its backoff | accepted: bounded by the 512-job pressure condition |
 | N2 | The "never without a failure" retry assertion is weak | accepted: covered by the half-step boundary assertions |
 
+## PR review finding and round on `3fb2fc1`
+
+The PR #545 review reported (P2) that more than 512 retained paused transfers, or a running
+untracked transfer with a full job table, made every cycle throw: no pause, `stop()` unconfirmed.
+`3fb2fc1` bounds the engine reply at 4096 instead, ignores untracked paused transfers and always
+tracks a running one so that it is paused. Adversarial round: Must 0, Should 4, Nice 3.
+
+| # | Finding | Outcome |
+|---|---|---|
+| S1 | Prune ran before the fresh observations were recorded | fixed: prune after the record loop |
+| S2 | Prune scanned every job on every tick | fixed: early return below the pressure limits |
+| S3 | No test that untracked paused transfers never fill the table | fixed: test; the prune criterion below also covers it |
+| S4 | Spec and comment wording on the 512 limit | fixed |
+| N1 | No test for the 4096 reply bound | fixed: test |
+| N2 | 4096 not linked to the cache generation limit | fixed: comment |
+| N3 | Prune evicted satisfied consumer state before demand-less orphans | fixed: demand-less jobs first |
+| Pre-existing | A paused, never-granted playback-only job could never be pruned | fixed: prunable when nothing is owed (no running control, no unsent sheet timestamp) |
+
 ## Execution checks
 
-- `pnpm typecheck`, `pnpm lint` (ESLint and log coverage), retrieval suites (184 tests): green on the fix commits.
+- `pnpm typecheck`, ESLint, log coverage, retrieval suites (188 tests): green on the fix commits.
 - `mise x -- just check` and the SonarQube scan: run on the pushed head before the merge gate.
 - No real source, VPN, Pi or storage operation was performed.

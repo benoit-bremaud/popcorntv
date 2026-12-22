@@ -171,9 +171,9 @@ without adding wishes, favourites, interests or retrieval attempts.
 In-memory limits are 512 tracked targets, 4096 consumers, 64 pending consumers per account,
 64 consumers per target and 8 per account on one target. Full queues explicitly refuse additional demands. Only stopped targets
 whose remaining demand is fulfilled, or that have no demand left, can be forgotten under pressure;
-unfinished queued work is retained. Paused transfers the engine retains are not tracked and do
-not count against the 512 limit (an engine reply above 4096 entries is refused); a running
-untracked transfer is always tracked so that it can be paused.
+unfinished queued work is retained. 512 bounds the admission of new targets: untracked paused
+transfers are ignored, and a running untracked transfer is tracked even past 512 until it is
+paused. An engine reply above 4096 entries is refused (fail-closed).
 Demand lifecycle is in memory; after restart consumers must re-register, and owned running
 orphans are paused. Persistent target retention remains part of the later lifecycle work.
 The source engine, web sheet/player wiring and persistent owner policy/settings remain
