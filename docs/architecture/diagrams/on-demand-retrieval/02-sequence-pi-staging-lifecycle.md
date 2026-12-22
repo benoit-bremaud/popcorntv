@@ -1,10 +1,10 @@
 # Sequence diagram — Pi staging retrieval lifecycle
 
 SEQ-pi-staging-lifecycle fixes the owner-run install, start and stop order of the retrieval
-stack, the native engine and the staging project on the Pi (ADR-0050); it qualifies nothing.
+stack, the native engine and the staging project on the Pi (ADR-0053); it qualifies nothing.
 
 > **Feature**: epic #306, issue #313 step 4
-> **Related ADRs**: ADR-0035, ADR-0049, ADR-0050
+> **Related ADRs**: ADR-0035, ADR-0049, ADR-0053
 > **See also**: `08-deployment-staging.md`, `02-sequence-external-withdrawal.md`,
 > `02-sequence-guarded-client-creation.md`
 

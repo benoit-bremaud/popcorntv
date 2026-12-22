@@ -22,7 +22,7 @@ PYTHON_PATH = "/usr/bin/python3"
 ENGINE_ROOT = "opt/popcorntv"
 ENTRYPOINT_PATH = f"/{ENGINE_ROOT}/scripts/retrieval_native_main.py"
 ENGINE_FILE_LIMIT = 256 * 1024
-# Every file the running engine imports or reads (ADR-0050, C2): any drift changes the digest.
+# Every file the running engine imports or reads (ADR-0053, C2): any drift changes the digest.
 # `test_retrieval_service` recomputes the import closure of the entrypoint against this list.
 ENGINE_FILES = (
     "deploy/local-retrieval/compose.json",
@@ -39,6 +39,7 @@ ENGINE_FILES = (
     "scripts/retrieval_enforcement.py",
     "scripts/retrieval_lifetime.py",
     "scripts/retrieval_metainfo.py",
+    "scripts/retrieval_mounts.py",
     "scripts/retrieval_native_config.py",
     "scripts/retrieval_native_lifetime.py",
     "scripts/retrieval_native_main.py",

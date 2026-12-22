@@ -80,9 +80,10 @@ docs/architecture/
 | [0046](decisions/0046-pick-the-fastest-conforming-source.md) | Pick the fastest conforming source, play a degraded one only by choice | accepted |
 | [0047](decisions/0047-notify-through-bell-push-and-e-mail.md) | Notify through the bell, Web Push and e-mail, chosen per profile | accepted |
 | [0048](decisions/0048-enforce-cache-allocation-with-project-quota.md) | Enforce cache allocation with a project quota | accepted — construction only, guarded qualification and activation unapproved |
-| 0049 | Reserved by the retrieval branches of #313 and #438 | — |
+| [0049](decisions/0049-relay-prowlarr-through-the-native-socket.md) | Relay Prowlarr search and metainfo through the native socket | accepted |
 | [0050](decisions/0050-dtcg-json-as-the-design-token-master.md) | DTCG JSON in the repository as the design token master | proposed |
 | [0051](decisions/0051-custom-player-controls-with-an-in-player-track-panel.md) | Custom player controls with an in-player track panel and a next-episode offer | proposed |
+| [0053](decisions/0053-pi-retrieval-topology.md) | Pi retrieval topology and ARM64 builds | accepted, Pi qualification pending |
 
 ## Specifications and QA
 

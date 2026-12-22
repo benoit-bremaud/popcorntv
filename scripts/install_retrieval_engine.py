@@ -1,4 +1,4 @@
-"""Install the native engine from a verified archive (owner-run as root; ADR-0050, C2).
+"""Install the native engine from a verified archive (owner-run as root; ADR-0053, C2).
 
 `python3 -I scripts/install_retrieval_engine.py --archive <tar> --sha256 <hex> --generation <hex>`
 

@@ -16,6 +16,7 @@ from pathlib import Path
 
 from cache_quota_inspection import (
     ProjectQuotaReading,
+    QuotaLimitsDenied,
     QuotaRefusal,
     inspect_project_quota,
 )
@@ -24,6 +25,7 @@ from retrieval_client import Executor, PrivateClientSession
 from retrieval_config import Refusal
 from retrieval_dispatch import DispatchBinding
 from retrieval_lifetime import LifetimeRefusal
+from retrieval_mounts import payload_access
 from retrieval_native_config import read_operator_file
 from retrieval_native_lifetime import observe_native_lifetime
 from retrieval_native_service import EnforcementParts, NativeRuntimeConfiguration
@@ -96,7 +98,7 @@ class ProductionEnforcementReader:
     - project id: read from the kernel; 0 when it cannot be read (never the configured id).
     - lifetime: the measured unit package digest equals the configured one.
     - physical quota: the operator qualification record matches live inspection.
-    - all writers: every process mounting the storage device is the guarded writer.
+    - all writers: each writable payload mount must belong to a guarded process.
     - rate: the client's global download limits are set and within the maximum.
     - source (D1): the guard binary in the exact image, in the configured fresh namespace.
     """
@@ -147,7 +149,7 @@ class ProductionEnforcementReader:
             raise Refusal("native_enforcement_root_unmeasured") from None
         if not stat.S_ISDIR(info.st_mode):
             raise Refusal("native_enforcement_root_unmeasured")
-        reading = self._project(info.st_dev)
+        project_id, reading = self._project(info)
         network = self._network(binding, destination)
         return NativeEnforcementObservation(
             stamp,
@@ -155,7 +157,7 @@ class ProductionEnforcementReader:
             configuration.guard,
             info.st_dev,
             info.st_ino,
-            reading.project_id if reading is not None else 0,
+            project_id,
             self._physical_quota(reading, info.st_dev),
             self._all_writers(writer, binding, info.st_dev),
             self._lifetime_qualified(writer),
@@ -180,21 +182,30 @@ class ProductionEnforcementReader:
         except _UNMEASURED:
             return False
 
-    def _project(self, device: int) -> ProjectQuotaReading | None:
+    def _project(self, root: os.stat_result) -> tuple[int, ProjectQuotaReading | None]:
+        """Keep measured identity separate from permission to read live limits."""
         try:
             reading = self._quota(
                 self._configuration.installation_root / "transfer/downloads",
                 self._configuration.project_id,
             )
+        except QuotaLimitsDenied as denied:
+            if (
+                (denied.device, denied.inode) == (root.st_dev, root.st_ino)
+                and type(denied.project_id) is int
+                and denied.project_id == self._configuration.project_id
+            ):
+                return denied.project_id, None
+            return 0, None
         except _UNMEASURED:
-            return None
+            return 0, None
         if (
             not isinstance(reading, ProjectQuotaReading)
-            or reading.device != device
+            or reading.device != root.st_dev
             or type(reading.project_id) is not int
         ):
-            return None
-        return reading
+            return 0, None
+        return reading.project_id, reading
 
     def _physical_quota(self, reading: ProjectQuotaReading | None, device: int) -> bool:
         configuration = self._configuration
@@ -229,9 +240,8 @@ class ProductionEnforcementReader:
     def _all_writers(
         self, writer: WriterIncarnation, binding: DispatchBinding, device: int
     ) -> bool:
-        """Every process with a mount of the storage device is the guarded writer's."""
-        target = f"{os.major(device)}:{os.minor(device)}"
-        found: set[int] = set()
+        """Require the writer even in its read-only phase and check every writable alias."""
+        found = False
         try:
             with os.scandir(self._proc) as entries:
                 for count, entry in enumerate(entries):
@@ -240,18 +250,17 @@ class ProductionEnforcementReader:
                     if re.fullmatch(r"[1-9][0-9]{0,9}", entry.name) is None:
                         continue
                     base = self._proc / entry.name
-                    mounts = _read(base / "mountinfo").splitlines()
-                    if not any(
-                        len(fields) > 2 and fields[2] == target
-                        for fields in (line.split() for line in mounts)
-                    ):
+                    pid = int(entry.name)
+                    access = payload_access(_read(base / "mountinfo"), device)
+                    if access == "absent" or (access == "ro" and pid != writer.pid):
                         continue
-                    if not self._guarded(base, int(entry.name), writer, binding):
+                    if not self._guarded(base, pid, writer, binding):
                         return False
-                    found.add(int(entry.name))
+                    if pid == writer.pid:
+                        found = True
         except _UNMEASURED:
             return False
-        return writer.pid in found
+        return found
 
     def _guarded(
         self, base: Path, pid: int, writer: WriterIncarnation, binding: DispatchBinding

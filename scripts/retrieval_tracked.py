@@ -1,4 +1,4 @@
-"""Tracked retrieval lifecycle on the Pi (ADR-0050): create once, then reuse the exact IDs.
+"""Tracked retrieval lifecycle on the Pi (ADR-0053): create once, then reuse the exact IDs.
 
 `install` brings up the gateway alone, creates the guarded client and the acquisition
 Prowlarr stopped on `container:<gateway id>`, and records the three IDs. `start` starts the

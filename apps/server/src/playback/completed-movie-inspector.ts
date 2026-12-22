@@ -130,7 +130,7 @@ async function wholeMp4(
 /** Shared background media work avoids restarting a whole-file caption scan on each HTTP poll. */
 export class CompletedMovieInspector {
   private readonly abort = new AbortController();
-  private retryAt = 0;
+  private readonly retries = new Map<string, { at: number; complete: boolean }>();
   private active: Promise<void> | undefined;
   private readonly evidence = new Map<string, Evidence>();
   private readonly now: () => number;
@@ -202,8 +202,14 @@ export class CompletedMovieInspector {
     while (pieces[contiguous] === contiguous) contiguous++;
     const available = contiguous * layout.pieceSize;
     if (!stored) {
-      if (!this.active && (complete || (available >= 65536 && this.now() >= this.retryAt))) {
-        this.retryAt = this.now() + 5000;
+      if (!this.active && (complete || available >= 65536)) {
+        const now = this.now();
+        for (const [id, retry] of this.retries) {
+          if (retry.at <= now) this.retries.delete(id);
+        }
+        // Completion adds new evidence, so a failed prefix need not delay the first full scan.
+        const retry = this.retries.get(owned.generationId);
+        if (retry && (retry.complete || !complete)) return undefined;
         const work = this.prepare(owned, layout, complete)
           .catch(() => {
             this.options.logger.warn(
@@ -212,6 +218,8 @@ export class CompletedMovieInspector {
             );
           })
           .finally(() => {
+            if (this.evidence.has(owned.generationId)) this.retries.delete(owned.generationId);
+            else this.retries.set(owned.generationId, { at: this.now() + 5000, complete });
             this.active = undefined;
           });
         this.active = work;
@@ -375,5 +383,6 @@ export class CompletedMovieInspector {
     this.abort.abort();
     await this.active;
     this.evidence.clear();
+    this.retries.clear();
   }
 }

@@ -537,7 +537,7 @@ same private runtime directory, each with its own frame credential.
 - **Enforcement reader**: `scripts/retrieval_enforcement.py` measures each authority fact afresh.
   A fact it cannot measure reads False:
   - physical quota: the qualification record below must match the live kernel quota reading;
-  - all writers: every process that mounts the storage device must be the guarded writer;
+  - all writers: every writable mount exposing the downloads tree requires a guarded process;
   - lifetime: the measured unit package digest must equal the configured one;
   - source: the fixed guard binary must be in the exact client image, inside the configured
     network profile, from a fresh observation;
@@ -559,7 +559,7 @@ Agents never install, enable or start the unit, and never write these files. All
 The engine goes under `/opt/popcorntv` with the repository layout (`scripts/`,
 `deploy/local-retrieval/compose.json` and `probes.json`), owned by root, files `0444`. `-I`
 keeps the working directory and `PYTHONPATH` off the import path; the entrypoint adds only its
-own directory. Every installed file is in the lifetime package (`ENGINE_FILES`, ADR-0050): a
+own directory. Every installed file is in the lifetime package (`ENGINE_FILES`, ADR-0053): a
 changed or missing file changes the measured digest, so lifetime reads False.
 
 ### Engine installation (owner-run, as root)
@@ -586,14 +586,57 @@ atomic rename, and prints the lifetime digest the engine measures. It enables an
 These stay False on a real host until an owner decision or qualification. The engine then
 refuses registration and control.
 
-- **All writers**: host processes such as init also see the storage mount. The rule needs a
-  narrower, owner-approved definition of "writer" before it can read True.
-- **Project id**: `inspect_project_quota` (`Q_GETQUOTA`) may need `CAP_SYS_ADMIN` as uid 1000.
-  The project id then reads 0 and physical quota reads False.
+- **All writers**: the client must be present and guarded even during its read-only phase.
+  A read-only server bind and separate cache and quarantine directories do not by themselves
+  grant write access to downloads. A writable mount of the entire volume, any parent of
+  downloads or any subtree still requires a guarded process. An unreadable snapshot refuses
+  qualification. A writable host volume root blocks admission. Mount visibility
+  alone does not establish the absence of inherited writable file descriptors.
+- **Project id**: if reading limits fails with a permission error after verifying project
+  inheritance, the reader retains the measured project only for the same device and inode.
+  Physical quota remains unqualified without live limits.
 - **Rate unit**: qBittorrent documents `dl_limit` in KiB/s. The reader uses that stricter unit:
   `limit × 1024 ≤ maximum_rate`. Unlimited (`-1`) or unset reads False.
 
-## Pi tracked lifecycle (ADR-0050)
+## Native runtime mounts
+
+Option A (#509, accepted 2026-12-22) separates installation from runtime. The owner
+prepares the tracked installation and journal before changing the layout. During runtime
+the dedicated volume remains writable at the filesystem level but its host mount is
+read-only. A filesystem-wide read-only remount would also disable the journal.
+
+The native reader checks the complete findmnt tree before and after each observation.
+Exactly five writable self-binds are permitted under `<storage>/retrieval`:
+
+| Relative path | Purpose |
+| --- | --- |
+| `dispatch` | SQLite journal and recovery |
+| `config` | Client state |
+| `prowlarr` | Indexer state |
+| `resolv.conf` | Gateway resolver file |
+| `application` | Only `cache` and `quarantine`, sharing one mount for atomic rename |
+
+Each bind must retain its original filesystem root, device, UUID, type and
+`nosuid,nodev,noexec` flags. No additional children or nested mounts are allowed.
+The host sees `transfer/downloads` through the read-only parent. Only the guarded
+client may promote its private view to writable. The application receives a read-only
+writer bind. Never grant a process an exception just because it shares the host namespace.
+
+With the installation's existing `MEDIA_ROOT` setting, run the following as its owner
+in the host mount namespace. The check reads the layout and manifest without starting any
+service. It requires the five self-binds above and rejects writable aliases of downloads.
+A pass covers this namespace only. It does not qualify the quota or other processes.
+
+```sh
+python3 -B scripts/local_retrieval.py check-layout --storage /mnt/appdata/popcorntv-retrieval-staging
+```
+
+No mount is created by the reader. Qualify on disposable
+storage first, including journal recovery, quarantine moves, guard promotion, quota
+inspection and withdrawal. A failed observation blocks admission. Do not change the
+Pi layout while a service holds the previous mount or writable file descriptors.
+
+## Pi tracked lifecycle (ADR-0053)
 
 The Pi runs the gateway, the guarded client and the acquisition Prowlarr under one project,
 `pctv-retrieval-<id>`. Containers are created once, then reused by exact id (owner decision

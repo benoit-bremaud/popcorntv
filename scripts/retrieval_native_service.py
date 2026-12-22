@@ -225,6 +225,7 @@ def compose_native_service(
         now=now,
         monotonic=monotonic,
         guarded_profile=configuration.guard,
+        require_runtime_binds=True,
     )
     writable_view = WritableViewInspector(
         root,
@@ -235,6 +236,7 @@ def compose_native_service(
         now=now,
         monotonic=monotonic,
         guarded_profile=configuration.guard,
+        require_runtime_binds=True,
     )
     readonly = ReadonlyRuntimeInspector(
         writer,

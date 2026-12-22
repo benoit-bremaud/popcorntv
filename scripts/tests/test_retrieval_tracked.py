@@ -1,4 +1,4 @@
-"""Exercise the tracked lifecycle (ADR-0050) with synthetic Docker and /proc boundaries."""
+"""Exercise the tracked lifecycle (ADR-0053) with synthetic Docker and /proc boundaries."""
 
 from __future__ import annotations
 

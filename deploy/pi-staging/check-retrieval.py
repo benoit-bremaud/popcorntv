@@ -1,8 +1,8 @@
-"""Read-only guard for the opt-in retrieval overlay (ADR-0050, F1). It never starts anything.
+"""Read-only guard for the opt-in retrieval overlay (ADR-0053, F1). It never starts anything.
 
 `python3 -I check-retrieval.py <stage-dir> <generation>` checks the server's private config file,
 the engine sockets, the active native unit, the storage directories and the merged Compose model,
-then prints the cache, quarantine and writer paths, one per line, for start.sh to export.
+then prints the application and read-only writer paths, one per line, for start.sh to export.
 """
 
 from __future__ import annotations
@@ -22,8 +22,7 @@ RUN = "run/popcorntv-retrieval"
 SOCKETS = ("control.sock", "search.sock")
 SAFE_PATH = re.compile(r"/[A-Za-z0-9_./-]{1,1023}")
 ENVIRONMENT = (
-    "PCTV_RETRIEVAL_CACHE",
-    "PCTV_RETRIEVAL_QUARANTINE",
+    "PCTV_RETRIEVAL_APPLICATION",
     "PCTV_RETRIEVAL_WRITER",
 )
 _ROOT_UID = 0
@@ -113,7 +112,7 @@ def check_unit(generation: str, run: Run) -> None:
 
 
 def storage_paths(config: dict[str, object], run: Run) -> list[str]:
-    """Return cache, quarantine and the single writer root once each is a private real directory."""
+    """Expose one private eviction tree and one read-only downloads tree."""
     writers = config.get("writerRoots")
     client = config.get("client")
     if (
@@ -152,7 +151,28 @@ def storage_paths(config: dict[str, object], run: Run) -> list[str]:
         if uuid.strip() != client.get("storageId"):
             raise CheckRefusal("storage_identity_changed")
         checked.append(path)
-    return checked
+    cache, quarantine, writer = map(Path, checked)
+    application = cache.parent
+    installation = application.parent
+    if (
+        installation.name != "retrieval"
+        or application.name != "application"
+        or cache.name != "cache"
+        or quarantine != application / "quarantine"
+        or writer != installation / "transfer/downloads"
+    ):
+        raise CheckRefusal("storage_layout_unsupported")
+    # Eviction uses rename(2). Separate Docker binds would cross a mount boundary.
+    info = application.lstat()
+    if (
+        info.st_uid != _UID
+        or stat.S_IMODE(info.st_mode) != 0o700
+        or not stat.S_ISDIR(info.st_mode)
+        or set(os.listdir(application)) != {"cache", "quarantine"}
+        or any(child.stat().st_dev != info.st_dev for child in (cache, quarantine))
+    ):
+        raise CheckRefusal("storage_directory_unsafe")
+    return [str(application), str(writer)]
 
 
 def check_model(stage: Path, paths: list[str], run: Run) -> None:
@@ -189,7 +209,8 @@ def check_model(stage: Path, paths: list[str], run: Run) -> None:
     expected = {
         "/" + RUN: True,
         "/" + CONFIG: True,
-        **{path: False for path in paths},
+        paths[0]: False,  # shared eviction mount
+        paths[1]: True,  # native writer root
     }
     observed: dict[str, bool] = {}
     for volume in server.get("volumes", []):
@@ -214,7 +235,7 @@ def check(
     check_unit(generation, run)
     check_sockets(root, config)
     paths = storage_paths(config, run)
-    # The overlay reads these three variables; Compose inherits them for `config`.
+    # The overlay reads these two variables; Compose inherits them for `config`.
     for key, path in zip(ENVIRONMENT, paths, strict=True):
         os.environ[key] = path
     check_model(stage, paths, run)

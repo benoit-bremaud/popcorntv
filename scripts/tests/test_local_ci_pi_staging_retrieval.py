@@ -1,4 +1,4 @@
-"""Check the opt-in retrieval overlay guard against synthetic host state (ADR-0050, F1)."""
+"""Check the opt-in retrieval overlay guard against synthetic host state (ADR-0053, F1)."""
 
 import importlib.util
 import json

@@ -1,10 +1,10 @@
-# ADR-0050 — Pi retrieval topology: creators, projects, installation and ARM64 builds
+# ADR-0053 — Pi retrieval topology: creators, projects, installation and ARM64 builds
 
 The Pi runs retrieval as two separate Compose projects joined by an opt-in overlay, with the
 acquisition Prowlarr made by a fixed creator, the engine code inside the lifetime digest, and
 ARM64 images built and scanned natively on the Pi.
 
-- Status: accepted by the owner 2026-12-18. Construction not started; nothing here is qualified
+- Status: accepted by the owner 2026-12-18. The runtime layout was amended on 2026-12-22. Nothing here is qualified
   on the Pi.
 - Date: 2026-12-18.
 - Related: #313 step 4, #306, #509, ADR-0035, ADR-0036, ADR-0049,
@@ -105,6 +105,7 @@ Sensitivity: F2 overtakes only when simplicity reaches about 50.
 - The server container runs `1000:1000` with read-only binds of `/run/popcorntv-retrieval` and of
   `retrieval-server.json` alone; mounting `/etc/popcorntv` as a directory is refused.
 - An engine restart leaves the running server on a stale mount: it refuses until restarted.
-- The server writes the retrieval storage, so `all_writers` cannot pass under its current
-  definition; #509 decides the threat model. Until then registration, promotion and control
-  refuse.
+- Amendment 2026-12-22 (#509, option A): require a read-only host parent and
+  [five writable self-binds](../../../deploy/local-retrieval/README.md#native-runtime-mounts).
+  The server can write cache and quarantine. Its downloads view is read-only. Every
+  writable alias of downloads requires a guarded process. Pi qualification remains open.

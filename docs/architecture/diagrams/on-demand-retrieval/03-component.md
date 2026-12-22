@@ -202,7 +202,7 @@ flowchart LR
 - **Shutdown**: search stops accepting and drains before control withdrawal (see the
   [withdrawal sequence](02-sequence-external-withdrawal.md)).
 
-## Tracked retrieval lifecycle and installation on the Pi (#313 step 4, ADR-0050)
+## Tracked retrieval lifecycle and installation on the Pi (#313 step 4, ADR-0053)
 
 ```mermaid
 ---

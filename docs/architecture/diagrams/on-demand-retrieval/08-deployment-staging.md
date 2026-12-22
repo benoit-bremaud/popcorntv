@@ -1,14 +1,14 @@
 # Deployment diagram — on-demand retrieval — full Pi staging topology
 
 > **Feature**: epic #306, issue #313 steps 3–4
-> **Related ADRs**: ADR-0035, ADR-0036, ADR-0049 (amendment 2026-12-18), ADR-0050
+> **Related ADRs**: ADR-0035, ADR-0036, ADR-0049 (amendment 2026-12-18), ADR-0053
 > **Realises**: UC40 · **See also**: `03-component.md`, `02-sequence-pi-staging-lifecycle.md`,
 > `02-sequence-external-withdrawal.md`
 
 ## Context
 
 Where every retrieval piece runs on the Pi, which root-owned files each reads, and which mounts
-cross into containers. Two Compose projects stay separate (ADR-0050, B1): the existing
+cross into containers. Two Compose projects stay separate (ADR-0053, B1): the existing
 `popcorntv-pi-staging` project, extended by the opt-in overlay `compose.retrieval.yml` (F1), and
 the controller-owned `pctv-retrieval-<id>` project. The owner installs, starts and qualifies
 everything; agents never start the unit, a real client or the tunnel. Not covered: Penpot and
@@ -103,5 +103,5 @@ flowchart LR
 - **Capacity**: about 3.5 GiB of container limits with retrieval; the capacity review precedes
   enabling the overlay.
 - **Fail-closed**: until the owner qualifies the Pi (#509), registration, promotion and control
-  refuse. The server writes the retrieval storage, so `all_writers` cannot pass under its
-  current definition; #509 owns that threat-model decision.
+  refuse. ADR-0053 requires a read-only host parent and separate writable state mounts.
+  Only the guarded client receives a writable downloads view after promotion.

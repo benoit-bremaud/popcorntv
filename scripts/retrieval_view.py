@@ -10,16 +10,21 @@ import stat
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Literal
 
 import local_retrieval as runtime
 from retrieval_client import Executor, bounded_exchange
-from retrieval_config import FREE_RESERVE, Refusal, storage_from_mount
+from retrieval_config import (
+    FREE_RESERVE,
+    Refusal,
+    guarded_downloads,
+    storage_from_mount,
+)
 from retrieval_dispatch import DispatchBinding
+from retrieval_mounts import verify_payload_mounts
 
 MAX_OBSERVATION = 1024 * 1024
-MAX_MOUNTS = 512
 
 
 @dataclass(frozen=True, repr=False)
@@ -145,118 +150,6 @@ def process_membership(
     ):
         raise Refusal("view_namespace_changed")
     return int(fields[19]), mnt
-
-
-def _path(raw: str) -> str:
-    # mountinfo escapes exactly these characters, including backslash itself.
-    replacements = {"040": " ", "011": "\t", "012": "\n", "134": "\\"}
-    if re.search(r"\\(?!040|011|012|134)", raw):
-        raise Refusal("view_mount_invalid")
-    value = re.sub(r"\\(040|011|012|134)", lambda match: replacements[match[1]], raw)
-    if (
-        not value.startswith("/")
-        or value.startswith("//")
-        or str(PurePosixPath(value)) != value
-        or ".." in PurePosixPath(value).parts
-    ):
-        raise Refusal("view_mount_invalid")
-    return value
-
-
-def _overlaps(left: str, right: str) -> bool:
-    first, second = PurePosixPath(left), PurePosixPath(right)
-    return first == second or first in second.parents or second in first.parents
-
-
-def guarded_downloads(root: Path) -> Path:
-    """The application mounts transfer as a unit. The client sees only its downloads child."""
-    device = root.stat().st_dev
-    for path in (root / "transfer", root / "transfer/downloads"):
-        info = path.lstat()
-        if (
-            not stat.S_ISDIR(info.st_mode)
-            or info.st_dev != device
-            or info.st_uid != os.getuid()
-            or stat.S_IMODE(info.st_mode) != 0o700
-        ):
-            raise Refusal("view_transfer_unsafe")
-    return root / "transfer/downloads"
-
-
-def verify_payload_mounts(
-    raw: str, device: int, *, client: bool, writable: bool = False
-) -> int:
-    """Require the requested private kernel phase with no alternate payload-tree exposure."""
-    if type(writable) is not bool or (writable and not client):
-        raise Refusal("view_mount_phase_invalid")
-    lines = raw.splitlines()
-    if not 1 <= len(lines) <= MAX_MOUNTS:
-        raise Refusal("view_mount_budget")
-    expected_device = f"{os.major(device)}:{os.minor(device)}"
-    expected_root = "/retrieval/transfer/downloads"
-    identifiers: set[int] = set()
-    found: list[int] = []
-    roots = 0
-    for line in lines:
-        columns = line.split(" ")
-        if "-" not in columns:
-            raise Refusal("view_mount_invalid")
-        separator = columns.index("-")
-        if (
-            separator < 6
-            or len(columns) != separator + 4
-            or any(not part for part in columns)
-        ):
-            raise Refusal("view_mount_invalid")
-        if (
-            any(re.fullmatch(r"[1-9][0-9]*", value) is None for value in columns[:2])
-            or re.fullmatch(r"[0-9]+:[0-9]+", columns[2]) is None
-        ):
-            raise Refusal("view_mount_invalid")
-        identifier = int(columns[0])
-        if identifier in identifiers:
-            raise Refusal("view_mount_invalid")
-        identifiers.add(identifier)
-        root, target = _path(columns[3]), _path(columns[4])
-        options = columns[5].split(",")
-        if (
-            any(not option for option in options)
-            or len(set(options)) != len(options)
-            or ("ro" in options) == ("rw" in options)
-        ):
-            raise Refusal("view_mount_invalid")
-        payload_target = target == "/data" or target.startswith("/data/")
-        alias = columns[2] == expected_device and _overlaps(root, "/retrieval/transfer")
-        if payload_target or alias:
-            if (
-                not client
-                or target != "/data"
-                or root != expected_root
-                or columns[2] != expected_device
-                or columns[separator + 1] not in ("ext4", "xfs")
-            ):
-                raise Refusal("view_payload_alias_or_submount")
-            if (
-                not {"rw" if writable else "ro", "nosuid", "nodev", "noexec"}.issubset(
-                    options
-                )
-                or columns[6:separator]
-            ):
-                raise Refusal(
-                    "view_payload_not_private_writable"
-                    if writable
-                    else "view_payload_not_private_readonly"
-                )
-            found.append(identifier)
-        if target == "/":
-            roots += 1
-            if "ro" not in options:
-                raise Refusal("view_root_writable")
-    if roots != 1:
-        raise Refusal("view_root_mount_missing_or_stacked")
-    if client and len(found) != 1:
-        raise Refusal("view_payload_mount_missing_or_stacked")
-    return found[0] if client else 0
 
 
 def validate_view_container(
@@ -441,11 +334,13 @@ class _ViewInspector:
         now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
         monotonic: Callable[[], float] = time.monotonic,
         guarded_profile: GuardedClientProfile | None = None,
+        require_runtime_binds: bool = False,
     ) -> None:
         self._root, self._execute, self._proc = root, execute, proc
         self._filesystem, self._now, self._monotonic = filesystem, now, monotonic
         self._view_stat = view_stat
         self._guarded_profile = guarded_profile
+        self._require_runtime_binds = require_runtime_binds
 
     @property
     def installation_root(self) -> Path:
@@ -496,6 +391,7 @@ class _ViewInspector:
             fs.f_blocks * fs.f_frsize,
             FREE_RESERVE,
             require_writable=False,
+            require_runtime_binds=self._require_runtime_binds,
         )
         info = guarded_downloads(self._root).lstat()
         rows = payload.get("filesystems")

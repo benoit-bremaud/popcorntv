@@ -14,14 +14,18 @@ from uuid import UUID
 
 import local_retrieval as runtime
 from retrieval_client import Executor, bounded_exchange
-from retrieval_config import FREE_RESERVE, Refusal, storage_from_mount
+from retrieval_config import (
+    FREE_RESERVE,
+    Refusal,
+    guarded_downloads,
+    storage_from_mount,
+)
 from retrieval_dispatch import operator_database
 from retrieval_view import (
     GuardedClientProfile,
     _json,
     _read,
     _record,
-    guarded_downloads,
     validate_guarded_client,
     validate_view_container,
 )

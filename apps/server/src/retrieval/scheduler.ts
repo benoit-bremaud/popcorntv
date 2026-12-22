@@ -111,8 +111,11 @@ interface Job {
   rate: number;
   lastSheetOpenedAt: number | null;
   signature: string | undefined;
+  /** The last acknowledged control asked the engine to run; a pause is still owed if it failed. */
+  lastControlRunning: boolean;
   failures: number;
   retryAtMs: number;
+  failedAtMs: number;
   touchedAt: number;
 }
 
@@ -120,9 +123,14 @@ type TickState = 'applied' | 'busy' | 'unavailable' | 'stopped';
 const MAX_JOBS = 512;
 /** Browser demand requires renewal; playback demand remains owned by the server session. */
 export const BROWSER_RETRIEVAL_LEASE_MS = RETRIEVAL_CONSUMER_LEASE_MS;
+// Fail-closed bound on an engine reply, the cache's own generation limit (cache-files.ts).
+// MAX_JOBS bounds admission of new targets; untracked paused transfers are ignored.
+const MAX_INVENTORY = 4096;
 const MAX_CONSUMERS = 4096;
 const MAX_ACCOUNT_CONSUMERS = 64;
 const MAX_TARGET_CONSUMERS = 64;
+/** One account cannot fill a shared title and lock the other accounts out of it. */
+const MAX_ACCOUNT_TARGET_CONSUMERS = 8;
 const EMPTY: ScheduledProgress = {
   complete: false,
   startBufferFull: false,
@@ -284,6 +292,9 @@ export class RetrievalScheduler {
         [...this.interests.values()].filter((item) => item.targetId === targetId).length >=
           MAX_TARGET_CONSUMERS ||
         [...this.interests.values()].filter(
+          (item) => item.targetId === targetId && item.accountId === principal.accountId,
+        ).length >= MAX_ACCOUNT_TARGET_CONSUMERS ||
+        [...this.interests.values()].filter(
           (item) => item.accountId === principal.accountId && !this.satisfied(item),
         ).length >= MAX_ACCOUNT_CONSUMERS
       )
@@ -340,6 +351,7 @@ export class RetrievalScheduler {
     if (this.closed) return this.status('stopped');
     if (!Number.isSafeInteger(offset) || offset < 0)
       throw new RangeError('Invalid seek byte offset');
+    this.expire();
     const interest = this.interests.get(key(principal, consumerId));
     if (
       !this.policy(principal) ||
@@ -352,11 +364,15 @@ export class RetrievalScheduler {
     return this.observe(principal, consumerId) ?? this.status('stopped');
   }
 
-  /** Explicit retry bypasses backoff only for a currently authorized owner of the interest. */
+  /** Explicit retry bypasses a failure backoff once, only for an authorized owner of the interest. */
   async retry(principal: SchedulerPrincipal, consumerId: string): Promise<RetrievalScheduleStatus> {
+    this.expire();
     const interest = this.interests.get(key(principal, consumerId));
     if (!this.policy(principal) || !interest) return this.status('not_allowed');
-    this.job(interest.targetId).retryAtMs = 0;
+    const job = this.job(interest.targetId);
+    // Without a failure there is nothing to retry; half the current backoff bounds source attempts.
+    if (job.observation?.failure && this.time() >= job.failedAtMs + backoffMs(job.failures) / 2)
+      job.retryAtMs = 0;
     await this.tick();
     return this.observe(principal, consumerId) ?? this.status('stopped');
   }
@@ -404,16 +420,16 @@ export class RetrievalScheduler {
   async stop(): Promise<boolean> {
     this.closed = true;
     this.abort.abort();
-    if (this.active) {
+    const pending = this.active;
+    if (pending) {
       try {
-        await untilAborted(
-          // log: n/a — settlement only; the drained operation reports its own failure
-          this.active.catch(() => undefined),
-          AbortSignal.timeout(this.timeoutMs),
-        );
+        await untilAborted(pending, AbortSignal.timeout(this.timeoutMs));
       } catch {
-        // log: n/a — `false` reports an unconfirmed drain to the caller
-        return false;
+        this.logger.warn(
+          { event: 'retrieval.scheduler.stop_unconfirmed' },
+          'Retrieval scheduler stop timed out',
+        );
+        if (this.active === pending) return false;
       }
     }
     return (
@@ -444,10 +460,16 @@ export class RetrievalScheduler {
   private async cycle(signal: AbortSignal, stopping: boolean): Promise<TickState> {
     const inventory = await this.engine.inspect(signal);
     signal.throwIfAborted();
+    this.track(inventory);
+    // Re-plan after every acknowledged reduction: arrivals, settings and progress can change.
+    return this.reconcile(signal, stopping, 3);
+  }
+
+  private track(inventory: Awaited<ReturnType<SchedulerEngine['inspect']>>): void {
     if (
       inventory.complete !== true ||
       !Array.isArray(inventory.jobs) ||
-      inventory.jobs.length > MAX_JOBS
+      inventory.jobs.length > MAX_INVENTORY
     )
       throw new Error('Incomplete owned transfer inventory');
     const snapshots = new Map<string, SchedulerObservation>();
@@ -463,52 +485,63 @@ export class RetrievalScheduler {
         job.unconfirmed = false;
         job.rate = 0;
         job.signature = undefined;
+        job.lastControlRunning = false;
       }
     for (const observed of snapshots.values()) {
+      // Untracked paused transfers need nothing; a running one is tracked even past MAX_JOBS so
+      // that it is paused, then forgettable under pressure.
       if (!this.jobs.has(observed.targetId) && !observed.running) continue;
-      if (!this.jobs.has(observed.targetId) && this.jobs.size >= MAX_JOBS)
-        throw new Error('Owned inventory exceeds capacity');
       this.record(this.job(observed.targetId), observed, false);
     }
-    // Re-plan after every acknowledged reduction: arrivals, settings and progress can change.
-    for (let round = 0; round < 3; round += 1) {
-      signal.throwIfAborted();
-      const plan = this.plan(stopping);
-      this.queued = new Map(plan.queued);
-      const grants = new Map(plan.selected.map((entry) => [entry.targetId, entry]));
-      const reductions: SchedulerControl[] = [];
-      for (const job of this.jobs.values()) {
-        const grant = grants.get(job.targetId);
-        const control = this.control(job, grant);
-        if (
-          (job.mayRun &&
-            (!grant || job.rate === 0 || job.rate > grant.downloadLimitBytesPerSecond)) ||
-          (!grant &&
-            job.observation !== undefined &&
-            job.signature !== this.signature(control) &&
-            job.lastSheetOpenedAt !== null)
-        )
-          reductions.push(control);
-      }
-      if (reductions.length) {
-        if (!(await this.apply(reductions, signal))) return 'unavailable';
-        continue;
-      }
-      const commands = plan.selected
-        .map((entry) => this.control(this.job(entry.targetId), entry))
-        .filter((entry) => {
-          const job = this.job(entry.targetId);
-          return !job.mayRun || job.signature !== this.signature(entry);
-        });
-      if (commands.length && !(await this.apply(commands, signal))) return 'unavailable';
-      signal.throwIfAborted();
+    this.prune();
+  }
+
+  /** Confirms every reduction before any grant; at most `rounds` re-plans per cycle. */
+  private async reconcile(
+    signal: AbortSignal,
+    stopping: boolean,
+    rounds: number,
+  ): Promise<TickState> {
+    if (rounds === 0) return 'busy';
+    signal.throwIfAborted();
+    const plan = this.plan(stopping);
+    this.queued = new Map(plan.queued);
+    const reductions = this.reductions(plan);
+    if (reductions.length)
+      return (await this.apply(reductions, signal))
+        ? this.reconcile(signal, stopping, rounds - 1)
+        : 'unavailable';
+    const commands = plan.selected
+      .map((entry) => this.control(this.job(entry.targetId), entry))
+      .filter((entry) => {
+        const job = this.job(entry.targetId);
+        return !job.mayRun || job.signature !== this.signature(entry);
+      });
+    if (commands.length && !(await this.apply(commands, signal))) return 'unavailable';
+    signal.throwIfAborted();
+    if (this.engine.renew) {
       const stable = Object.freeze(
         plan.selected.map((entry) => this.control(this.job(entry.targetId), entry)),
       );
-      if (this.engine.renew && !(await this.engine.renew(stable, signal))) return 'unavailable';
-      return 'applied';
+      if (!(await this.engine.renew(stable, signal))) return 'unavailable';
     }
-    return 'busy';
+    return 'applied';
+  }
+
+  private reductions(plan: SchedulingPlan): SchedulerControl[] {
+    const grants = new Map(plan.selected.map((entry) => [entry.targetId, entry]));
+    const reductions: SchedulerControl[] = [];
+    for (const job of this.jobs.values()) {
+      const grant = grants.get(job.targetId);
+      const control = this.control(job, grant);
+      if (
+        (job.mayRun &&
+          (!grant || job.rate === 0 || job.rate > grant.downloadLimitBytesPerSecond)) ||
+        (!grant && this.owesStop(job, control))
+      )
+        reductions.push(control);
+    }
+    return reductions;
   }
 
   private plan(stopping: boolean): SchedulingPlan {
@@ -550,6 +583,15 @@ export class RetrievalScheduler {
     });
   }
 
+  /** True while an observed job still owes the engine a stop carrying its latest state. */
+  private owesStop(job: Job, stop: SchedulerControl = this.control(job, undefined)): boolean {
+    return (
+      job.observation !== undefined &&
+      job.signature !== this.signature(stop) &&
+      (job.lastSheetOpenedAt !== null || job.lastControlRunning)
+    );
+  }
+
   private signature(control: SchedulerControl): string {
     return JSON.stringify([
       control.running,
@@ -576,28 +618,13 @@ export class RetrievalScheduler {
     }
     const replies = await this.engine.apply(Object.freeze([...controls]), signal);
     signal.throwIfAborted();
-    if (replies.length !== controls.length) return false;
-    const byToken = new Map(replies.map((reply) => [reply.token, reply]));
-    if (byToken.size !== replies.length) return false;
-    const checked: Array<{ control: SchedulerControl; observed: SchedulerObservation }> = [];
-    for (const control of controls) {
-      const reply = byToken.get(control.token);
-      if (!reply || reply.observation.targetId !== control.targetId) return false;
-      const observed = observation(reply.observation);
-      if (
-        observed.running &&
-        (!control.running ||
-          observed.downloadLimitBytesPerSecond === 0 ||
-          observed.downloadLimitBytesPerSecond > control.downloadLimitBytesPerSecond)
-      )
-        return false;
-      if (control.running && !observed.running && observed.failure === null) return false;
-      checked.push({ control, observed });
-    }
+    const checked = checkedReplies(controls, replies);
+    if (!checked) return false;
     for (const { control, observed } of checked) {
       const job = this.job(control.targetId);
       this.record(job, observed, control.running);
       job.signature = this.signature(control);
+      job.lastControlRunning = control.running;
     }
     return true;
   }
@@ -613,7 +640,8 @@ export class RetrievalScheduler {
       job.retryAtMs = 0;
     } else if (!previousFailure || attempted) {
       job.failures = Math.min(job.failures + 1, 6);
-      job.retryAtMs = this.time() + Math.min(30_000, 1000 * 2 ** (job.failures - 1));
+      job.failedAtMs = this.time();
+      job.retryAtMs = job.failedAtMs + backoffMs(job.failures);
     }
   }
 
@@ -652,8 +680,10 @@ export class RetrievalScheduler {
         rate: 0,
         lastSheetOpenedAt: null,
         signature: undefined,
+        lastControlRunning: false,
         failures: 0,
         retryAtMs: 0,
+        failedAtMs: 0,
         touchedAt: this.time(),
       };
       this.jobs.set(targetId, job);
@@ -670,16 +700,31 @@ export class RetrievalScheduler {
   }
 
   private prune(): void {
+    if (this.jobs.size < MAX_JOBS && this.interests.size < MAX_CONSUMERS) return;
+    const demands = new Map<string, Interest[]>();
+    for (const interest of this.interests.values()) {
+      const list = demands.get(interest.targetId);
+      if (list) list.push(interest);
+      else demands.set(interest.targetId, [interest]);
+    }
+    const demanded = new Set(demands.keys());
     const complete = [...this.jobs.values()]
       .filter(
         (job) =>
+          // Forgettable once its demand is met and it owes the engine nothing: not running, no
+          // control in flight, no pause after a running control, no unsent sheet timestamp.
           !job.mayRun &&
-          job.signature !== undefined &&
-          [...this.interests.values()]
-            .filter((interest) => interest.targetId === job.targetId)
-            .every((interest) => this.satisfied(interest)),
+          !job.unconfirmed &&
+          !job.lastControlRunning &&
+          !this.owesStop(job) &&
+          (demands.get(job.targetId) ?? []).every((interest) => this.satisfied(interest)),
       )
-      .sort((a, b) => a.touchedAt - b.touchedAt);
+      // Jobs without consumers go first, so satisfied consumer state is kept longest.
+      .sort(
+        (a, b) =>
+          Number(demanded.has(a.targetId)) - Number(demanded.has(b.targetId)) ||
+          a.touchedAt - b.touchedAt,
+      );
     while (
       (this.jobs.size >= MAX_JOBS || this.interests.size >= MAX_CONSUMERS) &&
       complete.length
@@ -712,6 +757,43 @@ export class RetrievalScheduler {
   ): RetrievalScheduleStatus {
     return { state, reason, retryAtMs };
   }
+}
+
+/** One engine acknowledgement. */
+type EngineReply = Awaited<ReturnType<SchedulerEngine['apply']>>[number];
+
+/** Every control answered once, by its own target, within its grant; else undefined. */
+function checkedReplies(
+  controls: readonly SchedulerControl[],
+  replies: readonly EngineReply[],
+): Array<{ control: SchedulerControl; observed: SchedulerObservation }> | undefined {
+  if (replies.length !== controls.length) return undefined;
+  const byToken = new Map(replies.map((reply) => [reply.token, reply]));
+  if (byToken.size !== replies.length) return undefined;
+  const checked: Array<{ control: SchedulerControl; observed: SchedulerObservation }> = [];
+  for (const control of controls) {
+    const reply = byToken.get(control.token);
+    if (reply?.observation.targetId !== control.targetId) return undefined;
+    const observed = observation(reply.observation);
+    if (!withinGrant(control, observed)) return undefined;
+    checked.push({ control, observed });
+  }
+  return checked;
+}
+
+function withinGrant(control: SchedulerControl, observed: SchedulerObservation): boolean {
+  if (observed.running)
+    return (
+      control.running &&
+      observed.downloadLimitBytesPerSecond !== 0 &&
+      observed.downloadLimitBytesPerSecond <= control.downloadLimitBytesPerSecond
+    );
+  return !control.running || observed.failure !== null;
+}
+
+/** Bounded exponential backoff: 1 s, doubling, at most 30 s. */
+function backoffMs(failures: number): number {
+  return Math.min(30_000, 1000 * 2 ** Math.max(0, failures - 1));
 }
 
 /** Drives retries and progress at one-second cadence, with an injectable serial timer. */
