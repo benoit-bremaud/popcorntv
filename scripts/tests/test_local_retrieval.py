@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import http.client
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -14,7 +15,7 @@ from typing import Self
 
 import local_retrieval as runtime
 import pytest
-from retrieval_config import MAX_STORAGE, Refusal, write_private
+from retrieval_config import MAX_STORAGE, Refusal, Storage, write_private
 
 
 @pytest.fixture
@@ -1592,3 +1593,229 @@ def test_unrelated_library_keeps_the_installation_usable(
     library.mkdir()
     monkeypatch.setenv("MEDIA_ROOT", str(library))
     assert runtime.installation(initialized)["version"] == 2
+
+
+LAYOUT_UUID = "11111111-2222-4333-8444-555555555555"
+
+
+class Layout:
+    """Real private installation tree; only the mount table and findmnt are observed."""
+
+    def __init__(self, mount: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.mount = mount
+        self.root = mount / "retrieval"
+        self.monkeypatch = monkeypatch
+        self.root.mkdir(mode=0o700)
+        for relative in ("transfer", "transfer/downloads"):
+            (self.root / relative).mkdir(mode=0o700)
+        write_private(
+            self.root / "installation.json",
+            json.dumps(
+                {
+                    "version": 2,
+                    "identity": "a" * 16,
+                    "storage_uuid": LAYOUT_UUID,
+                    "subnet": "10.231.200.0/24",
+                    "wireguard_sha256": "b" * 64,
+                }
+            ),
+        )
+        self.verified = Storage(mount, "/dev/loop-test", LAYOUT_UUID, 1, 1)
+        monkeypatch.setattr(runtime, "storage", self.observe_storage)
+        self.mount_table(self.line("/", "ro,nosuid,nodev,noexec"))
+
+    def observe_storage(self, path: Path, *, runtime_layout: bool = False) -> Storage:
+        assert path == self.mount
+        assert runtime_layout
+        return self.verified
+
+    def line(self, root: str, options: str, *, device: int | None = None) -> str:
+        device = self.mount.stat().st_dev if device is None else device
+        return (
+            f"30 1 {os.major(device)}:{os.minor(device)} {root} /mnt/appdata "
+            f"{options} - ext4 /dev/loop-test rw\n"
+        )
+
+    def mount_table(self, *lines: str) -> None:
+        original = Path.read_text
+        snapshot = "".join(lines)
+
+        def read_text(path: Path, *args: object, **kwargs: object) -> str:
+            if str(path) == "/proc/self/mountinfo":
+                return snapshot
+            return original(path, *args, **kwargs)  # type: ignore[arg-type]
+
+        self.monkeypatch.setattr(Path, "read_text", read_text)
+
+
+@pytest.fixture
+def layout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Layout:
+    mount = tmp_path / "mount"
+    mount.mkdir()
+    return Layout(mount, monkeypatch)
+
+
+def test_check_layout_accepts_a_readonly_host_mount_and_logs_the_verdict(
+    layout: Layout, caplog: pytest.LogCaptureFixture
+) -> None:
+    before = sorted(str(p) for p in layout.root.rglob("*"))
+    with caplog.at_level(logging.INFO):
+        runtime.check_layout(layout.mount)
+    assert "retrieval.host_layout_verified" in caplog.text
+    assert sorted(str(p) for p in layout.root.rglob("*")) == before
+
+
+def test_check_layout_never_locks_or_starts_the_installation(
+    layout: Layout, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def forbidden(*args: object, **kwargs: object) -> None:
+        pytest.fail("check-layout must only inspect")
+
+    for name in ("locked", "lifecycle", "stop", "start", "compose", "command"):
+        monkeypatch.setattr(runtime, name, forbidden)
+    runtime.check_layout(layout.mount)
+
+
+def test_check_layout_accepts_a_readonly_mount_of_the_downloads_directory_itself(
+    layout: Layout,
+) -> None:
+    layout.mount_table(layout.line("/retrieval/transfer/downloads", "ro,nosuid"))
+    runtime.check_layout(layout.mount)
+
+
+@pytest.mark.parametrize(
+    "root", ["/", "/retrieval", "/retrieval/transfer", "/retrieval/transfer/downloads"]
+)
+def test_check_layout_refuses_a_writable_alias_of_the_payload_or_its_ancestors(
+    layout: Layout, root: str
+) -> None:
+    layout.mount_table(
+        layout.line("/", "ro,nosuid,nodev,noexec"),
+        layout.line(root, "rw,nosuid").replace("30", "31", 1),
+    )
+    with pytest.raises(Refusal, match="storage_host_payload_not_readonly"):
+        runtime.check_layout(layout.mount)
+
+
+def test_check_layout_refuses_when_the_payload_is_not_visible_on_this_device(
+    layout: Layout,
+) -> None:
+    other = layout.mount.stat().st_dev + 1
+    layout.mount_table(layout.line("/", "ro", device=other))
+    with pytest.raises(Refusal, match="storage_host_payload_not_readonly"):
+        runtime.check_layout(layout.mount)
+
+
+def test_check_layout_ignores_writable_mounts_outside_the_payload_tree(
+    layout: Layout,
+) -> None:
+    layout.mount_table(
+        layout.line("/", "ro,nosuid,nodev,noexec"),
+        layout.line("/retrieval/dispatch", "rw,nosuid,nodev,noexec").replace(
+            "30", "31", 1
+        ),
+    )
+    runtime.check_layout(layout.mount)
+
+
+def test_check_layout_refuses_a_malformed_mount_table(layout: Layout) -> None:
+    layout.mount_table("not a mountinfo line\n")
+    with pytest.raises(Refusal, match="view_mount_invalid"):
+        runtime.check_layout(layout.mount)
+
+
+def test_check_layout_refuses_a_filesystem_that_is_not_the_installed_one(
+    layout: Layout,
+) -> None:
+    layout.verified = Storage(
+        layout.mount, "/dev/loop-test", "99999999-2222-4333-8444-555555555555", 1, 1
+    )
+    with pytest.raises(Refusal, match="installation_filesystem_changed"):
+        runtime.check_layout(layout.mount)
+
+
+def test_check_layout_refuses_downloads_on_another_device(
+    layout: Layout, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    device = layout.mount.stat().st_dev
+    foreign = SimpleNamespace(stat=lambda: SimpleNamespace(st_dev=device + 1))
+    monkeypatch.setattr(runtime, "guarded_downloads", lambda root: foreign)
+    with pytest.raises(Refusal, match="storage_downloads_unsafe"):
+        runtime.check_layout(layout.mount)
+
+
+def test_check_layout_refuses_a_group_readable_transfer_directory(
+    layout: Layout,
+) -> None:
+    (layout.root / "transfer").chmod(0o750)
+    with pytest.raises(Refusal, match="view_transfer_unsafe"):
+        runtime.check_layout(layout.mount)
+
+
+def test_check_layout_refuses_an_installation_directory_that_is_not_private(
+    layout: Layout,
+) -> None:
+    layout.root.chmod(0o755)
+    with pytest.raises(Refusal, match="installation_permissions"):
+        runtime.check_layout(layout.mount)
+
+
+def test_check_layout_propagates_the_storage_refusal_before_reading_the_manifest(
+    layout: Layout, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(path: Path, *, runtime_layout: bool = False) -> Storage:
+        raise Refusal("storage_mount_required")
+
+    monkeypatch.setattr(runtime, "storage", refuse)
+    (layout.root / "installation.json").unlink()
+    with pytest.raises(Refusal, match="storage_mount_required"):
+        runtime.check_layout(layout.mount)
+
+
+def test_check_layout_refuses_a_drifted_manifest(layout: Layout) -> None:
+    manifest = layout.root / "installation.json"
+    manifest.write_text(manifest.read_text().replace('"version": 2', '"version": 3'))
+    with pytest.raises(Refusal, match="installation_manifest"):
+        runtime.check_layout(layout.mount)
+
+
+def test_check_layout_cli_succeeds_with_exit_zero(
+    layout: Layout, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["local_retrieval.py", "check-layout", "--storage", str(layout.mount)],
+    )
+    assert runtime.main() == 0
+
+
+def test_check_layout_cli_reports_a_categorical_refusal(
+    layout: Layout, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    layout.mount_table(layout.line("/", "rw"))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["local_retrieval.py", "check-layout", "--storage", str(layout.mount)],
+    )
+    with caplog.at_level(logging.ERROR):
+        assert runtime.main() == 1
+    assert "reason=storage_host_payload_not_readonly" in caplog.text
+
+
+def test_check_layout_cli_maps_a_missing_installation_to_invalid_state(
+    layout: Layout, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (layout.root / "installation.json").unlink()
+    args = SimpleNamespace(
+        operation="check-layout", storage=layout.mount, wireguard=None
+    )
+    assert runtime.refusal(args) == "invalid_state_or_io"  # type: ignore[arg-type]
+
+
+def test_check_layout_cli_refuses_an_unmounted_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    args = SimpleNamespace(operation="check-layout", storage=tmp_path, wireguard=None)
+    assert runtime.refusal(args) == "storage_mount_required"  # type: ignore[arg-type]

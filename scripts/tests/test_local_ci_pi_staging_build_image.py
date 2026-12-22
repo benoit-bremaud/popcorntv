@@ -12,6 +12,7 @@ import unittest
 
 SOURCE = Path(__file__).resolve().parents[2] / 'deploy/pi-staging/build-image.sh'
 IMAGE_ID = 'sha256:' + 'a' * 64
+GUARD_LABEL = 'io.popcorntv.retrieval.quota-guard.version'
 
 
 class PiStagingBuildImageTest(unittest.TestCase):
@@ -175,3 +176,111 @@ if arguments[2:4] == ['image', 'inspect']:
         result = self.build()
         self.assertEqual(result.returncode, 1)
         self.assertIn('artifact_version_unconfirmed', result.stderr)
+
+    def retrieval(self):
+        config = self.image['Config']
+        config['Labels'][GUARD_LABEL] = '1'
+        config['Entrypoint'] = ['/usr/local/bin/server-quota-guard']
+        config['Cmd'] = None
+        config['Healthcheck'] = {'Test': ['CMD', '/usr/local/bin/server-health-guard']}
+        self.env['PCTV_STAGE_RETRIEVAL'] = '1'
+
+    def assert_guard_refused(self, result):
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, '')
+        self.assertIn('pi-staging.build_refused:retrieval_guard_unconfirmed', result.stderr)
+
+    def test_builds_the_retrieval_runtime_target_with_its_own_tag(self):
+        self.retrieval()
+        result = self.build()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), IMAGE_ID)
+        arguments = json.loads(self.log.read_text().splitlines()[0])['args']
+        self.assertEqual(arguments[arguments.index('build') + 1:][:2], ['--target', 'retrieval-runtime'])
+        self.assertEqual(
+            arguments[arguments.index('--tag') + 1], f'popcorntv:git-{self.revision}-retrieval-arm64',
+        )
+        self.assertEqual(arguments[-1], '-')
+
+    def test_retrieval_accepts_an_empty_command_list(self):
+        self.retrieval()
+        self.image['Config']['Cmd'] = []
+        result = self.build()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_retrieval_refuses_a_missing_guard_label(self):
+        self.retrieval()
+        del self.image['Config']['Labels'][GUARD_LABEL]
+        self.assert_guard_refused(self.build())
+
+    def test_retrieval_refuses_a_wrong_guard_label_version(self):
+        self.retrieval()
+        self.image['Config']['Labels'][GUARD_LABEL] = '2'
+        self.assert_guard_refused(self.build())
+
+    def test_retrieval_refuses_a_wrong_entrypoint(self):
+        self.retrieval()
+        for entrypoint in (None, ['/usr/local/bin/node'], ['/usr/local/bin/server-quota-guard', 'x']):
+            with self.subTest(entrypoint=entrypoint):
+                self.image['Config']['Entrypoint'] = entrypoint
+                self.assert_guard_refused(self.build())
+
+    def test_retrieval_refuses_a_non_empty_command(self):
+        self.retrieval()
+        self.image['Config']['Cmd'] = ['node', 'server.js']
+        self.assert_guard_refused(self.build())
+
+    def test_retrieval_refuses_a_wrong_or_missing_healthcheck(self):
+        self.retrieval()
+        for healthcheck in (
+            {'Test': ['CMD', '/usr/local/bin/other-guard']},
+            {'Test': ['CMD-SHELL', '/usr/local/bin/server-health-guard']},
+            {'Test': ['NONE']},
+        ):
+            with self.subTest(healthcheck=healthcheck):
+                self.image['Config']['Healthcheck'] = healthcheck
+                self.assert_guard_refused(self.build())
+
+    def test_retrieval_refuses_an_image_without_a_healthcheck_section(self):
+        # A missing key is a KeyError, reported under the generic artifact category.
+        for healthcheck in (None, {}):
+            with self.subTest(healthcheck=healthcheck):
+                self.retrieval()
+                if healthcheck is None:
+                    del self.image['Config']['Healthcheck']
+                else:
+                    self.image['Config']['Healthcheck'] = healthcheck
+                result = self.build()
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stdout, '')
+                self.assertIn('artifact_version_unconfirmed', result.stderr)
+
+    def test_retrieval_still_refuses_a_wrong_revision_when_the_guard_is_valid(self):
+        self.retrieval()
+        self.image['Config']['Labels']['org.opencontainers.image.revision'] = 'b' * 40
+        result = self.build()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('artifact_version_unconfirmed', result.stderr)
+
+    def test_refuses_an_unknown_retrieval_mode_before_any_docker_call(self):
+        for mode in ('yes', '2', '1 ', 'true'):
+            with self.subTest(mode=mode):
+                self.env['PCTV_STAGE_RETRIEVAL'] = mode
+                result = self.build()
+                self.assertEqual(result.returncode, 2)
+                self.assertIn('pi-staging.build_refused:mode_invalid', result.stderr)
+                self.assertEqual(self.log.read_text(), '')
+
+    def test_default_target_and_no_guard_requirement_when_retrieval_is_unset_or_zero(self):
+        for mode in (None, '0'):
+            with self.subTest(mode=mode):
+                self.env.pop('PCTV_STAGE_RETRIEVAL', None)
+                if mode is not None:
+                    self.env['PCTV_STAGE_RETRIEVAL'] = mode
+                result = self.build()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                arguments = json.loads(self.log.read_text().splitlines()[0])['args']
+                self.assertNotIn('--target', arguments)
+                self.assertEqual(
+                    arguments[arguments.index('--tag') + 1], f'popcorntv:git-{self.revision}-arm64',
+                )

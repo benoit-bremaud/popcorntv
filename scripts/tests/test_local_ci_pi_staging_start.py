@@ -13,6 +13,16 @@ TAILNET_IP = '100.100.10.20'
 STAGE_HOST = 'popcorntv-staging.bb-homelab.local'
 APP_IMAGE = 'sha256:' + 'a' * 64
 CADDY_IMAGE = 'popcorntv-caddy@sha256:' + 'b' * 64
+GUARD_LABEL = 'io.popcorntv.retrieval.quota-guard.version'
+
+
+def guarded_config():
+    return {
+        'Labels': {GUARD_LABEL: '1'},
+        'Entrypoint': ['/usr/local/bin/server-quota-guard'],
+        'Cmd': None,
+        'Healthcheck': {'Test': ['CMD', '/usr/local/bin/server-health-guard']},
+    }
 
 
 class PiStagingStartTest(unittest.TestCase):
@@ -70,6 +80,7 @@ fi''',
             PCTV_STAGE_IMAGE=APP_IMAGE, PCTV_STAGE_CADDY_IMAGE=CADDY_IMAGE,
             FIXTURE_APP_IMAGE=json.dumps({
                 'id': APP_IMAGE, 'os': 'linux', 'architecture': 'arm64', 'digests': [],
+                'config': guarded_config(),
             }),
             FIXTURE_CADDY_IMAGE=json.dumps({
                 'id': 'sha256:' + 'c' * 64, 'os': 'linux', 'architecture': 'arm64',
@@ -191,6 +202,87 @@ print("/srv/application\\n/srv/writer")
         self.assertEqual(
             self.log.read_text().splitlines()[-1], 'env:/srv/application:/srv/writer:unset:unset',
         )
+
+    def launch_retrieval(self, config):
+        self.install_checker()
+        return self.launch(
+            PCTV_STAGE_RETRIEVAL='1', PCTV_RETRIEVAL_GENERATION='a' * 32,
+            FIXTURE_APP_IMAGE=json.dumps({
+                'id': APP_IMAGE, 'os': 'linux', 'architecture': 'arm64', 'digests': [],
+                'config': config,
+            }),
+        )
+
+    def assert_guard_refused(self, result):
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr.strip(), 'pi-staging.image_refused:retrieval_guard_unconfirmed')
+        calls = self.log.read_text().splitlines()
+        self.assertNotIn('compose', calls)
+        self.assertFalse(any(call.startswith('check:') for call in calls))
+
+    def test_retrieval_mode_accepts_an_empty_command_list(self):
+        config = guarded_config()
+        config['Cmd'] = []
+        result = self.launch_retrieval(config)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_retrieval_mode_refuses_a_wrong_guard_label_version(self):
+        for version in ('0', '2', ''):
+            with self.subTest(version=version):
+                config = guarded_config()
+                config['Labels'] = {GUARD_LABEL: version}
+                self.assert_guard_refused(self.launch_retrieval(config))
+
+    def test_retrieval_mode_refuses_a_missing_guard_label(self):
+        # The lookup is a subscript, so the refusal carries the generic identity category.
+        config = guarded_config()
+        config['Labels'] = {}
+        result = self.launch_retrieval(config)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('app_identity_unconfirmed', result.stderr)
+        self.assertNotIn('compose', self.log.read_text().splitlines())
+
+    def test_retrieval_mode_refuses_a_wrong_entrypoint(self):
+        for entrypoint in (None, ['/usr/local/bin/node'], ['/usr/local/bin/server-quota-guard', 'x']):
+            with self.subTest(entrypoint=entrypoint):
+                config = guarded_config()
+                config['Entrypoint'] = entrypoint
+                self.assert_guard_refused(self.launch_retrieval(config))
+
+    def test_retrieval_mode_refuses_a_non_empty_command(self):
+        config = guarded_config()
+        config['Cmd'] = ['node', 'server.js']
+        self.assert_guard_refused(self.launch_retrieval(config))
+
+    def test_retrieval_mode_refuses_a_wrong_healthcheck(self):
+        for healthcheck in (
+            {'Test': ['CMD', '/usr/local/bin/other-guard']},
+            {'Test': ['CMD-SHELL', '/usr/local/bin/server-health-guard']},
+            {'Test': ['NONE']},
+        ):
+            with self.subTest(healthcheck=healthcheck):
+                config = guarded_config()
+                config['Healthcheck'] = healthcheck
+                self.assert_guard_refused(self.launch_retrieval(config))
+
+    def test_retrieval_mode_refuses_an_image_without_a_config_section(self):
+        self.install_checker()
+        result = self.launch(
+            PCTV_STAGE_RETRIEVAL='1', PCTV_RETRIEVAL_GENERATION='a' * 32,
+            FIXTURE_APP_IMAGE=json.dumps({
+                'id': APP_IMAGE, 'os': 'linux', 'architecture': 'arm64', 'digests': [],
+            }),
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('app_identity_unconfirmed', result.stderr)
+        self.assertNotIn('compose', self.log.read_text().splitlines())
+
+    def test_default_mode_does_not_require_the_guard(self):
+        result = self.launch(FIXTURE_APP_IMAGE=json.dumps({
+            'id': APP_IMAGE, 'os': 'linux', 'architecture': 'arm64', 'digests': [],
+            'config': {'Labels': {}, 'Entrypoint': ['node'], 'Cmd': ['x']},
+        }))
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_retrieval_check_failure_prevents_compose(self):
         self.install_checker(code=1)
