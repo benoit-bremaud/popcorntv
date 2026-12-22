@@ -32,12 +32,20 @@ scan-docker-config: ## Trivy misconfiguration scan of the Dockerfiles
 
 # No --ignore-unfixed (#110, audit SA-03): unfixed CVEs block too, unless accepted in
 # .trivyignore.yaml with an expiry, so a new unfixed Critical cannot hide.
+# Only the discovery controller selects this target after verifying the pinned base (#551).
+.PHONY: scan-discovery-prowlarr check-discovery-prowlarr
 scan-docker-image: ## Trivy vulnerability scan: make scan-docker-image IMAGE=name:tag
+scan-discovery-prowlarr: check-discovery-prowlarr
+check-discovery-prowlarr:
+	@case "$(DISCOVERY_TAG)" in popcorntv-prowlarr:*) ;; *) exit 2 ;; esac
+	@test "$$(docker image inspect --format '{{.Id}} {{.Architecture}}' "$(DISCOVERY_TAG)")" = "$(IMAGE) amd64"
+
+scan-docker-image scan-discovery-prowlarr:
 	@test -n "$(IMAGE)" || { echo "usage: make scan-docker-image IMAGE=name:tag"; exit 2; }
 	@mkdir -p "$(TRIVY_CACHE)" .trivy
 	$(TRIVY_RUN) --group-add "$$(stat -c %g /var/run/docker.sock)" -v /var/run/docker.sock:/var/run/docker.sock "$(TRIVY_IMAGE)" \
 		image --cache-dir /cache --severity HIGH,CRITICAL --scanners vuln \
-		--ignorefile .trivyignore.yaml --exit-code "$(TRIVY_EXIT)" --format "$(TRIVY_FORMAT)" \
+		--ignorefile $(if $(filter scan-discovery-prowlarr,$@),deploy/local-discovery/.trivyignore.yaml,.trivyignore.yaml) --exit-code "$(TRIVY_EXIT)" --format "$(TRIVY_FORMAT)" \
 		$(if $(TRIVY_OUTPUT),--output "/out/$(TRIVY_OUTPUT)") "$(IMAGE)"
 
 .PHONY: scan-source-security gate-sbom
