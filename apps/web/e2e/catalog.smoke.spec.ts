@@ -121,18 +121,29 @@ test('a missing film sheet searches sources and remains distinct from library pl
     searches += 1;
     return route.fulfill({ json: { state: 'sources_found', candidateCount: 2, retryAtMs: 1000 } });
   });
+  // No retrieval engine in this journey: the scheduler answers not_configured.
+  const notConfigured = { state: 'not_configured', reason: null, retryAtMs: null };
+  await page.route('**/api/profiles/default/retrieval/movies/603', (route) =>
+    route.fulfill({ json: notConfigured }),
+  );
+  await page.route('**/api/profiles/default/retrieval/movies/603/readiness', (route) =>
+    route.fulfill({ json: { ...notConfigured, fillRatio: 0 } }),
+  );
+  await page.route('**/api/profiles/default/retrieval/consumers/**', (route) =>
+    route.fulfill({ status: 204 }),
+  );
   await page.getByRole('button', { name: 'Discover', exact: true }).click();
   await page.getByRole('button', { name: 'Synthetic film (2000)' }).first().click();
   const sheet = page.getByRole('dialog', { name: 'Synthetic film' });
-  await expect(sheet.getByRole('status')).toHaveText(
-    'Sources found. Playback preparation is not available yet.',
-  );
+  const sources = sheet.getByText('Sources found. Playback readiness is checked separately.');
+  const playback = sheet.getByText('Playback is not available for this film yet.');
+  await expect(sources).toBeVisible();
+  await expect(playback).toBeVisible();
   await expect(sheet.getByRole('button', { name: 'Play in my library' })).toHaveCount(0);
   await sheet.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Synthetic film (2000)' }).first().click();
-  await expect(sheet.getByRole('status')).toHaveText(
-    'Sources found. Playback preparation is not available yet.',
-  );
+  await expect(sources).toBeVisible();
+  await expect(playback).toBeVisible();
   expect(searches).toBe(2);
   expect(errors).toEqual([]);
 });

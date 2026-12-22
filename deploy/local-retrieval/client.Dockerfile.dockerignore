@@ -1,0 +1,12 @@
+**
+!deploy/
+!deploy/local-retrieval/
+!deploy/local-retrieval/client-guard/
+!deploy/local-retrieval/client-guard/go.mod
+!deploy/local-retrieval/client-guard/go.sum
+!deploy/local-retrieval/client-guard/*.go
+!deploy/local-retrieval/client-guard/cmd/
+!deploy/local-retrieval/client-guard/cmd/client-view-promote/
+!deploy/local-retrieval/client-guard/cmd/client-view-promote/*.go
+!scripts/
+!scripts/retrieval-upload.sh

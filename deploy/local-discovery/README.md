@@ -2,6 +2,10 @@
 
 This separate installation provisions authenticated, locally patched Prowlarr and Radarr images without indexers, download clients, media mounts or external searches.
 
+For the later #313 acquisition configuration, see the
+[operator setup research](prowlarr-acquisition-setup.md). It does not convert this empty
+installation or authorize external indexers here.
+
 ## Build prerequisites
 
 Run commands from the repository root. Install Docker with Buildx/Compose and the
@@ -55,12 +59,22 @@ design, rotate by moving the stopped state directory aside and running
 `discovery-init` then `discovery-start` again. Preserve the state directory when
 stopping; do not reset another installation or delete an owner's configuration.
 
-Startup scans all three images with the existing blocking HIGH/CRITICAL policy. Prowlarr
+Startup scans all three images with the existing blocking HIGH/CRITICAL policy, with one
+exception for Prowlarr (see below). Prowlarr
 and Radarr are resolved to local immutable image IDs, checked for expected base/source
 and patch metadata, scanned by ID and started by those same IDs, avoiding mutable tag
 races. The rebuilt Caddy proxy follows the same immutable-ID rule. No automatic registry
 pull is permitted for any custom image. Rebuild through `discovery-build` before startup;
 the older unpatched local Radarr tag is not accepted as the corrected build.
+
+Temporary exception (owner decision 2026-12-22, #551): `.trivyignore.yaml` in this folder
+accepts CVE-2026-142212 (YamlDotNet 18.1.1) in six manifests of the local discovery Prowlarr
+image. From 2027-01-21 the scan fails again, so `start` refuses; an instance already running
+is only scanned at its next start. The exception never applies to the application, Pi staging
+or acquisition images. To remove it, pin a Prowlarr image with YamlDotNet 18.1.2 or newer,
+then delete the file, the `scan-discovery-prowlarr` and `check-discovery-prowlarr` targets, the
+Prowlarr branch of `scan_discovery_image`, their tests, and the mentions in `SECURITY.md`, this
+README and the topology spec.
 
 Forms authentication is required from the first listen, including private bootstrap.
 Bootstrap first runs without published ports, verifies empty configuration and
@@ -113,6 +127,8 @@ returns 503; a fresh search must still reach the healthy source. Their download
 URLs always return 410 and serve no media. These sources exist only in temporary
 state and never enter the operator installation. Ephemeral loopback ports avoid
 conflicts with the operator's fixed administration ports.
+The search goes through the engine's relay on a temporary private socket, so the journey
+must run as UID and GID 1000, with a short `TMPDIR` that is not a symbolic link.
 
 For a diff that touches a discovery path, the full L2 gate requires
 `SIXLABORS_LICENSE_FILE` to name your existing private license file: it rebuilds both

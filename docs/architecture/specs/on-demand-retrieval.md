@@ -124,6 +124,71 @@ search. Bandwidth is shared under the owner cap (default 70 %); about 3 retrieva
 active preparations are limited per account (3 household, 2 guest, owner-adjustable). A request
 over quota is queued and the sheet says so; it is never dropped silently.
 
+### Scheduler implementation boundary (#438)
+
+`retrieval/scheduling-policy.ts` is the pure priority/quota policy. A shared target occupies
+one global slot and one slot per participating account. Household membership breaks equal
+priority ties, then original queue order. Defaults are three global jobs, three jobs per
+household account, two per guest account and 70% of an operator-supplied link rate. Unknown
+link capacity grants no bandwidth; every running grant is positive because source clients
+can interpret zero as unlimited. Equal integer shares never exceed the total budget.
+
+`RetrievalScheduler` serializes complete owned-transfer snapshots and acknowledged controls.
+It confirms pauses and rate reductions before new/increased grants, retries failures with
+bounded exponential backoff (1 s doubling to 30 s) and preserves unresolved operations after a
+timeout. An explicit retry bypasses the backoff only after a failure, and not before half of the
+current step has elapsed. It pauses
+orphan running jobs and retains bytes on consumer close. A returned `buffered` state is a
+display observation; it grants no access to sparse files. Verified playback reads, buffer
+exhaustion/pause/resume and session-owned playback/seek requests remain #313 work.
+
+The engine boundary must enforce actual rates before starting, own source admission, cache
+reservations and VPN-only transport, and attest locally verified progress. The scheduler
+does not convert upstream completion hints into verified byte ranges. Explicit adult policy
+and profile ownership are required; role names never establish age or household membership.
+`buildApp` accepts this boundary by injection and otherwise returns `not_configured`. The
+normal executable activates film retrieval only with `RETRIEVAL_ENABLED=1`: it then reads the
+root-owned `/etc/popcorntv/retrieval-server.json` (no symlink, directories root-owned and not
+group- or world-writable), which names the native engine sockets and the adult profiles. Any
+other value refuses to start; unset or `0` leaves retrieval `not_configured`.
+
+Authenticated HTTP routes are:
+
+| Method | Path under `/profiles/:profileId/retrieval` | Contract |
+|---|---|---|
+| POST | `/movies/:tmdbId` | Open/refresh sheet prefetch with `{ consumerId }` |
+| POST | `/movies/:tmdbId/play-intent` | Raise this consumer to early-click priority |
+| GET | `/consumers/:consumerId` | Observe only this account/profile's demand |
+| POST | `/consumers/:consumerId/retry` | Retry this demand without a body |
+| POST | `/consumers/:consumerId/heartbeat` | Renew this browser lease without a body: 204 renewed, 404 lease missing or expired, 400 with a body |
+| DELETE | `/consumers/:consumerId` | Remove demand; retain shared transfers and cached bytes |
+
+Open requests return 202 when registered, including queued work; capacity refusal returns
+429 with `Retry-After: 1`; unconfirmed control returns 503. Missing configuration returns
+200 with `not_configured`. Consumer IDs are opaque ASCII identities, fixed to one target
+until close. Browsers cannot supply sources, transfer IDs, bandwidth settings or playback
+priority. Playback and seek are server session operations, not public priority parameters.
+Durable target creation follows authorization, identity and capacity checks synchronously;
+rejected retargets/capacity refusals do not create rows. It reuses existing movie targets
+without adding wishes, favourites, interests or retrieval attempts.
+
+In-memory limits are 512 tracked targets, 4096 consumers, 64 pending consumers per account,
+64 consumers per target and 8 per account on one target. Full queues explicitly refuse additional demands. Only stopped targets
+whose remaining demand is fulfilled, or that have no demand left, can be forgotten under pressure;
+unfinished queued work is retained. 512 bounds the admission of new targets: untracked paused
+transfers are ignored, and a running untracked transfer is tracked even past 512 until it is
+paused. An engine reply above 4096 entries is refused (fail-closed).
+Browser demand is a lease of 60 s (`RETRIEVAL_CONSUMER_LEASE_MS`): the sheet renews it with the
+heartbeat route, and an expired lease is dropped on the next cycle as if it were closed. A
+renewal never refreshes the sheet age and never revives an expired lease. Playback demand stays
+owned by the server session. The engine's finite rate grants are renewed (`renew`) only after a
+cycle has reconciled completely: every reduction and start confirmed by readback; a start the
+engine refused re-plans first, and an unconfirmed or failed cycle renews nothing.
+Demand lifecycle is in memory; after restart consumers must re-register, and owned running
+orphans are paused. Persistent target retention remains part of the later lifecycle work.
+The native source engine and the web sheet/player are wired by #313 behind the opt-in above;
+persistent owner policy/settings remain later work.
+
 ## 6. Cache ceiling and deletion (ADR-0044, ADR-0045)
 
 - Ceiling = min(owner value, cache usage + free space of the cache volume − max(15 % of the
@@ -187,6 +252,17 @@ adapter must prove the same accepted attempt, backend reference, source, layout 
 before descriptor bytes are rehashed. The epoch and coverage revision are compared again after
 asynchronous reads, preventing stale observations from committing. Failed, cancelled or partial
 recovery keeps admission closed. No submission or restart of a transfer happens in this module.
+
+Recovery hashes every hinted piece of each owned generation. A refresh is resumable instead, so
+that routine refreshes stay short on the Pi: each refresh of one generation hashes at most
+128 MiB of pieces not yet verified in the current epoch (one piece always fits), lowest offset
+first, and records the ranges reached; the next refresh continues from them. A scheduler tick
+refreshes every owned generation, so its hashing grows with the number of generations that have
+new pieces. A piece verified earlier in the
+same epoch is kept, without hashing it again, while the engine still reports it complete. The
+ranges only measure progress (start buffer, favourite third, readiness): playback hashes every
+delivered piece again, so bytes changed on disk after their verification are refused at delivery.
+A new epoch starts again from no verified range.
 
 Reader pins are durable, explicit and opaque. Recovery never silently drops pins left by another
 coordinator. A pin can be released only by its exact generation/token pair after its reader
@@ -399,7 +475,7 @@ this file.
 | Notifications | [`NotificationRepository`](../../../apps/server/src/discover/notification-repository.ts), [`registerNotificationRoutes`](../../../apps/server/src/discover/notification-routes.ts) | new reasons; channels (slice 3) |
 | Notice timer | [`availabilityEvents`](../../../apps/server/src/discover/availability-check.ts), `startAvailabilityCheck` | « À venir » search cadence (slice 3) |
 | Timers | [`startSerialTimer`](../../../apps/server/src/timer.ts) | deletion and purge sweep |
-| Retrieval scheduler | `apps/server/src/retrieval/scheduler.ts` | planned: priorities, quotas, bandwidth cap |
+| Retrieval scheduler | `apps/server/src/retrieval/scheduler.ts`, `scheduling-policy.ts`, `scheduler-routes.ts` | built (#438): priorities, quotas, bandwidth acknowledgements and authenticated demands; engine/UI integration pending |
 | Retrieval cache | `apps/server/src/retrieval/cache.ts`, `cache-repository.ts`, `cache-files.ts`, `cache-policy.ts` | built (#311): generations, verified ranges, ceiling, eviction; no runtime registration yet |
 | Retrieval source | `apps/server/src/discover/prowlarr-discovery.ts`, `MovieSourceSearch` | #310 [read-only sheet search](on-demand-source-search.md); version admission (#437), actual retrieval and reviewed VPN wiring remain separate |
 | Deletion sweep | `apps/server/src/retrieval/sweep.ts` | planned: 6 h purge, 48 h deletion, favourite trim |

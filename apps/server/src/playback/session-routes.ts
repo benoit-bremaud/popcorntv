@@ -7,7 +7,7 @@ import type { PlaybackStart } from '@popcorntv/shared';
 import { apiError, callerOf, invalid, MEDIA_ROUTE } from '../http.js';
 import { MAX_POSITION_SEC } from '../progress/routes.js';
 import type { LibraryRepository } from '../library/repository.js';
-import { PLAYLIST_NAME } from './ffmpeg-args.js';
+import { PLAYLIST_NAME, RETRIEVED_SUBTITLE_NAME } from './ffmpeg-args.js';
 import { confinedPath } from './routes.js';
 import type { SessionManager } from './session-manager.js';
 
@@ -130,10 +130,12 @@ export function registerSessionRoutes(app: FastifyInstance, deps: SessionRoutesD
   app.delete('/playback/sessions/:id', async (request, reply) => {
     const params = sessionParams.safeParse(request.params);
     if (!params.success) return reply.code(400).send(invalid(params.error.issues));
-    if (!owned(request, params.data.id) || !(await deps.sessions.close(params.data.id))) {
+    if (!owned(request, params.data.id)) {
       return reply.code(404).send(apiError('session_not_found'));
     }
-    return reply.code(204).send();
+    const confirmed = await deps.sessions.close(params.data.id);
+    // Withdrawal succeeded even when resource drainage has not yet been confirmed.
+    return reply.code(confirmed ? 204 : 202).send();
   });
 
   app.get('/playback/sessions/:id/:file', MEDIA_ROUTE, async (request, reply) => {
@@ -148,10 +150,12 @@ export function registerSessionRoutes(app: FastifyInstance, deps: SessionRoutesD
     const handle = await openOrNull(path);
     // Not written yet, or removed by a concurrent close.
     if (handle === null) return reply.code(404).send(apiError('segment_not_found'));
-    const isPlaylist = file === PLAYLIST_NAME;
+    let contentType = 'video/mp2t';
+    if (file === PLAYLIST_NAME) contentType = 'application/vnd.apple.mpegurl';
+    else if (file === RETRIEVED_SUBTITLE_NAME) contentType = 'text/vtt; charset=utf-8';
     return reply
       .code(200)
-      .header('Content-Type', isPlaylist ? 'application/vnd.apple.mpegurl' : 'video/mp2t')
+      .header('Content-Type', contentType)
       .header('Cache-Control', 'no-store')
       .send(handle.createReadStream());
   });

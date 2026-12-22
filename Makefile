@@ -6,7 +6,7 @@ help: ## List targets
 # Hadolint runs from its official image pinned by digest — single source of truth
 # for local runs and CI (the workflow calls this target). Bump tag + digest together.
 HADOLINT_IMAGE := ghcr.io/hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d
-HADOLINT_FILES ?= Dockerfile deploy/local-discovery/prowlarr.Dockerfile deploy/local-discovery/radarr.Dockerfile deploy/local-discovery/ingress.Dockerfile deploy/local-retrieval/gluetun.Dockerfile
+HADOLINT_FILES ?= Dockerfile deploy/local-discovery/prowlarr.Dockerfile deploy/local-discovery/radarr.Dockerfile deploy/local-discovery/ingress.Dockerfile deploy/local-retrieval/gluetun.Dockerfile deploy/local-retrieval/client.Dockerfile
 
 # The Hadolint image has no ENTRYPOINT (only CMD ["/bin/hadolint", "-"]), so
 # the `hadolint ...` arguments below replace that CMD — they are not appended.
@@ -33,12 +33,23 @@ scan-docker-config: ## Trivy misconfiguration scan of the Dockerfiles
 # No --ignore-unfixed (#110, audit SA-03): unfixed CVEs block too, unless accepted in
 # .trivyignore.yaml with an expiry, so a new unfixed Critical cannot hide.
 scan-docker-image: ## Trivy vulnerability scan: make scan-docker-image IMAGE=name:tag
+scan-docker-image scan-discovery-prowlarr:
 	@test -n "$(IMAGE)" || { echo "usage: make scan-docker-image IMAGE=name:tag"; exit 2; }
 	@mkdir -p "$(TRIVY_CACHE)" .trivy
 	$(TRIVY_RUN) --group-add "$$(stat -c %g /var/run/docker.sock)" -v /var/run/docker.sock:/var/run/docker.sock "$(TRIVY_IMAGE)" \
 		image --cache-dir /cache --severity HIGH,CRITICAL --scanners vuln \
-		--ignorefile .trivyignore.yaml --exit-code "$(TRIVY_EXIT)" --format "$(TRIVY_FORMAT)" \
+		--ignorefile $(if $(filter scan-discovery-prowlarr,$@),deploy/local-discovery/.trivyignore.yaml,.trivyignore.yaml) --exit-code "$(TRIVY_EXIT)" --format "$(TRIVY_FORMAT)" \
 		$(if $(TRIVY_OUTPUT),--output "/out/$(TRIVY_OUTPUT)") "$(IMAGE)"
+
+# scan-discovery-prowlarr is the same scan with the local discovery exception (#551). The
+# controller verifies the pinned base; this check only binds the tag, the image ID and amd64.
+.PHONY: scan-discovery-prowlarr check-discovery-prowlarr
+scan-discovery-prowlarr: check-discovery-prowlarr
+check-discovery-prowlarr:
+	@case "$(DISCOVERY_TAG)" in popcorntv-prowlarr:*) ;; \
+		*) echo "refused: DISCOVERY_TAG is not a local discovery Prowlarr tag"; exit 2 ;; esac
+	@test "$$(docker image inspect --format '{{.Id}} {{.Architecture}}' "$(DISCOVERY_TAG)")" = "$(IMAGE) amd64" \
+		|| { echo "refused: DISCOVERY_TAG is not the amd64 image given as IMAGE"; exit 2; }
 
 .PHONY: scan-source-security gate-sbom
 

@@ -14,6 +14,7 @@ import socket
 import stat
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 
 GIB = 1024**3
@@ -175,6 +176,85 @@ class Storage:
     free: int
 
 
+def guarded_downloads(root: Path) -> Path:
+    """Verify both private directory components on the installation device."""
+    device = root.stat().st_dev
+    for path in (root / "transfer", root / "transfer/downloads"):
+        info = path.lstat()
+        if (
+            not stat.S_ISDIR(info.st_mode)
+            or info.st_dev != device
+            or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) != 0o700
+        ):
+            raise Refusal("view_transfer_unsafe")
+    return root / "transfer/downloads"
+
+
+# Runtime-only self-binds. No entry may contain or sit below transfer/downloads.
+RUNTIME_WRITABLE_ROOTS = frozenset(
+    f"/retrieval/{name}"
+    for name in ("dispatch", "config", "prowlarr", "resolv.conf", "application")
+)
+
+
+def _verify_runtime_binds(path: Path, parent: dict[str, object]) -> None:
+    """Require a read-only volume and precisely the same-device writable self-binds."""
+    children = parent.get("children")
+    device = parent.get("maj:min")
+    options = str(parent["options"]).split(",")
+    if (
+        not isinstance(children, list)
+        or len(children) != len(RUNTIME_WRITABLE_ROOTS)
+        or parent.get("fsroot") != "/"
+        or not isinstance(device, str)
+        or not device
+        or "ro" not in options
+        or "rw" in options
+    ):
+        raise Refusal("storage_runtime_layout")
+    remaining = set(RUNTIME_WRITABLE_ROOTS)
+    for child in children:
+        if not isinstance(child, dict):
+            raise Refusal("storage_runtime_bind")
+        root = child.get("fsroot")
+        flags = set(str(child.get("options", "")).split(","))
+        if (
+            not isinstance(root, str)
+            or root not in remaining
+            or child.get("target") != str(path / root[1:])
+            or child.get("source") != f"{parent['source']}[{root}]"
+            or child.get("maj:min") != device
+            or child.get("uuid") != parent["uuid"]
+            or child.get("fstype") != parent["fstype"]
+            or child.get("children", []) != []
+            or not {"rw", "nodev", "nosuid", "noexec"}.issubset(flags)
+            or "ro" in flags
+        ):
+            raise Refusal("storage_runtime_bind")
+        remaining.remove(root)
+
+
+def _single_mount(mount_json: str) -> dict[str, Any]:
+    mounts = json.loads(mount_json)["filesystems"]
+    if not isinstance(mounts, list) or len(mounts) != 1:
+        raise Refusal("storage_mount_ambiguous")
+    mount = mounts[0]
+    if not isinstance(mount, dict):
+        raise Refusal("storage_mount_invalid")
+    return mount
+
+
+def _filesystem_uuid(mount: dict[str, object]) -> str:
+    value = mount.get("uuid")
+    if not isinstance(value, str):
+        raise Refusal("storage_uuid_required")
+    identity = UUID(value)
+    if identity.int == 0:
+        raise Refusal("storage_uuid_required")
+    return str(identity)
+
+
 def storage_from_mount(
     path: Path,
     mount_json: str,
@@ -182,6 +262,7 @@ def storage_from_mount(
     free: int,
     *,
     require_writable: bool = True,
+    require_runtime_binds: bool = False,
 ) -> Storage:
     """Require an exclusive ext4/XFS mount with at most the accepted 100 GiB ceiling.
 
@@ -189,25 +270,22 @@ def storage_from_mount(
     unverified directory quota. Capacity/free come from statvfs at the same mount.
     """
     try:
-        payload = json.loads(mount_json)
-        mounts = payload["filesystems"]
-        if not isinstance(mounts, list) or len(mounts) != 1:
-            raise Refusal("storage_mount_ambiguous")
-        mount = mounts[0]
-        if mount.get("children"):
+        mount = _single_mount(mount_json)
+        if require_runtime_binds:
+            if require_writable:
+                raise Refusal("storage_runtime_layout")
+            _verify_runtime_binds(path, mount)
+        elif mount.get("children", []) != []:
             raise Refusal("storage_submounts_forbidden")
         if (
             mount["target"] != str(path)
             or mount["fstype"] not in {"ext4", "xfs"}
+            or not isinstance(mount["source"], str)
             or not mount["source"].startswith("/dev/")
             or mount.get("fsroot", "/") != "/"
         ):
             raise Refusal("storage_dedicated_filesystem_required")
-        if not isinstance(mount.get("uuid"), str):
-            raise Refusal("storage_uuid_required")
-        identity = str(UUID(mount["uuid"]))
-        if UUID(identity).int == 0:
-            raise Refusal("storage_uuid_required")
+        identity = _filesystem_uuid(mount)
         options = set(mount["options"].split(","))
         required = {"nodev", "nosuid", "noexec"}
         if require_writable:

@@ -191,7 +191,9 @@ choice was “Approfondir l'analyse et expliquer”.
   resource-limit acceptance. Keep generated build logs and image identity.
 - No new vulnerability suppression, altered scanner inventory, ignored advisory
   or skipped security step is an acceptable fix. The final image must pass the
-  existing HIGH/CRITICAL image gate before service startup.
+  existing HIGH/CRITICAL image gate before service startup. One later exception, for
+  Prowlarr only (owner decision 2026-12-22, #551): CVE-2026-142212 in six manifests
+  until 2027-01-21, see `deploy/local-discovery/README.md`.
 
 ### Interruption boundary
 

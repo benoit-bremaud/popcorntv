@@ -1,18 +1,26 @@
 import { randomUUID } from 'node:crypto';
 import type { Dirent } from 'node:fs';
-import { access, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { FastifyBaseLogger } from 'fastify';
 import { effectiveAudioIndex } from '@popcorntv/shared';
 import type { Role, StreamInfo } from '@popcorntv/shared';
 import type { Caller } from '../http.js';
-import { PLAYLIST_NAME, SEGMENT_PATTERN, copiesVideo, ffmpegArgs } from './ffmpeg-args.js';
+import {
+  PLAYLIST_NAME,
+  RETRIEVED_SUBTITLE_NAME,
+  SEGMENT_PATTERN,
+  copiesVideo,
+  ffmpegArgs,
+} from './ffmpeg-args.js';
 import type { KeyframeProbe } from './keyframe-probe.js';
-import type { TranscodeHandle, Transcoder } from './transcoder.js';
+import type { TranscodeHandle, Transcoder, TranscodeInput } from './transcoder.js';
 
 /** Tunables of the session lifecycle (state diagram 05); tests shorten them. */
 export interface SessionManagerOptions {
+  /** Response deadline only; overdue resource drain remains tracked and charged. */
+  readonly drainTimeoutMs?: number;
   readonly transcoder: Transcoder;
   /**
    * Finds the keyframe a copied resume really starts at (ADR-0023); without it the
@@ -44,6 +52,10 @@ export type OpenResult =
   | { readonly kind: 'not_playable' | 'busy' | 'failed' };
 
 interface Session {
+  readonly release?: () => void | Promise<void>;
+  readonly withdraw?: () => Promise<void>;
+  readonly authorized?: () => boolean;
+  readonly hasCaptions: boolean;
   /**
    * The user who opened it: nobody else may read or close it through the routes (spec auth
    * R10); an owner's Play may still take its slot (spec hls-transcode R5b).
@@ -64,6 +76,16 @@ const IDLE_MS = 60_000;
 const READY_TIMEOUT_MS = 20_000;
 const POLL_MS = 200;
 
+/** Trusted admitted-media input; ownership transfers to open(), including failure cleanup. */
+export interface VerifiedSessionSource {
+  readonly feed: TranscodeInput;
+  readonly release: () => void | Promise<void>;
+  readonly withdraw?: () => Promise<void>;
+  readonly authorized?: () => boolean;
+  /** Complete normalized French WebVTT produced by trusted admission, never an HTTP body. */
+  readonly captions?: string;
+}
+
 async function exists(path: string): Promise<boolean> {
   try {
     await access(path);
@@ -83,6 +105,9 @@ export type CloseReason = 'stopped' | 'idle' | 'crash' | 'takeover' | 'not_ready
  */
 export class SessionManager {
   private readonly sessions = new Map<string, Session>();
+  /** Closing verified sources retain a capacity slot until descriptor/child drain. */
+  private readonly closing = new Set<Promise<boolean>>();
+  private shuttingDown = false;
   /** Opens past the limit check but not yet in `sessions` (between their awaits). */
   private starting = 0;
   private readonly idleMs: number;
@@ -90,6 +115,12 @@ export class SessionManager {
   private readonly pollMs: number;
 
   constructor(private readonly options: SessionManagerOptions) {
+    if (
+      !Number.isSafeInteger(options.drainTimeoutMs ?? 2000) ||
+      (options.drainTimeoutMs ?? 2000) < 1 ||
+      (options.drainTimeoutMs ?? 2000) > 60_000
+    )
+      throw new RangeError('Invalid playback drain response timeout');
     this.idleMs = options.idleMs ?? IDLE_MS;
     this.readyTimeoutMs = options.readyTimeoutMs ?? READY_TIMEOUT_MS;
     this.pollMs = options.pollMs ?? POLL_MS;
@@ -108,17 +139,166 @@ export class SessionManager {
     streams: readonly StreamInfo[],
     startSec = 0,
     audioIndex = 0,
+    source?: VerifiedSessionSource,
   ): Promise<OpenResult> {
+    let transferred = false;
+    const input = source?.feed;
+    try {
+      const refusal = this.refuseOpen(opener, inputPath, streams, startSec, audioIndex, input);
+      if (refusal) return refusal;
+      // Probed before the limit check: nothing may be awaited between it and the reservation.
+      const offsetSec = await this.realStart(inputPath, streams, startSec, audioIndex);
+      const preempted = this.preemptIfFull(opener);
+      if (preempted === false) return { kind: 'busy' };
+      // Reserved before the first await (nothing is awaited since the check), so concurrent
+      // opens cannot both pass the limit.
+      this.starting += 1;
+      let dir: string;
+      try {
+        if (preempted && !(await preempted)) return { kind: 'busy' };
+        await mkdir(this.options.dir, { recursive: true });
+        dir = await mkdtemp(join(this.options.dir, SESSION_PREFIX));
+        if (source?.captions !== undefined) {
+          if (!(await this.writeCaptions(dir, source.captions))) return { kind: 'failed' };
+        }
+      } finally {
+        this.starting -= 1;
+      }
+      const args = ffmpegArgs(
+        inputPath,
+        streams,
+        dir,
+        startSec,
+        audioIndex,
+        input ? 'verified' : 'file',
+      );
+      if (args === null) {
+        await this.remove(dir);
+        return { kind: 'not_playable' };
+      }
+      if (this.shuttingDown) {
+        await this.remove(dir);
+        return { kind: 'failed' };
+      }
+      const id = randomUUID();
+      let exited = false;
+      let handle: TranscodeHandle;
+      try {
+        const onExit = (code: number | null, stderrTail: string) => {
+          exited = true;
+          // `close` forgets the session before killing it: only a crash is still in the map.
+          if (code === 0 || !this.sessions.has(id)) {
+            this.options.logger.debug(
+              { event: 'playback.ffmpeg.exit', session: id, code },
+              'ffmpeg exited',
+            );
+            return;
+          }
+          this.options.logger.warn(
+            { event: 'playback.ffmpeg.failed', session: id, code, stderrTail },
+            'ffmpeg failed',
+          );
+          // A retrieved viewer may still be playing verified buffered segments. Keep its
+          // lease/output until explicit close or idle; do not turn a decoder failure into EOF.
+          if (input) return;
+          // A crashed transcode must not hold the slot until the viewer gives up.
+          void this.close(id, 'crash');
+        };
+        handle = input
+          ? this.options.transcoder(args, onExit, input)
+          : this.options.transcoder(args, onExit);
+      } catch (error) {
+        this.options.logger.error(
+          { event: 'playback.ffmpeg.spawn_failed', err: error },
+          'ffmpeg could not start',
+        );
+        await this.remove(dir);
+        return { kind: 'failed' };
+      }
+      this.registerSession(id, opener, dir, handle, source);
+      transferred = true;
+
+      const deadline = Date.now() + this.readyTimeoutMs;
+      const playlist = join(dir, PLAYLIST_NAME);
+      const waitForPlaylist = async (): Promise<boolean> => {
+        // A take-over may land while `exists` is in flight: only a live session is ready.
+        if (await exists(playlist)) return this.sessions.has(id);
+        if (exited || Date.now() >= deadline || !this.sessions.has(id)) return false;
+        await delay(this.pollMs);
+        return waitForPlaylist();
+      };
+      if (await waitForPlaylist()) {
+        this.options.logger.info(
+          {
+            event: 'playback.session.opened',
+            session: id,
+            userId: opener.userId,
+            startSec,
+            offsetSec,
+            audioIndex,
+          },
+          'transcode session opened',
+        );
+        return { kind: 'ready', id, offsetSec };
+      }
+      this.options.logger.warn(
+        { event: 'playback.session.not_ready', session: id, exited },
+        'transcode produced no playlist',
+      );
+      await this.close(id, 'not_ready');
+      return { kind: 'failed' };
+    } finally {
+      if (!transferred) await source?.release();
+    }
+  }
+
+  private refuseOpen(
+    opener: Opener,
+    inputPath: string,
+    streams: readonly StreamInfo[],
+    startSec: number,
+    audioIndex: number,
+    input: TranscodeInput | undefined,
+  ): OpenResult | undefined {
+    if (this.shuttingDown) return { kind: 'failed' };
+    // Supplied only by admitted-media composition, never by browser request fields.
+    if (
+      input &&
+      (inputPath !== 'pipe:0' ||
+        startSec !== 0 ||
+        ffmpegArgs(inputPath, streams, this.options.dir, startSec, audioIndex, 'verified') === null)
+    )
+      return { kind: 'not_playable' };
     // Known before any take-over: a title without video must not end someone's stream.
     if (!streams.some((stream) => stream.type === 'video')) return { kind: 'not_playable' };
     // A caller bound to be refused costs no probe.
     if (this.atLimit() && this.victimFor(opener) === undefined) return { kind: 'busy' };
-    // Probed before the limit check: nothing may be awaited between it and the reservation.
-    const offsetSec = await this.realStart(inputPath, streams, startSec, audioIndex);
-    let preempted: Promise<boolean> | undefined;
+    return undefined;
+  }
+  private registerSession(
+    id: string,
+    opener: Opener,
+    dir: string,
+    handle: TranscodeHandle,
+    source?: VerifiedSessionSource,
+  ): void {
+    const timer = setTimeout(() => void this.close(id, 'idle'), this.idleMs);
+    this.sessions.set(id, {
+      owner: opener.userId,
+      role: opener.role,
+      dir,
+      handle,
+      timer,
+      hasCaptions: source?.captions !== undefined,
+      ...(source ? { release: source.release } : {}),
+      ...(source?.withdraw ? { withdraw: source.withdraw } : {}),
+      ...(source?.authorized ? { authorized: source.authorized } : {}),
+    });
+  }
+  private preemptIfFull(opener: Opener): Promise<boolean> | false | undefined {
     if (this.atLimit()) {
       const victim = this.victimFor(opener);
-      if (victim === undefined) return { kind: 'busy' };
+      if (victim === undefined) return false;
       const { owner, role } = this.sessions.get(victim) ?? {};
       this.options.logger.info(
         {
@@ -131,89 +311,30 @@ export class SessionManager {
         'session taken over',
       );
       // `close` forgets the session synchronously: the slot is free before any await.
-      preempted = this.close(victim, 'takeover');
+      return this.close(victim, 'takeover');
     }
-    // Reserved before the first await (nothing is awaited since the check), so concurrent
-    // opens cannot both pass the limit.
-    this.starting += 1;
-    let dir: string;
-    try {
-      await preempted;
-      await mkdir(this.options.dir, { recursive: true });
-      dir = await mkdtemp(join(this.options.dir, SESSION_PREFIX));
-    } finally {
-      this.starting -= 1;
-    }
-    const args = ffmpegArgs(inputPath, streams, dir, startSec, audioIndex);
-    if (args === null) {
-      await this.remove(dir);
-      return { kind: 'not_playable' };
-    }
-    const id = randomUUID();
-    let exited = false;
-    let handle: TranscodeHandle;
-    try {
-      handle = this.options.transcoder(args, (code, stderrTail) => {
-        exited = true;
-        // `close` forgets the session before killing it: only a crash is still in the map.
-        if (code === 0 || !this.sessions.has(id)) {
-          this.options.logger.debug(
-            { event: 'playback.ffmpeg.exit', session: id, code },
-            'ffmpeg exited',
-          );
-          return;
-        }
-        this.options.logger.warn(
-          { event: 'playback.ffmpeg.failed', session: id, code, stderrTail },
-          'ffmpeg failed',
-        );
-        // A crashed transcode must not hold the slot until the viewer gives up.
-        void this.close(id, 'crash');
-      });
-    } catch (error) {
-      this.options.logger.error(
-        { event: 'playback.ffmpeg.spawn_failed', err: error },
-        'ffmpeg could not start',
-      );
-      await this.remove(dir);
-      return { kind: 'failed' };
-    }
-    const timer = setTimeout(() => void this.close(id, 'idle'), this.idleMs);
-    this.sessions.set(id, { owner: opener.userId, role: opener.role, dir, handle, timer });
+    return undefined;
+  }
 
-    const deadline = Date.now() + this.readyTimeoutMs;
-    const playlist = join(dir, PLAYLIST_NAME);
-    const waitForPlaylist = async (): Promise<boolean> => {
-      // A take-over may land while `exists` is in flight: only a live session is ready.
-      if (await exists(playlist)) return this.sessions.has(id);
-      if (exited || Date.now() >= deadline || !this.sessions.has(id)) return false;
-      await delay(this.pollMs);
-      return waitForPlaylist();
-    };
-    if (await waitForPlaylist()) {
-      this.options.logger.info(
-        {
-          event: 'playback.session.opened',
-          session: id,
-          userId: opener.userId,
-          startSec,
-          offsetSec,
-          audioIndex,
-        },
-        'transcode session opened',
+  private async writeCaptions(dir: string, captions: string): Promise<boolean> {
+    try {
+      await writeFile(join(dir, RETRIEVED_SUBTITLE_NAME), captions, {
+        flag: 'wx',
+        mode: 0o600,
+      });
+    } catch {
+      this.options.logger.warn(
+        { event: 'playback.caption_unavailable' },
+        'Playback captions could not be prepared',
       );
-      return { kind: 'ready', id, offsetSec };
+      await this.remove(dir);
+      return false;
     }
-    this.options.logger.warn(
-      { event: 'playback.session.not_ready', session: id, exited },
-      'transcode produced no playlist',
-    );
-    await this.close(id, 'not_ready');
-    return { kind: 'failed' };
+    return true;
   }
 
   private atLimit(): boolean {
-    return this.sessions.size + this.starting >= this.options.maxSessions;
+    return this.sessions.size + this.starting + this.closing.size >= this.options.maxSessions;
   }
 
   /**
@@ -258,7 +379,22 @@ export class SessionManager {
 
   /** True when the session is live and was opened by `userId`; another user's reads as unknown. */
   ownedBy(id: string, userId: string): boolean {
-    return this.sessions.get(id)?.owner === userId;
+    const session = this.sessions.get(id);
+    if (session?.owner !== userId) return false;
+    try {
+      if (session.authorized?.() === false) {
+        void this.close(id, 'stopped');
+        return false;
+      }
+      return true;
+    } catch {
+      this.options.logger.warn(
+        { event: 'playback.policy_unavailable' },
+        'Playback policy unavailable',
+      );
+      void this.close(id, 'stopped');
+      return false;
+    }
   }
 
   /** Resets the idle timer; false for an unknown or closed session. */
@@ -275,11 +411,16 @@ export class SessionManager {
   filePath(id: string, name: string): string | null {
     const session = this.sessions.get(id);
     if (session === undefined) return null;
-    if (name !== PLAYLIST_NAME && !SEGMENT_PATTERN.test(name)) return null;
+    if (
+      name !== PLAYLIST_NAME &&
+      !SEGMENT_PATTERN.test(name) &&
+      !(session.hasCaptions && name === RETRIEVED_SUBTITLE_NAME)
+    )
+      return null;
     return join(session.dir, name);
   }
 
-  /** Kills FFmpeg and removes the directory; false when the session was already gone. */
+  /** Withdraws the session; false means unknown or drain unconfirmed, with capacity retained. */
   async close(id: string, reason: CloseReason = 'stopped'): Promise<boolean> {
     const session = this.sessions.get(id);
     if (session === undefined) return false;
@@ -289,9 +430,40 @@ export class SessionManager {
       'transcode session closed',
     );
     clearTimeout(session.timer);
-    session.handle.kill();
-    await this.remove(session.dir);
-    return true;
+    const draining = (async () => {
+      try {
+        session.handle.kill();
+        await Promise.all([session.handle.settled, session.withdraw?.()]);
+        await this.remove(session.dir);
+        await session.release?.();
+        return true;
+      } catch {
+        this.options.logger.warn(
+          { event: 'playback.session.drain_unconfirmed' },
+          'Playback resources remain unconfirmed',
+        );
+        return false;
+      }
+    })();
+    this.closing.add(draining);
+    void draining.then((confirmed) => {
+      if (confirmed) this.closing.delete(draining);
+    });
+    return this.waitForDrain(draining);
+  }
+
+  private async waitForDrain(drain: Promise<boolean>): Promise<boolean> {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        drain,
+        new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(false), this.options.drainTimeoutMs ?? 2000);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /**
@@ -334,9 +506,19 @@ export class SessionManager {
     }
   }
 
-  /** Server shutdown: every session is closed (`close` never rejects). */
+  /** Withdraw all sessions; bounded waiting reports any resource drain still unconfirmed. */
   async closeAll(): Promise<void> {
+    this.shuttingDown = true;
     await Promise.all([...this.sessions.keys()].map((id) => this.close(id, 'shutdown')));
+    if (
+      !(await this.waitForDrain(
+        Promise.all(this.closing).then((results) => results.every(Boolean)),
+      ))
+    )
+      this.options.logger.warn(
+        { event: 'playback.shutdown_unconfirmed' },
+        'Playback shutdown remains unconfirmed',
+      );
   }
 }
 
@@ -346,7 +528,9 @@ async function holdsOnlyFfmpegOutput(dir: string): Promise<boolean> {
     const names = await readdir(dir);
     return names.every((name) => {
       const final = name.endsWith('.tmp') ? name.slice(0, -'.tmp'.length) : name;
-      return final === PLAYLIST_NAME || SEGMENT_PATTERN.test(final);
+      return (
+        final === PLAYLIST_NAME || final === RETRIEVED_SUBTITLE_NAME || SEGMENT_PATTERN.test(final)
+      );
     });
   } catch {
     // log: n/a — an unreadable directory is not ours to remove

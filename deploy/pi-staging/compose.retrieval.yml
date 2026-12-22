@@ -1,0 +1,30 @@
+# Opt-in retrieval overlay (ADR-0053, F1). Only start.sh with PCTV_STAGE_RETRIEVAL=1 applies it,
+# after check-retrieval.py has verified every path below. Never mount /etc/popcorntv as a
+# directory: the gid-1000 server could then read the Prowlarr key (ADR-0049, condition 3).
+services:
+  popcorntv:
+    user: '1000:1000'
+    environment:
+      RETRIEVAL_ENABLED: '1'
+    volumes:
+      - type: bind
+        source: /run/popcorntv-retrieval
+        target: /run/popcorntv-retrieval
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: /etc/popcorntv/retrieval-server.json
+        target: /etc/popcorntv/retrieval-server.json
+        read_only: true
+        bind: { create_host_path: false }
+      # Keep cache and quarantine on one mount for atomic eviction.
+      - type: bind
+        source: ${PCTV_RETRIEVAL_APPLICATION:?use start.sh}
+        target: ${PCTV_RETRIEVAL_APPLICATION:?use start.sh}
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${PCTV_RETRIEVAL_WRITER:?use start.sh}
+        target: ${PCTV_RETRIEVAL_WRITER:?use start.sh}
+        # Only the native client writes downloads. The server checks directory identity.
+        read_only: true
+        bind: { create_host_path: false }

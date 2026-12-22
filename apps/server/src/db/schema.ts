@@ -343,6 +343,38 @@ export const preparationAttempts = sqliteTable(
   ],
 );
 
+/** Immutable write-ahead registration binding; missing lookup never permits redispatch. */
+export const retrievalRegistrations = sqliteTable(
+  'retrieval_registrations',
+  {
+    attemptId: text('attempt_id')
+      .primaryKey()
+      .references(() => preparationAttempts.id),
+    reference: text('reference').notNull(),
+    sourceId: text('source_id').notNull(),
+    sourceName: text('source_name').notNull(),
+    expectedBytes: integer('expected_bytes').notNull(),
+    layoutFingerprint: text('layout_fingerprint').notNull(),
+    installationId: text('installation_id').notNull(),
+    clientId: text('client_id').notNull(),
+    namespaceId: text('namespace_id').notNull(),
+    storageId: text('storage_id').notNull(),
+    dispatchedAtMs: integer('dispatched_at_ms'),
+  },
+  (t) => [
+    index('retrieval_registrations_reference_idx').on(t.reference),
+    index('retrieval_registrations_client_idx').on(t.installationId, t.clientId),
+    check(
+      'retrieval_registrations_size_check',
+      sql`typeof(${t.expectedBytes}) = 'integer' AND ${t.expectedBytes} BETWEEN 1 AND 9007199254740991`,
+    ),
+    check(
+      'retrieval_registrations_dispatch_check',
+      sql`${t.dispatchedAtMs} IS NULL OR (typeof(${t.dispatchedAtMs}) = 'integer' AND ${t.dispatchedAtMs} BETWEEN 0 AND 9007199254740991)`,
+    ),
+  ],
+);
+
 /** The streaming providers a profile subscribes to (UC29, spec wishlist-notifications R1). */
 export const profileProviders = sqliteTable(
   'profile_providers',
@@ -466,6 +498,45 @@ export const retrievalCachePins = sqliteTable(
       .references(() => retrievalCacheGenerations.id),
   },
   (t) => [index('retrieval_cache_pins_generation_idx').on(t.generationId)],
+);
+
+/** Durable payload-writer barrier; only exact terminal eviction proof may release it. */
+export const retrievalCacheWriters = sqliteTable('retrieval_cache_writers', {
+  generationId: text('generation_id')
+    .primaryKey()
+    .references(() => retrievalCacheGenerations.id),
+  token: text('token').notNull(),
+});
+
+/** Finite application scheduling authority; native policy and actual source checks remain separate. */
+export const retrievalRateGrants = sqliteTable(
+  'retrieval_rate_grants',
+  {
+    generationId: text('generation_id')
+      .primaryKey()
+      .references(() => retrievalCacheGenerations.id, { onDelete: 'cascade' }),
+    targetId: text('target_id')
+      .notNull()
+      .references(() => preparationTargets.id),
+    epoch: text('epoch').notNull(),
+    token: text('token').notNull(),
+    issuedAtMs: integer('issued_at_ms').notNull(),
+    expiresAtMs: integer('expires_at_ms').notNull(),
+    maximumRate: integer('maximum_rate').notNull(),
+    wantedRate: integer('wanted_rate').notNull(),
+    state: text('state', { enum: ['pending', 'confirmed'] }).notNull(),
+  },
+  (t) => [
+    check(
+      'retrieval_rate_grant_lifetime',
+      sql`${t.issuedAtMs} >= 0 AND ${t.expiresAtMs} > ${t.issuedAtMs} AND ${t.expiresAtMs} <= ${t.issuedAtMs} + 30000 AND ${t.expiresAtMs} <= 9007199254740991`,
+    ),
+    check(
+      'retrieval_rate_grant_limits',
+      sql`${t.maximumRate} >= 0 AND ${t.maximumRate} <= 2147483647 AND ${t.wantedRate} >= 0 AND ${t.wantedRate} <= ${t.maximumRate}`,
+    ),
+    check('retrieval_rate_grant_state', sql`${t.state} IN ('pending','confirmed')`),
+  ],
 );
 
 /** One crash-recoverable deletion intent for the pre-provisioned private quarantine slot. */

@@ -12,7 +12,7 @@ it('searches on open without requiring a wish and never presents a playable butt
   }));
   render(<MovieSourceStatus profileId="p1" tmdbId={603} search={search} />);
   expect(
-    await screen.findByText('Sources found. Playback preparation is not available yet.'),
+    await screen.findByText('Sources found. Playback readiness is checked separately.'),
   ).toBeInTheDocument();
   expect(search).toHaveBeenCalledExactlyOnceWith('p1', 603);
   expect(screen.queryByRole('button', { name: /play/i })).not.toBeInTheDocument();
@@ -29,7 +29,7 @@ it('recovers a foreign searching lease and an expired idle result through explic
   expect(await screen.findByText('Source search is waiting.')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Check sources again' }));
   expect(
-    await screen.findByText('Sources found. Playback preparation is not available yet.'),
+    await screen.findByText('Sources found. Playback readiness is checked separately.'),
   ).toBeInTheDocument();
   expect(search).toHaveBeenCalledTimes(3);
 });

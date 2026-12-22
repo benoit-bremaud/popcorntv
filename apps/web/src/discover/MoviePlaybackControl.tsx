@@ -1,0 +1,107 @@
+import { useEffect, useState } from 'react';
+import { createMoviePlayback, moviePlaybackApi } from '../playback/movie-playback.js';
+import type { MoviePlaybackApi, MoviePlaybackSnapshot } from '../playback/movie-playback.js';
+import { RetrievedPlayerDialog } from '../playback/RetrievedPlayerDialog.js';
+
+type Props = {
+  readonly profileId: string;
+  readonly tmdbId: number;
+  readonly title: string;
+  readonly api?: MoviePlaybackApi;
+};
+
+function statusText({ state, fillRatio }: MoviePlaybackSnapshot['readiness']): string {
+  switch (state) {
+    case 'buffered':
+      return 'Ready to play.';
+    case 'not_configured':
+    case 'unsupported':
+      return 'Playback is not available for this film yet.';
+    case 'not_allowed':
+      return 'This profile cannot prepare this film.';
+    case 'failed':
+      return 'Playback preparation failed.';
+    case 'busy':
+      return 'Waiting for a playback slot…';
+    case 'loading':
+      return 'Checking playback…';
+    default:
+      return `Preparing playback: ${Math.floor(fillRatio * 100)}%.`;
+  }
+}
+
+/** Keyed by profile/movie in the sheet; prefetch ownership survives StrictMode effect replay. */
+export function MoviePlaybackControl({
+  profileId,
+  tmdbId,
+  title,
+  api = moviePlaybackApi,
+}: Props): React.JSX.Element {
+  const [owner, setOwner] = useState(() => createMoviePlayback(profileId, tmdbId, api));
+  const [snapshot, setSnapshot] = useState(owner.snapshot);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const unsubscribe = owner.subscribe(setSnapshot);
+    owner.retain();
+    setSnapshot(owner.snapshot());
+    const leave = () => {
+      void owner.close();
+    };
+    window.addEventListener('pagehide', leave);
+    const restore = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      void owner.close();
+      const fresh = createMoviePlayback(profileId, tmdbId, api);
+      setOpen(false);
+      setSnapshot(fresh.snapshot());
+      setOwner(fresh);
+    };
+    window.addEventListener('pageshow', restore);
+    return () => {
+      window.removeEventListener('pagehide', leave);
+      window.removeEventListener('pageshow', restore);
+      unsubscribe();
+      owner.release();
+    };
+  }, [owner, api, profileId, tmdbId]);
+  const state = snapshot.readiness.state;
+  const blocked = ['not_configured', 'not_allowed', 'unsupported', 'failed'].includes(state);
+  const label = state === 'buffered' ? 'Play' : 'Prepare playback';
+  async function restart(): Promise<void> {
+    await owner.restart();
+  }
+  return (
+    <div className="retrieved-action">
+      <button
+        type="button"
+        className="button retrieved-action__button"
+        disabled={blocked || open}
+        onClick={() => {
+          setOpen(true);
+          owner.play();
+        }}
+      >
+        <progress aria-hidden="true" max={1} value={snapshot.readiness.fillRatio} />
+        <span>{label}</span>
+      </button>
+      <output className="muted retrieved-action__status">{statusText(snapshot.readiness)}</output>
+      {state === 'failed' && (
+        <button className="chip" type="button" onClick={() => owner.retry()}>
+          Retry preparation
+        </button>
+      )}
+      {open && (
+        <RetrievedPlayerDialog
+          title={title}
+          snapshot={snapshot}
+          api={api}
+          onRetry={restart}
+          onClose={() => {
+            setOpen(false);
+            void owner.stopPlayer();
+          }}
+        />
+      )}
+    </div>
+  );
+}

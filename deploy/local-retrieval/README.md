@@ -33,6 +33,38 @@ reports the actual version. Only kernel WireGuard is configured or qualified.
 The image has no embedded VPN secret. Keep private files outside git/build context;
 the dedicated Dockerfile ignore list includes only the fixed module manifests.
 
+## Tracked controller boundary
+
+The newer registration controller is under construction in #313. Once an installation
+contains private `dispatch` history, this empty-only controller refuses `start` and `status`
+before preflight or automatic cleanup. Explicit `stop` remains available for emergency
+withdrawal; it supplies no tracked-writer exit proof.
+
+The inactive `WriterLifecycle` records a never-started incarnation, a dedicated persistent
+cgroup v2 parent and write-ahead launch/stop intents. Its start API requires a separate trusted
+local start permit, exact initial settings, an empty saved queue and fresh network/view evidence.
+It starts an immutable client ID once. A lost start reply remains uncertain after withdrawal;
+stopped/empty observations alone cannot exclude a late daemon start.
+Retirement requires positive recursive kernel exit evidence and preserves pending registration
+history. Parent provisioning, start-policy/lifetime qualification and existing-history migration
+remain prerequisites. The [external withdrawal role](external-writer-withdrawal.md)
+implements a fixed kernel stop primitive; external service wiring and late-admission exclusion
+remain unqualified and inactive.
+
+The inactive `retire_object` API now records exact-ID removal intent and requires genuine
+foreground completion or a matching positive destroy event, plus fresh empty-parent evidence.
+It retains mounted files and pending registration history. Its separate removal permit must
+qualify the actual daemon/version and start-exclusion semantics; no default permit is supplied.
+The inactive `RegistrationRetirement.reconcile` composes this receipt with preservation of the
+original private config directory. It records archive intent, performs a no-overwrite rename,
+synchronizes the parent and atomically retires the sole unresolved operator dispatch. Its separate
+archive permit must qualify exclusive provisioning, no aliases/writers and no accepted application/
+cache owners. Payload files are retained. The permanent rotation barrier blocks all new tracked
+writer preparation; the old client cannot dispatch again. No configuration is recreated.
+Qualified configuration rotation, the application transport, physical writeback/cache release
+and connected operation remain separate work.
+Keep tracked history intact and use the qualified controller lifecycle when it becomes available.
+
 ## Prepare tooling and image
 
 ```sh
@@ -168,6 +200,124 @@ is owner-run and pending. That pin still names the `.2` candidate (`klauspost/co
 v1.18.7, CVE-2026-116591; `golang.org/x/net` and Go stdlib before the #502 fixes; OpenVPN
 2.7.7): rebuild natively from `.4` and re-pin before adoption (#483).
 
+## Inactive native-client quota guard
+
+The separate `client` / `client-arm64` Bake targets build a derivative of the existing pinned
+client, adding a static fixed-init guard. It stacks a supplemental seccomp filter on all
+threads before exec of `/init`; root, extra arguments, unsupported architectures, missing
+no-new-privileges or existing seccomp and any installation failure refuse startup. Project-tag
+mutation, quota control and io_uring calls are denied. Existing container filters remain in force.
+This does not set or qualify a project quota, enable a writable mount or start a transfer.
+
+`mise x -- just retrieval-client-check` uses the pinned Go builder for formatting, vet and pure
+instruction/startup tests with an 80% coverage floor. Those tests replace only OS effects and
+never install a process filter. The remaining thin live syscall/main paths need operator runtime
+qualification. `retrieval-client-build` loads only the separately named AMD64 artifact;
+`retrieval-client-build-arm64 EXPLICIT_ARM64_CAPABLE_BUILDER` exports a separate ARM64 OCI archive.
+These commands have not been executed for this checkpoint; consolidated validation is pending.
+
+Neither target changes Compose, controller image pins or entrypoint expectations. The current
+Compose explicitly overrides the client entrypoint with `/init`, so changing only the image
+would bypass the guard and must be refused. Activation requires an exact immutable built/scanned
+image, guard entrypoint and empty command, qualified actual init/client compatibility and
+inheritance, and the independent physical project-quota and writer-lifetime checks. A later
+Docker exec process is outside guard inheritance and receives no writer authority from it.
+
+The inactive `5.3.0-guard.4` artifact also contains `/usr/local/bin/client-view-promote`.
+This separate non-setuid helper accepts only a bounded canonical stdin grant, no arguments,
+and a five-second validity window. It holds the fixed `/data` descriptor, checks namespace,
+mount, directory ownership and inherited project identity, and clears only the mount's
+read-only flag with `mount_setattr(AT_EMPTY_PATH)`. It rechecks identity, complete topology
+and grant expiry before issuing its receipt. A receipt is not independent writable-view or
+quota qualification. Unsupported kernels, denied capabilities and uncertain effects fail closed.
+
+The inactive `MountPromotionController` composes the helper with a durable promotion intent,
+foreground-exit confirmation and independently observed writable view. Activation still needs
+actual qualified authority/private IPC, guarded writer integration and operator approval.
+Every payload-capable process must be guarded; guarding client startup alone is insufficient.
+See the [transition sequence](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-writable-mount-primitive.md).
+
+## Inactive server and private-exec guards
+
+The same filter now has fixed build-time roles for client/server startup, both healthchecks,
+private HTTP, metainfo fetching and stopped registration upload. No environment variable or
+runtime argument selects an executable or role. Only the upload role accepts an argument:
+one canonical attempt UUID, passed to the image-owned read-only script. Native credentials,
+metainfo, destination and rate remain in bounded stdin frames; HTTP authority and source
+admission remain separate from process filtering. The private Python wire requires these
+guarded binaries and has no unguarded fallback to the current reviewed client image.
+
+The explicit `application` / `application-arm64` Bake targets select the main Dockerfile's
+`retrieval-runtime` stage. Its fixed entrypoint guards tini, Node and media descendants;
+its independently launched healthcheck installs the same filter. The final default `runtime`
+stage retains the existing image behavior. No staging recipe selects the candidate target.
+Future qualification must build with the exact candidate `APP_VERSION`, retain image IDs and
+scan evidence, verify immutable entrypoint/empty command and require the inherited Docker
+sandbox for every fresh exec. No builds, tests or runtime qualification have been executed.
+These targets supply packaging, not executable retrieval composition or quota qualification.
+
+`RegistrationViewInspector` retains its strict readonly result. With an independently supplied
+`GuardedClientProfile`, it can observe the candidate's initial readonly phase;
+`WritableViewInspector` requires that profile and separately reads the actual writable kernel
+phase. Its sibling `WritableViewObservation` cannot satisfy the existing readonly network gate.
+Both bracket the actual host proc/storage and Docker metadata observations. The candidate must
+be referenced by its exact image ID, keep its guarded entrypoint/empty command and healthcheck,
+and retain inherited no-new-privileges, no capabilities and at least two seccomp filters.
+The qualification digest identifies trusted operator evidence; a label, digest string or filter
+count alone does not qualify its contents. No observer invokes the mount helper or grants
+physical quota, source, network, rate, pin or writer-lifetime authority.
+
+`WritableNetworkInspector` compares the same independently reviewed exported gateway policy
+around two actual writable views. It retains the oldest evidence timestamp, handshake freshness,
+guard-profile identity and existing five-second budget. Its `WritableNetworkObservation` is a
+sibling of the readonly network result; neither phase can satisfy the other inspector. No policy
+capture automatically approves itself, and no writable network result authorizes client launch.
+
+`WriterLifecycle` can require the same trusted `GuardedClientProfile` before preparation and
+retain its exact immutable image in the writer anchor. Startup/healthcheck metadata are validated
+on tracked observations; guarded running-authority reads refuse unsettled client execs. Launch
+continues to require readonly network evidence. Quiescent-exec availability must be qualified on
+the actual daemon, and the caller must independently verify the supplied qualification record.
+Current Compose/container creation still uses the reviewed legacy profile; this support does
+not substitute an image, create a candidate container or activate native authority/private IPC.
+
+## Inactive guarded stopped creation
+
+`GuardedClientCreator` provides a separate operator-only creation boundary, without a CLI or
+current runtime caller. It requires the independently qualified immutable image profile, exact
+installation/storage IDs and gateway, fresh private files, empty native journal/cache, a safe
+canonical bind path and the first candidate's UID/GID 1000 profile. It creates only one stopped
+client under the fixed installation name, with pull disabled, readonly payload, no restart,
+fixed guarded startup/healthcheck and bounded resources. The current legacy Compose is unchanged.
+
+Only a genuine foreground CID followed by fresh exact never-started metadata, storage/permission
+and gateway process/namespace readback returns a creation receipt. No name lookup is adopted;
+uncertainty retains the stopped object without automatic retry, removal, replacement or start.
+The creator latches an issued attempt, and fresh invocations refuse an occupied fixed name.
+There is no second durable journal: a delayed create cannot start a process, and the separate
+existing exact-CID writer anchor/one-way launch remains mandatory. Creation grants no source,
+VPN, quota, writer or playback authority. See the [creation sequence](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-guarded-client-creation.md).
+
+## Inactive journaled mount promotion
+
+`scripts/retrieval_promotion.py` requires the original completed source dispatch and stopped
+relocation, strict stopped-zero inventory, a fresh readonly process/mount identity, the exact
+recorded running writer and independent source/pin/quota/guard/network policy. It commits one
+intent per client incarnation before its sole fixed privileged helper exec. Only an exact
+canonical receipt, successful foreground completion, matching fresh writable readback and fresh
+authority complete that intent. Completed lookup reobserves without replay; started intents
+never adopt matching telemetry or retry. New dispatch, relocation, control writes and writer
+birth refuse while any promotion remains pending. Qualified read-only control diagnosis remains
+available and never clears that fence.
+
+New installations create the bounded promotions table in the existing 10 MiB private SQLite
+journal. Old/incomplete journals are preserved and refused without implicit migration; history
+is retained and capped at 1024 client records, subject to the existing database budget. No
+promotion CLI or listener is installed, and no current runtime calls this controller. Actual
+operator qualification and approval must precede any privileged execution. Component tests use
+real local source/journal/wire/observer logic with synthetic process and policy boundaries;
+execution remains deferred to final validation.
+
 ## Cleanup ownership proof
 
 Stop/removal use inspected immutable container IDs, not Compose service selection. Both
@@ -189,3 +339,328 @@ and unit tests perform no live fault. The 300-second budget includes a 60-second
 stop reserve, and failed/uncertain recovery remains red. No retry, transfer, host-route or
 Pi action is included; F02 installs and removes one exact packet rule for the owned
 endpoint only.
+
+
+## Inactive native control socket
+
+The application-side `createNativeControlTransport` and operator-side `NativeControlServer`
+connect the existing transfer coordinator to the actual native journal/controller. The private
+Unix socket accepts only read/start/stop/set-rate selectors: no host paths, Docker commands or
+caller-supplied policy proofs. Its separately named 32-byte credential expires within 90 days;
+credentials belong in independently provisioned private memory/files, never argv or environment.
+The parent directory is owner UID 1000 mode 0700, and `control.sock` mode 0600, with Linux peer
+UID/GID verification. One bounded authenticated frame is exchanged per connection.
+
+The native service independently resolves completed source/generation history, revalidates native
+authority and attempts exact owned-client withdrawal on control failure or withdrawn policy.
+Unconfirmed withdrawal remains uncertain and cannot authorize deletion. Public cancellation does
+not release the cache operation pin while private control IO is draining. Framing deadlines and
+an absolute application timeout bound the exchange; timeout never proves remote completion.
+
+There is no CLI, automatic listener startup or stale-socket replacement. Independently qualified
+native authority, external process lifetime qualification, source/registration/promotion transport and
+application runtime composition are still required. This implementation changes no active
+installation. See the [control sequence](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-native-transfer-control.md)
+and [implementation checkpoint](../../docs/architecture/review-local/2026-12-08-feat-313-progressive-playback.md#native-control-ipc-checkpoint--2026-12-12).
+
+
+## Native source and pin inspection
+
+The inactive socket composition now requires a concrete `SourcePinInspector` on its native
+controller. Its application database path is supplied by operator composition, never by a socket
+request. The existing database and parent directory must be owned by UID 1000 with modes
+0600/0700; this component neither changes their modes nor migrates the application schema.
+Live SQLite WAL state must remain readable. Read-only SQLite connections may use the existing
+WAL shared-memory machinery; this is not an immutable/offline database snapshot.
+
+Every native authority refresh checks the original accepted registration, matching generation,
+full linear reservation, current reconciled cache epoch and a retained UUID writer barrier,
+with no pending eviction. Fresh snapshots bracket actual readonly generation/payload descriptors;
+device, inode and nanosecond birth times must match the existing application ledger. Unsupported
+Linux birth timestamps refuse; ctime is not substituted. Directory/file replacement, hard links,
+writer-barrier/epoch drift or oversized metadata refuse without a native transfer command.
+
+This observation is instantaneous. It does not establish physical quota, VPN policy, scheduler
+rate or a continuously retained writer lease. The application still retains each operation pin
+through private drain. A separate durable writer barrier now survives those operations until
+exact terminal eviction proof releases it. Ordinary reader-pin churn does not revoke a stable
+writer barrier. No running installation was changed.
+
+
+## Inactive periodic supervision and withdrawal
+
+The generated application migration `0016_retrieval-writer-barrier` adds a per-generation writer
+barrier alongside reader pins. The engine retains it before private generation work. Pause,
+ordinary unpin, caller cancellation, coordinator recovery and local stop never clear it. Reader
+pins still block eviction selection; a writer barrier permits an otherwise idle generation to
+enter the existing retirement protocol. Only matching terminal transfer-removal and descriptor-
+closure proof clears it during successful eviction.
+
+`NativeControlServer` qualifies the recorded native writer before opening its socket and checks
+again between bounded serialized requests, scheduled at one-second intervals while its server
+loop runs. Native journal identity, completed promotion, no unresolved mutation, accepted source,
+writer barrier, credentials, policy and current rate grant must remain qualified. Failure latches
+the channel unavailable and attempts exact owned-client fencing. Later ticks retry withdrawal
+only; restored policy cannot automatically re-enable the channel or replay a transfer command.
+
+Graceful socket close requires local drain and attempts owned-writer fencing. Operator runtime
+composition must check `withdrawal_confirmed is True`; false remains unconfirmed and the cache
+barrier stays retained. Positive writer fencing is still not transfer/provider retirement proof.
+This process-local loop neither preempts an in-progress bounded command nor survives its process
+being killed. External lifetime coupling, actual authority construction, physical quota/VPN/image
+qualification and runtime activation remain required. No supervisor or client was launched.
+
+
+## Inactive writable runtime measurement composition
+
+`WritableRuntimeInspector` composes the existing concrete writer, writable view, network, source
+and project-quota readers under the native lifecycle lock. `NativeTransferController` accepts it
+explicitly alongside the identical source-inspector instance. Existing low-level compositions
+still use their independently qualified policy callback; no default runtime authority or main
+application startup is added.
+
+The comparison binds settled PID/start ticks, immutable guarded image/profile, exact completed
+mount-promotion policy/origin, retained generation and the actual writable payload root. Source
+and quota reads bracket exported network comparison; final writer/source/promotion checks must
+remain unchanged. Finite quota limits are checked against the configured owner ceiling, sampled
+volume reserve, minimum inode limit and retained physical reservation. Returned observations
+remain `inspection_only`; they do not establish all-writer isolation or physical enforcement.
+
+The runtime now uses a fixed readonly client helper for quota GET operations; no host quota
+capability is added to the controller. The standalone host inspection command still refuses
+unavailable kernel access. The helper artifact/privileged exec boundary needs independent
+operator qualification before activation. Physical/all-writer qualification, expiring reconciled grants, external process
+lifetime coupling and application runtime activation remain required. No real quota, mount,
+client, tunnel or deployment was changed while implementing this composition.
+
+
+## Inactive readonly quota helper
+
+Candidate `5.3.0-guard.4` adds `/usr/local/bin/client-quota-read`, a separately compiled fixed
+readonly role sharing the existing promotion helper's bounded mount/descriptor identity parser.
+The readonly role accepts no argv/path/command. It opens `/data` readonly, requires the exact
+writable mount, namespaces, owner, inherited project and descriptor identity, performs only
+`Q_GETQUOTA` through `quotactl_fd`, rechecks identity/expiry and returns inspection-only values.
+It exposes no quota/project setter or mount transition. The promotion and quota request shapes
+are distinct; neither role accepts the other's request.
+
+`ClientQuotaReader` invokes that fixed helper on the immutable owned client with the existing
+finite `docker exec --privileged --user 0:0` exception. It brackets execution with actual settled
+writer and guarded writable-view observations. A fresh request UUID, canonical bounded response,
+exact request echo, identity and expiry are mandatory. Failures are not retried or adopted;
+unknown helper lifetime remains unqualified and the existing supervision can withdraw the client.
+The application/controller process receives no persistent quota capability, helper path option,
+shell command or browser-facing privileged endpoint.
+
+The runtime inspector now uses this adapter by default; the ordinary standalone host inspection
+remains unchanged. The candidate includes a new quota-reader label; active runtime image pins,
+entrypoints and deployments are unchanged. No image was built or helper executed. The new
+immutable artifact, privileged role, physical/all-writer enforcement and external lifetime still
+require independent qualification before activation. GET results remain inspection-only.
+
+
+## Inactive readonly startup supervision
+
+`ReadonlyRuntimeInspector` observes the settled tracked writer around the actual guarded readonly
+view and reviewed exported network-policy comparison. Its fixed operator inspection binding is
+only a process selector; it never becomes a registered source, cache reservation or download grant.
+No accepted source or writable mount is needed to open the native socket in this phase.
+
+`NativeControlService` derives phase from private history under the existing lifecycle lock. A
+running writer without promotion requires this concrete observer. Pending dispatch, relocation
+or promotion refuses readonly supervision. A completed promotion uses the existing writable
+controller and its source/barrier/grant checks; it cannot fall back to readonly evidence. Failed
+supervision retains the existing unavailable latch and exact-client withdrawal path. Graceful
+close still requires confirmed withdrawal separately from provider/cache retirement.
+
+This completes the local readonly supervision path, not its operator authority construction or
+activation. Independent image/policy qualification, process-death coupling and application startup
+remain required. No runtime, image or deployment is changed by this addition.
+
+
+## Inactive pre-promotion quota measurement
+
+Candidate `5.3.0-guard.5` adds `/usr/local/bin/client-quota-readonly`, a fixed GET-only role that
+requires the actual readonly payload topology. The existing `client-quota-read` still requires
+writable topology. Neither request accepts a phase, path or quota command; the binary build role
+selects the phase. Both retain bounded canonical nonce-bound requests, identity/expiry bracketing
+and inspection-only receipts. The default runtime pins remain unchanged.
+
+`ClientQuotaReader(readonly=True)` requires the actual typed readonly view and matching immutable
+guard profile. `ReadonlyPreparationInspector` composes it with the tracked readonly runtime and
+actual accepted source/pin/epoch inspection. Two quota reads must retain limits/device/project;
+reservations and sampled volume reserve must fit. Source/writer/network identity must remain
+unchanged. No observation grants physical enforcement or all-writer authority by itself.
+
+The local guarded disposable quota experiment passed on 2026-12-13; see the
+[qualification record](../../docs/testing/cache-quota-qualification.md). It does not qualify
+this new image, privileged helper role or the actual Pi installation. Startup authority
+construction, external process lifetime and application activation remain pending.
+
+
+## Inactive native authority and service composition
+
+`NativeAuthorityProvider` composes actual readonly/preparation/writable process, view, network,
+source and quota readers. It reads fixed private credentials and derives other jobs from complete
+native dispatch/relocation history plus actual accepted application generations. Unknown,
+unallocated or uncertain other jobs refuse; they never become an assumed empty inventory.
+
+Independent physical enforcement, all guarded writers, external process lifetime and source/rate
+policy remain a mandatory trusted reader (`NativeEnforcementObservation`). The provider binds
+its fresh output to the actual tracked writer, immutable guard profile, payload root and project.
+The production reader is `retrieval_enforcement.py` (below). It has no record auto-approval and no
+boolean fallback. The local disposable quota report cannot approve the real image or installation.
+
+`create_native_control_service` assembles the actual controllers, registration/preparation bridges,
+shared source inspector, finite grant reader and strict readonly/writable supervision. It opens no
+socket and starts no process. The entrypoint below opens the sockets. Application startup wiring
+remains required.
+
+Preparation-only observations keep measuring during an owned journaled transition. Strict
+supervision still refuses pending history, and ordinary writable transfer reads require completed
+promotion. Only the original controller can settle its genuine foreground operation; observing a
+pending writable state cannot adopt/replay an uncertain promotion after restart.
+
+## Native engine entrypoint and enforcement reader
+
+ADR-0049 amendment (D1 to D3): `observe_source` and protocol version 6 are retired; version 6 is
+refused on `control.sock`. The engine serves `control.sock` and `search.sock` (version 7) in the
+same private runtime directory, each with its own frame credential.
+
+- **Entrypoint**: `scripts/retrieval_native_main.py`, run by the generated unit
+  `retrieval-native-<generation>.service` as
+  `python3 -I /opt/popcorntv/scripts/retrieval_native_main.py --generation <generation>`. Any other
+  invocation exits 2. It serves `search.sock` on a non-daemon thread and `control.sock` on the
+  main thread. On SIGTERM or SIGINT the in-flight search is answered, `search.sock` is closed and
+  removed, and only then is the control withdrawal confirmed. Exit 0 means a confirmed
+  withdrawal; any refusal exits 1. No key, query or path is logged.
+- **Enforcement reader**: `scripts/retrieval_enforcement.py` measures each authority fact afresh.
+  A fact it cannot measure reads False:
+  - physical quota: the qualification record below must match the live kernel quota reading;
+  - all writers: every writable mount exposing the downloads tree requires a guarded process;
+  - lifetime: the measured unit package digest must equal the configured one;
+  - source: the fixed guard binary must be in the exact client image, inside the configured
+    network profile, from a fresh observation;
+  - rate: both client download limits must be set and at most the configured maximum.
+- **Gating**: registration, promotion and control all require every fact, so an unqualified
+  host refuses them all.
+
+### Operator provisioning (owner-run, as root)
+
+Agents never install, enable or start the unit, and never write these files. All files live in
+`/etc/popcorntv/retrieval-native/`, owned by `root:1000`, mode `0440`, not links:
+
+| File | Content |
+|---|---|
+| `<generation>.json` | Configuration `popcorntv-native-config-v4`. It includes a second frame credential, `search_credential`, with a different name and key from `credential`, and `prowlarr_port`. |
+| `<generation>.prowlarr.json` | Canonical JSON (sorted keys, no spaces, one final newline): `{"expiresAtMs":<int>,"key":"<16-128 alphanumerics>","name":"<lowercase name>"}`. At most 4 KiB; expiry 90 days away at most. Rotate before it expires: an expired key refuses the start and every search. |
+| `<generation>.qualification.json` | Canonical JSON, at most 4 KiB: `device`, `filesystemUuid` (the storage UUID), `generation`, `hardBytes`, `hardInodes`, `kernelRelease`, `kind` (`popcorntv-native-qualification-v1`), `projectId`. It is written from the owner's own quota qualification on that kernel. A kernel upgrade or a new storage needs a new record. |
+
+The engine goes under `/opt/popcorntv` with the repository layout (`scripts/`,
+`deploy/local-retrieval/compose.json` and `probes.json`), owned by root, files `0444`. `-I`
+keeps the working directory and `PYTHONPATH` off the import path; the entrypoint adds only its
+own directory. Every installed file is in the lifetime package (`ENGINE_FILES`, ADR-0053): a
+changed or missing file changes the measured digest, so lifetime reads False.
+
+### Engine installation (owner-run, as root)
+
+Build the archive from the reviewed commit, note its digest, then install it on the Pi:
+
+```bash
+git archive --format=tar -o /tmp/popcorntv-engine.tar <commit>
+```
+
+```bash
+sha256sum /tmp/popcorntv-engine.tar
+```
+
+```bash
+sudo python3 -I scripts/install_retrieval_engine.py --archive /tmp/popcorntv-engine.tar --sha256 <hex> --generation <32 hex>
+```
+
+The installer reads only `ENGINE_FILES` from the archive, writes `/opt/popcorntv` through one
+atomic rename, and prints the lifetime digest the engine measures. It enables and starts nothing.
+
+### Facts not measured honestly yet
+
+These stay False on a real host until an owner decision or qualification. The engine then
+refuses registration and control.
+
+- **All writers**: the client must be present and guarded even during its read-only phase.
+  A read-only server bind and separate cache and quarantine directories do not by themselves
+  grant write access to downloads. A writable mount of the entire volume, any parent of
+  downloads or any subtree still requires a guarded process. An unreadable snapshot refuses
+  qualification. A writable host volume root blocks admission. Mount visibility
+  alone does not establish the absence of inherited writable file descriptors.
+- **Project id**: if reading limits fails with a permission error after verifying project
+  inheritance, the reader retains the measured project only for the same device and inode.
+  Physical quota remains unqualified without live limits.
+- **Rate unit**: qBittorrent documents `dl_limit` in KiB/s. The reader uses that stricter unit:
+  `limit × 1024 ≤ maximum_rate`. Unlimited (`-1`) or unset reads False.
+
+## Native runtime mounts
+
+Option A (#509, accepted 2026-12-22) separates installation from runtime. The owner
+prepares the tracked installation and journal before changing the layout. During runtime
+the dedicated volume remains writable at the filesystem level but its host mount is
+read-only. A filesystem-wide read-only remount would also disable the journal.
+
+The native reader checks the complete findmnt tree before and after each observation.
+Exactly five writable self-binds are permitted under `<storage>/retrieval`:
+
+| Relative path | Purpose |
+| --- | --- |
+| `dispatch` | SQLite journal and recovery |
+| `config` | Client state |
+| `prowlarr` | Indexer state |
+| `resolv.conf` | Gateway resolver file |
+| `application` | Only `cache` and `quarantine`, sharing one mount for atomic rename |
+
+Each bind must retain its original filesystem root, device, UUID, type and
+`nosuid,nodev,noexec` flags. No additional children or nested mounts are allowed.
+The host sees `transfer/downloads` through the read-only parent. Only the guarded
+client may promote its private view to writable. The application receives a read-only
+writer bind. Never grant a process an exception just because it shares the host namespace.
+
+With the installation's existing `MEDIA_ROOT` setting, run the following as its owner
+in the host mount namespace. The check reads the layout and manifest without starting any
+service. It requires the five self-binds above and rejects writable aliases of downloads.
+A pass covers this namespace only. It does not qualify the quota or other processes.
+
+```sh
+MEDIA_ROOT=<library path or none> python3 -B scripts/local_retrieval.py check-layout --storage /mnt/appdata/popcorntv-retrieval-staging
+```
+
+No mount is created by the reader. Qualify on disposable
+storage first, including journal recovery, quarantine moves, guard promotion, quota
+inspection and withdrawal. A failed observation blocks admission. Do not change the
+Pi layout while a service holds the previous mount or writable file descriptors.
+
+## Pi tracked lifecycle (ADR-0053)
+
+The Pi runs the gateway, the guarded client and the acquisition Prowlarr under one project,
+`pctv-retrieval-<id>`. Containers are created once, then reused by exact id (owner decision
+2026-12-18, option A). The [lifecycle sequence](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-pi-staging-lifecycle.md)
+fixes the order.
+
+- **Images**: build Prowlarr natively on the Pi with `mise x -- just retrieval-prowlarr-build-arm64`,
+  then record its immutable id (`docker image inspect --format '{{.Id}}' <tag>`).
+- **Prowlarr state**: create `<storage>/retrieval/prowlarr` as uid 1000, mode `0700`, before the
+  installation. Prowlarr has no host port; the engine reaches it through the client on
+  `127.0.0.1` (ADR-0049).
+- **Install** (first time only): write a plan file, then run
+  `mise x -- just retrieval-tracked-install <storage> <plan.json> <installation id>`. The plan holds
+  `clientImageId`, `qualificationDigest`, `prowlarrImageId`, `cgroupParent` and `cgroupPath`.
+  The confirmation must equal the installation id. The gateway starts alone; client and Prowlarr
+  are created stopped on `container:<gateway id>`; the three ids go to `tracked.json` (`0600`).
+- **Start**: `mise x -- just retrieval-tracked-start <storage>` starts the recorded gateway, waits
+  for it to be healthy, starts Prowlarr, then compares the `/proc/<pid>/ns/net` of every running
+  dependent with the gateway's. The client stays stopped: only the writer launch starts it.
+- **Stop**: `mise x -- just retrieval-tracked-stop <storage>` stops Prowlarr, the client, then the
+  gateway.
+- **Refusals**: `gateway_replaced_rebuild_required` when the gateway id or namespace differs;
+  `dependent_running_without_gateway` when a dependent runs on a stopped gateway, since a
+  restarted gateway would leave it without network. Any failure after a mutation stops all three.
+- **Rebuild**: owner-run. The guarded creator refuses once the journal has history, so a rebuild
+  after use needs an owner decision.
+
