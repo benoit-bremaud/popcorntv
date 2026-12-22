@@ -24,6 +24,9 @@ import { normalizeRetrievedCaptions } from './retrieved-captions.js';
 import type { RetrievedMovieBinding } from './retrieved-movie-repository.js';
 import type { RetrievedMovieObservation } from './retrieved-movie-playback.js';
 
+const FIRST_RETRY_MS = 5_000;
+const MAX_RETRY_MS = 300_000;
+
 interface Evidence {
   readonly binding: RetrievedMovieBinding;
   readonly identity: CacheFileIdentity;
@@ -130,7 +133,7 @@ async function wholeMp4(
 /** Shared background media work avoids restarting a whole-file caption scan on each HTTP poll. */
 export class CompletedMovieInspector {
   private readonly abort = new AbortController();
-  private readonly retries = new Map<string, { at: number; complete: boolean }>();
+  private readonly retries = new Map<string, { at: number; complete: boolean; attempts: number }>();
   private active: Promise<void> | undefined;
   private readonly evidence = new Map<string, Evidence>();
   private readonly now: () => number;
@@ -204,12 +207,13 @@ export class CompletedMovieInspector {
     if (!stored) {
       if (!this.active && (complete || available >= 65536)) {
         const now = this.now();
+        // A settled failure is forgotten once its back-off has been idle for the longest step.
         for (const [id, retry] of this.retries) {
-          if (retry.at <= now) this.retries.delete(id);
+          if (retry.at + MAX_RETRY_MS <= now) this.retries.delete(id);
         }
         // Completion adds new evidence, so a failed prefix need not delay the first full scan.
         const retry = this.retries.get(owned.generationId);
-        if (retry && (retry.complete || !complete)) return undefined;
+        if (retry && retry.at > now && (retry.complete || !complete)) return undefined;
         const work = this.prepare(owned, layout, complete)
           .catch(() => {
             this.options.logger.warn(
@@ -219,7 +223,12 @@ export class CompletedMovieInspector {
           })
           .finally(() => {
             if (this.evidence.has(owned.generationId)) this.retries.delete(owned.generationId);
-            else this.retries.set(owned.generationId, { at: this.now() + 5000, complete });
+            else {
+              // Repeated failures of the same evidence double the wait, 5 s up to 5 min.
+              const attempts = retry?.complete === complete ? retry.attempts + 1 : 1;
+              const delay = Math.min(FIRST_RETRY_MS * 2 ** (attempts - 1), MAX_RETRY_MS);
+              this.retries.set(owned.generationId, { at: this.now() + delay, complete, attempts });
+            }
             this.active = undefined;
           });
         this.active = work;

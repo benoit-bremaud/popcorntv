@@ -67,7 +67,8 @@ flowchart LR
   Caddy -->|"stage bridge"| App
   App -->|"bind read-only, same path"| Run
   App -->|"bind read-only, single file"| SrvCfg
-  App -->|"bind read-write, same paths"| Store
+  App -->|"bind read-write: retrieval/application (cache, quarantine)"| Store
+  App -->|"bind read-only: retrieval/transfer/downloads"| Store
   App --> Stage
   Unit -->|"ExecStart"| Engine
   Code -.->|"loaded at start, re-measured by the lifetime digest"| Engine
@@ -87,7 +88,8 @@ flowchart LR
 - **Two projects (B1)**: one `down` of the staging project never touches the tunnel; the
   retrieval project is driven only by its controller, never by a plain `docker compose up`.
 - **Overlay (F1)**: `compose.retrieval.yml` adds the server's user `1000:1000`, the read-only
-  socket-directory and single-file config binds, `RETRIEVAL_ENABLED=1`, the storage binds and the
+  socket-directory and single-file config binds, `RETRIEVAL_ENABLED=1`, the storage binds (`retrieval/application` read-write for the cache and
+  quarantine, `retrieval/transfer/downloads` read-only) and the
   `retrieval-runtime` image. Without it, staging starts with retrieval disabled.
 - **Never mount `/etc/popcorntv` as a directory**: the gid-1000 server could then read the
   Prowlarr key (ADR-0049, condition 3). `start.sh` refuses such a mount.

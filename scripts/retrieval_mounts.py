@@ -98,11 +98,34 @@ _DOWNLOADS = "/retrieval/transfer/downloads"
 
 
 def payload_access(raw: str, device: int) -> Literal["absent", "ro", "rw"]:
-    """Include writable aliases of the payload, its ancestors and its descendants."""
+    """Include writable aliases of the payload, its ancestors and its descendants.
+
+    Any host process is scanned, so a line on another device is skipped unparsed (a
+    `//deleted` root or a long table elsewhere must not block retrieval). A payload-device
+    line that cannot be read counts as writable, the safe answer.
+    """
     expected = f"{os.major(device)}:{os.minor(device)}"
+    lines = raw.splitlines()
+    if not lines:
+        return "rw"
     access: Literal["absent", "ro", "rw"] = "absent"
-    for mount in _mounts(raw):
-        if mount.device == expected and _overlaps(mount.root, _DOWNLOADS):
+    identifiers: set[str] = set()
+    for line in lines:
+        columns = line.split(" ")
+        if (
+            len(columns) < 3
+            or columns[0] in identifiers
+            or re.fullmatch(r"[0-9]+:[0-9]+", columns[2]) is None
+        ):
+            return "rw"
+        identifiers.add(columns[0])
+        if columns[2] != expected:
+            continue
+        try:
+            (mount,) = _mounts(line)
+        except Refusal:
+            return "rw"
+        if _overlaps(mount.root, _DOWNLOADS):
             if "rw" in mount.options:
                 return "rw"
             access = "ro"

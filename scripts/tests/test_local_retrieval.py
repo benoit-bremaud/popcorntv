@@ -1719,8 +1719,9 @@ def test_check_layout_ignores_writable_mounts_outside_the_payload_tree(
 
 
 def test_check_layout_refuses_a_malformed_mount_table(layout: Layout) -> None:
+    # An unreadable host table reads as writable, so the layout is refused.
     layout.mount_table("not a mountinfo line\n")
-    with pytest.raises(Refusal, match="view_mount_invalid"):
+    with pytest.raises(Refusal, match="^storage_host_payload_not_readonly$"):
         runtime.check_layout(layout.mount)
 
 

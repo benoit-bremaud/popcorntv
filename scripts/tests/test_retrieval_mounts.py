@@ -77,7 +77,6 @@ def test_payload_access_includes_every_alias_of_the_payload_tree(
         ROOT + line(2, options="nosuid"),
         ROOT + line(2, options="ro,rw"),
         ROOT + line(2, options="ro,,nosuid"),
-        ROOT + line(1, DOWNLOADS, "/a", "ro"),
         ROOT + line(0, DOWNLOADS, "/a", "ro"),
         ROOT + line(2, "relative", "/a", "ro"),
         ROOT + line(2, "//double", "/a", "ro"),
@@ -87,9 +86,35 @@ def test_payload_access_includes_every_alias_of_the_payload_tree(
         ROOT + "2 1 0:38 /r /a ro - ext4 /dev/s\n",
     ],
 )
-def test_payload_access_refuses_malformed_snapshots(raw: str) -> None:
-    with pytest.raises(Refusal):
-        payload_access(raw, DEVICE)
+def test_payload_access_reads_an_unreadable_snapshot_as_writable(raw: str) -> None:
+    assert payload_access(raw, DEVICE) == "rw"
+
+
+@pytest.mark.parametrize(
+    "unrelated",
+    [
+        line(2, "/etc/environment//deleted", "/etc/environment", "rw", device=OTHER),
+        line(2, "relative", "/a", "rw", device=OTHER),
+        "2 1 8:1 /x /a rw\n",
+    ],
+)
+def test_payload_access_skips_unparsed_lines_on_other_devices(unrelated: str) -> None:
+    assert (
+        payload_access(ROOT + unrelated + line(3, DOWNLOADS, "/b", "ro"), DEVICE)
+        == "ro"
+    )
+
+
+def test_payload_access_reads_a_deleted_root_on_the_payload_device_as_writable() -> (
+    None
+):
+    raw = ROOT + line(2, "/etc/environment//deleted", "/etc/environment", "ro")
+    assert payload_access(raw, DEVICE) == "rw"
+
+
+def test_payload_access_reads_a_repeated_mount_identifier_as_writable() -> None:
+    raw = ROOT + line(1, DOWNLOADS, "/a", "ro")
+    assert payload_access(raw, DEVICE) == "rw"
 
 
 def test_payload_access_decodes_escaped_paths() -> None:
@@ -97,16 +122,12 @@ def test_payload_access_decodes_escaped_paths() -> None:
     assert payload_access(raw, DEVICE) == "rw"
 
 
-def test_payload_access_refuses_an_oversized_snapshot() -> None:
+def test_payload_access_reads_a_host_table_longer_than_a_view_budget() -> None:
     raw = "".join(
         line(index + 1, "/x", f"/m{index}") for index in range(MAX_MOUNTS + 1)
     )
-    with pytest.raises(Refusal, match="^view_mount_budget$"):
-        payload_access(raw, DEVICE)
-    boundary = "".join(
-        line(index + 1, "/x", f"/m{index}") for index in range(MAX_MOUNTS)
-    )
-    assert payload_access(boundary, DEVICE) == "absent"
+    assert payload_access(raw, DEVICE) == "absent"
+    assert payload_access(raw + line(9999, DOWNLOADS, "/a", "rw"), DEVICE) == "rw"
 
 
 # verify_payload_mounts

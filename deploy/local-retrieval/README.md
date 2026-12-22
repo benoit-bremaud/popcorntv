@@ -628,7 +628,7 @@ service. It requires the five self-binds above and rejects writable aliases of d
 A pass covers this namespace only. It does not qualify the quota or other processes.
 
 ```sh
-python3 -B scripts/local_retrieval.py check-layout --storage /mnt/appdata/popcorntv-retrieval-staging
+MEDIA_ROOT=<library path or none> python3 -B scripts/local_retrieval.py check-layout --storage /mnt/appdata/popcorntv-retrieval-staging
 ```
 
 No mount is created by the reader. Qualify on disposable

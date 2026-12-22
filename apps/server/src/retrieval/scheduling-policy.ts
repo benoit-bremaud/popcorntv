@@ -106,6 +106,85 @@ export function validateSchedulingLimits(limits: SchedulingLimits): void {
     throw new RangeError('Invalid retrieval scheduling limits');
 }
 
+interface SelectedTarget {
+  targetId: string;
+  intent: RetrievalIntent;
+  goal: RetrievalGoal;
+  consumers: string[];
+  seekOffsets: Set<number>;
+}
+
+function validCandidate(candidate: SchedulingCandidate): boolean {
+  return (
+    !!candidate.key &&
+    !!candidate.accountId &&
+    !!candidate.targetId &&
+    Object.hasOwn(RETRIEVAL_PRIORITIES, candidate.intent) &&
+    typeof candidate.household === 'boolean' &&
+    Number.isInteger(candidate.activeLimit) &&
+    candidate.activeLimit >= 1 &&
+    candidate.activeLimit <= 32 &&
+    Number.isSafeInteger(candidate.sequence) &&
+    candidate.sequence >= 0 &&
+    Number.isSafeInteger(candidate.retryAtMs) &&
+    candidate.retryAtMs >= 0 &&
+    (candidate.seekOffset === null ||
+      (Number.isSafeInteger(candidate.seekOffset) && candidate.seekOffset >= 0))
+  );
+}
+
+/** Validates every candidate and returns the strictest active limit of each account. */
+function accountLimits(candidates: readonly SchedulingCandidate[]): Map<string, number> {
+  const limits = new Map<string, number>();
+  const keys = new Set<string>();
+  for (const candidate of candidates) {
+    if (keys.has(candidate.key) || !validCandidate(candidate))
+      throw new RangeError('Invalid scheduling candidate');
+    keys.add(candidate.key);
+    limits.set(
+      candidate.accountId,
+      Math.min(limits.get(candidate.accountId) ?? 32, candidate.activeLimit),
+    );
+  }
+  return limits;
+}
+
+function join(selected: Map<string, SelectedTarget>, candidate: SchedulingCandidate): void {
+  const goal = GOALS[candidate.intent];
+  const target = selected.get(candidate.targetId) ?? {
+    targetId: candidate.targetId,
+    intent: candidate.intent,
+    goal,
+    consumers: [],
+    seekOffsets: new Set<number>(),
+  };
+  selected.set(candidate.targetId, target);
+  if (GOAL_ORDER[goal] > GOAL_ORDER[target.goal]) target.goal = goal;
+  target.consumers.push(candidate.key);
+  if (candidate.seekOffset !== null) target.seekOffsets.add(candidate.seekOffset);
+}
+
+/** Why a pending candidate cannot start now, or null when it can join a transfer. */
+function queueReason(
+  candidate: SchedulingCandidate,
+  accountTargets: ReadonlySet<string>,
+  context: {
+    readonly now: number;
+    readonly budget: number;
+    readonly accountLimit: number;
+    readonly selected: ReadonlyMap<string, SelectedTarget>;
+    readonly maxTargets: number;
+  },
+): QueueReason | null {
+  if (candidate.retryAtMs > context.now) return 'retrying';
+  if (context.budget === 0) return 'bandwidth_unavailable';
+  if (!accountTargets.has(candidate.targetId) && accountTargets.size >= context.accountLimit)
+    return 'account_quota';
+  if (!context.selected.has(candidate.targetId) && context.selected.size >= context.maxTargets)
+    return 'global_quota';
+  return null;
+}
+
 /**
  * Pure greedy priority policy. Repeated consumers share one transfer and one account slot.
  * Every run grant is positive: downstream clients often interpret a zero rate as unlimited.
@@ -123,44 +202,10 @@ export function planRetrievals(
   const budget = Number(
     (BigInt(limits.linkBytesPerSecond) * BigInt(limits.bandwidthPercent)) / 100n,
   );
+  const limitsByAccount = accountLimits(candidates);
+  const maxTargets = Math.min(limits.maxConcurrent, budget);
   const queued = new Map<string, QueueReason>();
-  const selected = new Map<
-    string,
-    {
-      targetId: string;
-      intent: RetrievalIntent;
-      goal: RetrievalGoal;
-      consumers: string[];
-      seekOffsets: Set<number>;
-    }
-  >();
-  const limitsByAccount = new Map<string, number>();
-  const keys = new Set<string>();
-  for (const candidate of candidates) {
-    if (
-      keys.has(candidate.key) ||
-      !candidate.key ||
-      !candidate.accountId ||
-      !candidate.targetId ||
-      !Object.hasOwn(RETRIEVAL_PRIORITIES, candidate.intent) ||
-      typeof candidate.household !== 'boolean' ||
-      !Number.isInteger(candidate.activeLimit) ||
-      candidate.activeLimit < 1 ||
-      candidate.activeLimit > 32 ||
-      !Number.isSafeInteger(candidate.sequence) ||
-      candidate.sequence < 0 ||
-      !Number.isSafeInteger(candidate.retryAtMs) ||
-      candidate.retryAtMs < 0 ||
-      (candidate.seekOffset !== null &&
-        (!Number.isSafeInteger(candidate.seekOffset) || candidate.seekOffset < 0))
-    )
-      throw new RangeError('Invalid scheduling candidate');
-    keys.add(candidate.key);
-    limitsByAccount.set(
-      candidate.accountId,
-      Math.min(limitsByAccount.get(candidate.accountId) ?? 32, candidate.activeLimit),
-    );
-  }
+  const selected = new Map<string, SelectedTarget>();
   const charged = new Map<string, Set<string>>();
   const ordered = [...candidates].sort(
     (a, b) =>
@@ -169,51 +214,27 @@ export function planRetrievals(
       a.sequence - b.sequence,
   );
   for (const candidate of ordered) {
-    if (
-      retrievalGoalSatisfied(
-        candidate.intent,
-        progress.get(candidate.targetId),
-        candidate.seekOffset,
-      )
-    )
-      continue;
-    if (candidate.retryAtMs > now) {
-      queued.set(candidate.key, 'retrying');
-      continue;
-    }
-    if (budget === 0) {
-      queued.set(candidate.key, 'bandwidth_unavailable');
-      continue;
-    }
-    const accounts = charged.get(candidate.accountId) ?? new Set<string>();
-    if (
-      !accounts.has(candidate.targetId) &&
-      accounts.size >= (limitsByAccount.get(candidate.accountId) ?? 0)
-    ) {
-      queued.set(candidate.key, 'account_quota');
+    const done = retrievalGoalSatisfied(
+      candidate.intent,
+      progress.get(candidate.targetId),
+      candidate.seekOffset,
+    );
+    if (done) continue;
+    const targets = charged.get(candidate.accountId) ?? new Set<string>();
+    const blocked = queueReason(candidate, targets, {
+      now,
+      budget,
+      accountLimit: limitsByAccount.get(candidate.accountId) ?? 0,
+      selected,
+      maxTargets,
+    });
+    if (blocked) {
+      queued.set(candidate.key, blocked);
       continue;
     }
-    let target = selected.get(candidate.targetId);
-    if (!target && selected.size >= Math.min(limits.maxConcurrent, budget)) {
-      queued.set(candidate.key, 'global_quota');
-      continue;
-    }
-    if (!target) {
-      target = {
-        targetId: candidate.targetId,
-        intent: candidate.intent,
-        goal: GOALS[candidate.intent],
-        consumers: [],
-        seekOffsets: new Set(),
-      };
-      selected.set(candidate.targetId, target);
-    }
-    if (GOAL_ORDER[GOALS[candidate.intent]] > GOAL_ORDER[target.goal])
-      target.goal = GOALS[candidate.intent];
-    target.consumers.push(candidate.key);
-    if (candidate.seekOffset !== null) target.seekOffsets.add(candidate.seekOffset);
-    accounts.add(candidate.targetId);
-    charged.set(candidate.accountId, accounts);
+    join(selected, candidate);
+    targets.add(candidate.targetId);
+    charged.set(candidate.accountId, targets);
   }
   const rate = selected.size ? Math.floor(budget / selected.size) : 0;
   return {

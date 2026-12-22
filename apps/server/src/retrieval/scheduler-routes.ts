@@ -17,11 +17,13 @@ const requestBody = z.object({ consumerId: identity }).strict();
 function sendStatus(reply: FastifyReply, status: RetrievalQueueStatus, accepted = false) {
   if (status.state === 'not_allowed') return reply.code(403).send(apiError('forbidden'));
   if (status.state === 'busy') reply.header('retry-after', '1');
-  return reply
-    .code(
-      status.state === 'busy' ? 429 : status.state === 'unavailable' ? 503 : accepted ? 202 : 200,
-    )
-    .send(status);
+  return reply.code(statusCode(status.state, accepted)).send(status);
+}
+
+function statusCode(state: RetrievalQueueStatus['state'], accepted: boolean): number {
+  if (state === 'busy') return 429;
+  if (state === 'unavailable') return 503;
+  return accepted ? 202 : 200;
 }
 
 /** Signed-in, profile-owned demands; browsers cannot choose transfer IDs, sources or playback priority. */

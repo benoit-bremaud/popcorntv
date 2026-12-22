@@ -441,6 +441,25 @@ describe('retrieval scheduling control', () => {
     expect(await h.scheduler.stop()).toBe(true);
   });
 
+  it('stops without a timeout warning when an in-flight engine call rejects on abort', async () => {
+    const h = fixture();
+    const actor = h.principal('a');
+    h.apply.mockImplementationOnce(
+      (_controls, signal) =>
+        new Promise<never>((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+        }),
+    );
+    const request = h.scheduler.request(actor, 'one', 'one');
+    await vi.waitFor(() => expect(h.apply).toHaveBeenCalled());
+    expect(await h.scheduler.stop()).toBe(true);
+    await request.catch(() => undefined);
+    expect(h.logger.warn).not.toHaveBeenCalledWith(
+      { event: 'retrieval.scheduler.stop_unconfirmed' },
+      'Retrieval scheduler stop timed out',
+    );
+  });
+
   it('forgets closed never-granted demands instead of refusing every new title', async () => {
     const h = fixture();
     h.scheduler.configure({ ...DEFAULT_SCHEDULER_SETTINGS, linkBytesPerSecond: 0 });

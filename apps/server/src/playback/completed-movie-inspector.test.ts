@@ -683,6 +683,24 @@ describe('complete movie file that cannot be admitted', () => {
     },
   );
 
+  it('doubles the back-off after each repeated failure of the same file', async () => {
+    const h = complete();
+    h.probe.mockRejectedValue(new Error('unsupported captions'));
+    await h.prepare();
+    h.state.clock = 6_000;
+    await h.prepare();
+    expect(h.probe).toHaveBeenCalledTimes(2);
+    h.state.clock = 15_999;
+    await h.prepare();
+    expect(h.probe).toHaveBeenCalledTimes(2);
+    h.state.clock = 16_000;
+    await h.prepare();
+    expect(h.probe).toHaveBeenCalledTimes(3);
+    h.state.clock = 35_999;
+    await h.prepare();
+    expect(h.probe).toHaveBeenCalledTimes(3);
+  });
+
   it('serves a complete file once its retry after the back-off succeeds', async () => {
     const h = complete();
     h.probe.mockRejectedValueOnce(new Error('transient'));

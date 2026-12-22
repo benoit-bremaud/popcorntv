@@ -423,7 +423,11 @@ export class RetrievalScheduler {
     const pending = this.active;
     if (pending) {
       try {
-        await untilAborted(pending, AbortSignal.timeout(this.timeoutMs));
+        // log: n/a — an aborted cycle rejecting is the expected end; only the timeout is reported.
+        await untilAborted(
+          pending.catch(() => undefined),
+          AbortSignal.timeout(this.timeoutMs),
+        );
       } catch {
         this.logger.warn(
           { event: 'retrieval.scheduler.stop_unconfirmed' },
