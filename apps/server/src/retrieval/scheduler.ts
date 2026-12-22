@@ -461,10 +461,7 @@ export class RetrievalScheduler {
         if (
           (job.mayRun &&
             (!grant || job.rate === 0 || job.rate > grant.downloadLimitBytesPerSecond)) ||
-          (!grant &&
-            job.observation !== undefined &&
-            job.signature !== this.signature(control) &&
-            (job.lastSheetOpenedAt !== null || job.lastControlRunning))
+          (!grant && this.owesStop(job, control))
         )
           reductions.push(control);
       }
@@ -519,6 +516,15 @@ export class RetrievalScheduler {
       seekOffsets: Object.freeze([...(grant?.seekOffsets ?? [])]),
       lastSheetOpenedAt: job.lastSheetOpenedAt,
     });
+  }
+
+  /** True while an observed job still owes the engine a stop carrying its latest state. */
+  private owesStop(job: Job, stop: SchedulerControl = this.control(job, undefined)): boolean {
+    return (
+      job.observation !== undefined &&
+      job.signature !== this.signature(stop) &&
+      (job.lastSheetOpenedAt !== null || job.lastControlRunning)
+    );
   }
 
   private signature(control: SchedulerControl): string {
@@ -646,21 +652,23 @@ export class RetrievalScheduler {
 
   private prune(): void {
     if (this.jobs.size < MAX_JOBS && this.interests.size < MAX_CONSUMERS) return;
-    const demanded = new Set([...this.interests.values()].map((interest) => interest.targetId));
+    const demands = new Map<string, Interest[]>();
+    for (const interest of this.interests.values()) {
+      const list = demands.get(interest.targetId);
+      if (list) list.push(interest);
+      else demands.set(interest.targetId, [interest]);
+    }
+    const demanded = new Set(demands.keys());
     const complete = [...this.jobs.values()]
       .filter(
         (job) =>
-          // Paused, vanished or never-granted jobs owe the engine nothing once their demand is
-          // gone: no pause after a running control, no unsent sheet timestamp.
+          // Forgettable once its demand is met and it owes the engine nothing: not running, no
+          // control in flight, no pause after a running control, no unsent sheet timestamp.
           !job.mayRun &&
           !job.unconfirmed &&
           !job.lastControlRunning &&
-          (job.observation === undefined ||
-            job.signature !== undefined ||
-            job.lastSheetOpenedAt === null) &&
-          [...this.interests.values()]
-            .filter((interest) => interest.targetId === job.targetId)
-            .every((interest) => this.satisfied(interest)),
+          !this.owesStop(job) &&
+          (demands.get(job.targetId) ?? []).every((interest) => this.satisfied(interest)),
       )
       // Jobs without consumers go first, so satisfied consumer state is kept longest.
       .sort(

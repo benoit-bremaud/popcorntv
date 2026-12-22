@@ -399,6 +399,43 @@ describe('retrieval scheduling control', () => {
     expect(h.jobs.get('orphan')?.running).toBe(false);
   });
 
+  it('sends the reopened sheet timestamp before a paused job can be forgotten', async () => {
+    const h = fixture();
+    const a = h.principal('a');
+    await h.scheduler.request(a, 'sheet', 'T');
+    const started = h.jobs.get('T');
+    if (!started) throw new Error('Expected started target');
+    h.jobs.set('T', { ...started, startBufferFull: true });
+    await h.scheduler.tick();
+    expect(h.jobs.get('T')?.running).toBe(false);
+    h.scheduler.configure({ ...DEFAULT_SCHEDULER_SETTINGS, linkBytesPerSecond: 0 });
+    for (let index = 0; index < 510; index += 1)
+      await h.scheduler.request(h.principal(`u${index % 8}`), `c${index}`, `q${index}`);
+    h.jobs.set('orphan', { ...pausedTransfer('orphan'), running: true });
+    h.advance(60_000);
+    h.trace.length = 0;
+    expect((await h.scheduler.request(a, 'sheet', 'T')).state).toBe('buffered');
+    expect(
+      h.trace
+        .flat()
+        .some((control) => control.targetId === 'T' && control.lastSheetOpenedAt === 1_060_000),
+    ).toBe(true);
+    expect(h.jobs.get('orphan')?.running).toBe(false);
+  });
+
+  it('forgets a paused playback-only job once its demand is gone', async () => {
+    const h = fixture();
+    h.scheduler.configure({ ...DEFAULT_SCHEDULER_SETTINGS, linkBytesPerSecond: 0 });
+    const a = h.principal('a');
+    expect((await h.scheduler.request(a, 'p', 'P', 'playback')).state).toBe('queued');
+    h.jobs.set('P', pausedTransfer('P'));
+    await h.scheduler.tick();
+    await h.scheduler.close(a, 'p');
+    for (let index = 0; index < 511; index += 1)
+      await h.scheduler.request(h.principal(`u${index % 8}`), `c${index}`, `q${index}`);
+    expect((await h.scheduler.request(h.principal('late'), 'c', 'fresh')).state).toBe('queued');
+  });
+
   it('caps one account per title so another account can still join it', async () => {
     const h = fixture();
     const a = h.principal('a');
