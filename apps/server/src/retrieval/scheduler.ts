@@ -519,6 +519,9 @@ export class RetrievalScheduler {
       });
     if (commands.length && !(await this.apply(commands, signal))) return 'unavailable';
     signal.throwIfAborted();
+    // A start the engine refused re-plans first: renewal covers confirmed running grants only.
+    if (plan.selected.some((entry) => !this.job(entry.targetId).mayRun))
+      return this.reconcile(signal, stopping, rounds - 1);
     if (this.engine.renew) {
       const stable = Object.freeze(
         plan.selected.map((entry) => this.control(this.job(entry.targetId), entry)),

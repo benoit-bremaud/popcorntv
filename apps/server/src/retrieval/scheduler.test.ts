@@ -889,6 +889,39 @@ describe('engine grant renewal', () => {
     );
   });
 
+  it('re-plans instead of renewing a start the engine refused, then renews only confirmed grants', async () => {
+    const renew = newRenew();
+    const h = fixture(3, renew);
+    const actor = h.principal('a');
+    await h.scheduler.request(actor, 'one', 'one');
+    renew.mockClear();
+    const engine = h.apply.getMockImplementation();
+    if (!engine) throw new Error('Expected the fixture engine');
+    // The engine refuses only the start of `two`; every other command behaves as usual.
+    h.apply.mockImplementation(async (controls, signal) =>
+      (await engine(controls, signal)).map((reply) => {
+        if (reply.observation.targetId !== 'two' || !reply.observation.running) return reply;
+        const observation = { ...pausedTransfer('two'), failure: 'source' as const };
+        h.jobs.set('two', observation);
+        return { token: reply.token, observation };
+      }),
+    );
+    await h.scheduler.request(actor, 'two', 'two');
+    expect(
+      h.apply.mock.calls.some(([controls]) =>
+        controls.some((control) => control.targetId === 'two' && control.running),
+      ),
+    ).toBe(true);
+    expect(renew).not.toHaveBeenCalled();
+    expect(h.jobs.get('two')).toMatchObject({ running: false, failure: 'source' });
+    expect(await h.scheduler.tick()).toBe('applied');
+    expect(renew).toHaveBeenCalledOnce();
+    expect(renewedTargets(renew)).toEqual(['one']);
+    expect(renew.mock.lastCall?.[0]).toMatchObject([
+      { running: true, downloadLimitBytesPerSecond: 700 },
+    ]);
+  });
+
   it('never renews while a reduction is unconfirmed', async () => {
     const renew = newRenew();
     const h = fixture(3, renew);
@@ -897,6 +930,13 @@ describe('engine grant renewal', () => {
     renew.mockClear();
     h.apply.mockResolvedValueOnce([]);
     await h.scheduler.request(actor, 'two', 'two');
+    console.log(
+      JSON.stringify(
+        h.apply.mock.calls.map(([c]) =>
+          c.map((x) => [x.targetId, x.running, x.downloadLimitBytesPerSecond]),
+        ),
+      ),
+    );
     expect(renew).not.toHaveBeenCalled();
   });
 
