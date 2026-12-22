@@ -118,6 +118,98 @@ export function createMoviePlayback(
     });
   const delay = (retryAtMs: number | null) =>
     Math.min(5000, Math.max(2000, (retryAtMs ?? 0) - Date.now()));
+  const stale = (ticket: number): boolean => abort.signal.aborted || ticket !== version;
+  const leaseRenewal = (): number => Date.now() + RETRIEVAL_CONSUMER_LEASE_MS / 3;
+  const renewLease = async (): Promise<void> => {
+    if (!(await api.renew(profileId, consumerId, abort.signal))) {
+      registered = false;
+      register = true;
+    }
+    renewAt = leaseRenewal();
+  };
+  // Each step below answers whether the current pass may go on.
+  const registerDemand = async (ticket: number): Promise<boolean> => {
+    const prepared = await api.prepare(profileId, tmdbId, consumerId, intent, abort.signal);
+    if (stale(ticket)) {
+      await release();
+      return false;
+    }
+    const { state, retryAtMs } = prepared;
+    if (state === 'not_configured' || state === 'not_allowed') {
+      publish({ ...value, readiness: { state, fillRatio: 0, retryAtMs: null } });
+      register = false;
+      stopped = true;
+      return false;
+    }
+    if (state === 'busy' || state === 'unavailable' || state === 'stopped') {
+      publish({
+        ...value,
+        readiness: { state: state === 'busy' ? 'busy' : 'unavailable', fillRatio: 0, retryAtMs },
+      });
+      await wait(delay(retryAtMs));
+      return false;
+    }
+    registered = true;
+    renewAt = leaseRenewal();
+    register = false;
+    return true;
+  };
+  const startPlayer = async (ticket: number): Promise<boolean> => {
+    const result = await api.start(profileId, tmdbId, abort.signal);
+    if (result.state !== 'ready') {
+      if (stale(ticket)) return false;
+      publish({ ...value, readiness: result });
+      return true;
+    }
+    if (stale(ticket) || !value.requested) {
+      await quiet(() => api.stop(result.playback.sessionId));
+      return false;
+    }
+    publish({
+      ...value,
+      session: result,
+      readiness: {
+        state: 'buffered',
+        fillRatio: 1,
+        retryAtMs: null,
+        playbackMayPause: result.playbackMayPause,
+      },
+    });
+    registered = false;
+    await release();
+    return false;
+  };
+  const observeReadiness = async (ticket: number): Promise<boolean> => {
+    const result = await api.readiness(profileId, tmdbId, abort.signal);
+    if (stale(ticket)) return false;
+    publish({ ...value, readiness: result });
+    return true;
+  };
+  const halt = async (): Promise<void> => {
+    stopped = true;
+    registered = false;
+    await release();
+  };
+  const advance = async (ticket: number): Promise<void> => {
+    if (registered && Date.now() >= renewAt) {
+      await renewLease();
+      if (stale(ticket)) return;
+    }
+    if (register && !(await registerDemand(ticket))) return;
+    const observed = value.requested ? await startPlayer(ticket) : await observeReadiness(ticket);
+    if (!observed) return;
+    if (['not_configured', 'not_allowed', 'unsupported'].includes(value.readiness.state))
+      await halt();
+    else await wait(delay(value.readiness.retryAtMs));
+  };
+  const fail = async (error: unknown): Promise<void> => {
+    const refused = error instanceof ApiRequestError && error.status === 403;
+    publish({
+      ...value,
+      readiness: { state: refused ? 'not_allowed' : 'failed', fillRatio: 0, retryAtMs: null },
+    });
+    await halt();
+  };
   const run = async (): Promise<void> => {
     try {
       while (!abort.signal.aborted) {
@@ -127,102 +219,9 @@ export function createMoviePlayback(
         }
         const ticket = version;
         try {
-          if (registered && Date.now() >= renewAt) {
-            if (!(await api.renew(profileId, consumerId, abort.signal))) {
-              registered = false;
-              register = true;
-            }
-            renewAt = Date.now() + RETRIEVAL_CONSUMER_LEASE_MS / 3;
-            if (abort.signal.aborted || ticket !== version) continue;
-          }
-          if (register) {
-            const prepared = await api.prepare(profileId, tmdbId, consumerId, intent, abort.signal);
-            if (abort.signal.aborted || ticket !== version) {
-              await release();
-              continue;
-            }
-            if (['not_configured', 'not_allowed'].includes(prepared.state)) {
-              publish({
-                ...value,
-                readiness: {
-                  state: prepared.state === 'not_allowed' ? 'not_allowed' : 'not_configured',
-                  fillRatio: 0,
-                  retryAtMs: null,
-                },
-              });
-              register = false;
-              stopped = true;
-              continue;
-            }
-            if (['busy', 'unavailable', 'stopped'].includes(prepared.state)) {
-              publish({
-                ...value,
-                readiness: {
-                  state:
-                    prepared.state === 'stopped'
-                      ? 'unavailable'
-                      : prepared.state === 'busy'
-                        ? 'busy'
-                        : 'unavailable',
-                  fillRatio: 0,
-                  retryAtMs: prepared.retryAtMs,
-                },
-              });
-              await wait(delay(prepared.retryAtMs));
-              continue;
-            }
-            registered = true;
-            renewAt = Date.now() + RETRIEVAL_CONSUMER_LEASE_MS / 3;
-            register = false;
-          }
-          if (value.requested) {
-            const result = await api.start(profileId, tmdbId, abort.signal);
-            if (result.state === 'ready') {
-              if (abort.signal.aborted || ticket !== version || !value.requested) {
-                await quiet(() => api.stop(result.playback.sessionId));
-                continue;
-              }
-              publish({
-                ...value,
-                session: result,
-                readiness: {
-                  state: 'buffered',
-                  fillRatio: 1,
-                  retryAtMs: null,
-                  playbackMayPause: result.playbackMayPause,
-                },
-              });
-              registered = false;
-              await release();
-              continue;
-            }
-            if (abort.signal.aborted || ticket !== version) continue;
-            publish({ ...value, readiness: result });
-          } else {
-            const result = await api.readiness(profileId, tmdbId, abort.signal);
-            if (abort.signal.aborted || ticket !== version) continue;
-            publish({ ...value, readiness: result });
-          }
-          if (['not_configured', 'not_allowed', 'unsupported'].includes(value.readiness.state)) {
-            stopped = true;
-            registered = false;
-            await release();
-            continue;
-          }
-          await wait(delay(value.readiness.retryAtMs));
+          await advance(ticket); // NOSONAR: polls are serial by design
         } catch (error) {
-          if (abort.signal.aborted) break;
-          if (ticket !== version) continue;
-          publish({
-            ...value,
-            readiness:
-              error instanceof ApiRequestError && error.status === 403
-                ? { state: 'not_allowed', fillRatio: 0, retryAtMs: null }
-                : { state: 'failed', fillRatio: 0, retryAtMs: null },
-          });
-          stopped = true;
-          registered = false;
-          await release();
+          if (!stale(ticket)) await fail(error); // NOSONAR: polls are serial by design
         }
       }
     } finally {

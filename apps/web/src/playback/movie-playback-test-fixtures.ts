@@ -21,19 +21,23 @@ export const READY_MOVIE: ReadyMovie = {
 /** Fake transport only; the owned preparation/player state machine remains real. */
 export function fakeMoviePlaybackApi() {
   return {
-    prepare: vi.fn<MoviePlaybackApi['prepare']>(async () => ({
-      state: 'retrieving',
-      reason: null,
-      retryAtMs: null,
-    })),
-    renew: vi.fn<MoviePlaybackApi['renew']>(async () => true),
-    readiness: vi.fn<MoviePlaybackApi['readiness']>(async () => ({
-      state: 'buffered',
-      fillRatio: 1,
-      retryAtMs: null,
-      playbackMayPause: true,
-    })),
-    start: vi.fn<MoviePlaybackApi['start']>(async () => READY_MOVIE),
+    prepare: vi.fn<MoviePlaybackApi['prepare']>(() =>
+      Promise.resolve({
+        state: 'retrieving',
+        reason: null,
+        retryAtMs: null,
+      }),
+    ),
+    renew: vi.fn<MoviePlaybackApi['renew']>(() => Promise.resolve(true)),
+    readiness: vi.fn<MoviePlaybackApi['readiness']>(() =>
+      Promise.resolve({
+        state: 'buffered',
+        fillRatio: 1,
+        retryAtMs: null,
+        playbackMayPause: true,
+      }),
+    ),
+    start: vi.fn<MoviePlaybackApi['start']>(() => Promise.resolve(READY_MOVIE)),
     release: vi.fn<MoviePlaybackApi['release']>(async () => {}),
     heartbeat: vi.fn<MoviePlaybackApi['heartbeat']>(async () => {}),
     stop: vi.fn<MoviePlaybackApi['stop']>(async () => {}),

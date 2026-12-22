@@ -159,7 +159,49 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 function contains<T>(allowed: readonly T[], value: unknown): value is T {
-  return allowed.some((item) => item === value);
+  return (allowed as readonly unknown[]).includes(value);
+}
+
+function hasKey<T extends string>(table: Readonly<Record<T, number>>, key: unknown): key is T {
+  return typeof key === 'string' && Object.hasOwn(table, key);
+}
+
+function isRetryTime(value: unknown): value is number | null {
+  return value === null || (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0);
+}
+
+/** The only HTTP status each preparation state may arrive with. */
+const QUEUE_HTTP_STATUS: Readonly<Record<RetrievalQueueStatus['state'], number>> = {
+  not_configured: 200,
+  queued: 202,
+  retrieving: 202,
+  buffered: 202,
+  source_unavailable: 202,
+  vpn_unavailable: 202,
+  stopped: 202,
+  not_allowed: 403,
+  busy: 429,
+  unavailable: 503,
+};
+
+const QUEUE_REASONS: readonly RetrievalQueueStatus['reason'][] = [
+  null,
+  'account_quota',
+  'global_quota',
+  'bandwidth_unavailable',
+  'retrying',
+];
+
+function parseQueueStatus(value: unknown, path: string, status: number): RetrievalQueueStatus {
+  if (
+    !record(value) ||
+    !hasKey(QUEUE_HTTP_STATUS, value.state) ||
+    !contains(QUEUE_REASONS, value.reason) ||
+    !isRetryTime(value.retryAtMs) ||
+    status !== QUEUE_HTTP_STATUS[value.state]
+  )
+    throw new ApiRequestError(path, status);
+  return { state: value.state, reason: value.reason, retryAtMs: value.retryAtMs };
 }
 
 /** Registers an owned sheet/early-click consumer; repeated calls refresh the same demand. */
@@ -183,48 +225,7 @@ export async function prepareRetrievedMovie(
       }),
     );
     status = response.status;
-    const value: unknown = await response.json();
-    const states: readonly RetrievalQueueStatus['state'][] = [
-      'not_configured',
-      'queued',
-      'retrieving',
-      'buffered',
-      'source_unavailable',
-      'vpn_unavailable',
-      'not_allowed',
-      'stopped',
-      'busy',
-      'unavailable',
-    ];
-    const reasons: readonly RetrievalQueueStatus['reason'][] = [
-      null,
-      'account_quota',
-      'global_quota',
-      'bandwidth_unavailable',
-      'retrying',
-    ];
-    if (
-      !record(value) ||
-      !contains(states, value.state) ||
-      !contains(reasons, value.reason) ||
-      (value.retryAtMs !== null &&
-        (typeof value.retryAtMs !== 'number' ||
-          !Number.isSafeInteger(value.retryAtMs) ||
-          value.retryAtMs < 0))
-    )
-      throw new ApiRequestError(path, status);
-    const expected =
-      value.state === 'not_configured'
-        ? 200
-        : value.state === 'busy'
-          ? 429
-          : value.state === 'unavailable'
-            ? 503
-            : value.state === 'not_allowed'
-              ? 403
-              : 202;
-    if (status !== expected) throw new ApiRequestError(path, status);
-    return { state: value.state, reason: value.reason, retryAtMs: value.retryAtMs };
+    return parseQueueStatus(await response.json(), path, status);
   } catch (error) {
     if (signal?.aborted) throw error;
     throw new ApiRequestError(path, status);
@@ -299,47 +300,37 @@ export async function renewRetrievedPreparation(
   throw new ApiRequestError(path, response.status);
 }
 
+type RetrievedPending = Exclude<RetrievedMovieStart, { readonly state: 'ready' }>;
+
+/** The only HTTP status each pending state may arrive with. */
+const PENDING_HTTP_STATUS: Readonly<Record<RetrievedPending['state'], number>> = {
+  not_configured: 200,
+  waiting: 202,
+  not_allowed: 403,
+  unsupported: 422,
+  busy: 503,
+  unavailable: 503,
+  source_unavailable: 503,
+  vpn_unavailable: 503,
+};
+
+function isFillRatio(value: unknown): value is number {
+  return typeof value === 'number' && value >= 0 && value <= 1;
+}
+
 function parseRetrievedPending(
   value: Record<string, unknown>,
   path: string,
   status: number,
-): Exclude<RetrievedMovieStart, { readonly state: 'ready' }> {
+): RetrievedPending {
   if (
-    typeof value.fillRatio !== 'number' ||
-    !Number.isFinite(value.fillRatio) ||
-    value.fillRatio < 0 ||
-    value.fillRatio > 1 ||
-    (value.retryAtMs !== null &&
-      (typeof value.retryAtMs !== 'number' ||
-        !Number.isSafeInteger(value.retryAtMs) ||
-        value.retryAtMs < 0))
+    !isFillRatio(value.fillRatio) ||
+    !isRetryTime(value.retryAtMs) ||
+    !hasKey(PENDING_HTTP_STATUS, value.state) ||
+    status !== PENDING_HTTP_STATUS[value.state]
   )
     throw new ApiRequestError(path, status);
-  switch (value.state) {
-    case 'not_configured':
-    case 'waiting':
-    case 'unsupported':
-    case 'not_allowed':
-    case 'busy':
-    case 'unavailable':
-    case 'source_unavailable':
-    case 'vpn_unavailable': {
-      const expected =
-        value.state === 'not_configured'
-          ? 200
-          : value.state === 'waiting'
-            ? 202
-            : value.state === 'unsupported'
-              ? 422
-              : value.state === 'not_allowed'
-                ? 403
-                : 503;
-      if (status !== expected) throw new ApiRequestError(path, status);
-      return { state: value.state, fillRatio: value.fillRatio, retryAtMs: value.retryAtMs };
-    }
-    default:
-      throw new ApiRequestError(path, status);
-  }
+  return { state: value.state, fillRatio: value.fillRatio, retryAtMs: value.retryAtMs };
 }
 
 /** Starts admitted retrieved media; only exact owned-session URLs may reach the player. */

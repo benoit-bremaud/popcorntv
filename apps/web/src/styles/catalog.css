@@ -613,7 +613,7 @@
   text-align: center;
 }
 .retrieved-player__message > h2,
-.retrieved-player__message > p {
+.retrieved-player__message > output {
   margin: 0;
 }
 .retrieved-player__notice {

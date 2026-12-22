@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createMoviePlayback, moviePlaybackApi } from '../playback/movie-playback.js';
-import type { MoviePlaybackApi } from '../playback/movie-playback.js';
+import type { MoviePlaybackApi, MoviePlaybackSnapshot } from '../playback/movie-playback.js';
 import { RetrievedPlayerDialog } from '../playback/RetrievedPlayerDialog.js';
 
 type Props = {
@@ -9,6 +9,26 @@ type Props = {
   readonly title: string;
   readonly api?: MoviePlaybackApi;
 };
+
+function statusText({ state, fillRatio }: MoviePlaybackSnapshot['readiness']): string {
+  switch (state) {
+    case 'buffered':
+      return 'Ready to play.';
+    case 'not_configured':
+    case 'unsupported':
+      return 'Playback is not available for this film yet.';
+    case 'not_allowed':
+      return 'This profile cannot prepare this film.';
+    case 'failed':
+      return 'Playback preparation failed.';
+    case 'busy':
+      return 'Waiting for a playback slot…';
+    case 'loading':
+      return 'Checking playback…';
+    default:
+      return `Preparing playback: ${Math.floor(fillRatio * 100)}%.`;
+  }
+}
 
 /** Keyed by profile/movie in the sheet; prefetch ownership survives StrictMode effect replay. */
 export function MoviePlaybackControl({
@@ -47,20 +67,6 @@ export function MoviePlaybackControl({
   const state = snapshot.readiness.state;
   const blocked = ['not_configured', 'not_allowed', 'unsupported', 'failed'].includes(state);
   const label = state === 'buffered' ? 'Play' : 'Prepare playback';
-  const status =
-    state === 'buffered'
-      ? 'Ready to play.'
-      : state === 'not_configured' || state === 'unsupported'
-        ? 'Playback is not available for this film yet.'
-        : state === 'not_allowed'
-          ? 'This profile cannot prepare this film.'
-          : state === 'failed'
-            ? 'Playback preparation failed.'
-            : state === 'busy'
-              ? 'Waiting for a playback slot…'
-              : state === 'loading'
-                ? 'Checking playback…'
-                : `Preparing playback: ${Math.floor(snapshot.readiness.fillRatio * 100)}%.`;
   async function restart(): Promise<void> {
     await owner.restart();
   }
@@ -78,7 +84,7 @@ export function MoviePlaybackControl({
         <progress aria-hidden="true" max={1} value={snapshot.readiness.fillRatio} />
         <span>{label}</span>
       </button>
-      <output className="muted retrieved-action__status">{status}</output>
+      <output className="muted retrieved-action__status">{statusText(snapshot.readiness)}</output>
       {state === 'failed' && (
         <button className="chip" type="button" onClick={() => owner.retry()}>
           Retry preparation
