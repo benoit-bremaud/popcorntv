@@ -389,6 +389,18 @@ describe('retrieval cache coordination', () => {
     ).toBe('admitted');
   });
 
+  it('hashes every piece during recovery and caps each refresh', async () => {
+    const h = fixture();
+    const first = h.cache();
+    const { generation } = await h.allocate(first);
+    const reconcile = vi.spyOn(h.repository, 'reconcile');
+    expect(await first.refresh(generation.id)).toMatchObject({ state: 'reconciled' });
+    expect(reconcile.mock.calls.at(-1)?.[3]).toBe(128 * 1024 * 1024);
+    const restarted = h.cache();
+    expect(await restarted.recover()).toEqual({ state: 'reconciled', count: 1 });
+    expect(reconcile.mock.calls.at(-1)?.[3]).toBeUndefined();
+  });
+
   it('rehashes retained bytes after restart and releases only the exact old reader pin', async () => {
     const h = fixture();
     const first = h.cache();

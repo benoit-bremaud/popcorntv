@@ -105,7 +105,6 @@ export interface RevalidationProgress {
  * lowest offset first (one piece always fits). Read failures and cancellation
  * propagate so callers cannot mistake partial results for completed reconciliation.
  */
-
 export async function revalidatePreparationRanges(
   file: PreparationPieceReader,
   layout: PreparationPieceLayout,
@@ -145,8 +144,9 @@ export async function revalidatePreparationRanges(
     const end = Math.min(start + pieceSize, fileSize);
     // A piece hashed earlier in this epoch is kept while it is still reported complete;
     // playback hashes every delivered piece again, so this only measures progress.
-    while (cursor < verified.length && verified[cursor].end < end) cursor += 1;
-    if (cursor < verified.length && verified[cursor].start <= start) {
+    let range = verified[cursor];
+    while (range && range.end < end) range = verified[++cursor];
+    if (range && range.start <= start) {
       append(start, end);
       continue;
     }
