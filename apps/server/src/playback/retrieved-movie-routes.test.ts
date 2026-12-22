@@ -437,3 +437,194 @@ it('retains the single admission slot after caller cancellation until its inspec
   expect(await service.stop()).toBe(true);
   expect(sessions.open).not.toHaveBeenCalled();
 });
+
+const readinessPath = (h: { url: string }) => h.url.replace('/playback', '/readiness');
+
+it.each([
+  ['a non-numeric movie id', '/retrieval/movies/abc/'],
+  ['a zero movie id', '/retrieval/movies/0/'],
+  ['a fractional movie id', '/retrieval/movies/1.5/'],
+  ['a movie id above 2^31-1', '/retrieval/movies/2147483648/'],
+])('rejects %s with 400 before any profile or media lookup', async (_name, fragment) => {
+  const h = await fixture();
+  const base = `/profiles/${h.profile.id}`;
+  const post = await h.post(`${base}${fragment}playback`);
+  const get = await h.app.inject({ url: `${base}${fragment}readiness`, headers: h.headers });
+  expect([post.statusCode, get.statusCode]).toEqual([400, 400]);
+  expect(post.json()).toMatchObject({ error: 'invalid_request' });
+  expect(h.inspect).not.toHaveBeenCalled();
+});
+
+it('rejects a profile id outside the allowed alphabet', async () => {
+  const h = await fixture();
+  const response = await h.post('/profiles/a%20b/retrieval/movies/603/playback');
+  expect(response.statusCode).toBe(400);
+  expect(h.inspect).not.toHaveBeenCalled();
+});
+
+it('applies the same ownership and policy refusals to the readiness probe', async () => {
+  const h = await fixture();
+  const url = readinessPath(h);
+  expect((await h.app.inject({ url })).statusCode).toBe(401);
+  expect(
+    (await h.app.inject({ url: url.replace(h.profile.id, h.other.id), headers: h.headers }))
+      .statusCode,
+  ).toBe(404);
+  expect(
+    (
+      await h.app.inject({
+        url: url.replace(h.profile.id, 'unknown-profile'),
+        headers: h.headers,
+      })
+    ).json(),
+  ).toMatchObject({ error: 'profile_not_found' });
+  h.setAdult(false);
+  const refused = await h.app.inject({ url, headers: h.headers });
+  expect(refused.statusCode).toBe(403);
+  expect(refused.json()).toMatchObject({ error: 'forbidden' });
+  expect(h.inspect).not.toHaveBeenCalled();
+});
+
+it('never lets a browser body reach the readiness probe', async () => {
+  const h = await fixture();
+  // Fastify drops the body of a GET before the handler: no field can steer the probe.
+  const response = await h.app.inject({
+    method: 'GET',
+    url: readinessPath(h),
+    headers: h.headers,
+    payload: { audioIndex: 99, source: 'https://source.invalid' },
+  });
+  expect(response.statusCode).toBe(200);
+  expect(response.json()).toMatchObject({ state: 'buffered' });
+  expect(h.inspect).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  [0, 201],
+  [99, 422],
+])('accepts audio index %i at the bounds of the schema (status %i)', async (audioIndex, status) => {
+  const h = await fixture();
+  expect((await h.post(h.url, { audioIndex })).statusCode).toBe(status);
+  const over = await h.post(h.url, { audioIndex: 100 });
+  expect(over.statusCode).toBe(400);
+  expect((await h.post(h.url, { audioIndex: 1.5 })).statusCode).toBe(400);
+  expect((await h.post(h.url, { audioIndex: '0' })).statusCode).toBe(400);
+});
+
+it('answers unsupported media with 422 and no retry hint', async () => {
+  const h = await fixture();
+  h.change({ container: 'other' });
+  const response = await h.post();
+  expect(response.statusCode).toBe(422);
+  expect(response.headers['retry-after']).toBeUndefined();
+});
+
+it.each([
+  ['unavailable', 'stale', 503],
+  ['busy', 'slot', 503],
+] as const)(
+  'asks the player to retry after 1 s when the answer is %s',
+  async (state, _case, status) => {
+    const h = await fixture();
+    vi.spyOn(RetrievedMoviePlayback.prototype, 'open').mockResolvedValue({
+      state,
+      fillRatio: 0,
+      retryAtMs: null,
+    });
+    vi.spyOn(RetrievedMoviePlayback.prototype, 'readiness').mockResolvedValue({
+      state,
+      fillRatio: 0,
+      retryAtMs: null,
+    });
+    const post = await h.post();
+    const get = await h.app.inject({ url: readinessPath(h), headers: h.headers });
+    for (const response of [post, get]) {
+      expect(response.statusCode).toBe(status);
+      expect(response.headers['retry-after']).toBe('1');
+      expect(response.json()).toMatchObject({ state });
+    }
+  },
+);
+
+it.each([
+  ['waiting', 202],
+  ['vpn_unavailable', 503],
+  ['source_unavailable', 503],
+] as const)(
+  'maps the %s answer to HTTP %i without leaking it as success',
+  async (state, status) => {
+    const h = await fixture();
+    vi.spyOn(RetrievedMoviePlayback.prototype, 'open').mockResolvedValue({
+      state,
+      fillRatio: 0.5,
+      retryAtMs: 42,
+    });
+    const response = await h.post();
+    expect(response.statusCode).toBe(status);
+    expect(response.headers['retry-after']).toBeUndefined();
+    expect(response.json()).toEqual({ state, fillRatio: 0.5, retryAtMs: 42 });
+  },
+);
+
+it('answers 403 forbidden when the service refuses the principal after the route check', async () => {
+  const h = await fixture();
+  vi.spyOn(RetrievedMoviePlayback.prototype, 'open').mockResolvedValue({
+    state: 'not_allowed',
+    fillRatio: 0,
+    retryAtMs: null,
+  });
+  const response = await h.post();
+  expect(response.statusCode).toBe(403);
+  expect(response.json()).toMatchObject({ error: 'forbidden' });
+});
+
+it.each(['open', 'readiness'] as const)(
+  'logs and answers a generic 503 when %s throws unexpectedly',
+  async (method) => {
+    const h = await fixture();
+    vi.spyOn(RetrievedMoviePlayback.prototype, method).mockRejectedValue(
+      new Error('secret internal detail /var/cache/private-source'),
+    );
+    const response =
+      method === 'open'
+        ? await h.post()
+        : await h.app.inject({ url: readinessPath(h), headers: h.headers });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({ error: 'internal' });
+    expect(response.body).not.toContain('secret internal detail');
+    expect(response.body).not.toContain('private-source');
+  },
+);
+
+it('aborts the admission signal when the client disconnects mid-request', async () => {
+  const h = await fixture();
+  let seen: AbortSignal | undefined;
+  let release: (value: RetrievedMovieObservation | undefined) => void = () => undefined;
+  const started = new Promise<void>((resolve) => {
+    h.inspect.mockImplementation(async (...args: unknown[]) => {
+      seen = args[1] instanceof AbortSignal ? args[1] : undefined;
+      resolve();
+      return new Promise<RetrievedMovieObservation | undefined>((done) => {
+        release = done;
+      });
+    });
+  });
+  await h.app.listen({ port: 0, host: '127.0.0.1' });
+  const address = h.app.server.address();
+  if (!address || typeof address === 'string') throw new Error('Expected a TCP address');
+  const client = new AbortController();
+  const request = fetch(`http://127.0.0.1:${address.port}${h.url}`, {
+    method: 'POST',
+    headers: { ...h.headers, 'content-type': 'application/json' },
+    body: '{}',
+    signal: client.signal,
+  }).catch(() => undefined);
+  await started;
+  expect(seen?.aborted).toBe(false);
+  client.abort();
+  await request;
+  await vi.waitFor(() => {
+    expect(seen?.aborted).toBe(true);
+  });
+  release(undefined);
+});
