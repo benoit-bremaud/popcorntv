@@ -141,7 +141,8 @@ def test_observe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> 
             "--no-pager",
             "show",
         ]
-        assert not data and limit == 16384
+        assert not data
+        assert limit == 16384
         name = args[-1]
         calls.append(name)
         values = {

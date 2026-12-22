@@ -183,11 +183,14 @@ class Fixture(RelocationFixture):
 def test_promotion_fences_before_exec_and_lookup_never_replays(tmp_path: Path) -> None:
     h = Fixture(tmp_path)
     result = h.promoter.promote(h.binding, h.destination)
-    assert isinstance(result, WritableViewObservation) and result.binding == h.binding
-    assert h.promotion_state() == "complete" and len(h.helpers) == 1
+    assert isinstance(result, WritableViewObservation)
+    assert result.binding == h.binding
+    assert h.promotion_state() == "complete"
+    assert len(h.helpers) == 1
     h.now += 50
     assert h.fresh_promoter().promote(h.binding, h.destination).observed_at_ms == h.now
-    assert len(h.helpers) == 1 and h.readonly_calls == 1
+    assert len(h.helpers) == 1
+    assert h.readonly_calls == 1
     assert (
         h.payload.read_bytes() == b""
     )  # A mount transition does not create payload evidence.
@@ -203,11 +206,13 @@ def test_unknown_effect_never_replays_or_adopts_after_restart(
     h.helper_failure = failure
     with pytest.raises(Refusal):
         h.promoter.promote(h.binding, h.destination)
-    assert h.promotion_state() == "started" and len(h.helpers) == 1
+    assert h.promotion_state() == "started"
+    assert len(h.helpers) == 1
     h.helper_failure = ""
     h.mounted = True  # Matching telemetry cannot resolve the unknown foreground effect.
+    promoter = h.fresh_promoter()
     with pytest.raises(Refusal, match="promotion_recovery_required"):
-        h.fresh_promoter().promote(h.binding, h.destination)
+        promoter.promote(h.binding, h.destination)
     assert len(h.helpers) == 1
 
 
@@ -260,7 +265,8 @@ def test_permission_withdrawn_after_intent_keeps_unknown_fence_without_exec(
     h.deny_after_intent = True
     with pytest.raises(Refusal, match="promotion_wire_denied"):
         h.promoter.promote(h.binding, h.destination)
-    assert h.promotion_state() == "started" and not h.helpers
+    assert h.promotion_state() == "started"
+    assert not h.helpers
 
 
 @pytest.mark.parametrize(
@@ -308,7 +314,8 @@ def test_original_source_writer_and_policy_must_match_before_intent(
         )
     with pytest.raises(Refusal):
         h.promoter.promote(h.binding, h.destination)
-    assert h.promotion_state() is None and not h.helpers
+    assert h.promotion_state() is None
+    assert not h.helpers
 
 
 @pytest.mark.parametrize("kind", ["gate", "mount", "pid", "policy", "deadline"])
@@ -330,7 +337,8 @@ def test_post_effect_drift_keeps_intent_unresolved(tmp_path: Path, kind: str) ->
     h.after_helper = change
     with pytest.raises(Refusal):
         h.promoter.promote(h.binding, h.destination)
-    assert h.promotion_state() == "started" and len(h.helpers) == 1
+    assert h.promotion_state() == "started"
+    assert len(h.helpers) == 1
 
 
 def test_pending_promotion_blocks_other_native_writes_and_writer_birth(
@@ -366,10 +374,12 @@ def test_pending_promotion_blocks_other_native_writes_and_writer_birth(
     parent = h.proof.writer.cgroup_parent
     with pytest.raises(Refusal, match="writer_history_unsettled"):
         writer.prepare(h.binding.client_id, parent, parent)
-    assert h.calls == before_calls and len(h.helpers) == 1
+    assert h.calls == before_calls
+    assert len(h.helpers) == 1
     observed: dict[str, object] = json.loads(control.observe(h.binding, h.destination))
     assert isinstance(observed["info"], list)
-    assert h.promotion_state() == "started" and len(h.helpers) == 1
+    assert h.promotion_state() == "started"
+    assert len(h.helpers) == 1
 
 
 def test_completed_lookup_binds_generation_and_original_process_incarnation(
@@ -378,12 +388,13 @@ def test_completed_lookup_binds_generation_and_original_process_incarnation(
     h = Fixture(tmp_path)
     h.promoter.promote(h.binding, h.destination)
     h.before = replace(h.before, mount_namespace="mnt:[9999]")
+    promoter = h.fresh_promoter()
     with pytest.raises(Refusal, match="promotion_readback_changed"):
-        h.fresh_promoter().promote(h.binding, h.destination)
+        promoter.promote(h.binding, h.destination)
+    promoter = h.fresh_promoter()
+    changed = replace(h.destination, generation_id=str(uuid4()))
     with pytest.raises(Refusal):
-        h.fresh_promoter().promote(
-            h.binding, replace(h.destination, generation_id=str(uuid4()))
-        )
+        promoter.promote(h.binding, changed)
     assert len(h.helpers) == 1
 
 
@@ -475,8 +486,10 @@ def test_promotion_composes_actual_bounded_readonly_and_writable_inspectors(
         monotonic=lambda: h.elapsed,
     )
     result = promoter.promote(h.binding, h.destination)
-    assert result.gateway_start_ticks == 42 and result.payload_mount_id == 2
-    assert h.promotion_state() == "complete" and len(h.helpers) == 1
+    assert result.gateway_start_ticks == 42
+    assert result.payload_mount_id == 2
+    assert h.promotion_state() == "complete"
+    assert len(h.helpers) == 1
     assert all(
         args[0] == "findmnt" or args[:2] == ["docker", "inspect"] for args in v.calls
     )
@@ -504,4 +517,5 @@ def test_promotion_history_budget_refuses_before_new_intent_or_exec(
         db.commit()
     with pytest.raises(Refusal, match="promotion_history_budget"):
         h.promoter.promote(h.binding, h.destination)
-    assert h.promotion_state() is None and not h.helpers
+    assert h.promotion_state() is None
+    assert not h.helpers

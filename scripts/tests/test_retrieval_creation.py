@@ -78,7 +78,8 @@ class Fixture(LaunchFixture):
             ]
             return (self.client + "\n").encode() if self.present else b""
         if args[:2] == ["docker", "create"]:
-            assert limit == 1024 and not self.present
+            assert limit == 1024
+            assert not self.present
             assert args[-1] == self.plan.profile.image_id
             assert (
                 args[args.index("--entrypoint") + 1]
@@ -119,7 +120,8 @@ class Fixture(LaunchFixture):
         if args[2:] == [self.view.gateway_id]:
             self.gateway_reads += 1
             return json.dumps([self.view.gateway]).encode()
-        assert args[2:] == [self.client] and self.present
+        assert args[2:] == [self.client]
+        assert self.present
         return json.dumps([self.view.client]).encode()
 
     def creates(self) -> int:
@@ -131,21 +133,19 @@ def test_stopped_creation_hands_exact_id_to_real_guarded_writer_before_launch(
 ) -> None:
     h = Fixture(tmp_path)
     result = h.creator.create(h.plan)
-    assert (
-        result.client_id == h.client
-        and result.namespace_id == h.view.binding.namespace_id
-    )
-    assert result.gateway_pid == 201 and result.gateway_start_ticks == 42
-    assert h.state() is None and h.count("start") == 0
-    assert (
-        h.view.client_state["Status"] == "created" and h.view.client_state["Pid"] == 0
-    )
+    assert result.client_id == h.client
+    assert result.namespace_id == h.view.binding.namespace_id
+    assert result.gateway_pid == 201
+    assert result.gateway_start_ticks == 42
+    assert h.state() is None
+    assert h.count("start") == 0
+    assert h.view.client_state["Status"] == "created"
+    assert h.view.client_state["Pid"] == 0
     h.anchor = h.prepare()
-    assert (
-        h.anchor.client_id == result.client_id
-        and h.anchor.client_image == h.plan.profile.image_id
-    )
-    assert h.launch().anchor == h.anchor and h.count("start") == 1
+    assert h.anchor.client_id == result.client_id
+    assert h.anchor.client_image == h.plan.profile.image_id
+    assert h.launch().anchor == h.anchor
+    assert h.count("start") == 1
     assert h.creates() == 1
 
 
@@ -160,9 +160,12 @@ def test_unknown_creation_never_retries_removes_or_starts(
     with pytest.raises(Refusal, match="creation_already_attempted"):
         h.creator.create(h.plan)
     if h.present:
+        creator = h.fresh_creator()
         with pytest.raises(Refusal, match="creation_name_occupied"):
-            h.fresh_creator().create(h.plan)
-    assert h.creates() == 1 and h.count("start") == 0 and h.state() is None
+            creator.create(h.plan)
+    assert h.creates() == 1
+    assert h.count("start") == 0
+    assert h.state() is None
     assert not any(
         args[:2]
         in (
@@ -203,7 +206,8 @@ def test_unqualified_fresh_installation_refuses_before_create(
         plan = replace(plan, profile=GuardedClientProfile("client:latest", "2" * 64))
     with pytest.raises(Refusal):
         h.creator.create(plan)
-    assert not h.present and h.creates() == 0
+    assert not h.present
+    assert h.creates() == 0
 
 
 @pytest.mark.parametrize(
@@ -256,9 +260,10 @@ def test_post_create_drift_retains_stopped_object_without_authority(
     h.after_create = mutate
     with pytest.raises(Refusal):
         h.creator.create(h.plan)
-    assert (
-        h.present and h.creates() == 1 and h.state() is None and h.count("start") == 0
-    )
+    assert h.present
+    assert h.creates() == 1
+    assert h.state() is None
+    assert h.count("start") == 0
 
 
 def test_foreign_gateway_process_membership_refuses_before_create(
@@ -268,7 +273,8 @@ def test_foreign_gateway_process_membership_refuses_before_create(
     (h.view.proc / "201/cgroup").write_text("0::/foreign/process\n")
     with pytest.raises(Refusal, match="creation_gateway_unqualified"):
         h.creator.create(h.plan)
-    assert h.creates() == 0 and not h.present
+    assert h.creates() == 0
+    assert not h.present
 
 
 def test_permission_withdrawn_during_final_gateway_read_never_returns_receipt(
@@ -278,8 +284,11 @@ def test_permission_withdrawn_during_final_gateway_read_never_returns_receipt(
     h.deny_after_gateway = True
     with pytest.raises(Refusal, match="creation_permission_unavailable"):
         h.creator.create(h.plan)
-    assert h.gateway_reads == 2 and h.present and h.creates() == 1
-    assert h.state() is None and h.count("start") == 0
+    assert h.gateway_reads == 2
+    assert h.present
+    assert h.creates() == 1
+    assert h.state() is None
+    assert h.count("start") == 0
 
 
 @pytest.mark.parametrize("name", ["bad,path", "bad path", "bad$path", "bad:path"])
@@ -289,4 +298,5 @@ def test_bind_path_cannot_inject_mount_options(tmp_path: Path, name: str) -> Non
     h = Fixture(base)
     with pytest.raises(Refusal, match="creation_bind_path_unsupported"):
         h.creator.create(h.plan)
-    assert not h.creation_calls and not h.present
+    assert not h.creation_calls
+    assert not h.present

@@ -30,7 +30,8 @@ def test_archive_keeps_original_inode_contents_and_has_no_new_config(
     root, identity, target = fixture(tmp_path)
     archive.archive_configuration(root, CLIENT, identity)
     assert not (root / "config").exists()
-    assert (target.stat().st_dev, target.stat().st_ino) == identity
+    status = target.stat()
+    assert (status.st_dev, status.st_ino) == identity
     assert (target / "saved-state").read_bytes() == b"private saved state"
     archive.observe_archived_configuration(root, CLIENT, identity)
     archive.archive_configuration(
@@ -81,7 +82,8 @@ def test_atomic_boundary_refuses_target_created_after_preflight(
     monkeypatch.setattr(archive, "_rename", race)
     with pytest.raises(Refusal, match="archive_unconfirmed"):
         archive.archive_configuration(root, CLIENT, identity)
-    assert target.is_dir() and not list(target.iterdir())
+    assert target.is_dir()
+    assert not list(target.iterdir())
     assert (root / "config/saved-state").read_bytes() == b"private saved state"
 
 

@@ -227,7 +227,9 @@ def test_prowlarr_arguments_join_the_gateway_without_ports_or_privilege(
     assert args[args.index("--network") + 1] == "container:" + GATEWAY
     assert args[args.index("--restart") + 1] == "no"
     assert args[-1] == IMAGE
-    assert "--read-only" in args and "--publish" not in args and "-p" not in args
+    assert "--read-only" in args
+    assert "--publish" not in args
+    assert "-p" not in args
     assert "com.docker.compose.service=prowlarr" in args
 
 
@@ -445,7 +447,7 @@ PLAN = InstallPlan(IMAGE, "2" * 64, IMAGE, "/pctv.slice", "/pctv.slice/client")
 
 
 @pytest.fixture
-def installer(fixture: Fixture, monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
+def installer(fixture: Fixture, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     steps: list[str] = []
 
     @contextmanager
@@ -462,7 +464,7 @@ def installer(fixture: Fixture, monkeypatch: pytest.MonkeyPatch) -> Iterator[lis
     monkeypatch.setattr(runtime, "compose", compose)
     for name in ("empty_persisted_queue", "verify_network_plan", "qualify_images"):
         monkeypatch.setattr(runtime, name, lambda *_a, n=name: steps.append(n))
-    yield steps
+    return steps
 
 
 def run_install(f: Fixture, creator: FakeClientCreator) -> TrackedIds:
@@ -482,7 +484,8 @@ def test_install_creates_gateway_client_and_prowlarr_then_records(
     creator = FakeClientCreator(fixture.docker)
     assert run_install(fixture, creator) == IDS
     assert tracked.read_record(fixture.root) == IDS
-    assert installer[-1] == "lock" and "compose gluetun" in installer
+    assert installer[-1] == "lock"
+    assert "compose gluetun" in installer
     plan = creator.plans[0]
     assert plan.gateway_id == GATEWAY  # type: ignore[attr-defined]
     assert plan.installation_id == IDENTITY  # type: ignore[attr-defined]
@@ -494,8 +497,9 @@ def test_install_refuses_a_second_installation(
     fixture: Fixture, installer: list[str]
 ) -> None:
     install_record(fixture.root)
+    creator = FakeClientCreator(fixture.docker)
     with pytest.raises(Refusal, match="tracked_installation_exists"):
-        run_install(fixture, FakeClientCreator(fixture.docker))
+        run_install(fixture, creator)
     assert installer == []
 
 
@@ -503,18 +507,18 @@ def test_install_refuses_existing_containers(
     fixture: Fixture, installer: list[str]
 ) -> None:
     fixture.docker.add("client", CLIENT)
+    creator = FakeClientCreator(fixture.docker)
     with pytest.raises(Refusal, match="installation_not_empty"):
-        run_install(fixture, FakeClientCreator(fixture.docker))
+        run_install(fixture, creator)
     assert installer == []
 
 
 def test_install_withdraws_after_a_failed_client_creation(
     fixture: Fixture, installer: list[str]
 ) -> None:
+    creator = FakeClientCreator(fixture.docker, "creation_history_not_empty")
     with pytest.raises(Refusal, match="creation_history_not_empty"):
-        run_install(
-            fixture, FakeClientCreator(fixture.docker, "creation_history_not_empty")
-        )
+        run_install(fixture, creator)
     assert fixture.stops == [IDENTITY]
     assert not (fixture.root / tracked.RECORD).exists()
 
@@ -523,8 +527,9 @@ def test_install_withdraws_after_a_failed_prowlarr_creation(
     fixture: Fixture, installer: list[str]
 ) -> None:
     fixture.docker.create_output = ""
+    creator = FakeClientCreator(fixture.docker)
     with pytest.raises(Refusal, match="prowlarr_creation_unconfirmed"):
-        run_install(fixture, FakeClientCreator(fixture.docker))
+        run_install(fixture, creator)
     assert fixture.stops == [IDENTITY]
     assert not (fixture.root / tracked.RECORD).exists()
 

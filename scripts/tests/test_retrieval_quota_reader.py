@@ -27,9 +27,9 @@ def test_fresh_request_binding_and_inspection_only_reading(
     with runtime.locked(h.root):
         first = h.reader._quota_reader.read_locked(h.binding, 101)
         second = h.reader._quota_reader.read_locked(h.binding, 101)
-    assert (
-        first == second and first.inspection_only is True and first.hard_bytes == 4096
-    )
+    assert first == second
+    assert first.inspection_only is True
+    assert first.hard_bytes == 4096
     assert seen[0]["requestId"] != seen[1]["requestId"]
     assert all(item["projectId"] == 101 and item["uid"] == 1000 for item in seen)
     assert h.count("stop") == 0
@@ -87,7 +87,8 @@ def test_unknown_malformed_or_changed_receipts_are_never_adopted(
     monkeypatch.setattr(h.reader._quota_reader, "_execute", exchange)
     with runtime.locked(h.root), pytest.raises(Refusal):
         h.reader._quota_reader.read_locked(h.binding, 101)
-    assert wire.reads == 1 and h.count("stop") == 0
+    assert wire.reads == 1
+    assert h.count("stop") == 0
 
 
 def test_readonly_quota_helper_observes_before_any_promotion(tmp_path: Path) -> None:
@@ -144,19 +145,22 @@ def test_readonly_quota_helper_observes_before_any_promotion(tmp_path: Path) -> 
     )
     with runtime.locked(h.root):
         observed = reader.read_locked(h.view.binding, 42)
-    assert observed.hard_bytes == 16777216 and observed.inspection_only is True
-    assert len(calls) == 1 and h.count("stop") == 0
+    assert observed.hard_bytes == 16777216
+    assert observed.inspection_only is True
+    assert len(calls) == 1
+    assert h.count("stop") == 0
     mount = h.view.proc / "101/mountinfo"
     mount.write_text(mount.read_text().replace(" ro,", " rw,"))
     with runtime.locked(h.root), pytest.raises(Refusal):
         reader.read_locked(h.view.binding, 42)
     assert len(calls) == 1
+    profile = GuardedClientProfile(h.anchor.client_image, "2" * 64)
     with pytest.raises(Refusal, match="quota_reader_scope_invalid"):
         ClientQuotaReader(
             h.root,
             h.service,
             h.view.inspector,
-            GuardedClientProfile(h.anchor.client_image, "2" * 64),
+            profile,
         )
 
 
@@ -257,11 +261,10 @@ def test_concrete_preparation_reads_kernel_limits_before_promotion(
     with runtime.locked(h.root):
         if kind == "ok":
             observed = reader.observe_locked(h.view.binding, destination)
-            assert (
-                observed.quota.hard_bytes == 16777216
-                and observed.inspection_only is True
-            )
-            assert reads == 2 and observed.runtime.writer.anchor == h.anchor
+            assert observed.quota.hard_bytes == 16777216
+            assert observed.inspection_only is True
+            assert reads == 2
+            assert observed.runtime.writer.anchor == h.anchor
         else:
             with pytest.raises(Refusal):
                 reader.observe_locked(h.view.binding, destination)

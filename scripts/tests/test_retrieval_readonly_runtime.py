@@ -77,7 +77,8 @@ def test_readonly_socket_starts_before_any_registration_or_promotion(
         try:
             assert server._qualified is True
             assert service.supervise() is True
-            assert h.count("start") == 1 and h.count("stop") == 0
+            assert h.count("start") == 1
+            assert h.count("stop") == 0
             assert not (h.root / "not-opened-app.sqlite").exists()
         finally:
             server.server_close()
@@ -139,7 +140,8 @@ def test_readonly_phase_refuses_and_withdraws_without_start_or_transfer_replay(
     else:
         h.now += 60001
     assert service.supervise() is False
-    assert h.count("start") == 1 and h.count("stop") == 1
+    assert h.count("start") == 1
+    assert h.count("stop") == 1
 
 
 def test_inspector_cannot_observe_a_replacement_or_foreign_profile(
@@ -147,17 +149,19 @@ def test_inspector_cannot_observe_a_replacement_or_foreign_profile(
 ) -> None:
     h = Fixture(tmp_path, guarded=True)
     h.launch()
+    observer = inspector(h)
     with (
         runtime.locked(h.root),
         pytest.raises(Refusal, match="readonly_runtime_identity"),
     ):
-        inspector(h).observe_locked("f" * 64)
+        observer.observe_locked("f" * 64)
+    profile = GuardedClientProfile(h.anchor.client_image, "3" * 64)
     with pytest.raises(Refusal, match="readonly_runtime_configuration"):
         ReadonlyRuntimeInspector(
             h.service,
             h.view.inspector,
             h.view.binding,
-            GuardedClientProfile(h.anchor.client_image, "3" * 64),
+            profile,
             h.net.expected,
         )
 
@@ -171,8 +175,9 @@ def test_process_change_during_network_read_is_not_published(tmp_path: Path) -> 
             db.execute("UPDATE writer_fences SET launch_ticks=43")
 
     h.net.on_exchange = change
+    observer = inspector(h)
     with runtime.locked(h.root), pytest.raises(Refusal):
-        inspector(h).observe_locked(h.client)
+        observer.observe_locked(h.client)
 
 
 def test_completed_promotion_uses_existing_writable_supervision(

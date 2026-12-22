@@ -140,7 +140,8 @@ class Fixture:
             db.commit()
 
     def exchange(self, args: list[str], data: bytes, limit: int) -> bytes:
-        assert data == b"" and limit == 1024 * 1024
+        assert data == b""
+        assert limit == 1024 * 1024
         self.calls.append(args)
         if args[:2] == ["docker", "info"]:
             assert args == ["docker", "info", "--format", "{{json .}}"]
@@ -205,7 +206,8 @@ def test_durable_birth_and_retirement_never_clear_pending_registration(
     h.running()
     h.pending()
     proof = h.fence()
-    assert proof.anchor == anchor and proof.observed_at_ms == h.now
+    assert proof.anchor == anchor
+    assert proof.observed_at_ms == h.now
     assert h.state() == "fenced"
     assert h.service.pending() is None
     journal = DispatchJournal(h.root, lambda _binding: True)
@@ -213,7 +215,8 @@ def test_durable_birth_and_retirement_never_clear_pending_registration(
     assert journal.receipt(h.view.binding) is None
     stops = [args for args in h.calls if args[:2] == ["docker", "stop"]]
     assert len(stops) == 1
-    assert h.fence() == proof and h.service.observe(h.client) == proof
+    assert h.fence() == proof
+    assert h.service.observe(h.client) == proof
     with runtime.locked(h.root):
         assert h.service.observe_locked(h.client) == proof
     assert len([args for args in h.calls if args[:2] == ["docker", "stop"]]) == 1
@@ -458,7 +461,8 @@ def test_another_unsettled_writer_blocks_an_otherwise_admissible_birth(
     before = len(h.calls)
     with pytest.raises(Refusal, match="writer_history_unsettled"):
         h.prepare()
-    assert h.state() is None and len(h.calls) == before
+    assert h.state() is None
+    assert len(h.calls) == before
     with closing(sqlite3.connect(h.database)) as db:
         assert db.execute(
             "SELECT state FROM writer_fences WHERE client=?", (old_client,)
@@ -543,6 +547,7 @@ def test_guarded_writer_rejects_mutable_profile_before_native_io(
 ) -> None:
     h = Fixture(tmp_path)
     before = len(h.calls)
+    profile = GuardedClientProfile("client:latest", "1" * 64)
     with pytest.raises(Refusal, match="view_guard_profile_invalid"):
-        h.fresh_service(GuardedClientProfile("client:latest", "1" * 64))
+        h.fresh_service(profile)
     assert len(h.calls) == before

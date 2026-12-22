@@ -79,7 +79,8 @@ class Fixture(RegistrationFixture):
             "hashes": [self.binding.reference],
             "location": ["/data/" + self.generation],
         }
-        assert self.info[0]["state"] == "stoppedDL" and self.states == [0]
+        assert self.info[0]["state"] == "stoppedDL"
+        assert self.states == [0]
         if self.move_failure == "before":
             raise Refusal("synthetic_location_timeout")
         self.info[0]["save_path"] = "/data/" + self.generation
@@ -96,14 +97,18 @@ def test_positive_fixed_generation_move_remains_stopped_and_lookup_never_replays
 ) -> None:
     h = Fixture(tmp_path)
     result = h.relocator.relocate(h.binding, h.destination)
-    assert result.binding == h.binding and result.destination == h.destination
-    assert h.state() == "complete" and h.calls.count("relocate") == 1
+    assert result.binding == h.binding
+    assert result.destination == h.destination
+    assert h.state() == "complete"
+    assert h.calls.count("relocate") == 1
     client = json.loads(result.client_json)
     assert client["info"][0]["content_path"] == "/data/" + h.generation + "/payload"
     assert client["info"][0]["tags"] == "pctv-attempt-" + h.binding.attempt_id
-    assert client["pieceStates"] == [0] and h.payload.stat().st_size == 0
+    assert client["pieceStates"] == [0]
+    assert h.payload.stat().st_size == 0
     assert h.fresh_relocator().relocate(h.binding, h.destination) == result
-    assert h.calls.count("relocate") == 1 and h.calls.count("add") == 1
+    assert h.calls.count("relocate") == 1
+    assert h.calls.count("add") == 1
 
 
 @pytest.mark.parametrize("phase", ["before", "after"])
@@ -114,13 +119,16 @@ def test_unknown_move_never_replays_even_when_location_appears_correct(
     h.move_failure = phase
     with pytest.raises(Refusal):
         h.relocator.relocate(h.binding, h.destination)
-    assert h.state() == "started" and h.calls.count("relocate") == 1
-    h.move_failure = ""
-    with pytest.raises(Refusal, match="relocation_recovery_required"):
-        h.fresh_relocator().relocate(h.binding, h.destination)
+    assert h.state() == "started"
     assert h.calls.count("relocate") == 1
+    h.move_failure = ""
+    relocator = h.fresh_relocator()
+    with pytest.raises(Refusal, match="relocation_recovery_required"):
+        relocator.relocate(h.binding, h.destination)
+    assert h.calls.count("relocate") == 1
+    journal = DispatchJournal(h.root, lambda _binding: True)
     with pytest.raises(Refusal, match="dispatch_relocation_unsettled"):
-        DispatchJournal(h.root, lambda _binding: True).receipt(h.binding)
+        journal.receipt(h.binding)
     next_client = "e" * 64
     parent = "/pctv-writer-" + h.binding.installation_id + "-" + str(uuid4())
     writer = WriterLifecycle(
@@ -173,7 +181,8 @@ def test_unqualified_original_or_destination_refuses_before_mutation(
         h.info.append(row)
     with pytest.raises(Refusal):
         h.relocator.relocate(h.binding, h.destination)
-    assert h.state() is None and "relocate" not in h.calls
+    assert h.state() is None
+    assert "relocate" not in h.calls
 
 
 @pytest.mark.parametrize(
@@ -199,7 +208,8 @@ def test_changed_post_move_evidence_never_completes_intent(
     h.after_move = change
     with pytest.raises(Refusal):
         h.relocator.relocate(h.binding, h.destination)
-    assert h.state() == "started" and h.calls.count("relocate") == 1
+    assert h.state() == "started"
+    assert h.calls.count("relocate") == 1
 
 
 def test_one_shot_wire_permit_is_revoked_after_success(
@@ -220,7 +230,8 @@ def test_one_shot_wire_permit_is_revoked_after_success(
 
     monkeypatch.setattr(PrivateClientSession, "relocate_stopped", observed)
     h.relocator.relocate(h.binding, h.destination)
-    assert len(retained) == 1 and retained[0]() is False
+    assert len(retained) == 1
+    assert retained[0]() is False
 
 
 def test_denied_relocation_does_not_open_recoverable_operator_database(
@@ -237,7 +248,8 @@ def test_denied_relocation_does_not_open_recoverable_operator_database(
     monkeypatch.setattr(relocation, "operator_database", forbidden)
     with pytest.raises(Refusal, match="relocation_unqualified"):
         h.relocator.relocate(h.binding, h.destination)
-    assert h.state() is None and "relocate" not in h.calls
+    assert h.state() is None
+    assert "relocate" not in h.calls
 
 
 @pytest.mark.parametrize("old_path", [False, True])
@@ -264,8 +276,10 @@ def test_bounded_settlement_waits_for_exact_stopped_generation_without_repeating
 
     h.after_move, h.after_read = begin_move, settle
     result = h.relocator.relocate(h.binding, h.destination)
-    assert result.destination == h.destination and h.state() == "complete"
-    assert h.calls.count("relocate") == 1 and h.elapsed >= 0.1
+    assert result.destination == h.destination
+    assert h.state() == "complete"
+    assert h.calls.count("relocate") == 1
+    assert h.elapsed >= 0.1
 
 
 @pytest.mark.parametrize("old_path", [False, True])
@@ -288,9 +302,11 @@ def test_persistent_moving_state_exhausts_only_bounded_reads(
         h.relocator.relocate(h.binding, h.destination)
     after_post = h.calls[h.calls.index("relocate") + 1 :]
     assert after_post.count("torrents/info") == 5
-    assert h.state() == "started" and h.calls.count("relocate") == 1
+    assert h.state() == "started"
+    assert h.calls.count("relocate") == 1
+    relocator = h.fresh_relocator()
     with pytest.raises(Refusal, match="relocation_recovery_required"):
-        h.fresh_relocator().relocate(h.binding, h.destination)
+        relocator.relocate(h.binding, h.destination)
     assert h.calls.count("relocate") == 1
 
 
@@ -316,5 +332,7 @@ def test_unused_wire_permit_is_revoked_when_authority_fails_before_consumption(
     with pytest.raises(Refusal):
         h.relocator.relocate(h.binding, h.destination)
     h.authority = original_authority
-    assert len(retained) == 1 and retained[0]() is False
-    assert h.state() == "started" and "relocate" not in h.calls
+    assert len(retained) == 1
+    assert retained[0]() is False
+    assert h.state() == "started"
+    assert "relocate" not in h.calls

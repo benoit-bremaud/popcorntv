@@ -55,7 +55,8 @@ def parse(raw: str) -> ContainerDestroyEvidence | None:
 
 def test_positive_event_selects_only_exact_incarnation_and_timestamp() -> None:
     proof = parse(json.dumps(event()))
-    assert proof is not None and proof.time_ns == REQUESTED + 123
+    assert proof is not None
+    assert proof.time_ns == REQUESTED + 123
     assert proof.fingerprint == destroy_fingerprint(
         CLIENT, INSTALLATION, IMAGE, proof.time_ns
     )
@@ -85,8 +86,9 @@ def test_wrong_action_scope_or_time_refuses(field: str, value: object) -> None:
     raw[field] = value
     if field == "timeNano" and type(value) is int:
         raw["time"] = value // 1_000_000_000
+    payload = json.dumps(raw)
     with pytest.raises(Refusal):
-        parse(json.dumps(raw))
+        parse(payload)
 
 
 @pytest.mark.parametrize(
@@ -106,8 +108,9 @@ def test_every_owned_attribute_is_required(field: str) -> None:
     attributes = actor["Attributes"]
     assert isinstance(attributes, dict)
     attributes[field] = "foreign"
+    payload = json.dumps(raw)
     with pytest.raises(Refusal, match="subject_mismatch"):
-        parse(json.dumps(raw))
+        parse(payload)
 
 
 @pytest.mark.parametrize(
@@ -162,9 +165,8 @@ def test_daemon_parse_identifies_without_qualifying_a_version() -> None:
             }
         )
     )
-    assert (
-        result.identifier == "test-daemon" and result.version == "unqualified-version"
-    )
+    assert result.identifier == "test-daemon"
+    assert result.version == "unqualified-version"
     assert "discard" not in repr(result)
     with pytest.raises(Refusal):
         parse_daemon_identity('{"ID":"a","ID":"b","ServerVersion":"x"}')

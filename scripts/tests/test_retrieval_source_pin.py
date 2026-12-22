@@ -39,8 +39,10 @@ def test_original_accepted_source_retained_pin_and_descriptor_identity(
     h = Fixture(tmp_path)
     before = h.app_database.read_bytes()
     result = observe(h)
-    assert result.binding == h.binding and result.destination == h.destination
-    assert result.observed_at_ms == h.now and len(result.pins) == 1
+    assert result.binding == h.binding
+    assert result.destination == h.destination
+    assert result.observed_at_ms == h.now
+    assert len(result.pins) == 1
     assert len(result.epoch) == 36
     assert h.app_database.read_bytes() == before
     assert h.payload.read_bytes() == b""
@@ -203,7 +205,8 @@ def test_native_authority_rechecks_pin_after_actual_private_login(
     h.native._execute = exchange
     with pytest.raises(Refusal):
         h.native.apply(str(uuid4()), h.binding, h.destination, "start")
-    assert changed and "control/start" not in h.calls
+    assert changed
+    assert "control/start" not in h.calls
 
 
 def test_deadline_and_foreign_generation_refuse(tmp_path: Path) -> None:
@@ -214,10 +217,9 @@ def test_deadline_and_foreign_generation_refuse(tmp_path: Path) -> None:
     )
     with pytest.raises(Refusal, match="source_pin_deadline"):
         inspector.observe_locked(h.binding, h.destination)
+    changed = replace(h.destination, generation_id=str(uuid4()))
     with pytest.raises(Refusal):
-        h.source.observe_locked(
-            h.binding, replace(h.destination, generation_id=str(uuid4()))
-        )
+        h.source.observe_locked(h.binding, changed)
 
 
 def test_socket_requires_concrete_source_inspection_even_with_a_supplied_authority(
@@ -230,11 +232,13 @@ def test_socket_requires_concrete_source_inspection_even_with_a_supplied_authori
         lambda: "synthetic-password",
         lambda *_args: False,
     )
+    credential = NativeSocketCredential("native-test", bytes(32), h.now + 1000)
+    lifecycle = WriterLifecycle(h.root, lambda _client: False)
     with pytest.raises(Refusal, match="native_controller_unqualified"):
         NativeControlService(
             controller,
-            NativeSocketCredential("native-test", bytes(32), h.now + 1000),
-            WriterLifecycle(h.root, lambda _client: False),
+            credential,
+            lifecycle,
             now=lambda: h.now,
         )
 
@@ -250,7 +254,8 @@ def test_descriptor_birthtime_matches_reopened_inode_without_ctime_fallback(
             == descriptor_birth_ns(second.fileno())
             > 0
         )
-    assert ctypes.sizeof(pins._Statx) == 256 and pins._Statx.birth.offset == 80
+    assert ctypes.sizeof(pins._Statx) == 256
+    assert pins._Statx.birth.offset == 80
 
 
 def test_missing_kernel_birthtime_refuses(
@@ -262,11 +267,10 @@ def test_missing_kernel_birthtime_refuses(
     monkeypatch.setattr(ctypes, "CDLL", lambda *_args, **_kwargs: Unsupported())
     file = tmp_path / "payload"
     file.touch(mode=0o600)
-    with (
-        file.open("rb") as stream,
-        pytest.raises(Refusal, match="source_pin_statx_unavailable"),
-    ):
-        descriptor_birth_ns(stream.fileno())
+    with file.open("rb") as stream:
+        descriptor = stream.fileno()
+        with pytest.raises(Refusal, match="source_pin_statx_unavailable"):
+            descriptor_birth_ns(descriptor)
 
 
 @pytest.mark.parametrize(
@@ -342,7 +346,8 @@ def test_writer_barrier_survives_operation_pin_release(tmp_path: Path) -> None:
     original = observe(h)
     change(h, "DELETE FROM retrieval_cache_pins")
     retained = observe(h)
-    assert retained.pins == () and retained.writer_token == original.writer_token
+    assert retained.pins == ()
+    assert retained.writer_token == original.writer_token
     assert h.payload.read_bytes() == b""
 
 
@@ -362,4 +367,6 @@ def test_ordinary_reader_churn_does_not_withdraw_stable_writer(
 
     monkeypatch.setattr(pins, "descriptor_birth_ns", birth)
     retained = observe(h)
-    assert called and retained.pins == () and len(retained.writer_token) == 36
+    assert called
+    assert retained.pins == ()
+    assert len(retained.writer_token) == 36

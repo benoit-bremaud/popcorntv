@@ -182,8 +182,9 @@ def test_quiescence_cannot_reopen_admission_or_delete_socket_early(
         assert server.accepting_requests is False
         assert (tmp_path / "control.sock").exists()
         raw = encode(request(h))
+        signature = mac(raw)
         with pytest.raises(Refusal, match="native_request_unavailable"):
-            service.exchange(raw, mac(raw))
+            service.exchange(raw, signature)
         assert h.count("stop") == 0
     assert h.state() == "fenced"
     assert not (tmp_path / "control.sock").exists()
@@ -537,8 +538,11 @@ def test_inventory_protocol_never_accepts_control_commands(
     )
     for changes in variants:
         raw = encode({**message, **changes})
+        signature = mac(raw)
         with pytest.raises(Refusal):
-            endpoint.exchange(raw, mac(raw))
+            endpoint.exchange(raw, signature)
+    body = encode(message)
+    unsigned = bytes(32)
     with pytest.raises(Refusal):
-        endpoint.exchange(encode(message), bytes(32))
+        endpoint.exchange(body, unsigned)
     assert not h.http_calls

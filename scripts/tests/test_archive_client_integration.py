@@ -101,7 +101,8 @@ def synthetic(video: bytes) -> tuple[bytes, str, list[str], int]:
 def isolated_client(network: str = "none") -> Iterator[tuple[str, str, Executor]]:
     if network != "none":
         settings = json.loads(docker("network", "inspect", network))[0]
-        assert settings["Internal"] and not settings["EnableIPv6"]
+        assert settings["Internal"]
+        assert not settings["EnableIPv6"]
     image = next(
         row["image"]
         for row in IMAGE.values()
@@ -257,7 +258,8 @@ def register_target(
     client = PrivateClientSession(cid, lambda: True, execute=exchange)
     client.login(password)
     jobs = client.read("torrents", ref)
-    assert isinstance(jobs, list) and len(jobs) == 1
+    assert isinstance(jobs, list)
+    assert len(jobs) == 1
     assert jobs[0]["state"] == "stoppedDL"
     assert jobs[0]["content_path"] == "/data/" + binding.attempt_id
     assert jobs[0]["total_size"] == (2 + len(digests)) * PIECE
@@ -416,8 +418,10 @@ def test_archive_transfer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
             )
             client.control("set_rate", ref, lambda: True, rate=262144)
             jobs = client.read("torrents", ref)
-            assert isinstance(jobs, list) and len(jobs) == 1
-            assert jobs[0]["up_limit"] == 16384 and jobs[0]["dl_limit"] == 262144
+            assert isinstance(jobs, list)
+            assert len(jobs) == 1
+            assert jobs[0]["up_limit"] == 16384
+            assert jobs[0]["dl_limit"] == 262144
             client.control("start", ref, lambda: True)
             fixture_post(client, "addPeers", ref, peers=peer)
             deadline = time.monotonic() + 75
@@ -425,7 +429,8 @@ def test_archive_transfer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
             first_frame = 0
             while time.monotonic() < deadline:
                 states = client.read("piece_states", ref)
-                assert isinstance(states, list) and len(states) == len(hashes) + 2
+                assert isinstance(states, list)
+                assert len(states) == len(hashes) + 2
                 assert states[0] == states[-1] == 0
                 count = next(
                     (i for i, state in enumerate(states[1:-1]) if state != 2),
@@ -455,7 +460,8 @@ def test_archive_transfer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
                     assert len(actual) == len(expected)
                     assert actual == expected
                     after = client.read("piece_states", ref)
-                    assert isinstance(after, list) and 0 in after[1:-1]
+                    assert isinstance(after, list)
+                    assert 0 in after[1:-1]
                     first_frame = len(prefix)
                 verified = count
                 time.sleep(0.25)
@@ -494,7 +500,8 @@ PLAYER = ROOT / "scripts/archive-player-spike.mjs"
 def publish_prefix(
     cid: str, folder: str, path: Path, hashes: list[str], states: list[int], size: int
 ) -> None:
-    assert len(states) == len(hashes) + 2 and states[0] == states[-1] == 0
+    assert len(states) == len(hashes) + 2
+    assert states[0] == states[-1] == 0
     count = next((i for i, state in enumerate(states[1:-1]) if state != 2), len(hashes))
     end = min(size, count * PIECE)
     previous = path.stat().st_size
@@ -583,20 +590,24 @@ def test_archive_browser(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
             try:
                 deadline = time.monotonic() + 50
                 while not (tmp_path / "resume").exists():
-                    assert child.poll() is None and time.monotonic() < deadline
+                    assert child.poll() is None
+                    assert time.monotonic() < deadline
                     time.sleep(0.2)
                 resume()
                 incomplete = False
                 deadline = time.monotonic() + 75
                 while path.stat().st_size < len(video):
-                    assert child.poll() is None and time.monotonic() < deadline
+                    assert child.poll() is None
+                    assert time.monotonic() < deadline
                     if not incomplete and (tmp_path / "frame").exists():
                         states = client.read("piece_states", ref)
-                        assert isinstance(states, list) and 0 in states[1:-1]
+                        assert isinstance(states, list)
+                        assert 0 in states[1:-1]
                         incomplete = True
                     update()
                     time.sleep(0.2)
-                assert incomplete and path.read_bytes() == video
+                assert incomplete
+                assert path.read_bytes() == video
                 assert child.wait(timeout=55) == 0
                 if sheet:
                     frame_evidence = json.loads((tmp_path / "frame").read_text())

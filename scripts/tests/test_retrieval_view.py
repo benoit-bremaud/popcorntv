@@ -311,7 +311,8 @@ class Fixture:
         return self.view_info
 
     def exchange(self, args: list[str], data: bytes, limit: int) -> bytes:
-        assert data == b"" and limit == 1024 * 1024
+        assert data == b""
+        assert limit == 1024 * 1024
         self.calls.append(args)
         if args[0] == "findmnt":
             assert args == [
@@ -346,16 +347,20 @@ def test_observation_binds_kernel_view_without_reading_payload_or_credentials(
     h = Fixture(tmp_path)
     (h.root / "transfer/downloads/unopened").write_bytes(b"not media evidence")
     result = h.observe()
-    assert result.binding == h.binding and result.observed_at_ms == h.now
-    assert result.gateway_id == h.gateway_id and result.client_pid == 101
-    assert result.client_start_ticks == 42 and result.mount_namespace == "mnt:[101]"
+    assert result.binding == h.binding
+    assert result.observed_at_ms == h.now
+    assert result.gateway_id == h.gateway_id
+    assert result.client_pid == 101
+    assert result.client_start_ticks == 42
+    assert result.mount_namespace == "mnt:[101]"
     assert result.payload_mount_id == 2
-    assert result.gateway_pid == 201 and result.gateway_start_ticks == 42
+    assert result.gateway_pid == 201
+    assert result.gateway_start_ticks == 42
     assert (result.device, result.inode) == (h.view_info.st_dev, h.view_info.st_ino)
-    assert not hasattr(result, "vpn_ready") and not hasattr(
-        result, "payload_writes_blocked"
-    )
-    assert not (h.root / "password").exists() and not (h.root / "wg0.conf").exists()
+    assert not hasattr(result, "vpn_ready")
+    assert not hasattr(result, "payload_writes_blocked")
+    assert not (h.root / "password").exists()
+    assert not (h.root / "wg0.conf").exists()
     assert [args[0] for args in h.calls] == [
         "findmnt",
         "docker",
@@ -605,8 +610,9 @@ def test_collection_refuses_changes_and_expired_observations(
 
 def test_foreign_installation_refuses_before_any_command(tmp_path: Path) -> None:
     h = Fixture(tmp_path)
+    changed = replace(h.binding, storage_id=str(uuid4()))
     with runtime.locked(h.root), pytest.raises(Refusal, match="view_installation"):
-        h.inspector.observe_locked(replace(h.binding, storage_id=str(uuid4())))
+        h.inspector.observe_locked(changed)
     assert h.calls == []
 
 
@@ -623,10 +629,9 @@ def test_mount_count_budget_accepts_boundary_and_refuses_one_more(
         )
     )
     assert verify_payload_mounts(raw, h.device, client=True) == 2
+    mounts = raw + mount_line(513, "0:998", "/", "/one-more")
     with pytest.raises(Refusal, match="view_mount_budget"):
-        verify_payload_mounts(
-            raw + mount_line(513, "0:998", "/", "/one-more"), h.device, client=True
-        )
+        verify_payload_mounts(mounts, h.device, client=True)
 
 
 def test_oversized_proc_observation_refuses_without_exposing_raw_content(
@@ -647,9 +652,10 @@ def test_malformed_mount_paths_refuse_even_outside_payload_tree(
     tmp_path: Path, path: str
 ) -> None:
     h = Fixture(tmp_path)
+    mounts = h.root_mount + h.data_mount + mount_line(3, "0:998", path, "/other")
     with pytest.raises(Refusal, match="view_mount_invalid"):
         verify_payload_mounts(
-            h.root_mount + h.data_mount + mount_line(3, "0:998", path, "/other"),
+            mounts,
             h.device,
             client=True,
         )
@@ -664,22 +670,22 @@ def test_writable_result_uses_real_kernel_phase_and_preserves_binding_type(
         result = writable_inspector(h, profile).observe_locked(h.binding)
     assert isinstance(result, WritableViewObservation)
     assert not isinstance(result, RegistrationViewObservation)
-    assert (
-        result.binding is h.binding
-        and result.guard_profile_fingerprint == profile.fingerprint()
-    )
+    assert result.binding is h.binding
+    assert result.guard_profile_fingerprint == profile.fingerprint()
     assert (result.client_pid, result.client_start_ticks, result.payload_mount_id) == (
         101,
         42,
         2,
     )
-    assert result.mount_namespace == "mnt:[101]" and result.gateway_id == h.gateway_id
+    assert result.mount_namespace == "mnt:[101]"
+    assert result.gateway_id == h.gateway_id
     assert (result.device, result.inode) == (h.view_info.st_dev, h.view_info.st_ino)
     assert h.client_mounts[0]["RW"] is False  # Docker metadata is not the kernel phase.
     assert all(
         args[0] == "findmnt" or args[:2] == ["docker", "inspect"] for args in h.calls
     )
-    assert not hasattr(result, "vpn_ready") and not hasattr(result, "quota_qualified")
+    assert not hasattr(result, "vpn_ready")
+    assert not hasattr(result, "quota_qualified")
     assert "downloads" not in repr(result)
     with pytest.raises(
         Refusal, match="view_container_ownership|view_payload_not_private_readonly"
@@ -706,13 +712,12 @@ def test_guarded_registration_stays_readonly_and_writable_requires_kernel_change
     )
     with runtime.locked(h.root):
         result = inspector.observe_locked(h.binding)
-        assert (
-            isinstance(result, RegistrationViewObservation)
-            and result.binding is h.binding
-        )
+        assert isinstance(result, RegistrationViewObservation)
+        assert result.binding is h.binding
         assert not isinstance(result, WritableViewObservation)
+        observer = writable_inspector(h, profile)
         with pytest.raises(Refusal, match="view_payload_not_private_writable"):
-            writable_inspector(h, profile).observe_locked(h.binding)
+            observer.observe_locked(h.binding)
         path = h.proc / "101/mountinfo"
         path.write_text(h.root_mount + h.data_mount.replace(" ro,", " rw,"))
         with pytest.raises(Refusal, match="view_payload_not_private_readonly"):
@@ -732,8 +737,9 @@ def test_writable_observer_requires_valid_trusted_profile_before_io(
             "not-a-qualification-digest" if kind == "bad-digest" else "2" * 64,
         )
     )
+    observer = writable_inspector(h, profile)
     with runtime.locked(h.root), pytest.raises(Refusal, match="view_guard_profile"):
-        writable_inspector(h, profile).observe_locked(h.binding)
+        observer.observe_locked(h.binding)
     assert h.calls == []
 
 
@@ -794,11 +800,12 @@ def test_guarded_image_must_match_before_and_after_observation(
         h.on_inspect = mutate
     else:
         mutate()
+    observer = writable_inspector(h, profile)
     with (
         runtime.locked(h.root),
         pytest.raises(Refusal, match="view_guard|view_bind|view_container"),
     ):
-        writable_inspector(h, profile).observe_locked(h.binding)
+        observer.observe_locked(h.binding)
 
 
 @pytest.mark.parametrize(
@@ -869,8 +876,9 @@ def test_writable_kernel_observation_keeps_existing_confinement(
         path.symlink_to("net:[9999]")
     else:
         h.on_inspect = lambda _count: setattr(h, "elapsed", 5)
+    observer = writable_inspector(h, profile)
     with runtime.locked(h.root), pytest.raises(Refusal, match="view_"):
-        writable_inspector(h, profile).observe_locked(h.binding)
+        observer.observe_locked(h.binding)
 
 
 def test_writable_phase_does_not_allow_gateway_payload_access(tmp_path: Path) -> None:
@@ -899,10 +907,9 @@ def test_empty_mount_flag_refuses_in_both_payload_phases(
     raw = h.root_mount + h.data_mount.replace(
         "ro,nosuid", "rw,nosuid" if writable else "ro,nosuid"
     )
+    changed = raw.replace("nosuid,", "nosuid,,")
     with pytest.raises(Refusal, match="view_mount_invalid"):
-        verify_payload_mounts(
-            raw.replace("nosuid,", "nosuid,,"), h.device, client=True, writable=writable
-        )
+        verify_payload_mounts(changed, h.device, client=True, writable=writable)
 
 
 def test_profile_rotation_during_writable_observation_withdraws_result(
@@ -964,8 +971,9 @@ def test_runtime_inspection_refuses_every_other_host_layout(
         h.runtime_layout(names=(*RUNTIME_BINDS, "cache"))
     elif case == "downloads":
         h.runtime_layout(names=(*RUNTIME_BINDS[:-1], "transfer/downloads"))
+    observer = _runtime_inspector(h)
     with runtime.locked(h.root), pytest.raises(Refusal, match="^storage_runtime_"):
-        _runtime_inspector(h).observe_locked(h.binding)
+        observer.observe_locked(h.binding)
 
 
 def test_legacy_inspection_keeps_the_flat_mount_and_refuses_the_layered_one(

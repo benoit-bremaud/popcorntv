@@ -130,12 +130,11 @@ def test_control_foreground_success_preserves_exact_command_binding(
     exchange.reply = b"HTTP/1.1 200 OK\r\n\r\n" + body
     permit = lambda: True
     receipt = client.control("start", "b" * 40, permit)
-    assert receipt.container_id == "a" * 64 and receipt.operation == "start"
-    assert (
-        receipt.selector == "b" * 40
-        and receipt.rate is None
-        and receipt.permit is permit
-    )
+    assert receipt.container_id == "a" * 64
+    assert receipt.operation == "start"
+    assert receipt.selector == "b" * 40
+    assert receipt.rate is None
+    assert receipt.permit is permit
 
 
 @pytest.mark.parametrize("rate", [0, -1, 2147483648, True, None])
@@ -367,10 +366,14 @@ def test_actual_upload_helper_preserves_binary_stdin_and_separate_cookie_descrip
     ]
     assert f"savepath=/data/{attempt}" in fields
     assert f"tags=pctv-attempt-{attempt}" in fields
-    assert "stopped=true" in fields and "forced=false" in fields
-    assert "seedMode=false" in fields and "autoTMM=false" in fields
-    assert "useDownloadPath=false" in fields and "contentLayout=NoSubfolder" in fields
-    assert "dlLimit=1" in fields and "upLimit=16384" in fields
+    assert "stopped=true" in fields
+    assert "forced=false" in fields
+    assert "seedMode=false" in fields
+    assert "autoTMM=false" in fields
+    assert "useDownloadPath=false" in fields
+    assert "contentLayout=NoSubfolder" in fields
+    assert "dlLimit=1" in fields
+    assert "upLimit=16384" in fields
     assert "urls" not in fields
     assert cookie not in json.dumps(args)
 
@@ -409,7 +412,8 @@ def test_upload_helper_refuses_invalid_identity_before_any_http_client(
         check=False,
     )
     assert result.returncode == 64
-    assert result.stdout == b"" and result.stderr == b""
+    assert result.stdout == b""
+    assert result.stderr == b""
 
 
 def test_real_local_pipe_exchange_accepts_exact_limit_and_refuses_overflow() -> None:
@@ -468,8 +472,9 @@ def test_empty_204_requires_cookie_or_authorized_write_and_no_body() -> None:
     no_cookie = wire.PrivateClientSession(
         "a" * 64, lambda: True, execute=lambda *_: exchange.reply
     )
+    password = secrets.token_urlsafe(24)
     with pytest.raises(Refusal, match="authentication"):
-        no_cookie.login(secrets.token_urlsafe(24))
+        no_cookie.login(password)
 
 
 @pytest.mark.parametrize(

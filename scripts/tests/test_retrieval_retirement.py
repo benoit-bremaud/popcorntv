@@ -35,7 +35,8 @@ class Fixture(ObjectFixture):
         self.finality = self.fresh_finality()
 
     def permit_archive(self, binding: DispatchBinding, anchor: WriterAnchor) -> bool:
-        assert binding == self.view.binding and anchor == self.anchor
+        assert binding == self.view.binding
+        assert anchor == self.anchor
         self.on_archive_permit()
         return self.archive_allowed
 
@@ -76,7 +77,8 @@ def test_preserved_config_and_retired_dispatch_supply_exact_provider_finality(
     payload.write_bytes(b"kept payload")
     before = len(h.calls)
     proof = h.finality.reconcile(h.view.binding)
-    assert proof.binding == h.view.binding and proof.writer.anchor == h.anchor
+    assert proof.binding == h.view.binding
+    assert proof.writer.anchor == h.anchor
     context = RetirementApplicationContext(
         h.view.binding.attempt_id, str(uuid4()), h.now
     )
@@ -107,12 +109,14 @@ def test_preserved_config_and_retired_dispatch_supply_exact_provider_finality(
     )
     h.finality = h.fresh_finality()
     assert h.finality.reconcile(h.view.binding) == proof
+    journal = DispatchJournal(h.root, lambda _binding: True)
     with pytest.raises(Refusal, match="dispatch_client_retired"):
-        DispatchJournal(h.root, lambda _binding: True).receipt(h.view.binding)
+        journal.receipt(h.view.binding)
     new_binding = replace(h.view.binding, client_id="e" * 64, attempt_id=str(uuid4()))
     writes: list[bool] = []
+    journal = DispatchJournal(h.root, lambda _binding: True)
     with pytest.raises(Refusal, match="dispatch_configuration_rotation_required"):
-        DispatchJournal(h.root, lambda _binding: True).dispatch(
+        journal.dispatch(
             new_binding,
             lambda _lease: writes.append(True),
             lambda: True,
@@ -137,7 +141,8 @@ def test_missing_positive_object_retirement_prevents_archive(tmp_path: Path) -> 
     h.pending()
     with pytest.raises(Refusal, match="writer_object_retirement_unconfirmed"):
         h.finality.reconcile(h.view.binding)
-    assert h.states() == ("started", None) and h.settings.is_file()
+    assert h.states() == ("started", None)
+    assert h.settings.is_file()
 
 
 def test_lost_archive_reply_recovers_same_inode_without_resetting_intent(
@@ -158,10 +163,12 @@ def test_lost_archive_reply_recovers_same_inode_without_resetting_intent(
     monkeypatch.setattr(retirement, "archive_configuration", lost)
     with pytest.raises(Refusal, match="synthetic_lost"):
         h.finality.reconcile(h.view.binding)
-    assert h.states() == ("started", "archiving") and not (h.root / "config").exists()
+    assert h.states() == ("started", "archiving")
+    assert not (h.root / "config").exists()
     monkeypatch.setattr(retirement, "archive_configuration", original)
     assert h.fresh_finality().reconcile(h.view.binding).binding == h.view.binding
-    assert calls == 1 and h.states() == ("retired", "complete")
+    assert calls == 1
+    assert h.states() == ("retired", "complete")
 
 
 @pytest.mark.parametrize(
@@ -233,7 +240,8 @@ def test_other_history_never_becomes_retirement_permission(
         db.commit()
     with pytest.raises(Refusal):
         h.finality.reconcile(binding)
-    assert h.settings.is_file() and h.states()[1] is None
+    assert h.settings.is_file()
+    assert h.states()[1] is None
 
 
 @pytest.mark.parametrize("kind", ["permission", "live-child"])
@@ -318,8 +326,9 @@ def test_directory_sync_failure_retains_uncertainty_until_archive_requalified(
     )
     assert (target / "qBittorrent/qBittorrent.conf").is_file()
     assert not (h.root / "config").exists()
+    finality = h.fresh_finality()
     with pytest.raises(Refusal, match="retirement_state_unavailable"):
-        h.fresh_finality().reconcile(h.view.binding)
+        finality.reconcile(h.view.binding)
     assert h.states() == ("started", "archiving")
     monkeypatch.setattr(os, "fsync", original)
     assert h.fresh_finality().reconcile(h.view.binding).binding == h.view.binding
@@ -337,7 +346,8 @@ def test_changed_archive_history_is_not_adopted(tmp_path: Path) -> None:
         db.commit()
     with pytest.raises(Refusal, match="retirement_history_invalid"):
         h.finality.reconcile(h.view.binding)
-    assert h.settings.is_file() and h.states() == ("started", "archiving")
+    assert h.settings.is_file()
+    assert h.states() == ("started", "archiving")
 
 
 def accepted_transfer(h: Fixture) -> RelocationDestination:

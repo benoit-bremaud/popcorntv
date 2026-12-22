@@ -159,10 +159,12 @@ def test_first_promotion_uses_real_pre_and_post_intent_measurements(
     h = AuthorityFixture(tmp_path, monkeypatch)
     with runtime.locked(h.root):
         registered = h.provider.registration(h.binding)
-    assert registered.payload_writes_blocked is True and registered.other_jobs == ()
+    assert registered.payload_writes_blocked is True
+    assert registered.other_jobs == ()
     promoted = h.composed_promotion.promote(h.binding, h.destination)
     assert promoted.guard_profile_fingerprint == h.profile.fingerprint()
-    assert len(h.promotions) == 1 and h.kernel.reads >= 4
+    assert len(h.promotions) == 1
+    assert h.kernel.reads >= 4
     h.composed_promotion.promote(h.binding, h.destination)
     assert len(h.promotions) == 1
     control = NativeTransferController(
@@ -267,12 +269,12 @@ def test_actual_files_and_inventory_are_required_before_native_authority(
                     "INSERT INTO provider_retirements(client,anchor,binding,state) VALUES (?,?,?,'complete')",
                     (other.client_id, h.anchor.encode(), other.encode()),
                 )
-    with pytest.raises(Refusal):
-        if kind == "writer-barrier":
+    if kind == "writer-barrier":
+        with pytest.raises(Refusal):
             h.composed_promotion.promote(h.binding, h.destination)
-        else:
-            with runtime.locked(h.root):
-                h.provider.registration(h.binding)
+    else:
+        with runtime.locked(h.root), pytest.raises(Refusal):
+            h.provider.registration(h.binding)
     assert h.promotions == []
 
 
@@ -375,18 +377,19 @@ def test_native_factory_has_no_missing_enforcement_or_rate_defaults(
     from typing import cast
 
     h = AuthorityFixture(tmp_path, monkeypatch)
+    invalid = cast(
+        Callable[
+            [DispatchBinding, RelocationDestination | None],
+            NativeEnforcementObservation,
+        ],
+        None,
+    )
     with pytest.raises(Refusal, match="native_authority_configuration"):
         NativeAuthorityProvider(
             h.readonly_runtime,
             h.preparation,
             h.reader,
-            cast(
-                Callable[
-                    [DispatchBinding, RelocationDestination | None],
-                    NativeEnforcementObservation,
-                ],
-                None,
-            ),
+            invalid,
             1000,
         )
     with pytest.raises(Refusal, match="native_authority_configuration"):

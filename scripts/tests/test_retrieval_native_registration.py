@@ -147,17 +147,21 @@ def test_registration_and_observation_use_actual_plan_and_native_journal(
     request = h.request()
     raw = encode(request)
     response = decode(service.exchange(raw, mac(raw)), str(request["requestId"]), 2)
-    assert response["version"] == 2 and response["kind"] == "registration"
+    assert response["version"] == 2
+    assert response["kind"] == "registration"
     packet = response["snapshot"]
-    assert isinstance(packet, dict) and packet["proof"]["dispatcherFinal"] is True
-    assert h.calls.count("add") == 1 and h.calls.count("rename") == 1
+    assert isinstance(packet, dict)
+    assert packet["proof"]["dispatcherFinal"] is True
+    assert h.calls.count("add") == 1
+    assert h.calls.count("rename") == 1
     read = h.request("read_registration")
     raw = encode(read)
     assert (
         decode(service.exchange(raw, mac(raw)), str(read["requestId"]), 2)["kind"]
         == "registration"
     )
-    assert h.calls.count("add") == 1 and h.calls.count("rename") == 1
+    assert h.calls.count("add") == 1
+    assert h.calls.count("rename") == 1
 
 
 @pytest.mark.parametrize(
@@ -177,8 +181,9 @@ def test_registration_and_observation_use_actual_plan_and_native_journal(
 def test_changed_application_plan_never_dispatches(tmp_path: Path, sql: str) -> None:
     h = RegistrationFixture(tmp_path)
     h.update(sql)
+    request = h.request()
     with pytest.raises(Refusal):
-        h.bridge.exchange(h.request(), lambda: True)
+        h.bridge.exchange(request, lambda: True)
     assert h.calls == []
 
 
@@ -201,8 +206,9 @@ def test_plan_withdrawal_after_native_login_blocks_add(tmp_path: Path) -> None:
     h.after_read = lambda _: h.update(
         "UPDATE preparation_targets SET resolution='unresolved'"
     )
+    request = h.request()
     with pytest.raises(Refusal):
-        h.bridge.exchange(h.request(), lambda: True)
+        h.bridge.exchange(request, lambda: True)
     assert "add" not in h.calls
 
 
@@ -217,8 +223,9 @@ def test_symlink_database_is_refused(tmp_path: Path) -> None:
     actual = h.database.with_name("actual.db")
     h.database.rename(actual)
     h.database.symlink_to(actual)
+    request = h.request()
     with pytest.raises(Refusal):
-        h.bridge.exchange(h.request(), lambda: True)
+        h.bridge.exchange(request, lambda: True)
     assert h.calls == []
 
 
@@ -238,14 +245,16 @@ def test_native_policy_is_required_independently_of_matching_plan(
     h = RegistrationFixture(tmp_path)
 
     h.authority = replace(h.authority, payload_writes_blocked=False)
+    request = h.request()
     with pytest.raises(Refusal):
-        h.bridge.exchange(h.request(), lambda: True)
+        h.bridge.exchange(request, lambda: True)
     assert "add" not in h.calls
 
 
 def test_shared_database_parent_is_refused_before_native_io(tmp_path: Path) -> None:
     h = RegistrationFixture(tmp_path)
     h.database.parent.chmod(0o755)
+    request = h.request()
     with pytest.raises(Refusal):
-        h.bridge.exchange(h.request(), lambda: True)
+        h.bridge.exchange(request, lambda: True)
     assert h.calls == []

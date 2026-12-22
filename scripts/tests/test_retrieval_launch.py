@@ -104,7 +104,8 @@ class Fixture(WriterFixture):
         launch: object = row[1]
         pid: object = row[2]
         ticks: object = row[3]
-        assert isinstance(state, str) and isinstance(launch, str)
+        assert isinstance(state, str)
+        assert isinstance(launch, str)
         assert pid is None or type(pid) is int
         assert ticks is None or type(ticks) is int
         return state, launch, pid, ticks
@@ -113,7 +114,8 @@ class Fixture(WriterFixture):
         if args[:2] != ["docker", "start"]:
             return super().exchange(args, data, limit)
         assert args == ["docker", "start", self.client]
-        assert data == b"" and limit == 1024 * 1024
+        assert data == b""
+        assert limit == 1024 * 1024
         self.calls.append(args)
         assert self.record() == ("starting", "uncertain", None, None)
         self.before_start()
@@ -154,7 +156,8 @@ def test_complete_launch_persists_foreground_settlement_and_process_without_repl
     assert result.anchor == h.anchor
     assert result.network.binding == h.view.binding
     assert h.record() == ("running", "settled", 101, 42)
-    assert h.count("start") == 1 and h.count("stop") == 0
+    assert h.count("start") == 1
+    assert h.count("stop") == 0
     h.service = h.fresh_service()
     assert h.launch().anchor == h.anchor
     assert h.count("start") == 1
@@ -242,7 +245,8 @@ def test_late_daemon_start_after_withdrawal_cannot_be_adopted(tmp_path: Path) ->
         h.launch()
     with pytest.raises(Refusal, match="writer_launch_unsettled"):
         h.fence()
-    assert h.record()[0:2] == ("fencing", "uncertain") and h.count("start") == 1
+    assert h.record()[0:2] == ("fencing", "uncertain")
+    assert h.count("start") == 1
 
 
 def test_settled_start_recovers_by_observation_without_another_start(
@@ -368,7 +372,8 @@ def test_post_readiness_permission_withdrawal_prevents_publication(
     h.on_permit = revoke
     with pytest.raises(Refusal, match="writer_start_unqualified"):
         h.launch()
-    assert h.record()[0:2] == ("fencing", "settled") and h.count("stop") == 1
+    assert h.record()[0:2] == ("fencing", "settled")
+    assert h.count("stop") == 1
 
 
 def test_process_exit_during_final_permission_read_cannot_publish_running(
@@ -398,7 +403,8 @@ def test_live_lookup_rejects_replaced_process_in_the_same_container(
     with pytest.raises(Refusal, match="writer_process_changed"):
         h.launch()
     assert h.record() == ("running", "settled", 101, 42)
-    assert h.count("start") == 1 and h.count("stop") == 0
+    assert h.count("start") == 1
+    assert h.count("stop") == 0
 
 
 def test_withdrawal_failure_retains_the_launch_uncertainty(tmp_path: Path) -> None:
@@ -452,9 +458,11 @@ def test_guarded_image_launch_binds_actual_profile_and_still_never_replays(
     h = Fixture(tmp_path, guarded=True)
     assert h.anchor.client_image == "sha256:" + "1" * 64
     result = h.launch()
-    assert result.anchor == h.anchor and result.network.view.binding == h.view.binding
+    assert result.anchor == h.anchor
+    assert result.network.view.binding == h.view.binding
     assert h.record() == ("running", "settled", 101, 42)
-    assert h.launch().anchor == h.anchor and h.count("start") == 1
+    assert h.launch().anchor == h.anchor
+    assert h.count("start") == 1
     with runtime.locked(h.root):
         assert h.service.running_anchor_locked(h.client) == h.anchor
 
@@ -529,7 +537,8 @@ def test_guarded_running_incarnation_composes_actual_writable_network_inspection
         evidence = network.observe_locked(h.view.binding)
         assert isinstance(evidence, WritableNetworkObservation)
         assert evidence.view.client_start_ticks == 42
-        assert anchor == h.anchor and evidence.view.binding == h.view.binding
+        assert anchor == h.anchor
+        assert evidence.view.binding == h.view.binding
         assert evidence.view.guard_profile_fingerprint == profile.fingerprint()
         with pytest.raises(Refusal, match="view_payload_not_private_readonly"):
             h.network.observe_locked(h.view.binding)

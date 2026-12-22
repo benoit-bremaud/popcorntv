@@ -175,7 +175,8 @@ def test_denied_limits_after_inheritance_keep_the_held_identity(
     assert (caught.value.device, caught.value.inode) == (held.st_dev, held.st_ino)
     assert caught.value.project_id == 42
     assert isinstance(caught.value, quota.QuotaRefusal)
-    assert "private" not in repr(caught.value) and caught.value.__cause__ is None
+    assert "private" not in repr(caught.value)
+    assert caught.value.__cause__ is None
 
 
 @pytest.mark.parametrize("raw", [attributes(43), attributes(flags=0)])

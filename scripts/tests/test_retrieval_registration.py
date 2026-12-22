@@ -221,7 +221,8 @@ def test_complete_registration_emits_fresh_sanitized_packet_without_replaying(
     }
     assert result["client"]["files"] == [{"index": 0, "name": "payload", "size": 4}]
     assert result["client"]["pieceStates"] == [0]
-    assert b"untrusted_extra" not in packet and h.cookie.encode() not in packet
+    assert b"untrusted_extra" not in packet
+    assert h.cookie.encode() not in packet
     assert h.journal.pending() is None
     assert h.register() == packet
     assert h.calls.count("add") == h.calls.count("rename") == 1
@@ -292,14 +293,16 @@ def test_local_authority_is_mandatory_before_contact(
     )
     with pytest.raises(Refusal, match="authority"):
         h.register()
-    assert h.calls == [] and h.journal.pending() is None
+    assert h.calls == []
+    assert h.journal.pending() is None
 
 
 def test_wrong_metainfo_cannot_create_a_pending_fence(tmp_path: Path) -> None:
     h = Fixture(tmp_path)
     with pytest.raises(Refusal, match="metainfo_mismatch"):
         h.controller.register(h.binding, h.blob + b"x", lambda: True)
-    assert h.calls == [] and h.journal.pending() is None
+    assert h.calls == []
+    assert h.journal.pending() is None
 
 
 @pytest.mark.parametrize(
@@ -328,7 +331,8 @@ def test_invalid_local_job_map_is_not_trusted(tmp_path: Path, kind: str) -> None
     h.authority = replace(h.authority, other_jobs=(job,))
     with pytest.raises(Refusal, match="inventory|snapshot"):
         h.register()
-    assert h.calls == [] and h.journal.pending() is None
+    assert h.calls == []
+    assert h.journal.pending() is None
 
 
 def test_checking_metadata_polling_is_bounded_and_never_renames(tmp_path: Path) -> None:
@@ -339,7 +343,8 @@ def test_checking_metadata_polling_is_bounded_and_never_renames(tmp_path: Path) 
     assert (
         h.calls.count("torrents/info") == 6
     )  # Preflight and five bounded observations.
-    assert "rename" not in h.calls and h.journal.pending() == h.binding
+    assert "rename" not in h.calls
+    assert h.journal.pending() == h.binding
 
 
 def test_overall_operation_deadline_prevents_upload(tmp_path: Path) -> None:
@@ -351,7 +356,8 @@ def test_overall_operation_deadline_prevents_upload(tmp_path: Path) -> None:
     h.after_read = delay
     with pytest.raises(Refusal, match="operation_timeout"):
         h.register()
-    assert "add" not in h.calls and h.journal.pending() == h.binding
+    assert "add" not in h.calls
+    assert h.journal.pending() == h.binding
 
 
 @pytest.mark.parametrize("kind", ["foreign", "missing", "duplicate", "remapped"])
@@ -373,7 +379,8 @@ def test_unreconciled_inventory_refuses_before_add(tmp_path: Path, kind: str) ->
         row["content_path"] = "/data/" + str(uuid4()) + "/payload"
     with pytest.raises(Refusal, match="foreign_job|inventory"):
         h.register()
-    assert "add" not in h.calls and h.journal.pending() == h.binding
+    assert "add" not in h.calls
+    assert h.journal.pending() == h.binding
 
 
 def test_known_other_job_and_delayed_rename_are_reconciled_without_duplicate_write(
@@ -420,7 +427,8 @@ def test_positive_http_receipt_cannot_override_invalid_stopped_readback(
         h.after_add = lambda: h.preferences.update(dht=True)
     with pytest.raises(Refusal):
         h.register()
-    assert h.calls.count("add") == 1 and "rename" not in h.calls
+    assert h.calls.count("add") == 1
+    assert "rename" not in h.calls
     assert h.journal.pending() == h.binding
 
 
@@ -434,7 +442,8 @@ def test_second_inventory_read_catches_change_during_collection(tmp_path: Path) 
     h.after_read = change
     with pytest.raises(Refusal, match="not_stopped"):
         h.register()
-    assert "rename" not in h.calls and h.journal.pending() == h.binding
+    assert "rename" not in h.calls
+    assert h.journal.pending() == h.binding
 
 
 def test_slow_readback_never_issues_fresh_proof(tmp_path: Path) -> None:

@@ -129,13 +129,15 @@ class Harness:
             ),
         )
         value: dict[str, object] = json.loads(body)
-        assert value["requestId"] == request and value["version"] == 7
+        assert value["requestId"] == request
+        assert value["version"] == 7
         return value
 
 
 def only_release(value: dict[str, object]) -> dict[str, object]:
     releases = value["releases"]
-    assert isinstance(releases, list) and len(releases) == 1
+    assert isinstance(releases, list)
+    assert len(releases) == 1
     item = releases[0]
     assert isinstance(item, dict)
     return item
@@ -170,12 +172,11 @@ def test_search_builds_the_url_and_returns_a_closed_projection_with_a_locator() 
         "/api/v1/search?type=search&query=Night+of+the+Living+Dead&categories=2000&indexerIds=7&limit=100"
     ]
     item = only_release(value)
-    assert (
-        "title" not in item
-        and "downloadUrl" not in item
-        and API_KEY not in json.dumps(value)
-    )
-    assert item["infoHash"] == "A" * 40 and item["categories"] == [{"id": 2000}]
+    assert "title" not in item
+    assert "downloadUrl" not in item
+    assert API_KEY not in json.dumps(value)
+    assert item["infoHash"] == "A" * 40
+    assert item["categories"] == [{"id": 2000}]
     locator = item["locator"]
     data = h.call(h.request("read_metainfo", {"locator": locator}))
     assert data["kind"] == "metainfo"
@@ -236,16 +237,20 @@ def test_out_of_contract_search_is_refused_before_any_io(
     arguments: dict[str, object],
 ) -> None:
     h = Harness()
+    raw = h.request("search", arguments)
+    signature = mac(raw)
     with pytest.raises(Refusal, match="search_request_invalid"):
-        h.service.exchange(raw := h.request("search", arguments), mac(raw))
+        h.service.exchange(raw, signature)
     assert h.paths == []
 
 
 @pytest.mark.parametrize("version", [1, 2, 3, 4, 5, 6, 8])
 def test_other_protocol_versions_are_refused_on_search_sock(version: int) -> None:
     h = Harness()
+    raw = h.request("list_indexers", version=version)
+    signature = mac(raw)
     with pytest.raises(Refusal, match="search_request_invalid"):
-        h.service.exchange(raw := h.request("list_indexers", version=version), mac(raw))
+        h.service.exchange(raw, signature)
 
 
 def test_wrong_mac_stale_and_non_canonical_frames_are_refused() -> None:
@@ -254,11 +259,13 @@ def test_wrong_mac_stale_and_non_canonical_frames_are_refused() -> None:
     with pytest.raises(Refusal, match="search_request_unavailable"):
         h.service.exchange(raw, bytes(32))
     spaced = raw.replace(b",", b", ", 1)
+    signature = mac(spaced)
     with pytest.raises(Refusal, match="search_request_invalid"):
-        h.service.exchange(spaced, mac(spaced))
+        h.service.exchange(spaced, signature)
     h.now += 5000
+    signature = mac(raw)
     with pytest.raises(Refusal, match="search_request_stale"):
-        h.service.exchange(raw, mac(raw))
+        h.service.exchange(raw, signature)
     assert h.paths == []
 
 
@@ -346,7 +353,8 @@ def test_gateway_failure_is_unavailable_and_logs_no_query(
     caplog.set_level("INFO", logger="retrieval")
     assert h.call(h.request("search", SEARCH))["kind"] == "unavailable"
     text = " ".join(f"{r.getMessage()} {r.__dict__}" for r in caplog.records)
-    assert "Living" not in text and "download" not in text
+    assert "Living" not in text
+    assert "download" not in text
     assert any(getattr(r, "result", None) == "unavailable" for r in caplog.records)
 
 
@@ -393,19 +401,20 @@ def test_server_answers_over_private_search_sock_and_removes_it() -> None:
 
 @pytest.mark.parametrize("name", ["control.sock", "other.sock"])
 def test_server_refuses_any_other_socket_name(name: str) -> None:
-    with (
-        tempfile.TemporaryDirectory(prefix="pctv-search-") as directory,
-        pytest.raises(Refusal, match="search_socket_path_invalid"),
-    ):
-        NativeSearchServer(Path(directory) / name, Harness().service)
+    with tempfile.TemporaryDirectory(prefix="pctv-search-") as directory:
+        path = Path(directory) / name
+        service = Harness().service
+        with pytest.raises(Refusal, match="search_socket_path_invalid"):
+            NativeSearchServer(path, service)
 
 
 def test_server_never_replaces_an_existing_path() -> None:
     with tempfile.TemporaryDirectory(prefix="pctv-search-") as directory:
         path = Path(directory) / "search.sock"
         path.write_bytes(b"")
+        service = Harness().service
         with pytest.raises(Refusal, match="search_socket_path_invalid"):
-            NativeSearchServer(path, Harness().service)
+            NativeSearchServer(path, service)
         assert path.exists()
 
 
@@ -687,8 +696,10 @@ def test_contract_request_with_a_flipped_mac_bit_is_refused(
     bad = bytearray.fromhex(item["macHex"])
     bad[0] ^= 1
     service = contract_service(contract_gateway, monkeypatch)
+    body = item["body"].encode()
+    unsigned = bytes(bad)
     with pytest.raises(Refusal, match="search_request_unavailable"):
-        service._request(item["body"].encode(), bytes(bad))
+        service._request(body, unsigned)
 
 
 @pytest.mark.parametrize("name", sorted(CONTRACT_RESPONSES))
@@ -696,7 +707,8 @@ def test_contract_responses_match_the_python_encoder_and_mac(name: str) -> None:
     item = CONTRACT_RESPONSES[name]
     body = item["body"].encode()
     decoded = json.loads(body)
-    assert decoded["requestId"] == item["requestId"] and decoded["version"] == 7
+    assert decoded["requestId"] == item["requestId"]
+    assert decoded["version"] == 7
     assert _encode(decoded) == body
     expected = hmac.digest(
         CONTRACT_KEY,

@@ -14,6 +14,7 @@ import socket
 import stat
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 
 GIB = 1024**3
@@ -234,6 +235,26 @@ def _verify_runtime_binds(path: Path, parent: dict[str, object]) -> None:
         remaining.remove(root)
 
 
+def _single_mount(mount_json: str) -> dict[str, Any]:
+    mounts = json.loads(mount_json)["filesystems"]
+    if not isinstance(mounts, list) or len(mounts) != 1:
+        raise Refusal("storage_mount_ambiguous")
+    mount = mounts[0]
+    if not isinstance(mount, dict):
+        raise Refusal("storage_mount_invalid")
+    return mount
+
+
+def _filesystem_uuid(mount: dict[str, object]) -> str:
+    value = mount.get("uuid")
+    if not isinstance(value, str):
+        raise Refusal("storage_uuid_required")
+    identity = UUID(value)
+    if identity.int == 0:
+        raise Refusal("storage_uuid_required")
+    return str(identity)
+
+
 def storage_from_mount(
     path: Path,
     mount_json: str,
@@ -249,13 +270,7 @@ def storage_from_mount(
     unverified directory quota. Capacity/free come from statvfs at the same mount.
     """
     try:
-        payload = json.loads(mount_json)
-        mounts = payload["filesystems"]
-        if not isinstance(mounts, list) or len(mounts) != 1:
-            raise Refusal("storage_mount_ambiguous")
-        mount = mounts[0]
-        if not isinstance(mount, dict):
-            raise Refusal("storage_mount_invalid")
+        mount = _single_mount(mount_json)
         if require_runtime_binds:
             if require_writable:
                 raise Refusal("storage_runtime_layout")
@@ -270,11 +285,7 @@ def storage_from_mount(
             or mount.get("fsroot", "/") != "/"
         ):
             raise Refusal("storage_dedicated_filesystem_required")
-        if not isinstance(mount.get("uuid"), str):
-            raise Refusal("storage_uuid_required")
-        identity = str(UUID(mount["uuid"]))
-        if UUID(identity).int == 0:
-            raise Refusal("storage_uuid_required")
+        identity = _filesystem_uuid(mount)
         options = set(mount["options"].split(","))
         required = {"nodev", "nosuid", "noexec"}
         if require_writable:

@@ -15,7 +15,8 @@ SOURCE = REPOSITORY / 'deploy/pi-staging/check-retrieval.py'
 GENERATION = 'a' * 32
 STORAGE_ID = '0b9e6f3c-58a1-4c55-9d4e-0f0e8d2c1a77'
 SPEC = importlib.util.spec_from_file_location('check_retrieval', SOURCE)
-assert SPEC is not None and SPEC.loader is not None
+assert SPEC is not None
+assert SPEC.loader is not None
 check_retrieval = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(check_retrieval)
 

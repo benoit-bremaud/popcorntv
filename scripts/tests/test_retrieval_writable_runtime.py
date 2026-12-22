@@ -268,15 +268,20 @@ def test_exact_live_writer_network_source_and_finite_quota_are_bound(
     assert observed.writer.anchor == h.anchor
     assert (observed.writer.pid, observed.writer.start_ticks) == (101, 42)
     assert observed.network.view.guard_profile_fingerprint == h.profile.fingerprint()
-    assert observed.source.writer_token and observed.source.reserved_bytes == 4
-    assert observed.quota.hard_bytes == 4096 and observed.quota.inspection_only is True
-    assert observed.inspection_only is True and observed.observed_at_ms == h.now
+    assert observed.source.writer_token
+    assert observed.source.reserved_bytes == 4
+    assert observed.quota.hard_bytes == 4096
+    assert observed.quota.inspection_only is True
+    assert observed.inspection_only is True
+    assert observed.observed_at_ms == h.now
     assert kernel.reads == 2
     before = len(h.http_calls)
     packet = json.loads(h.controller.observe(h.binding, h.destination))
     assert packet["authority"]["vpnReady"] is True
-    assert len(h.http_calls) > before and kernel.reads > 2
-    assert h.count("start") == 1 and h.count("stop") == 0
+    assert len(h.http_calls) > before
+    assert kernel.reads > 2
+    assert h.count("start") == 1
+    assert h.count("stop") == 0
 
 
 @pytest.mark.parametrize(
@@ -337,7 +342,8 @@ def test_native_controller_refuses_measurement_loss_before_private_http(
     before = list(h.http_calls)
     with pytest.raises(Refusal):
         h.controller.observe(h.binding, h.destination)
-    assert h.http_calls == before and h.count("stop") == 0
+    assert h.http_calls == before
+    assert h.count("stop") == 0
 
 
 @pytest.mark.parametrize("kind", ["quota-limits", "barrier", "process", "deadline"])

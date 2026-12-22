@@ -123,7 +123,8 @@ def test_actual_two_transitions_and_completed_lookup_never_replay(
             "operation": operation,
         }
     assert h.state() == h.promotion_state() == "complete"
-    assert h.calls.count("relocate") == 1 and len(h.helpers) == 1
+    assert h.calls.count("relocate") == 1
+    assert len(h.helpers) == 1
     assert h.payload.read_bytes() == b""
 
 
@@ -142,9 +143,12 @@ def test_changed_cache_source_or_barrier_blocks_both_transitions(
 ) -> None:
     h = PreparationFixture(tmp_path)
     h.update(sql)
+    request = h.request()
     with pytest.raises(Refusal):
-        h.bridge.resolve(h.request())
-    assert h.calls == [] and h.helpers == [] and h.state() is None
+        h.bridge.resolve(request)
+    assert h.calls == []
+    assert h.helpers == []
+    assert h.state() is None
 
 
 def test_pin_loss_during_relocation_prevents_completion_and_mount_change(
@@ -152,9 +156,12 @@ def test_pin_loss_during_relocation_prevents_completion_and_mount_change(
 ) -> None:
     h = PreparationFixture(tmp_path)
     h.after_move = lambda: h.update("DELETE FROM retrieval_cache_pins")
+    resolved = h.bridge.resolve(h.request())
     with pytest.raises(Refusal):
-        h.bridge.apply("relocate", *h.bridge.resolve(h.request()))
-    assert h.state() == "started" and h.promotion_state() is None and h.helpers == []
+        h.bridge.apply("relocate", *resolved)
+    assert h.state() == "started"
+    assert h.promotion_state() is None
+    assert h.helpers == []
 
 
 def test_pin_loss_after_relocation_blocks_promotion(tmp_path: Path) -> None:
@@ -163,15 +170,18 @@ def test_pin_loss_after_relocation_blocks_promotion(tmp_path: Path) -> None:
     h.update("DELETE FROM retrieval_cache_pins")
     with pytest.raises(Refusal):
         h.bridge.apply("promote", h.binding, h.destination)
-    assert h.helpers == [] and h.promotion_state() is None
+    assert h.helpers == []
+    assert h.promotion_state() is None
 
 
 def test_pin_loss_after_helper_keeps_promotion_uncertain(tmp_path: Path) -> None:
     h = PreparationFixture(tmp_path, relocated=True)
     h.after_helper = lambda: h.update("DELETE FROM retrieval_cache_pins")
+    resolved = h.bridge.resolve(h.request("promote"))
     with pytest.raises(Refusal):
-        h.bridge.apply("promote", *h.bridge.resolve(h.request("promote")))
-    assert h.promotion_state() == "started" and len(h.helpers) == 1
+        h.bridge.apply("promote", *resolved)
+    assert h.promotion_state() == "started"
+    assert len(h.helpers) == 1
     with pytest.raises(Refusal):
         h.bridge.apply("promote", h.binding, h.destination)
     assert len(h.helpers) == 1
@@ -182,8 +192,9 @@ def test_physical_qualification_is_required_beside_actual_source_and_pin(
 ) -> None:
     h = PreparationFixture(tmp_path, relocated=True)
     h.proof = replace(h.proof, physical_quota_qualified=False)
+    resolved = h.bridge.resolve(h.request("promote"))
     with pytest.raises(Refusal):
-        h.bridge.apply("promote", *h.bridge.resolve(h.request("promote")))
+        h.bridge.apply("promote", *resolved)
     assert h.helpers == []
 
 

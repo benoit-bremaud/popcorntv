@@ -69,14 +69,14 @@ class Fixture(LaunchFixture):
             raise Refusal("synthetic_no_such_container")
         if args[:2] == ["docker", "events"]:
             self.calls.append(args)
-            assert args[2] == "--since" and "--until" in args
+            assert args[2] == "--since"
+            assert "--until" in args
             assert args[-2:] == ["--format", "{{json .}}"]
-            assert (
-                "type=container" in args
-                and "event=destroy" in args
-                and "container=" + self.client in args
-            )
-            assert data == b"" and limit == 1024 * 1024
+            assert "type=container" in args
+            assert "event=destroy" in args
+            assert "container=" + self.client in args
+            assert data == b""
+            assert limit == 1024 * 1024
             return (
                 self.event_override
                 if self.event_override is not None
@@ -89,9 +89,11 @@ class Fixture(LaunchFixture):
             "rm",
             self.client,
         ]  # No force, volume deletion or mutable name.
-        assert data == b"" and limit == 1024 * 1024
+        assert data == b""
+        assert limit == 1024 * 1024
         self.calls.append(args)
-        assert self.removal()[0] == "retiring" and type(self.removal()[1]) is int
+        assert self.removal()[0] == "retiring"
+        assert type(self.removal()[1]) is int
         if not self.present:
             raise Refusal("synthetic_no_such_container")
         if self.view.client_state["Running"]:
@@ -107,10 +109,8 @@ class Fixture(LaunchFixture):
 
     def permit_remove(self, anchor: WriterAnchor, daemon: WriterDaemonIdentity) -> bool:
         assert anchor == self.anchor
-        assert (
-            daemon.identifier == self.daemon["ID"]
-            and daemon.version == self.daemon["ServerVersion"]
-        )
+        assert daemon.identifier == self.daemon["ID"]
+        assert daemon.version == self.daemon["ServerVersion"]
         self.on_remove_permit()
         return self.remove_allowed
 
@@ -133,10 +133,13 @@ def test_foreground_retirement_closes_uncertain_launch_but_not_registration(
     keep = h.root / "transfer/downloads/keep"
     keep.write_bytes(b"retained data")
     result = h.retire()
-    assert result.anchor == h.anchor and result.evidence.kind == "foreground"
+    assert result.anchor == h.anchor
+    assert result.evidence.kind == "foreground"
     assert h.record()[0:2] == ("retired", "uncertain")
-    assert keep.read_bytes() == b"retained data" and h.settings.exists()
-    assert h.count("rm") == 1 and not h.present
+    assert keep.read_bytes() == b"retained data"
+    assert h.settings.exists()
+    assert h.count("rm") == 1
+    assert not h.present
     assert h.service.pending() is None
     assert DispatchJournal(h.root, lambda _binding: True).pending() == h.view.binding
     with pytest.raises(Refusal, match="writer_launch_unsettled"):
@@ -178,11 +181,14 @@ def test_lost_remove_reply_recovers_from_matching_positive_event_without_repeat_
     h.remove_failure = "after"
     with pytest.raises(Refusal, match="synthetic_remove_unknown"):
         h.retire()
-    assert h.removal()[0] == "retiring" and not h.present
+    assert h.removal()[0] == "retiring"
+    assert not h.present
     h.service = h.fresh_service()
     result = h.retire()
-    assert result.evidence.kind == "event" and result.evidence.event_ns is not None
-    assert h.count("rm") == 1 and h.record()[0:2] == ("retired", "uncertain")
+    assert result.evidence.kind == "event"
+    assert result.evidence.event_ns is not None
+    assert h.count("rm") == 1
+    assert h.record()[0:2] == ("retired", "uncertain")
 
 
 def test_failed_remove_before_effect_can_retry_only_the_same_existing_object(
@@ -195,7 +201,8 @@ def test_failed_remove_before_effect_can_retry_only_the_same_existing_object(
     requested = h.removal()[1]
     h.remove_failure = ""
     assert h.retire().evidence.kind == "foreground"
-    assert h.removal()[1] == requested and h.count("rm") == 2
+    assert h.removal()[1] == requested
+    assert h.count("rm") == 2
     assert all(
         args == ["docker", "rm", h.client]
         for args in h.calls
@@ -211,7 +218,8 @@ def test_missing_object_and_missing_event_never_become_success(tmp_path: Path) -
     h.destroy_events.clear()
     with pytest.raises(Refusal, match="synthetic_no_such_container"):
         h.retire()
-    assert h.removal()[0] == "retiring" and h.count("rm") == 1
+    assert h.removal()[0] == "retiring"
+    assert h.count("rm") == 1
 
 
 def test_late_start_winning_before_nonforce_remove_leaves_intent_unresolved(
@@ -241,7 +249,8 @@ def test_late_start_winning_before_nonforce_remove_leaves_intent_unresolved(
     )
     with pytest.raises(Refusal, match="synthetic_running_conflict"):
         h.retire()
-    assert h.removal()[0] == "retiring" and h.present
+    assert h.removal()[0] == "retiring"
+    assert h.present
 
 
 @pytest.mark.parametrize(
@@ -266,7 +275,8 @@ def test_bad_event_cannot_recover_unknown_removal(tmp_path: Path, kind: str) -> 
         h.destroy_events.append(dict(event))
     with pytest.raises(Refusal):
         h.retire()
-    assert h.removal()[0] == "retiring" and h.count("rm") == 1
+    assert h.removal()[0] == "retiring"
+    assert h.count("rm") == 1
 
 
 @pytest.mark.parametrize(
@@ -293,7 +303,8 @@ def test_changed_post_removal_scope_never_publishes_retirement(
     h.after_remove = change
     with pytest.raises(Refusal):
         h.retire()
-    assert h.removal()[0] == "retiring" and h.count("rm") == 1
+    assert h.removal()[0] == "retiring"
+    assert h.count("rm") == 1
     if kind == "live-child":
         h.events(False)
         assert h.retire().evidence.kind == "event"

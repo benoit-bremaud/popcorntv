@@ -133,8 +133,9 @@ def test_invalid_or_foreign_grant_never_qualifies(tmp_path: Path, sql: str) -> N
     h = Fixture(tmp_path)
     grant(h)
     change(h, sql)
+    observer = inspector(h)
     with pytest.raises(Refusal):
-        inspector(h).observe_locked(h.binding, h.destination)
+        observer.observe_locked(h.binding, h.destination)
 
 
 def test_sum_of_grants_includes_expired_unconfirmed_bounds(tmp_path: Path) -> None:
@@ -157,8 +158,9 @@ def test_sum_of_grants_includes_expired_unconfirmed_bounds(tmp_path: Path) -> No
             ),
         )
         db.commit()
+    observer = inspector(h)
     with pytest.raises(Refusal, match="budget"):
-        inspector(h).observe_locked(h.binding, h.destination)
+        observer.observe_locked(h.binding, h.destination)
 
 
 def test_no_live_pin_cannot_authorize_new_native_writes(tmp_path: Path) -> None:
@@ -180,6 +182,8 @@ def test_expiry_during_readback_prevents_a_native_start(tmp_path: Path) -> None:
             h.now += 30_000
 
     h.after_read = expire
+    subject = native(h, inspector(h))
+    identity = str(uuid4())
     with pytest.raises(Refusal):
-        native(h, inspector(h)).apply(str(uuid4()), h.binding, h.destination, "start")
+        subject.apply(identity, h.binding, h.destination, "start")
     assert "control/start" not in h.calls

@@ -102,7 +102,8 @@ def service(h: Fixture) -> NativeControlService:
 
 def decode(frame: bytes, identity: str, version: int = 1) -> dict[str, object]:
     size = struct.unpack("!I", frame[:4])[0]
-    assert 1 <= size <= 4 * 1024 * 1024 and len(frame) == size + 36
+    assert 1 <= size <= 4 * 1024 * 1024
+    assert len(frame) == size + 36
     body = frame[4:-32]
     assert hmac.compare_digest(
         frame[-32:],
@@ -113,7 +114,8 @@ def decode(frame: bytes, identity: str, version: int = 1) -> dict[str, object]:
         ),
     )
     value: dict[str, object] = json.loads(body)
-    assert value["requestId"] == identity and value["version"] == version
+    assert value["requestId"] == identity
+    assert value["version"] == version
     return value
 
 
@@ -125,7 +127,8 @@ def test_authenticated_read_and_durable_control_use_actual_native_history(
     value = request(h, "set_rate", rate=500)
     raw = encode(value)
     reply = decode(endpoint.exchange(raw, mac(raw)), str(value["requestId"]))
-    assert reply["kind"] == "snapshot" and h.calls.count("control/set_rate") == 1
+    assert reply["kind"] == "snapshot"
+    assert h.calls.count("control/set_rate") == 1
     decode(endpoint.exchange(raw, mac(raw)), str(value["requestId"]))
     assert (
         h.calls.count("control/set_rate") == 1
@@ -174,8 +177,9 @@ def test_bad_authentication_or_envelope_never_reaches_native_io(
         raw = raw[:-1] + b',"version":1}'
     signed = b"x" * 32 if kind == "mac" else mac(raw)
     before = list(h.calls)
+    endpoint = service(h)
     with pytest.raises(Refusal):
-        service(h).exchange(raw, signed)
+        endpoint.exchange(raw, signed)
     assert h.calls == before
 
 
@@ -267,8 +271,9 @@ def test_existing_socket_path_is_never_replaced_or_unlinked(tmp_path: Path) -> N
     with tempfile.TemporaryDirectory(prefix="pctv-native-") as directory:
         path = Path(directory) / "control.sock"
         path.write_text("retained")
+        endpoint = service(h)
         with pytest.raises(Refusal, match="native_socket_path_invalid"):
-            NativeControlServer(path, service(h))
+            NativeControlServer(path, endpoint)
         assert path.read_text() == "retained"
 
 
@@ -286,9 +291,12 @@ def test_framing_has_an_absolute_deadline_not_a_resettable_idle_timeout(
         def recv(self, _size: int) -> bytes:
             return b"x"
 
+    invalid = cast(socket.socket, Boundary())
     with pytest.raises(Refusal, match="native_frame_deadline"):
-        wire._receive(cast(socket.socket, Boundary()), 10, 2)
-    assert len(timeouts) == 2 and timeouts[0] == 2 and 0 < timeouts[1] < 0.11
+        wire._receive(invalid, 10, 2)
+    assert len(timeouts) == 2
+    assert timeouts[0] == 2
+    assert 0 < timeouts[1] < 0.11
 
 
 def test_active_service_must_drain_before_socket_cleanup(tmp_path: Path) -> None:
@@ -337,8 +345,9 @@ def test_credential_expiry_after_native_completion_cannot_publish_authority(
     )
     value = request(h, "start")
     raw = encode(value)
+    signature = mac(raw)
     with pytest.raises(Refusal, match="native_credential_unavailable"):
-        endpoint.exchange(raw, mac(raw))
+        endpoint.exchange(raw, signature)
     assert h.control_state(str(value["requestId"])) == "complete"
     assert h.calls.count("control/start") == 1
 
@@ -437,11 +446,13 @@ def test_withdrawn_native_policy_fences_actual_owned_writer(
 
 def test_writer_from_another_installation_is_refused(tmp_path: Path) -> None:
     h = Fixture(tmp_path)
+    credential = NativeSocketCredential("retrieval-control-test", KEY, h.now + 60_000)
+    lifecycle = WriterLifecycle(tmp_path / "foreign", lambda _client: False)
     with pytest.raises(Refusal, match="native_controller_unqualified"):
         NativeControlService(
             h.native,
-            NativeSocketCredential("retrieval-control-test", KEY, h.now + 60_000),
-            WriterLifecycle(tmp_path / "foreign", lambda _client: False),
+            credential,
+            lifecycle,
             now=lambda: h.now,
         )
 
@@ -518,7 +529,8 @@ def test_server_periodic_failure_latches_unavailable_after_policy_returns(
             h.authority = replace(h.authority, vpn_ready=True)
             clock[0] = 4.0
             endpoint.service_actions()
-            assert not endpoint._qualified and h.calls == calls
+            assert not endpoint._qualified
+            assert h.calls == calls
         finally:
             endpoint.server_close()
 
@@ -532,7 +544,8 @@ def test_supervision_does_not_adopt_a_replacement_client(tmp_path: Path) -> None
         db.execute("UPDATE writer_fences SET client=?", ("f" * 64,))
     calls = list(h.calls)
     assert endpoint.supervise() is False
-    assert endpoint._owned_client == original and h.calls == calls
+    assert endpoint._owned_client == original
+    assert h.calls == calls
 
 
 def test_initial_supervision_failure_removes_only_its_new_socket(
@@ -542,8 +555,9 @@ def test_initial_supervision_failure_removes_only_its_new_socket(
     h.authority = replace(h.authority, vpn_ready=False)
     with tempfile.TemporaryDirectory(prefix="pctv-native-") as directory:
         path = Path(directory) / "control.sock"
+        endpoint = service(h)
         with pytest.raises(Refusal, match="native_supervision_unavailable"):
-            NativeControlServer(path, service(h))
+            NativeControlServer(path, endpoint)
         assert not path.exists()
     assert not any(call.startswith("control/") for call in h.calls)
 
@@ -561,8 +575,10 @@ def test_retired_search_and_unknown_versions_are_refused_on_the_control_socket(
     value["version"] = version
     raw = encode(value)
     before = list(h.calls)
+    endpoint = service(h)
+    signature = mac(raw)
     with pytest.raises(Refusal, match="native_request_invalid"):
-        service(h).exchange(raw, mac(raw))
+        endpoint.exchange(raw, signature)
     assert h.calls == before
 
 

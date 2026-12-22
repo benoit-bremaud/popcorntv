@@ -144,11 +144,13 @@ def test_unknown_control_blocks_replay_and_new_requests_across_restart(
     assert h.fresh_native().observe(h.binding, h.destination)
     assert h.control_state(request) == "started"
     for repeated in (request, str(uuid4())):
+        native_control = h.fresh_native()
         with pytest.raises(Refusal, match="recovery_required"):
-            h.fresh_native().apply(repeated, h.binding, h.destination, "start")
+            native_control.apply(repeated, h.binding, h.destination, "start")
     assert h.calls.count("control/start") == 1
+    journal = DispatchJournal(h.root, lambda _binding: True)
     with pytest.raises(Refusal, match="control_unsettled"):
-        DispatchJournal(h.root, lambda _binding: True).dispatch(
+        journal.dispatch(
             h.binding,
             lambda _dispatch: pytest.fail("must not write"),
             lambda: True,
@@ -168,10 +170,12 @@ def test_missing_foreground_state_settlement_stays_pending_with_bounded_poll(
     with pytest.raises(Refusal, match="readback_unconfirmed"):
         h.native.apply(request, h.binding, h.destination, "start")
     assert h.elapsed == pytest.approx(0.4)
-    assert h.control_state(request) == "started" and h.calls.count("control/start") == 1
+    assert h.control_state(request) == "started"
+    assert h.calls.count("control/start") == 1
     h.info[0]["state"] = "downloading"
+    native_control = h.fresh_native()
     with pytest.raises(Refusal, match="recovery_required"):
-        h.fresh_native().apply(request, h.binding, h.destination, "start")
+        native_control.apply(request, h.binding, h.destination, "start")
 
 
 @pytest.mark.parametrize(
@@ -213,7 +217,8 @@ def test_independent_authority_rejection_happens_before_wire_or_intent(
     before = len(h.calls)
     with pytest.raises(Refusal):
         h.native.apply(request, h.binding, h.destination, "start")
-    assert h.control_state(request) is None and len(h.calls) == before
+    assert h.control_state(request) is None
+    assert len(h.calls) == before
 
 
 @pytest.mark.parametrize(
@@ -241,7 +246,8 @@ def test_start_requires_positive_current_rate_and_unwithdrawn_grant(
         h.command_allowed = False
     with pytest.raises(Refusal, match="grant_unqualified"):
         h.native.apply(request, h.binding, h.destination, "start")
-    assert h.control_state(request) is None and "control/start" not in h.calls
+    assert h.control_state(request) is None
+    assert "control/start" not in h.calls
 
 
 def test_lost_authority_after_foreground_success_does_not_finalize_intent(
@@ -254,8 +260,9 @@ def test_lost_authority_after_foreground_success_does_not_finalize_intent(
         h.native.apply(request, h.binding, h.destination, "start")
     assert h.control_state(request) == "started"
     h.view_qualified = True
+    native_control = h.fresh_native()
     with pytest.raises(Refusal, match="recovery_required"):
-        h.fresh_native().apply(request, h.binding, h.destination, "start")
+        native_control.apply(request, h.binding, h.destination, "start")
 
 
 def test_retained_unused_permit_is_revoked_after_failed_wire(
@@ -279,7 +286,8 @@ def test_retained_unused_permit_is_revoked_after_failed_wire(
     request = str(uuid4())
     with pytest.raises(Refusal):
         h.native.apply(request, h.binding, h.destination, "start")
-    assert len(retained) == 1 and retained[0]() is False
+    assert len(retained) == 1
+    assert retained[0]() is False
     assert h.control_state(request) == "started"
 
 
@@ -310,7 +318,8 @@ def test_transfer_readback_rejects_foreign_or_malformed_job_without_intent(
         h.info.append(h.row("d" * 40, str(uuid4()), "payload"))
     with pytest.raises(Refusal):
         h.native.apply(request, h.binding, h.destination, "start")
-    assert h.control_state(request) is None and "control/start" not in h.calls
+    assert h.control_state(request) is None
+    assert "control/start" not in h.calls
 
 
 def test_completed_request_cannot_be_rebound_or_changed_to_another_rate(
@@ -368,7 +377,8 @@ def test_withdrawn_or_reused_grant_cannot_be_forged_into_a_foreground_receipt(
     with pytest.raises(Refusal, match="control_wire_unconfirmed"):
         h.native.apply(request, h.binding, h.destination, "start")
     assert h.control_state(request) == "started"
-    assert retained[0]() is False and "control/start" not in h.calls
+    assert retained[0]() is False
+    assert "control/start" not in h.calls
 
 
 @pytest.mark.parametrize("kind", ["missing", "foreign-client", "foreign-generation"])
@@ -387,7 +397,8 @@ def test_native_writes_require_exact_completed_promotion(
     request = str(uuid4())
     with pytest.raises(Refusal, match="control_promotion_unqualified"):
         h.native.apply(request, h.binding, h.destination, "start")
-    assert h.control_state(request) is None and "control/start" not in h.calls
+    assert h.control_state(request) is None
+    assert "control/start" not in h.calls
 
 
 @pytest.mark.parametrize("value", [None, 0, -1, 1, 16384.0, 16385])

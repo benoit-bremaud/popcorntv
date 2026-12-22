@@ -113,7 +113,8 @@ def test_complete_foreground_protocol_commits_receipt_and_never_replays(
     h = Fixture(tmp_path)
     h.initialize()
     result = h.run()
-    assert result.binding == h.binding and result.observed_at_ms == 1_000_000
+    assert result.binding == h.binding
+    assert result.observed_at_ms == 1_000_000
     assert h.journal.pending() is None
     assert len(h.calls) == 3  # login, stopped add, fixed rename
     before = len(h.calls)
@@ -445,7 +446,8 @@ def test_reentrant_authority_cannot_consume_the_same_permit_twice(
     monkeypatch.setattr(h.client, "add_stopped", capture)
     h.journal = dispatch.DispatchJournal(h.root, authority)
     assert h.run().binding == h.binding
-    assert nested_results and not any(nested_results)
+    assert nested_results
+    assert not any(nested_results)
 
 
 def test_revocation_during_authority_validation_cannot_grant_a_late_write(

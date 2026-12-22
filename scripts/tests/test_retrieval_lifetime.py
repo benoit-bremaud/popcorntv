@@ -313,8 +313,9 @@ def test_binding_rejects_noncanonical_numbers(
 ) -> None:
     fixture = Fixture(tmp_path, monkeypatch)
     for value in ("01", "0", "-1", str(2**64)):
+        changed = replace(fixture.binding, inode=value)
         with pytest.raises(lifetime.LifetimeRefusal, match="record_invalid"):
-            replace(fixture.binding, inode=value).encode()
+            changed.encode()
 
 
 @pytest.mark.parametrize(

@@ -74,11 +74,13 @@ def test_writable_network_compares_real_policy_without_becoming_readonly_proof()
     result = h.inspector.observe_locked(h.raw.binding)
     assert isinstance(result, WritableNetworkObservation)
     assert not isinstance(result, RegistrationNetworkObservation)
-    assert result.view == h.view and result.binding is h.raw.binding
+    assert result.view == h.view
+    assert result.binding is h.raw.binding
     assert result.profile_fingerprint == h.raw.profile.fingerprint()
     assert result.handshake_at_ms == 990_000
     assert result.view.guard_profile_fingerprint == "1" * 64
-    assert len(h.raw.calls) == 2 and h.raw.view_calls == 2
+    assert len(h.raw.calls) == 2
+    assert h.raw.view_calls == 2
     assert all(
         call[:3] == ["docker", "exec", h.raw.profile.gateway_id] for call in h.raw.calls
     )
@@ -248,10 +250,10 @@ class Fixture:
             "/bin/sh",
             "-c",
         ]
-        assert data == b"" and limit == 1024 * 1024
-        assert self.peer_key not in repr(args) and self.profile.endpoint not in repr(
-            args
-        )
+        assert data == b""
+        assert limit == 1024 * 1024
+        assert self.peer_key not in repr(args)
+        assert self.profile.endpoint not in repr(args)
         self.calls.append(args)
         self.on_exchange(len(self.calls))
         return (
@@ -267,18 +269,23 @@ class Fixture:
 def test_matches_complete_profile_without_exporting_raw_network_details() -> None:
     h = Fixture()
     result = h.observe()
-    assert result.binding == h.binding and result.observed_at_ms == h.now
+    assert result.binding == h.binding
+    assert result.observed_at_ms == h.now
     assert result.profile_fingerprint == h.profile.fingerprint()
-    assert result.handshake_at_ms == 990_000 and result.view == h.view
+    assert result.handshake_at_ms == 990_000
+    assert result.view == h.view
     assert len(h.calls) == h.view_calls == h.profile_calls == 2
-    assert not hasattr(result, "vpn_ready") and not hasattr(
-        result, "payload_writes_blocked"
-    )
-    assert h.profile.endpoint not in repr(result) and h.peer_key not in repr(h.profile)
+    assert not hasattr(result, "vpn_ready")
+    assert not hasattr(result, "payload_writes_blocked")
+    assert h.profile.endpoint not in repr(result)
+    assert h.peer_key not in repr(h.profile)
     helper = h.calls[0][-1]
-    assert "private-key" not in helper and "preshared-keys" not in helper
-    assert "dump" not in helper and "showconf" not in helper
-    assert "iptables-save\n" in helper and "iptables-restore" not in helper
+    assert "private-key" not in helper
+    assert "preshared-keys" not in helper
+    assert "dump" not in helper
+    assert "showconf" not in helper
+    assert "iptables-save\n" in helper
+    assert "iptables-restore" not in helper
 
 
 def test_later_first_view_timestamp_is_valid_and_oldest_operation_time_is_retained() -> (
@@ -325,7 +332,8 @@ def test_invalid_expected_profile_refuses_before_view_or_process_io(
     object.__setattr__(h.profile, field, value)
     with pytest.raises(Refusal):
         h.observe()
-    assert h.calls == [] and h.view_calls == 0
+    assert h.calls == []
+    assert h.view_calls == 0
 
 
 @pytest.mark.parametrize(
@@ -543,6 +551,7 @@ printf '%s\n' "$*"
     else:
         assert result.returncode == 0
         frames = result.stdout.split(b"\x00")
-        assert len(frames) == 16 and frames[-1] == b""
+        assert len(frames) == 16
+        assert frames[-1] == b""
         assert frames[0] == b"show tun0 public-key\n"
         assert frames[9] == b"-4 route show table all\n"

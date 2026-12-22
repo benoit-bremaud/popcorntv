@@ -383,16 +383,19 @@ def test_runtime_layout_accepts_a_read_only_parent_with_the_five_self_binds(
     layered_mount: dict[str, object],
 ) -> None:
     storage = _layered(layered_mount)
-    assert storage.capacity == MAX_STORAGE and storage.free == FREE_RESERVE
+    assert storage.capacity == MAX_STORAGE
+    assert storage.free == FREE_RESERVE
 
 
 def test_runtime_layout_is_refused_for_the_writable_creation_phase(
     layered_mount: dict[str, object],
 ) -> None:
+    path = Path("/dedicated")
+    payload = json.dumps({"filesystems": [layered_mount]})
     with pytest.raises(Refusal, match="^storage_runtime_layout$"):
         storage_from_mount(
-            Path("/dedicated"),
-            json.dumps({"filesystems": [layered_mount]}),
+            path,
+            payload,
             MAX_STORAGE,
             FREE_RESERVE,
             require_runtime_binds=True,

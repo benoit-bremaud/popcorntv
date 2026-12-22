@@ -49,7 +49,8 @@ class Fixture(LaunchFixture):
     def permit_fetch(
         self, destination: MetainfoDestination, observed: RegistrationNetworkObservation
     ) -> bool:
-        assert destination == self.destination and observed.binding == self.view.binding
+        assert destination == self.destination
+        assert observed.binding == self.view.binding
         return self.fetch_allowed
 
     def exchange_fetch(self, args: list[str], data: bytes, limit: int) -> bytes:
@@ -63,7 +64,8 @@ def test_fetches_only_into_private_bounded_bytes_inside_exact_client(
 ) -> None:
     h = Fixture(tmp_path)
     result = h.fetcher.fetch(h.destination)
-    assert result.data == h.body and result.destination == h.destination
+    assert result.data == h.body
+    assert result.destination == h.destination
     assert result.observed_at_ms == h.now
     assert len(h.fetch_calls) == 1
     args, data, limit = h.fetch_calls[0]
@@ -75,7 +77,8 @@ def test_fetches_only_into_private_bounded_bytes_inside_exact_client(
         "/usr/local/bin/client-metainfo-guard",
     ]
     assert f'limit-rate = "{h.destination.maximum_bytes_per_second}"\n'.encode() in data
-    assert h.destination.url not in args and "synthetic-private" not in repr(args)
+    assert h.destination.url not in args
+    assert "synthetic-private" not in repr(args)
     assert b'resolve = "provider.example:443:1.1.1.1"' in data
     assert h.destination.url.encode() in data
     assert limit == MAX_METAINFO + MAX_HEADER
