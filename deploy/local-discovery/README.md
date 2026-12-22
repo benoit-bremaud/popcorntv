@@ -68,7 +68,9 @@ accepts CVE-2026-142212 (YamlDotNet 18.1.1) in six manifests of the local discov
 image. From 2027-01-21 the scan fails again, so `start` refuses; an instance already running
 is only scanned at its next start. The exception never applies to the application, Pi staging
 or acquisition images. To remove it, pin a Prowlarr image with YamlDotNet 18.1.2 or newer,
-then delete the file and the `scan-discovery-prowlarr` target.
+then delete the file, the `scan-discovery-prowlarr` and `check-discovery-prowlarr` targets, the
+Prowlarr branch of `scan_discovery_image`, their tests, and the mentions in `SECURITY.md`, this
+README and the topology spec.
 
 Forms authentication is required from the first listen, including private bootstrap.
 Bootstrap first runs without published ports, verifies empty configuration and
