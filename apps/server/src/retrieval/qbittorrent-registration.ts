@@ -61,6 +61,10 @@ export type StoppedRegistrationResult =
   | { readonly state: 'uncertain' | 'retired'; readonly attemptId: string }
   | { readonly state: 'busy' | 'stopped' | 'refused' | 'conflict' };
 
+/** `inadmissible`: the metainfo or source was refused before any registration was claimed. */
+export type RegistrationSubmitResult =
+  StoppedRegistrationResult | { readonly state: 'inadmissible' };
+
 export interface RegistrationRequest {
   readonly targetId: string;
   readonly sourceId: string;
@@ -142,7 +146,7 @@ function record(value: unknown): value is Record<string, unknown> {
 export class QbittorrentRegistration {
   private readonly client: QbittorrentClientIdentity;
   private readonly abort = new AbortController();
-  private active: Promise<StoppedRegistrationResult> | undefined;
+  private active: Promise<RegistrationSubmitResult> | undefined;
 
   constructor(
     private readonly repository: RegistrationRepository,
@@ -165,7 +169,7 @@ export class QbittorrentRegistration {
     });
   }
 
-  submit(request: RegistrationRequest, caller?: AbortSignal): Promise<StoppedRegistrationResult> {
+  submit(request: RegistrationRequest, caller?: AbortSignal): Promise<RegistrationSubmitResult> {
     // Capture trusted scalar identities before any awaited continuation can observe mutation.
     const identity = Object.freeze({
       targetId: request.targetId,
@@ -181,7 +185,7 @@ export class QbittorrentRegistration {
         this.allowedTrackers(),
         this.archiveMovie,
       );
-      if (admitted.state !== 'admitted') return { state: 'refused' };
+      if (admitted.state !== 'admitted') return { state: 'inadmissible' };
       const artifact = admitted.artifact;
       const candidate = {
         ...this.client,
@@ -193,7 +197,7 @@ export class QbittorrentRegistration {
       };
       // Source/media eligibility is supplied by the qualified source engine, not publication metadata.
       if (this.sourceAllowed(Object.freeze({ ...candidate, targetId: identity.targetId })) !== true)
-        return { state: 'refused' };
+        return { state: 'inadmissible' };
       const claim = this.repository.claim(identity.targetId, candidate);
       if (!('plan' in claim)) return { state: claim.state };
       const plan = claim.plan;
@@ -321,13 +325,10 @@ export class QbittorrentRegistration {
       : { state: 'uncertain', attemptId };
   }
 
-  private async run(
-    use: (
-      signal: AbortSignal,
-      remember: (attemptId: string) => void,
-    ) => Promise<StoppedRegistrationResult>,
+  private async run<Result extends RegistrationSubmitResult>(
+    use: (signal: AbortSignal, remember: (attemptId: string) => void) => Promise<Result>,
     caller?: AbortSignal,
-  ): Promise<StoppedRegistrationResult> {
+  ): Promise<Result | StoppedRegistrationResult> {
     if (this.abort.signal.aborted) return { state: 'stopped' };
     if (this.active) return { state: 'busy' };
     const signal = AbortSignal.any([

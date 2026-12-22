@@ -239,8 +239,13 @@ it('refuses unauthorized, stale local evidence or unqualified source before rese
   source.source(false);
   const metadata = setup();
   metadata.request.metainfo.fill(0);
-  for (const h of [denied, expired, source, metadata]) {
-    expect((await h.control.submit(h.request)).state).toBe('refused');
+  for (const [h, state] of [
+    [denied, 'refused'],
+    [expired, 'refused'],
+    [source, 'inadmissible'],
+    [metadata, 'inadmissible'],
+  ] as const) {
+    expect((await h.control.submit(h.request)).state).toBe(state);
     expect(h.registerStopped).not.toHaveBeenCalled();
     expect(h.db.select().from(preparationAttempts).all()).toEqual([]);
   }
@@ -877,6 +882,29 @@ it('keeps bounded or malformed metainfo out of registration', async () => {
   expect(p.read.mock.calls[2]?.[1]()).toBe(false);
   expect(h.registerStopped).not.toHaveBeenCalled();
   expect(h.repository.findTarget(h.targetId)).toBeUndefined();
+});
+
+it('falls back to the next candidate when metainfo is refused before any claim', async () => {
+  const h = setup();
+  const p = sourcePreparation(h);
+  const [usable] = h.db.select().from(movieSourceSearches).get()?.candidates ?? [];
+  if (!usable) throw new Error('Expected the fixture candidate');
+  const unsupported = { ...usable, reference: 'b'.repeat(40), seeders: usable.seeders + 1 };
+  h.db
+    .update(movieSourceSearches)
+    .set({ candidates: [unsupported, usable] })
+    .run();
+  p.read.mockImplementation(async (selected) =>
+    selected.reference === unsupported.reference
+      ? new Uint8Array([1, 2, 3])
+      : new Uint8Array(metainfo),
+  );
+  expect((await p.service.prepare(h.targetId, 1)).state).toBe('accepted');
+  expect(p.read.mock.calls.map(([selected]) => selected.reference)).toEqual([
+    unsupported.reference,
+    usable.reference,
+  ]);
+  expect(h.registerStopped).toHaveBeenCalledOnce();
 });
 
 it('reconciles a concurrent reserved attempt rather than submitting the just-read candidate', async () => {

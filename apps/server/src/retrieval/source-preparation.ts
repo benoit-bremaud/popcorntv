@@ -140,6 +140,7 @@ export class MovieSourcePreparation {
         a.indexerId - b.indexerId,
     );
     if (!candidates.length) return { state: 'no_candidate' };
+    let inadmissible = false;
     for (const candidate of candidates.slice(0, 3)) {
       const selection = Object.freeze({
         ...candidate,
@@ -162,7 +163,7 @@ export class MovieSourcePreparation {
       if (!this.current(selection, signal)) return { state: 'refused' };
       if (!raw) continue;
       if (raw.byteLength < 1 || raw.byteLength > 2 * 1024 * 1024) return { state: 'unavailable' };
-      return this.registration.submit(
+      const submitted = await this.registration.submit(
         {
           targetId,
           sourceId: selection.sourceId,
@@ -172,8 +173,14 @@ export class MovieSourcePreparation {
         },
         signal,
       );
+      // A refusal before any claim leaves nothing durable, so the next candidate may be tried.
+      if (submitted.state === 'inadmissible') {
+        inadmissible = true;
+        continue;
+      }
+      return submitted;
     }
-    return { state: 'unavailable' };
+    return { state: inadmissible ? 'refused' : 'unavailable' };
   }
 
   private async result(
