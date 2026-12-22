@@ -147,6 +147,7 @@ export class VerifiedGenerationProber {
       });
       outcome = { value };
     } catch (error) {
+      // log: n/a — the error is kept in `outcome` and rethrown once the pin is released
       outcome = { error };
     }
     // Descriptor and process drain precede release, including abort/failed prefix/probe paths.

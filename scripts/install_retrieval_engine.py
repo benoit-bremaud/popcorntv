@@ -191,7 +191,8 @@ def install_tree(root: Path, files: dict[str, bytes], chown: Chown) -> bool:
                     folder.mkdir(mode=0o755)
                     chown(str(folder), 0, 0)
             _write(target, content, chown)
-        os.chmod(staging, 0o755)
+        # Root-owned install directory: traversable and readable, writable by root only.
+        os.chmod(staging, 0o755)  # fmt: skip  # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions
         chown(str(staging), 0, 0)
         os.rename(staging, destination)
     except BaseException:

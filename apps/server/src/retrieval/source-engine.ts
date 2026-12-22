@@ -385,6 +385,7 @@ export class MovieRetrievalEngine implements SchedulerEngine {
     try {
       outcome = { value: await work() };
     } catch (error) {
+      // log: n/a — the error is kept in `outcome` and rethrown once the pin is released
       outcome = { error };
     }
     await this.options.control.waitForIdle();

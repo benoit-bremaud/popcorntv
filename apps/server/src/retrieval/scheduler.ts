@@ -407,10 +407,12 @@ export class RetrievalScheduler {
     if (this.active) {
       try {
         await untilAborted(
+          // log: n/a — settlement only; the drained operation reports its own failure
           this.active.catch(() => undefined),
           AbortSignal.timeout(this.timeoutMs),
         );
       } catch {
+        // log: n/a — `false` reports an unconfirmed drain to the caller
         return false;
       }
     }

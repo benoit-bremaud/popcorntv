@@ -107,6 +107,7 @@ export function createVerifiedFfprobe(
         try {
           pipe.end(input);
         } catch {
+          // log: n/a — the failure flag makes the probe result report the failure
           inputFailed = true;
           child.kill('SIGKILL');
         }
@@ -115,6 +116,7 @@ export function createVerifiedFfprobe(
       if (inputFailed) throw new Error('Missing probe input pipe');
       metadata = decode(stdout);
     } catch {
+      // log: n/a — the failure flag makes the probe result report the failure
       child.kill('SIGKILL');
       failed = true;
     } finally {

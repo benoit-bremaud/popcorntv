@@ -53,6 +53,14 @@ class Rig:
         # The guarded fixture already reports Seccomp 2 with two filters for pid 101.
         self.proc = base / "host-proc"
         shutil.copytree(h.view.proc, self.proc, symlinks=True)
+        # The view fixture records the real device of tmp_path; the stat fake reports DEVICE.
+        synthetic = f"{os.major(DEVICE)}:{os.minor(DEVICE)}"
+        for mountinfo in self.proc.glob("*/mountinfo"):
+            lines = [line.split(" ") for line in mountinfo.read_text().splitlines()]
+            for parts in lines:
+                if len(parts) > 2 and parts[2] == h.view.device_text:
+                    parts[2] = synthetic
+            mountinfo.write_text("".join(" ".join(parts) + "\n" for parts in lines))
         self.guard = _stat(stat.S_IFREG | 0o755)
         self.root = _stat(stat.S_IFDIR | 0o700, uid=1000)
         self.preferences: dict[str, object] = {"dl_limit": 50, "alt_dl_limit": 100}

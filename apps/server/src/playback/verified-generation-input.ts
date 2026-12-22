@@ -109,6 +109,7 @@ export function createVerifiedGenerationInput(
               check();
               destination.write(chunk, encoding, done);
             } catch {
+              // log: n/a — the failure is handed to the stream callback or kept in `failure`
               done(new Error('Verified generation unavailable at delivery'));
             }
           },
@@ -117,6 +118,7 @@ export function createVerifiedGenerationInput(
               check();
               destination.end(done);
             } catch {
+              // log: n/a — the failure is handed to the stream callback or kept in `failure`
               done(new Error('Verified generation unavailable at EOF'));
             }
           },
@@ -145,6 +147,7 @@ export function createVerifiedGenerationInput(
         }
       });
     } catch (error) {
+      // log: n/a — the failure is handed to the stream callback or kept in `failure`
       failure = { error };
     }
     // CacheFiles closes its descriptor before resolving. Even aborted/hung reads retain

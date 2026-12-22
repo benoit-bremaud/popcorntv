@@ -86,6 +86,7 @@ export function exchangeNativeFrame(options: {
           return;
         }
       } catch {
+        // log: n/a — `fail()` settles the pending request as failed
         fail();
         return;
       }

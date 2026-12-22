@@ -66,6 +66,7 @@ export function createVerifiedCaptionExtractor(
         await input(child.stdin, signal);
         fed = child.stdin.writableFinished;
       } catch {
+        // log: n/a — the killed child exits non-zero and the extraction reports it
         kill();
       }
     })();

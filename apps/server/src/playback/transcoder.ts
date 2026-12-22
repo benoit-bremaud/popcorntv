@@ -86,6 +86,7 @@ export function createTranscoder(ffmpegPath: string, spawn: Spawn = nodeSpawn): 
         if (!child.stdin) throw new Error('Missing input pipe');
         await input(child.stdin, abort.signal);
       } catch {
+        // log: n/a — a failed feed becomes `sourceFailed`, reported by the session result
         // A missing/corrupt piece is a failed source, never a successful EOF. Retain ownership
         // until the actual child close event and the feeder have both settled.
         sourceFailed = true;

@@ -5,18 +5,17 @@ WORKDIR /src
 ENV CGO_ENABLED=0 GOMAXPROCS=2 GOTOOLCHAIN=local
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 COPY deploy/local-retrieval/client-guard/go.mod deploy/local-retrieval/client-guard/go.sum ./
-RUN --mount=type=cache,target=/go/pkg/mod go mod download
+# Modules live in this layer, not a cache mount: a pruned cache must never break the offline steps.
+RUN go mod download
 COPY deploy/local-retrieval/client-guard/ ./
 # Pure instruction/startup/mount-policy tests never install a live filter, mount or client.
-RUN --network=none --mount=type=cache,target=/go/pkg/mod \
-    --mount=type=cache,target=/root/.cache/go-build \
+RUN --network=none --mount=type=cache,target=/root/.cache/go-build \
     test -z "$(gofmt -l .)" && go vet -mod=readonly ./... && \
     go test -mod=readonly -coverprofile=/tmp/coverage.out ./... && \
     go tool cover -func=/tmp/coverage.out | awk '/^total:/ { if ($3+0 < 80) exit 1; found=1 } END { if (!found) exit 1 }'
 
 FROM guard-check AS guard-build
-RUN --network=none --mount=type=cache,target=/go/pkg/mod \
-    --mount=type=cache,target=/root/.cache/go-build \
+RUN --network=none --mount=type=cache,target=/root/.cache/go-build \
     go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" -o /out/client-quota-guard . && \
     go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -X main.role=client-health" -o /out/client-health-guard . && \
     go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -X main.role=client-http" -o /out/client-http-guard . && \

@@ -144,6 +144,7 @@ export class RetrievedMoviePlayback {
     if (!this.active) return true;
     try {
       await this.wait(
+        // log: n/a — settlement only; the drained operation reports its own failure
         this.active.catch(() => undefined),
         AbortSignal.timeout(2000),
       );
