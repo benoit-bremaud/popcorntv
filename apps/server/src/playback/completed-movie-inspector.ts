@@ -214,8 +214,10 @@ export class CompletedMovieInspector {
         // Completion adds new evidence, so a failed prefix need not delay the first full scan.
         const retry = this.retries.get(owned.generationId);
         if (retry && retry.at > now && (retry.complete || !complete)) return undefined;
+        let failed = false;
         const work = this.prepare(owned, layout, complete)
           .catch(() => {
+            failed = true;
             this.options.logger.warn(
               { event: 'playback.retrieved.inspection_unavailable' },
               'Completed movie inspection unavailable',
@@ -224,8 +226,9 @@ export class CompletedMovieInspector {
           .finally(() => {
             if (this.evidence.has(owned.generationId)) this.retries.delete(owned.generationId);
             else {
-              // Repeated failures of the same evidence double the wait, 5 s up to 5 min.
-              const attempts = retry?.complete === complete ? retry.attempts + 1 : 1;
+              // Repeated failures of the same evidence double the wait, 5 s up to 5 min; a prefix
+              // that is merely still too short keeps the first step.
+              const attempts = failed && retry?.complete === complete ? retry.attempts + 1 : 1;
               const delay = Math.min(FIRST_RETRY_MS * 2 ** (attempts - 1), MAX_RETRY_MS);
               this.retries.set(owned.generationId, { at: this.now() + delay, complete, attempts });
             }

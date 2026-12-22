@@ -830,6 +830,16 @@ describe('partially retrieved movie file', () => {
     expect(h.cache.pin).toHaveBeenCalledTimes(4);
   });
 
+  it('keeps polling an inconclusive prefix every five seconds', async () => {
+    const h = partial({ withTables: false });
+    await h.prepare();
+    h.state.clock = 6_000;
+    await h.prepare();
+    h.state.clock = 11_000;
+    await h.prepare();
+    expect(h.cache.pin).toHaveBeenCalledTimes(6);
+  });
+
   it('does not serve before the start buffer is contiguous', async () => {
     const h = partial();
     await h.prepare();

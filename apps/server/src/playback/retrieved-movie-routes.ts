@@ -12,7 +12,11 @@ const paramsSchema = z.object({
 const bodySchema = z.object({ audioIndex: z.int().min(0).max(99).default(0) }).strict();
 
 /** Start outcomes with their own code; every other state is a temporary 503. */
-const PLAY_STATUS: Readonly<Record<string, number>> = {
+type PlayState = Awaited<
+  ReturnType<RetrievedMoviePlayback['readiness'] | RetrievedMoviePlayback['open']>
+>['state'];
+
+const PLAY_STATUS: Readonly<Partial<Record<PlayState, number>>> = {
   buffered: 200,
   ready: 201,
   waiting: 202,
