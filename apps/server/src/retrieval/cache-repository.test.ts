@@ -596,6 +596,21 @@ describe('cache recovery fencing and coverage', () => {
     expect(h.repo.reserve(h.epoch, next).state).toBe('stale_epoch');
   });
 
+  it('keeps pieces verified earlier in the same epoch without hashing them again', async () => {
+    const h = setup();
+    const row = h.reserve();
+    expect(h.repo.provision(h.epoch, row.id)).toBe(true);
+    writeFileSync(h.payload(row.id), 'abcdefgh');
+    await expect(h.repo.reconcile(h.epoch, h.observation(row))).resolves.toEqual([
+      { start: 0, end: 8 },
+    ]);
+    // Delivery hashes every piece again; reconciliation only measures progress.
+    writeFileSync(h.payload(row.id), 'abcdBROKEN');
+    await expect(
+      h.repo.reconcile(h.epoch, h.observation(h.repo.list()[0] ?? row)),
+    ).resolves.toEqual([{ start: 0, end: 8 }]);
+  });
+
   it('requires all retained generations to be reconciled, not just the first one', async () => {
     const h = setup();
     const first = h.reserve();

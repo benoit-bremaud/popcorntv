@@ -253,6 +253,14 @@ before descriptor bytes are rehashed. The epoch and coverage revision are compar
 asynchronous reads, preventing stale observations from committing. Failed, cancelled or partial
 recovery keeps admission closed. No submission or restart of a transfer happens in this module.
 
+Reconciliation is resumable so that one call fits the scheduler's 10 s deadline on the Pi. Each
+call hashes at most 128 MiB of pieces not yet verified in the current epoch, lowest offset first,
+and records the ranges reached; the next call continues from them. A piece verified earlier in the
+same epoch is kept, without hashing it again, while the engine still reports it complete. The
+ranges only measure progress (start buffer, favourite third, readiness): playback hashes every
+delivered piece again, so bytes changed on disk after their verification are refused at delivery.
+A new epoch starts again from no verified range.
+
 Reader pins are durable, explicit and opaque. Recovery never silently drops pins left by another
 coordinator. A pin can be released only by its exact generation/token pair after its reader
 closes. Clearing a pin abandoned by a crash requires an exclusive reader-shutdown proof in the

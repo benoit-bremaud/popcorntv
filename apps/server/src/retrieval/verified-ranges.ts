@@ -97,15 +97,22 @@ export function fingerprintPreparationLayout(layout: PreparationPieceLayout): st
  * for a later playback read of a mutable file. Read failures and cancellation
  * propagate so callers cannot mistake partial results for completed reconciliation.
  */
+/** Resumable work: ranges already verified in this epoch, and how many new bytes to hash. */
+export interface RevalidationProgress {
+  readonly verified?: readonly VerifiedPreparationRange[];
+  readonly budgetBytes?: number;
+}
+
 export async function revalidatePreparationRanges(
   file: PreparationPieceReader,
   layout: PreparationPieceLayout,
   completedPieces: readonly number[],
   signal?: AbortSignal,
+  progress: RevalidationProgress = {},
 ): Promise<VerifiedPreparationRange[]> {
   signal?.throwIfAborted();
   const reader = createVerifiedPreparationReader(layout);
-  const { pieceSize } = reader;
+  const { pieceSize, fileSize } = reader;
   if (completedPieces.length > MAX_PREPARATION_PIECES) {
     throw new RangeError('Too many preparation piece hints');
   }
@@ -116,20 +123,32 @@ export async function revalidatePreparationRanges(
     }
     candidates.add(index);
   }
+  const verified = progress.verified ?? [];
+  const budget = progress.budgetBytes ?? Number.POSITIVE_INFINITY;
+  let hashed = 0;
 
   const ranges: VerifiedPreparationRange[] = [];
+  const append = (start: number, end: number) => {
+    const previous = ranges.at(-1);
+    if (previous?.end === start) previous.end = end;
+    else ranges.push({ start, end });
+  };
   for (const index of [...candidates].sort((a, b) => a - b)) {
     signal?.throwIfAborted();
     const start = index * pieceSize;
+    const end = Math.min(start + pieceSize, fileSize);
+    // A piece hashed earlier in this epoch is kept while it is still reported complete;
+    // playback hashes every delivered piece again, so this only measures progress.
+    if (verified.some((range) => range.start <= start && range.end >= end)) {
+      append(start, end);
+      continue;
+    }
+    // The budget bounds one call; the pieces left over are hashed by the next call.
+    if (hashed >= budget) continue;
+    hashed += end - start;
     const bytes = await reader.read(file, index, signal);
     if (bytes === undefined) continue;
-    const end = start + bytes.length;
-    const previous = ranges.at(-1);
-    if (previous?.end === start) {
-      previous.end = end;
-    } else {
-      ranges.push({ start, end });
-    }
+    append(start, start + bytes.length);
   }
   return ranges;
 }

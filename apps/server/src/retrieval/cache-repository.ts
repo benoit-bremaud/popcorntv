@@ -21,6 +21,9 @@ import {
 } from './verified-ranges.js';
 import type { PreparationPieceLayout, VerifiedPreparationRange } from './verified-ranges.js';
 
+/** New bytes hashed per reconciliation, so one call fits the scheduler's 10 s deadline on the Pi. */
+const RECONCILE_BUDGET_BYTES = 128 * 1024 * 1024;
+
 /** Durable internal record; never sent directly to a browser. */
 export type CacheGeneration = typeof generations.$inferSelect;
 
@@ -342,7 +345,10 @@ export class CacheRepository {
     )
       return undefined;
     const ranges = await this.files.read(row.id, row.cacheObject, (file) =>
-      revalidatePreparationRanges(file, layout, completedPieces, signal),
+      revalidatePreparationRanges(file, layout, completedPieces, signal, {
+        verified: row.reconciledEpoch === epoch ? row.verifiedRanges : [],
+        budgetBytes: RECONCILE_BUDGET_BYTES,
+      }),
     );
     signal?.throwIfAborted();
     return this.db.transaction(

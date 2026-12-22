@@ -135,6 +135,8 @@ async function fixture(configured = true) {
       }),
   };
   const feeds: Promise<void>[] = [];
+  /** Exit code each fake decoder saw: null when its verified input refused to feed it. */
+  const exits: (number | null)[] = [];
   const transcoder = vi.fn<Transcoder>((args, onExit, input) => {
     writeFileSync(args.at(-1) ?? '', '#EXTM3U\n');
     const abort = new AbortController();
@@ -150,9 +152,11 @@ async function fixture(configured = true) {
       : Promise.resolve();
     const settled = feeding.then(
       () => {
+        exits.push(0);
         onExit(0, '');
       },
       () => {
+        exits.push(null);
         onExit(null, 'Verified input unavailable');
       },
     );
@@ -219,6 +223,7 @@ async function fixture(configured = true) {
     logger,
     transcoder,
     feeds,
+    exits,
     setAdult: (value: boolean) => {
       adult = value;
     },
@@ -279,10 +284,13 @@ it('observes verified readiness without opening a decoder, playback pin or sched
   expect(h.transcoder).not.toHaveBeenCalled();
   expect(h.jobs.size).toBe(0);
   expect(h.db.select().from(retrievalCachePins).all()).toEqual([]);
+  // Progress verified in this epoch is kept, but every delivered piece is hashed again.
   writeFileSync(h.payload, Buffer.alloc(reference.length));
-  const pending = await h.app.inject({ url, headers: h.headers });
-  expect(pending.statusCode).toBe(202);
-  expect(pending.json()).toMatchObject({ state: 'waiting', fillRatio: 0 });
+  const kept = await h.app.inject({ url, headers: h.headers });
+  expect(kept.json()).toMatchObject({ state: 'buffered', fillRatio: 1 });
+  expect((await h.post()).statusCode).toBe(201);
+  await Promise.all(h.feeds);
+  expect(h.exits).toEqual([null]);
 });
 
 it('denies authentication, CSRF, foreign profiles and non-adult accounts before inspecting media', async () => {
