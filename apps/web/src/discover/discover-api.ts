@@ -10,9 +10,12 @@ import {
   searchMovieSources,
 } from '../api.js';
 import type { TitleLinkApi } from './TitleLink.js';
+import { moviePlaybackApi } from '../playback/movie-playback.js';
+import type { MoviePlaybackApi } from '../playback/movie-playback.js';
 
 /** The server calls of UC26; the page and the sheet take it as a prop so tests inject fakes. */
 export interface DiscoverApi {
+  readonly playback?: MoviePlaybackApi;
   readonly list: typeof loadDiscover;
   readonly search: typeof searchDiscover;
   readonly details: typeof loadDiscoverDetails;
@@ -24,6 +27,7 @@ export interface DiscoverApi {
 }
 
 export const discoverApi: DiscoverApi = {
+  playback: moviePlaybackApi,
   list: loadDiscover,
   search: searchDiscover,
   details: loadDiscoverDetails,

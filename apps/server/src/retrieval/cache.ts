@@ -23,8 +23,20 @@ export interface CacheTransfer {
 /** Trusted adapter for existing transfers; both operations must honor cancellation. */
 export interface CacheTransport {
   observe(transfer: CacheTransfer, signal: AbortSignal): Promise<CacheObservation | undefined>;
-  retire(transfer: CacheTransfer, signal: AbortSignal): Promise<CacheEvictionProof | undefined>;
+  retire(
+    transfer: CacheTransfer &
+      Pick<CacheGeneration, 'expectedBytes' | 'layoutFingerprint'> & {
+        readonly cacheObject: NonNullable<CacheGeneration['cacheObject']>;
+      },
+    signal: AbortSignal,
+  ): Promise<CacheEvictionProof | undefined>;
 }
+
+/**
+ * New bytes one refresh hashes per generation, so routine refreshes stay short on the Pi;
+ * recovery is unbounded and hashes every hinted piece.
+ */
+const REFRESH_BUDGET_BYTES = 128 * 1024 * 1024;
 
 type Unavailable = { readonly state: 'busy' | 'stopped' | 'unavailable' };
 type EvictionFailure = { readonly state: 'eviction_unconfirmed' | 'eviction_budget_exhausted' };
@@ -142,7 +154,7 @@ export class RetrievalCache {
     );
   }
 
-  /** Skips a row reconciled in this epoch, releases an unprovisioned one, rehashes the rest. */
+  /** Skips a row reconciled in this epoch, releases an unprovisioned one, hashes the rest in full. */
   private async recoverRow(
     row: CacheGeneration,
     signal: AbortSignal,
@@ -218,7 +230,7 @@ export class RetrievalCache {
       async (bounded) => {
         const row = this.repository.list().find((candidate) => candidate.id === generationId);
         if (!row) return { state: 'reconciliation_required' };
-        const ranges = await this.reconcileRow(row, bounded);
+        const ranges = await this.reconcileRow(row, bounded, REFRESH_BUDGET_BYTES);
         return ranges ? { state: 'reconciled', ranges } : { state: 'reconciliation_required' };
       },
       signal,
@@ -226,9 +238,21 @@ export class RetrievalCache {
     );
   }
 
-  /** A pin protects allocation only; the verified reader still decides what may be read. */
-  pin(generationId: string): string | undefined {
-    return this.abort.signal.aborted ? undefined : this.repository.pin(this.epoch, generationId);
+  /** Read-only fence for held readers; stopping/recovery invalidates future emitted bytes. */
+  isCurrent(): boolean {
+    return !this.abort.signal.aborted && this.repository.isCurrent(this.epoch);
+  }
+
+  /** Operation pins protect allocation without recording playback; no pin grants byte access. */
+  pin(generationId: string, usage: 'playback' | 'operation' = 'playback'): string | undefined {
+    return this.abort.signal.aborted
+      ? undefined
+      : this.repository.pin(this.epoch, generationId, usage === 'playback');
+  }
+
+  /** Survives local commands, cancellation and stop; only terminal eviction can clear it. */
+  retainWriter(generationId: string): boolean {
+    return !this.abort.signal.aborted && this.repository.retainWriter(this.epoch, generationId);
   }
 
   /** Old exact pins may be released after stop or epoch fencing. */
@@ -277,10 +301,13 @@ export class RetrievalCache {
   private async reconcileRow(
     row: CacheGeneration,
     signal: AbortSignal,
+    budgetBytes?: number,
   ): Promise<VerifiedPreparationRange[] | undefined> {
     const observed = await this.observe(row, signal);
     signal.throwIfAborted();
-    return observed ? this.repository.reconcile(this.epoch, observed, signal) : undefined;
+    return observed
+      ? this.repository.reconcile(this.epoch, observed, signal, budgetBytes)
+      : undefined;
   }
 
   /** Every adapter call is bounded, even inside an operation without an overall deadline. */
@@ -324,7 +351,14 @@ export class RetrievalCache {
 
   private async finish(claim: CacheEvictionClaim, signal: AbortSignal): Promise<boolean> {
     const token = claim.token;
-    const binding = transfer(claim.generation);
+    const { cacheObject, expectedBytes, layoutFingerprint } = claim.generation;
+    if (!cacheObject) return false;
+    const binding = Object.freeze({
+      ...transfer(claim.generation),
+      expectedBytes,
+      layoutFingerprint,
+      cacheObject: Object.freeze({ ...cacheObject }),
+    });
     const proof = await this.adapter((bounded) => this.transport.retire(binding, bounded), signal);
     signal.throwIfAborted();
     return (

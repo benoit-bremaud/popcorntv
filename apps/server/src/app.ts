@@ -50,7 +50,9 @@ import { WishlistRepository } from './discover/wishlist-repository.js';
 import { SourceSearchRepository } from './discover/source-search-repository.js';
 import { MovieSourceSearch } from './discover/source-search.js';
 import { createProwlarrDiscovery } from './discover/prowlarr-discovery.js';
+import type { NativeSearchTransport } from './retrieval/native-search-transport.js';
 import { registerSourceSearchRoutes } from './discover/source-search-routes.js';
+import { startMovieRetrieval, type ServerRetrieval } from './retrieval/server-runtime.js';
 import { RetrievalScheduler, startRetrievalScheduler } from './retrieval/scheduler.js';
 import type {
   SchedulerEngine,
@@ -60,6 +62,10 @@ import type {
 } from './retrieval/scheduler.js';
 import { registerRetrievalSchedulerRoutes } from './retrieval/scheduler-routes.js';
 import { MovieRetrievalTargetRepository } from './retrieval/target-repository.js';
+import { RetrievedMoviePlayback } from './playback/retrieved-movie-playback.js';
+import type { RetrievedMoviePlaybackOptions } from './playback/retrieved-movie-playback.js';
+import { RetrievedMovieRepository } from './playback/retrieved-movie-repository.js';
+import { registerRetrievedMovieRoutes } from './playback/retrieved-movie-routes.js';
 import { registerMetadataRoutes } from './metadata/routes.js';
 import { MetadataService } from './metadata/service.js';
 import { ProgressRepository } from './progress/repository.js';
@@ -88,11 +94,14 @@ const SECURITY_HEADERS = {
 /** Everything `buildApp` needs; `index.ts` fills it from the config, tests from fakes. */
 export interface AppOptions {
   /** Enabled only with an owned, qualified engine and an explicit adult/profile policy. */
+  readonly retrievalConfig?: ServerRetrieval | null;
   readonly retrieval?: {
+    readonly playback?: RetrievedMoviePlaybackOptions;
     readonly engine: SchedulerEngine;
     readonly authorize: (principal: SchedulerPrincipal) => RetrievalAccountPolicy | undefined;
     readonly settings?: SchedulerSettings;
     readonly now?: () => number;
+    readonly stop?: () => Promise<boolean>;
   } | null;
   readonly version: string;
   readonly db: AppDatabase;
@@ -102,12 +111,8 @@ export interface AppOptions {
   readonly mediaRoot: string;
   /** HTTP boundary to TMDB; null when no key is configured (UC2 disabled). */
   readonly tmdb: TmdbClient | null;
-  /** Optional fixed-loopback discovery boundary; never a source URL supplied by a viewer. */
-  readonly prowlarr?: {
-    readonly origin: string;
-    readonly apiKey: string;
-    readonly fetch: typeof globalThis.fetch;
-  } | null;
+  /** Search relayed by the native engine (ADR-0049); null leaves source search not configured. */
+  readonly search?: NativeSearchTransport | null;
   /** Folder the artwork cache writes to and `GET /artwork/:file` serves from. */
   readonly artworkDir: string;
   /** Process boundary to FFmpeg, injected so tests never spawn it (ADR-0006). */
@@ -150,6 +155,36 @@ export interface AppOptions {
 const RATE_LIMIT_MAX = 300;
 /** Media routes get their own bucket, this many times larger (spec auth R13). */
 const MEDIA_FACTOR = 10;
+
+function libraryMetadata(options: AppOptions, app: FastifyInstance) {
+  const artwork = options.tmdb ? new ArtworkCache(options.artworkDir, options.tmdb) : null;
+  const metadata =
+    options.tmdb && artwork
+      ? new MetadataService({
+          repository: new MetadataRepository(options.db),
+          client: options.tmdb,
+          artwork,
+          logger: app.log,
+        })
+      : null;
+  const enrich = metadata ? (library: Library) => metadata.enrich(library) : null;
+  return { artwork, metadata, enrich };
+}
+
+function movieSourceSearch(options: AppOptions) {
+  const sourceRepository = new SourceSearchRepository(options.db);
+  return options.search && options.tmdb
+    ? new MovieSourceSearch(
+        sourceRepository,
+        createProwlarrDiscovery({
+          transport: options.search,
+          archiveMovie: options.retrievalConfig?.archiveMovie,
+          metadata: options.tmdb,
+          backoff: sourceRepository,
+        }),
+      )
+    : null;
+}
 
 /** Builds the HTTP application without listening — the tests inject requests directly. */
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
@@ -246,17 +281,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const repository = new LibraryRepository(options.db);
   const lock = new LibraryLock();
   const scanner = new LibraryScanner(repository, options.probe, options.mediaRoot);
-  const artwork = options.tmdb ? new ArtworkCache(options.artworkDir, options.tmdb) : null;
-  const metadata =
-    options.tmdb && artwork
-      ? new MetadataService({
-          repository: new MetadataRepository(options.db),
-          client: options.tmdb,
-          artwork,
-          logger: app.log,
-        })
-      : null;
-  const enrich = metadata ? (library: Library) => metadata.enrich(library) : null;
+  const { artwork, metadata, enrich } = libraryMetadata(options, app);
   registerLibraryRoutes(app, { repository, scanner, lock, mediaRoot: options.mediaRoot, enrich });
   let stopSchedule: (() => Promise<void>) | null = null;
   registerMetadataRoutes(app, {
@@ -316,21 +341,21 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     profiles,
     providers,
   });
-  const sourceRepository = new SourceSearchRepository(options.db);
-  const sourceSearch =
-    options.prowlarr && options.tmdb
-      ? new MovieSourceSearch(
-          sourceRepository,
-          createProwlarrDiscovery({
-            ...options.prowlarr,
-            metadata: options.tmdb,
-            backoff: sourceRepository,
-          }),
-        )
-      : null;
+  const sourceSearch = movieSourceSearch(options);
   registerSourceSearchRoutes(app, { profiles, search: sourceSearch });
-  const retrieval = options.retrieval;
-  const retrievalScheduler = retrieval
+  if (options.retrievalConfig && options.retrieval)
+    throw new Error('Ambiguous retrieval configuration');
+  let retrievalScheduler: RetrievalScheduler | null = null;
+  const retrieval = options.retrievalConfig
+    ? await startMovieRetrieval(
+        options.retrievalConfig,
+        options,
+        sourceSearch,
+        app.log,
+        (target) => retrievalScheduler?.hasAuthorizedDemand(target) ?? false,
+      )
+    : options.retrieval;
+  retrievalScheduler = retrieval
     ? new RetrievalScheduler(
         retrieval.engine,
         retrieval.authorize,
@@ -344,6 +369,22 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     scheduler: retrievalScheduler,
     targets: new MovieRetrievalTargetRepository(options.db),
   });
+  const retrievedPlayback =
+    retrieval?.playback && retrievalScheduler
+      ? new RetrievedMoviePlayback(
+          retrieval.playback,
+          new RetrievedMovieRepository(options.db),
+          sessions,
+          retrievalScheduler,
+          (principal) =>
+            profiles.exists(principal.accountId, principal.profileId)
+              ? retrieval.authorize(principal)
+              : undefined,
+          app.log,
+          retrieval.now,
+        )
+      : null;
+  registerRetrievedMovieRoutes(app, { profiles, playback: retrievedPlayback });
   let stopRetrieval: (() => Promise<boolean>) | undefined;
   const notifications = new NotificationRepository(options.db);
   const myProviders = new MyProviderRepository(options.db);
@@ -399,11 +440,18 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     extractor.closeAll();
     const [retrievalStopped] = await Promise.all([
       stopRetrieval?.(),
+      retrievedPlayback?.stop(),
       sessions.closeAll(),
       stopSchedule?.(),
       stopCheck?.(),
       sourceSearch?.stop(),
     ]);
+    const runtimeStopped = await retrieval?.stop?.();
+    if (runtimeStopped === false)
+      app.log.warn(
+        { event: 'retrieval.runtime.shutdown_unconfirmed' },
+        'Movie runtime shutdown remains unconfirmed',
+      );
     if (retrievalStopped === false)
       app.log.warn(
         { event: 'retrieval.scheduler.shutdown_unconfirmed' },

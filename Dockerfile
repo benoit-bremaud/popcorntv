@@ -8,6 +8,19 @@
 # Dependabot bumps this tag + digest. Trivy cannot see a static binary: see SECURITY.md.
 FROM mwader/static-ffmpeg:9.0.2-1@sha256:f5d100184884eb3e82b0eb14bb5ebf98da99826ac824989720297fb9ef21c822 AS ffmpeg
 
+# Used only by the explicit, inactive retrieval-runtime target. Default builds skip it.
+FROM golang:1.27.4-alpine3.24@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf AS retrieval-guard
+WORKDIR /src
+ENV CGO_ENABLED=0 GOMAXPROCS=2 GOTOOLCHAIN=local
+COPY deploy/local-retrieval/client-guard/go.mod deploy/local-retrieval/client-guard/go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
+COPY deploy/local-retrieval/client-guard/*.go ./
+# The component gate checks the same source; no project toolchain ships in the runtime.
+RUN --network=none --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -X main.role=server-init" -o /out/server-quota-guard . && \
+    go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -X main.role=server-health" -o /out/server-health-guard .
+
 FROM node:22.23.4-trixie-slim@sha256:be1e2a3dc2c4fd68cdfadad2a696a280e0d2749098bee509230174d72fb768c6 AS build
 # better-sqlite3 is compiled from source when no prebuilt binary matches: node-gyp needs
 # python3 + a C++ toolchain. Build stage only; the runtime image ships the .node binary.
@@ -51,7 +64,7 @@ RUN --network=none node --input-type=module -e 'import Database from "better-sql
   && test -f /app/apps/web/dist/index.html \
   && test -f /app/apps/web/dist/404.html
 
-FROM node:22.23.4-trixie-slim@sha256:be1e2a3dc2c4fd68cdfadad2a696a280e0d2749098bee509230174d72fb768c6
+FROM node:22.23.4-trixie-slim@sha256:be1e2a3dc2c4fd68cdfadad2a696a280e0d2749098bee509230174d72fb768c6 AS runtime-base
 # `apt-get upgrade` (DL3005) is deliberate: the node base image lags Debian's security
 # updates (17 fixed HIGH/CRITICAL CVEs in perl, pcre2, gnutls, libcap on 2026-10-23) and
 # the weekly Trivy scan blocks on them; the upgrade follows the base image digest and the Debian archive of the build day.
@@ -94,3 +107,17 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
 # starts the container (compose, docker run, a homelab orchestrator).
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["node", "apps/server/dist/index.js"]
+
+# Explicit candidate only: every server/media descendant inherits the supplemental filter.
+# No application retrieval wiring, mount or Docker authority is enabled by this target.
+FROM runtime-base AS retrieval-runtime
+COPY --from=retrieval-guard --chmod=0555 /out/server-quota-guard /usr/local/bin/server-quota-guard
+COPY --from=retrieval-guard --chmod=0555 /out/server-health-guard /usr/local/bin/server-health-guard
+LABEL io.popcorntv.retrieval.quota-guard.version="1"
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD ["/usr/local/bin/server-health-guard"]
+ENTRYPOINT ["/usr/local/bin/server-quota-guard"]
+CMD []
+
+# Retain the previous default image and command; candidate selection must be explicit.
+FROM runtime-base AS runtime

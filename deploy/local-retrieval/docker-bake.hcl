@@ -18,3 +18,53 @@ target "gluetun-arm64" {
   platforms = ["linux/arm64"]
   output = ["type=oci,dest=data/build-artifacts/local-retrieval/gluetun-arm64.tar"]
 }
+
+// Separate inactive candidate: reviewed runtime pins and entrypoints stay unchanged.
+target "client" {
+  context = "."
+  dockerfile = "deploy/local-retrieval/client.Dockerfile"
+  tags = ["popcorntv-retrieval-client:5.3.0-guard.5"]
+  platforms = ["linux/amd64"]
+  output = ["type=docker"]
+}
+
+target "client-arm64" {
+  inherits = ["client"]
+  tags = ["popcorntv-retrieval-client:5.3.0-guard.5-arm64"]
+  platforms = ["linux/arm64"]
+  output = ["type=oci,dest=data/build-artifacts/local-retrieval/client-arm64.tar"]
+}
+
+// Inactive application variant; never selected by the default group or staging recipes.
+target "application" {
+  context = "."
+  dockerfile = "Dockerfile"
+  target = "retrieval-runtime"
+  tags = ["popcorntv:retrieval-guard.1"]
+  platforms = ["linux/amd64"]
+  output = ["type=docker"]
+}
+
+target "application-arm64" {
+  inherits = ["application"]
+  tags = ["popcorntv:retrieval-guard.1-arm64"]
+  platforms = ["linux/arm64"]
+  output = ["type=oci,dest=data/build-artifacts/local-retrieval/application-arm64.tar"]
+}
+
+// Acquisition Prowlarr (ADR-0053, A3): the corrected discovery image, built separately so the
+// empty #327 installation keeps its own tag. Created only by the tracked lifecycle.
+target "prowlarr" {
+  context = "."
+  dockerfile = "deploy/local-discovery/prowlarr.Dockerfile"
+  tags = ["popcorntv-retrieval-prowlarr:3.2.1.5868-libxml2r5"]
+  platforms = ["linux/amd64"]
+  output = ["type=docker"]
+}
+
+// ADR-0053, D1: built and scanned natively on the Pi; loaded into the local engine only.
+target "prowlarr-arm64" {
+  inherits = ["prowlarr"]
+  tags = ["popcorntv-retrieval-prowlarr:3.2.1.5868-libxml2r5-arm64"]
+  platforms = ["linux/arm64"]
+}

@@ -109,6 +109,101 @@ it('discards previously valid coverage after the file is changed and truncated',
   }
 });
 
+it('hashes at most the budget per call and resumes from the pieces already verified', async () => {
+  const file = await openCache();
+  try {
+    await file.write(fixture.join(''), 0, 'utf8');
+    const read = vi.spyOn(file, 'read');
+    const all = [0, 1, 2, 3, 4];
+    const first = await revalidatePreparationRanges(file, layout, all, undefined, {
+      budgetBytes: 8,
+    });
+    expect(first).toEqual([{ start: 0, end: 8 }]);
+    expect(read).toHaveBeenCalledTimes(2);
+    const second = await revalidatePreparationRanges(file, layout, all, undefined, {
+      verified: first,
+      budgetBytes: 8,
+    });
+    expect(second).toEqual([{ start: 0, end: 16 }]);
+    expect(read).toHaveBeenCalledTimes(4);
+    const third = await revalidatePreparationRanges(file, layout, all, undefined, {
+      verified: second,
+      budgetBytes: 8,
+    });
+    expect(third).toEqual([{ start: 0, end: 18 }]);
+    expect(read).toHaveBeenCalledTimes(5);
+    await expect(
+      revalidatePreparationRanges(file, layout, all, undefined, {
+        verified: third,
+        budgetBytes: 0,
+      }),
+    ).resolves.toEqual([{ start: 0, end: 18 }]);
+    expect(read).toHaveBeenCalledTimes(5);
+  } finally {
+    await file.close();
+  }
+});
+
+it('hashes one piece even when it alone exceeds the budget, then stops', async () => {
+  const file = await openCache();
+  try {
+    await file.write(fixture.join(''), 0, 'utf8');
+    const read = vi.spyOn(file, 'read');
+    for (const budgetBytes of [0, 6])
+      await expect(
+        revalidatePreparationRanges(file, layout, [0, 1, 2], undefined, { budgetBytes }),
+      ).resolves.toEqual([{ start: 0, end: 4 }]);
+    expect(read).toHaveBeenCalledTimes(2);
+  } finally {
+    await file.close();
+  }
+});
+
+it('rejects an invalid budget before reading bytes', async () => {
+  const read = vi.fn<Parameters<typeof revalidatePreparationRanges>[0]['read']>();
+  for (const budgetBytes of [Number.NaN, -1])
+    await expect(
+      revalidatePreparationRanges({ read }, layout, [0], undefined, { budgetBytes }),
+    ).rejects.toThrow(RangeError);
+  expect(read).not.toHaveBeenCalled();
+});
+
+it('keeps a verified piece only while it is still reported complete', async () => {
+  const file = await openCache();
+  try {
+    await file.write(fixture.join(''), 0, 'utf8');
+    const read = vi.spyOn(file, 'read');
+    await expect(
+      revalidatePreparationRanges(file, layout, [0, 2], undefined, {
+        verified: [{ start: 0, end: 18 }],
+        budgetBytes: 0,
+      }),
+    ).resolves.toEqual([
+      { start: 0, end: 4 },
+      { start: 8, end: 12 },
+    ]);
+    expect(read).not.toHaveBeenCalled();
+  } finally {
+    await file.close();
+  }
+});
+
+it('hashes a piece that a verified range only partly covers', async () => {
+  const file = await openCache();
+  try {
+    await file.write(fixture.join(''), 0, 'utf8');
+    const read = vi.spyOn(file, 'read');
+    await expect(
+      revalidatePreparationRanges(file, layout, [0, 1], undefined, {
+        verified: [{ start: 0, end: 6 }],
+      }),
+    ).resolves.toEqual([{ start: 0, end: 8 }]);
+    expect(read).toHaveBeenCalledOnce();
+  } finally {
+    await file.close();
+  }
+});
+
 it('rejects invalid layouts and out-of-range hints before reading bytes', async () => {
   const read = vi.fn<Parameters<typeof revalidatePreparationRanges>[0]['read']>();
   const file = { read };

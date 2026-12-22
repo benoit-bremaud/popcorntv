@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyBaseLogger } from 'fastify';
 import type { RetrievalQueueStatus } from '@popcorntv/shared';
+import { RETRIEVAL_CONSUMER_LEASE_MS } from '@popcorntv/shared';
 import { startSerialTimer } from '../timer.js';
 import type { TimerFns } from '../timer.js';
 import {
@@ -59,6 +60,8 @@ export interface SchedulerControl {
  * are installed before a transfer starts. Observed progress is locally verified by cache.
  */
 export interface SchedulerEngine {
+  /** Finite grants renew only after the whole cycle has reconciled; uncertain work gets no heartbeat. */
+  renew?(controls: readonly SchedulerControl[], signal: AbortSignal): Promise<boolean>;
   inspect(
     signal: AbortSignal,
   ): Promise<{ readonly complete: true; readonly jobs: readonly SchedulerObservation[] }>;
@@ -91,12 +94,18 @@ export const DEFAULT_SCHEDULER_SETTINGS: SchedulerSettings = {
 export type RetrievalScheduleStatus = RetrievalQueueStatus;
 
 interface Interest extends SchedulerPrincipal {
+  expiresAtMs: number | null;
   readonly key: string;
   readonly consumerId: string;
   readonly targetId: string;
   readonly sequence: number;
   intent: RetrievalIntent;
   seekOffset: number | null;
+}
+
+interface RequestedTarget {
+  readonly existingId: string | undefined;
+  readonly create: () => string;
 }
 
 interface Job {
@@ -117,6 +126,8 @@ interface Job {
 
 type TickState = 'applied' | 'busy' | 'unavailable' | 'stopped';
 const MAX_JOBS = 512;
+/** Browser demand requires renewal; playback demand remains owned by the server session. */
+export const BROWSER_RETRIEVAL_LEASE_MS = RETRIEVAL_CONSUMER_LEASE_MS;
 // Fail-closed bound on an engine reply, the cache's own generation limit (cache-files.ts).
 // MAX_JOBS bounds admission of new targets; untracked paused transfers are ignored.
 const MAX_INVENTORY = 4096;
@@ -143,6 +154,16 @@ function key(principal: SchedulerPrincipal, consumerId: string): string {
   identity(principal.profileId);
   identity(consumerId);
   return `${principal.accountId}:${principal.profileId}:${consumerId}`;
+}
+
+function assertSameConsumer(
+  existing: Interest,
+  targetId: string | undefined,
+  browserLease: boolean,
+): void {
+  if ((existing.expiresAtMs !== null) !== browserLease)
+    throw new RangeError('Consumer ownership cannot change');
+  if (existing.targetId !== targetId) throw new RangeError('Consumer target cannot change');
 }
 
 function settings(value: SchedulerSettings): SchedulerSettings {
@@ -226,6 +247,21 @@ export class RetrievalScheduler {
     return !this.closed && this.policy(principal) !== undefined;
   }
 
+  /** Never revive expired, withdrawn or no longer authorized interests during source IO. */
+  hasAuthorizedDemand(targetId: string): boolean {
+    if (this.closed) return false;
+    const now = this.time();
+    for (const interest of this.interests.values()) {
+      if (
+        interest.targetId === targetId &&
+        (interest.expiresAtMs === null || interest.expiresAtMs > now) &&
+        this.policy(interest)
+      )
+        return true;
+    }
+    return false;
+  }
+
   /** Refreshes a sheet timestamp without creating another transfer or resetting queue order. */
   async request(
     principal: SchedulerPrincipal,
@@ -241,12 +277,41 @@ export class RetrievalScheduler {
     );
   }
 
+  /** In-memory admission bounds for one more consumer of a known or new target. */
+  private saturated(principal: SchedulerPrincipal, targetId: string | undefined): boolean {
+    const interests = [...this.interests.values()];
+    const sharing = interests.filter((item) => item.targetId === targetId);
+    const owned = interests.filter((item) => item.accountId === principal.accountId);
+    return (
+      ((targetId === undefined || !this.jobs.has(targetId)) && this.jobs.size >= MAX_JOBS) ||
+      this.interests.size >= MAX_CONSUMERS ||
+      sharing.length >= MAX_TARGET_CONSUMERS ||
+      sharing.filter((item) => item.accountId === principal.accountId).length >=
+        MAX_ACCOUNT_TARGET_CONSUMERS ||
+      owned.filter((item) => !this.satisfied(item)).length >= MAX_ACCOUNT_CONSUMERS
+    );
+  }
+
+  /** Records one admitted consumer, creating its durable target only once it can be sequenced. */
+  private enroll(
+    interest: Omit<Interest, 'targetId' | 'sequence'>,
+    target: RequestedTarget,
+  ): string {
+    if (!Number.isSafeInteger(this.sequence + 1))
+      throw new RangeError('Scheduler sequence exhausted');
+    const targetId = target.existingId ?? target.create();
+    identity(targetId);
+    this.interests.set(interest.key, { ...interest, targetId, sequence: this.sequence++ });
+    return targetId;
+  }
+
   /** Reserves bounded in-memory admission before synchronously creating a durable target. */
   async requestTarget(
     principal: SchedulerPrincipal,
     consumerId: string,
-    target: { readonly existingId: string | undefined; readonly create: () => string },
+    target: RequestedTarget,
     intent: RetrievalIntent = 'prefetch',
+    browserLease = false,
   ): Promise<RetrievalScheduleStatus> {
     if (this.closed) return this.status('stopped');
     const id = key(principal, consumerId);
@@ -255,40 +320,23 @@ export class RetrievalScheduler {
     if (!Object.hasOwn(RETRIEVAL_PRIORITIES, intent))
       throw new RangeError('Invalid retrieval intent');
     if (!this.policy(principal)) return this.status('not_allowed');
+    this.expire();
     const existing = this.interests.get(id);
-    if (existing && existing.targetId !== targetId)
-      throw new RangeError('Consumer target cannot change');
+    if (existing) assertSameConsumer(existing, targetId, browserLease);
     const at = this.time();
-    if (!existing) {
+    const expiresAtMs = browserLease ? at + BROWSER_RETRIEVAL_LEASE_MS : null;
+    if (existing) {
+      if (RETRIEVAL_PRIORITIES[intent] > RETRIEVAL_PRIORITIES[existing.intent])
+        existing.intent = intent;
+      existing.expiresAtMs = expiresAtMs;
+    } else {
       this.prune();
-      if (
-        ((targetId === undefined || !this.jobs.has(targetId)) && this.jobs.size >= MAX_JOBS) ||
-        this.interests.size >= MAX_CONSUMERS ||
-        [...this.interests.values()].filter((item) => item.targetId === targetId).length >=
-          MAX_TARGET_CONSUMERS ||
-        [...this.interests.values()].filter(
-          (item) => item.targetId === targetId && item.accountId === principal.accountId,
-        ).length >= MAX_ACCOUNT_TARGET_CONSUMERS ||
-        [...this.interests.values()].filter(
-          (item) => item.accountId === principal.accountId && !this.satisfied(item),
-        ).length >= MAX_ACCOUNT_CONSUMERS
-      )
-        return this.status('busy', null, at + 1000);
-      if (!Number.isSafeInteger(this.sequence + 1))
-        throw new RangeError('Scheduler sequence exhausted');
-      targetId ??= target.create();
-      identity(targetId);
-      this.interests.set(id, {
-        ...principal,
-        key: id,
-        consumerId,
-        targetId,
-        intent,
-        sequence: this.sequence++,
-        seekOffset: null,
-      });
-    } else if (RETRIEVAL_PRIORITIES[intent] > RETRIEVAL_PRIORITIES[existing.intent])
-      existing.intent = intent;
+      if (this.saturated(principal, targetId)) return this.status('busy', null, at + 1000);
+      targetId = this.enroll(
+        { ...principal, key: id, consumerId, intent, seekOffset: null, expiresAtMs },
+        target,
+      );
+    }
     // Existing consumers necessarily matched a defined identity above.
     if (targetId === undefined) throw new Error('Missing admitted target');
     const job = this.job(targetId);
@@ -305,6 +353,16 @@ export class RetrievalScheduler {
     return removed;
   }
 
+  /** Renews only an unexpired owned browser lease, without touching sheet age or granting work. */
+  renew(principal: SchedulerPrincipal, consumerId: string): boolean {
+    this.expire();
+    const interest = this.interests.get(key(principal, consumerId));
+    if (this.closed || !this.policy(principal) || typeof interest?.expiresAtMs !== 'number')
+      return false;
+    interest.expiresAtMs = this.time() + BROWSER_RETRIEVAL_LEASE_MS;
+    return true;
+  }
+
   /** A missing seek window joins the transfer's priority list; it never grants byte access. */
   async seek(
     principal: SchedulerPrincipal,
@@ -314,6 +372,7 @@ export class RetrievalScheduler {
     if (this.closed) return this.status('stopped');
     if (!Number.isSafeInteger(offset) || offset < 0)
       throw new RangeError('Invalid seek byte offset');
+    this.expire();
     const interest = this.interests.get(key(principal, consumerId));
     if (
       !this.policy(principal) ||
@@ -328,6 +387,7 @@ export class RetrievalScheduler {
 
   /** Explicit retry bypasses a failure backoff once, only for an authorized owner of the interest. */
   async retry(principal: SchedulerPrincipal, consumerId: string): Promise<RetrievalScheduleStatus> {
+    this.expire();
     const interest = this.interests.get(key(principal, consumerId));
     if (!this.policy(principal) || !interest) return this.status('not_allowed');
     const job = this.job(interest.targetId);
@@ -340,6 +400,7 @@ export class RetrievalScheduler {
 
   /** Consumer-local observations reveal neither queue positions nor another account's work. */
   observe(principal: SchedulerPrincipal, consumerId: string): RetrievalScheduleStatus | undefined {
+    this.expire();
     if (this.closed) return this.status('stopped');
     const interest = this.interests.get(key(principal, consumerId));
     if (!interest) return undefined;
@@ -383,7 +444,11 @@ export class RetrievalScheduler {
     const pending = this.active;
     if (pending) {
       try {
-        await untilAborted(pending, AbortSignal.timeout(this.timeoutMs));
+        await untilAborted(
+          // log: n/a — an aborted cycle rejecting is the expected end; only the timeout is reported.
+          pending.catch(() => undefined),
+          AbortSignal.timeout(this.timeoutMs),
+        );
       } catch {
         this.logger.warn(
           { event: 'retrieval.scheduler.stop_unconfirmed' },
@@ -477,7 +542,18 @@ export class RetrievalScheduler {
         const job = this.job(entry.targetId);
         return !job.mayRun || job.signature !== this.signature(entry);
       });
-    return !commands.length || (await this.apply(commands, signal)) ? 'applied' : 'unavailable';
+    if (commands.length && !(await this.apply(commands, signal))) return 'unavailable';
+    signal.throwIfAborted();
+    // A start the engine refused re-plans first: renewal covers confirmed running grants only.
+    if (plan.selected.some((entry) => !this.job(entry.targetId).mayRun))
+      return this.reconcile(signal, stopping, rounds - 1);
+    if (this.engine.renew) {
+      const stable = Object.freeze(
+        plan.selected.map((entry) => this.control(this.job(entry.targetId), entry)),
+      );
+      if (!(await this.engine.renew(stable, signal))) return 'unavailable';
+    }
+    return 'applied';
   }
 
   private reductions(plan: SchedulingPlan): SchedulerControl[] {
@@ -497,6 +573,7 @@ export class RetrievalScheduler {
   }
 
   private plan(stopping: boolean): SchedulingPlan {
+    this.expire();
     const candidates: SchedulingCandidate[] = [];
     if (!stopping)
       for (const interest of this.interests.values()) {
@@ -686,6 +763,12 @@ export class RetrievalScheduler {
         if (interest.targetId === job.targetId) this.interests.delete(id);
       this.jobs.delete(job.targetId);
     }
+  }
+
+  private expire(): void {
+    const at = this.time();
+    for (const [id, interest] of this.interests)
+      if (interest.expiresAtMs !== null && interest.expiresAtMs <= at) this.interests.delete(id);
   }
 
   private time(): number {

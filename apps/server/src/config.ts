@@ -2,7 +2,6 @@ import { isIP } from 'node:net';
 import { resolve } from 'node:path';
 import { LOG_LEVELS } from './logging.js';
 import type { LogLevel } from './logging.js';
-import { discoveryOrigin } from './discover/discovery-http.js';
 
 /** Runtime configuration, read once from the environment (see `.env.example`). */
 export interface ServerConfig {
@@ -21,7 +20,6 @@ export interface ServerConfig {
   /** TMDB API Read Access Token (sent as Bearer); null disables UC2 (ADR-0003). Never logged. */
   readonly tmdbApiKey: string | null;
   /** Disabled by default; secrets remain on the server and destinations are fixed loopback. */
-  readonly prowlarr: { readonly origin: string; readonly apiKey: string } | null;
   /** `language` sent on every TMDB request, e.g. `en-US`, `fr-FR`. */
   readonly tmdbLanguage: string;
   /** Absolute folder the artwork cache writes to and `GET /artwork/:file` serves from. */
@@ -56,6 +54,7 @@ const TMDB_PLACEHOLDER = 'your-tmdb-read-access-token';
 export function loadConfig(env: NodeJS.ProcessEnv): ServerConfig {
   const tmdbApiKey = env['TMDB_API_KEY']?.trim();
   const publicUrl = parsePublicUrl(env['PUBLIC_URL']);
+  refuseProwlarrKey(env);
   return {
     port: Number(env['PORT'] ?? 3000),
     host: env['HOST'] ?? '127.0.0.1',
@@ -67,7 +66,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): ServerConfig {
     transcodeMaxSessions: positiveInteger(env['TRANSCODE_MAX_SESSIONS'], 1),
     // The .env.example placeholder must not count as a key.
     tmdbApiKey: tmdbApiKey && tmdbApiKey !== TMDB_PLACEHOLDER ? tmdbApiKey : null,
-    prowlarr: parseProwlarr(env),
     tmdbLanguage: env['TMDB_LANGUAGE'] ?? 'en-US',
     artworkDir: resolve(env['ARTWORK_DIR'] ?? 'data/artwork'),
     publicUrl,
@@ -79,16 +77,12 @@ export function loadConfig(env: NodeJS.ProcessEnv): ServerConfig {
   };
 }
 
-/** A partial or invalid integration must fail startup instead of silently searching elsewhere. */
-function parseProwlarr(env: NodeJS.ProcessEnv): ServerConfig['prowlarr'] {
-  const origin = env['PROWLARR_URL']?.trim();
-  const apiKey = env['PROWLARR_API_KEY']?.trim();
-  if (!origin && !apiKey) return null;
-  if (!origin || !apiKey || !/^[a-fA-F0-9]{32}$/.test(apiKey))
-    throw new Error('PROWLARR_URL and a valid PROWLARR_API_KEY must be configured together');
-  if (!env['TMDB_API_KEY']?.trim() || env['TMDB_API_KEY']?.trim() === TMDB_PLACEHOLDER)
-    throw new Error('Source search requires TMDB_API_KEY');
-  return { origin: discoveryOrigin(origin), apiKey };
+/** The Prowlarr key moved to the native engine (ADR-0049): refuse to start with a stale copy. */
+function refuseProwlarrKey(env: NodeJS.ProcessEnv): void {
+  if (env['PROWLARR_URL']?.trim() || env['PROWLARR_API_KEY']?.trim())
+    throw new Error(
+      'PROWLARR_URL and PROWLARR_API_KEY are no longer read: the retrieval engine holds the key (ADR-0049); remove them',
+    );
 }
 
 /** `APP_VERSION`, refused when it is not a plausible tag or SHA rather than shown as is. */

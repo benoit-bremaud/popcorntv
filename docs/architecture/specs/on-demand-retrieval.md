@@ -147,7 +147,10 @@ reservations and VPN-only transport, and attest locally verified progress. The s
 does not convert upstream completion hints into verified byte ranges. Explicit adult policy
 and profile ownership are required; role names never establish age or household membership.
 `buildApp` accepts this boundary by injection and otherwise returns `not_configured`. The
-normal executable does not yet configure a real engine or account policy.
+normal executable activates film retrieval only with `RETRIEVAL_ENABLED=1`: it then reads the
+root-owned `/etc/popcorntv/retrieval-server.json` (no symlink, directories root-owned and not
+group- or world-writable), which names the native engine sockets and the adult profiles. Any
+other value refuses to start; unset or `0` leaves retrieval `not_configured`.
 
 Authenticated HTTP routes are:
 
@@ -157,6 +160,7 @@ Authenticated HTTP routes are:
 | POST | `/movies/:tmdbId/play-intent` | Raise this consumer to early-click priority |
 | GET | `/consumers/:consumerId` | Observe only this account/profile's demand |
 | POST | `/consumers/:consumerId/retry` | Retry this demand without a body |
+| POST | `/consumers/:consumerId/heartbeat` | Renew this browser lease without a body: 204 renewed, 404 lease missing or expired, 400 with a body |
 | DELETE | `/consumers/:consumerId` | Remove demand; retain shared transfers and cached bytes |
 
 Open requests return 202 when registered, including queued work; capacity refusal returns
@@ -174,10 +178,16 @@ whose remaining demand is fulfilled, or that have no demand left, can be forgott
 unfinished queued work is retained. 512 bounds the admission of new targets: untracked paused
 transfers are ignored, and a running untracked transfer is tracked even past 512 until it is
 paused. An engine reply above 4096 entries is refused (fail-closed).
+Browser demand is a lease of 60 s (`RETRIEVAL_CONSUMER_LEASE_MS`): the sheet renews it with the
+heartbeat route, and an expired lease is dropped on the next cycle as if it were closed. A
+renewal never refreshes the sheet age and never revives an expired lease. Playback demand stays
+owned by the server session. The engine's finite rate grants are renewed (`renew`) only after a
+cycle has reconciled completely: every reduction and start confirmed by readback; a start the
+engine refused re-plans first, and an unconfirmed or failed cycle renews nothing.
 Demand lifecycle is in memory; after restart consumers must re-register, and owned running
 orphans are paused. Persistent target retention remains part of the later lifecycle work.
-The source engine, web sheet/player wiring and persistent owner policy/settings remain
-integration work; writing the HTTP boundary does not activate film retrieval.
+The native source engine and the web sheet/player are wired by #313 behind the opt-in above;
+persistent owner policy/settings remain later work.
 
 ## 6. Cache ceiling and deletion (ADR-0044, ADR-0045)
 
@@ -242,6 +252,17 @@ adapter must prove the same accepted attempt, backend reference, source, layout 
 before descriptor bytes are rehashed. The epoch and coverage revision are compared again after
 asynchronous reads, preventing stale observations from committing. Failed, cancelled or partial
 recovery keeps admission closed. No submission or restart of a transfer happens in this module.
+
+Recovery hashes every hinted piece of each owned generation. A refresh is resumable instead, so
+that routine refreshes stay short on the Pi: each refresh of one generation hashes at most
+128 MiB of pieces not yet verified in the current epoch (one piece always fits), lowest offset
+first, and records the ranges reached; the next refresh continues from them. A scheduler tick
+refreshes every owned generation, so its hashing grows with the number of generations that have
+new pieces. A piece verified earlier in the
+same epoch is kept, without hashing it again, while the engine still reports it complete. The
+ranges only measure progress (start buffer, favourite third, readiness): playback hashes every
+delivered piece again, so bytes changed on disk after their verification are refused at delivery.
+A new epoch starts again from no verified range.
 
 Reader pins are durable, explicit and opaque. Recovery never silently drops pins left by another
 coordinator. A pin can be released only by its exact generation/token pair after its reader

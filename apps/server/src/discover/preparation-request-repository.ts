@@ -17,6 +17,8 @@ export interface PreparationRequestOptions {
   readonly now?: () => Date;
   readonly id?: () => string;
   readonly logger?: Pick<FastifyBaseLogger, 'info' | 'warn'>;
+  /** Trusted live adult scheduler demand; never a browser attestation or implicit wishlist. */
+  readonly hasAuthorizedTransientDemand?: (targetId: string) => boolean;
 }
 
 /** Trusted adapter evidence; no HTTP endpoint accepts these attestations from a browser. */
@@ -186,7 +188,8 @@ export class PreparationRequestRepository {
           .where(eq(interests.demandId, target.demandId))
           .limit(1)
           .get();
-        if (!interest) return null;
+        if (!interest && this.options.hasAuthorizedTransientDemand?.(targetId) !== true)
+          return null;
         const active = this.db
           .select({ id: attempts.id })
           .from(attempts)

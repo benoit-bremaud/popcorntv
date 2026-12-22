@@ -4,11 +4,17 @@ This operator-run experiment tests a newly created ext4 image; it does not autho
 
 ## Current status
 
-The unguarded experiment failed project-tag isolation on 2026-12-07. Construction of the
-supplemental filter was then approved. The guarded command below is prepared for a separate
-operator decision; it has **not** been run with privileges. Do not retry the unguarded command
-as a qualification candidate. The owner-approved construction includes only unprivileged
-process-filter and synthetic fixture tests at this point.
+The unguarded experiment failed project-tag isolation on 2026-12-07. The owner approved and
+ran the guarded disposable experiment locally on 2026-12-13. Its report passed byte/inode
+exhaustion, project isolation, open-descriptor accounting and remount recovery, and confirmed
+`unmounted: true`. Fixture UUID: `3d583652-1081-4553-837b-3341a013f502`.
+
+This qualifies only that local fixture/host combination. The report retains
+`qualification_only: true` and `runtime_authorized: false`; actual Pi/container/image/all-writer
+qualification remains pending. Details are preserved in the
+[task checkpoint](../architecture/review-local/2026-12-08-feat-313-progressive-playback.md#guarded-disposable-quota-result--2026-12-13).
+Further privileged runs still need approval for their exact host and scope. Do not retry the
+unguarded command as a qualification candidate.
 
 ## Scope and bounds
 
@@ -66,8 +72,8 @@ sudo /usr/bin/apt-get install --no-install-recommends quota
 ```
 
 The system Python 3.14.4 can load the script and emit its default plan; the synthetic suite
-uses pinned Python 3.13.18. Unguarded operator experiments are recorded in the checkpoint;
-the guarded privileged experiment has not run.
+uses pinned Python 3.13.18. Unguarded failures and the successful guarded local operator
+experiment are recorded in the checkpoint.
 
 The guarded variant additionally requires the system `libseccomp.so.2`. The local prototype
 uses libseccomp 2.6.0 with a verified native-number fallback for `file_setattr`; unknown
@@ -84,7 +90,7 @@ sudo /usr/bin/unshare --mount --net --propagation private -- \
   /usr/bin/python3 -E -s scripts/cache_quota_qualification.py --run-disposable --guarded
 ```
 
-No guarded privileged execution has been performed during construction. The script logs the new
+The successful guarded run is a separate operator action, recorded above. The script logs the new
 fixture path immediately. Success prints JSON and retains `report.json` there, including
 `qualification_only: true`, `runtime_authorized: false`, observations and `unmounted: true`.
 The guarded report must also identify `guard: supplemental-seccomp`; the unguarded mode

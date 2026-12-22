@@ -54,7 +54,7 @@ if name=='pnpm' and 'playwright' in sys.argv:
  status='failed' if os.environ.get('CI_TEST_BROWSER_EXPECTED_FAIL') else 'passed'
  Path(os.environ['PLAYWRIGHT_JSON_OUTPUT_NAME']).write_text(json.dumps({'stats':{'expected':1,'skipped':skipped},'errors':[],
  'suites':[{'specs':[{'tests':[{'expectedStatus':status,'results':[{'status':status}]}]}]}]}))
-sys.exit(1 if os.environ.get('CI_TEST_FAIL_TOOL')==name or (os.environ.get('CI_TEST_FAIL_DEPENDENCIES') and name=='node' and 'scripts/check-dependencies.mjs' in sys.argv) or (os.environ.get('CI_TEST_FAIL_DISCOVERY') and name=='just' and 'discovery-build' in sys.argv) else 0)
+sys.exit(1 if os.environ.get('CI_TEST_FAIL_TOOL')==name or (os.environ.get('CI_TEST_FAIL_DEPENDENCIES') and name=='node' and 'scripts/check-dependencies.mjs' in sys.argv) or (os.environ.get('CI_TEST_FAIL_DISCOVERY') and name=='just' and 'discovery-build' in sys.argv) or (os.environ.get('CI_TEST_FAIL_CLIENT_GUARD') and name=='just' and 'retrieval-client-check' in sys.argv) else 0)
 ''')
             path.chmod(0o755)
         for folder, package in (('packages/shared', '@popcorntv/shared'), ('apps/server', '@popcorntv/server'),
@@ -87,6 +87,7 @@ sys.exit(1 if os.environ.get('CI_TEST_FAIL_TOOL')==name or (os.environ.get('CI_T
         self.assertIn('--allowOnly=false', tests)
         self.assertEqual(len([c for c in commands if '--coverage' in c]), 3)
         self.assertTrue(any(c[:3] == ['uv', 'sync', '--locked'] for c in commands))
+        self.assertIn(['just', 'retrieval-client-check'], commands)
         python_tests = next(c for c in commands if 'python' in c and 'scripts/check_python_tests.py' in c)
         for required in ('scripts/tests/test_discovery.py', 'scripts/tests/test_python_completeness.py',
                          '--cov=local_discovery', '--cov=check_python_tests', '--cov-branch',
@@ -203,6 +204,12 @@ sys.exit(1 if os.environ.get('CI_TEST_FAIL_TOOL')==name or (os.environ.get('CI_T
         self.run_recipe('gate', good=False, CI_TEST_FAIL_TOOL='just')
         self.assertEqual(self.fixture.latest(), 'failure')
         self.assertIn('retrieval-check', self.log.read_text())
+        self.assertNotIn('sonar.qualitygate.wait', self.log.read_text())
+
+    def test_failed_native_client_guard_never_attests(self):
+        self.run_recipe('gate', good=False, CI_TEST_FAIL_CLIENT_GUARD='1')
+        self.assertEqual(self.fixture.latest(), 'failure')
+        self.assertIn('retrieval-client-check', self.log.read_text())
         self.assertNotIn('sonar.qualitygate.wait', self.log.read_text())
 
     def test_failed_python_tool_never_attests(self):

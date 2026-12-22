@@ -8,6 +8,7 @@ import {
   retrievalCacheRuntime as runtime,
   retrievalCacheGenerations as generations,
   retrievalCachePins as pins,
+  retrievalCacheWriters as writers,
   retrievalCacheEviction as eviction,
 } from '../db/schema.js';
 import type { CacheFiles, CacheSample } from './cache-files.js';
@@ -109,6 +110,7 @@ function validate(request: CacheGenerationRequest): void {
  * boundary provides real allocation samples while this repository holds the database lock.
  */
 export class CacheRepository {
+  private readonly operationPins = new Set<string>();
   constructor(
     private readonly db: AppDatabase,
     private readonly files: CacheFiles,
@@ -307,11 +309,15 @@ export class CacheRepository {
     );
   }
 
-  /** Rehashes current descriptor bytes and rejects stale epochs/revisions after asynchronous IO. */
+  /**
+   * Hashes hinted pieces not yet verified in this epoch, at most `budgetBytes` of them
+   * (unbounded by default), and rejects stale epochs/revisions after asynchronous IO.
+   */
   async reconcile(
     epoch: string,
     observation: CacheObservation,
     signal?: AbortSignal,
+    budgetBytes = Number.POSITIVE_INFINITY,
   ): Promise<VerifiedPreparationRange[] | undefined> {
     signal?.throwIfAborted();
     // Both fingerprinting and hashing use this bounded snapshot, never caller-owned arrays.
@@ -321,6 +327,9 @@ export class CacheRepository {
     const layout = {
       fileSize: observation.layout.fileSize,
       pieceSize: observation.layout.pieceSize,
+      ...(observation.layout.tailPaddingBytes
+        ? { tailPaddingBytes: observation.layout.tailPaddingBytes }
+        : {}),
       pieceHashes: [...observation.layout.pieceHashes],
     };
     const completedPieces = [...observation.completedPieces];
@@ -337,7 +346,10 @@ export class CacheRepository {
     )
       return undefined;
     const ranges = await this.files.read(row.id, row.cacheObject, (file) =>
-      revalidatePreparationRanges(file, layout, completedPieces, signal),
+      revalidatePreparationRanges(file, layout, completedPieces, signal, {
+        verified: row.reconciledEpoch === epoch ? row.verifiedRanges : [],
+        budgetBytes,
+      }),
     );
     signal?.throwIfAborted();
     return this.db.transaction(
@@ -392,7 +404,7 @@ export class CacheRepository {
   }
 
   /** Protects a confirmed generation, without claiming that its bytes are playable. */
-  pin(epoch: string, id: string): string | undefined {
+  pin(epoch: string, id: string, recordPlayback = true): string | undefined {
     return this.db.transaction(
       () => {
         const row = this.get(id);
@@ -406,15 +418,48 @@ export class CacheRepository {
           return undefined;
         const token = randomUUID();
         this.db.insert(pins).values({ token, generationId: id }).run();
-        this.db
-          .update(generations)
-          .set({ lastPlayedAt: this.time() })
-          .where(eq(generations.id, id))
-          .run();
+        if (recordPlayback)
+          this.db
+            .update(generations)
+            .set({ lastPlayedAt: this.time() })
+            .where(eq(generations.id, id))
+            .run();
+        if (!recordPlayback) this.operationPins.add(token);
         return token;
       },
       { behavior: 'immediate' },
     );
+  }
+
+  /** Retain potential writer ownership across commands; ordinary unpin cannot release it. */
+  retainWriter(epoch: string, id: string): boolean {
+    const result = this.db.transaction(
+      () => {
+        const row = this.get(id);
+        if (
+          !this.current(epoch) ||
+          this.eviction()?.generationId === id ||
+          !row?.cacheObject ||
+          row.reconciledEpoch !== epoch ||
+          !this.accepted(row)
+        )
+          return { retained: false, created: false };
+        const created =
+          this.db
+            .insert(writers)
+            .values({ generationId: id, token: randomUUID() })
+            .onConflictDoNothing()
+            .run().changes === 1;
+        return { retained: true, created };
+      },
+      { behavior: 'immediate' },
+    );
+    if (result.created)
+      this.logger?.info(
+        { event: 'retrieval.writer_retained', generationId: id },
+        'Writer barrier retained',
+      );
+    return result.retained;
   }
 
   /** Exact old reader tokens may close after fencing, but cannot release a newer reader's pin. */
@@ -425,12 +470,13 @@ export class CacheRepository {
           .delete(pins)
           .where(and(eq(pins.generationId, id), eq(pins.token, token)))
           .run().changes;
-        if (changed)
+        if (changed && !this.operationPins.has(token))
           this.db
             .update(generations)
             .set({ lastPlayedAt: this.time() })
             .where(eq(generations.id, id))
             .run();
+        if (changed) this.operationPins.delete(token);
         return changed === 1;
       },
       { behavior: 'immediate' },
@@ -521,7 +567,7 @@ export class CacheRepository {
     );
   }
 
-  /** Removes only a stopped, unpinned owned payload; failure keeps the durable claim and budget. */
+  /** Removes only a terminally retired owned payload without reader pins; failure keeps the durable claim and budget. */
   finishEviction(
     epoch: string,
     token: string,
@@ -545,6 +591,7 @@ export class CacheRepository {
           )
             return { state: 'unconfirmed' as const };
           const releasedPayloadBytes = this.files.removePayload(row.id, row.cacheObject);
+          this.db.delete(writers).where(eq(writers.generationId, row.id)).run();
           this.db.delete(eviction).where(eq(eviction.id, 1)).run();
           this.db.delete(generations).where(eq(generations.id, row.id)).run();
           return {

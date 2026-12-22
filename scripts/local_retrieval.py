@@ -31,6 +31,7 @@ from retrieval_config import (
     Refusal,
     Storage,
     client_settings,
+    guarded_downloads,
     new_password,
     prepare_wireguard,
     private_file,
@@ -41,6 +42,7 @@ from retrieval_config import (
     wireguard_text,
     write_private,
 )
+from retrieval_mounts import payload_access
 
 ROOT = Path(__file__).resolve().parent.parent
 COMPOSE = ROOT / "deploy/local-retrieval/compose.json"
@@ -51,6 +53,8 @@ TRACE_PROBES = ("trace_ipv4", "trace_ipv6")
 PROBE_KEYS = {*TRACE_PROBES, "resolver_ipv4"}
 PROJECT_PREFIX = "pctv-retrieval-"
 OWNER_LABEL = "org.popcorntv.retrieval"
+# Dependents first: both share the gateway namespace (ADR-0053, tracked lifecycle).
+STOP_ORDER = ("prowlarr", "client", "gluetun")
 PROJECT_LABEL = "com.docker.compose.project"
 CLIENT_PROFILE = "config/qBittorrent"
 WIREGUARD_FILE = "wg0.conf"
@@ -121,7 +125,7 @@ def command(arguments: list[str], data: str | None = None) -> str:
         raise Refusal("external_command_unavailable") from None
 
 
-def storage(path: Path, *, require_writable: bool = True) -> Storage:
+def storage(path: Path, *, runtime_layout: bool = False) -> Storage:
     """Verify the exact mounted filesystem and its live capacity before any mutation."""
     if "$" in str(path):
         raise Refusal("storage_interpolation_character")
@@ -136,7 +140,7 @@ def storage(path: Path, *, require_writable: bool = True) -> Storage:
             str(path),
             "--submounts",
             "--output",
-            MOUNT_COLUMNS,
+            MOUNT_COLUMNS + ",MAJ:MIN" if runtime_layout else MOUNT_COLUMNS,
         ]
     )
     filesystem = os.statvfs(path)
@@ -145,7 +149,8 @@ def storage(path: Path, *, require_writable: bool = True) -> Storage:
         mounted,
         filesystem.f_blocks * filesystem.f_frsize,
         filesystem.f_bavail * filesystem.f_frsize,
-        require_writable=require_writable,
+        require_writable=not runtime_layout,
+        require_runtime_binds=runtime_layout,
     )
 
 
@@ -514,7 +519,7 @@ def inspect_owned(
     read = reader if reader is not None else command
     project = PROJECT_PREFIX + identity
     names = owned_names(identity, project, read)
-    expected = {project + "-" + role for role in ("client", "gluetun")}
+    expected = {project + "-" + role for role in STOP_ORDER}
     if not names.issubset(expected):
         raise Refusal("container_ownership")
     if not names:
@@ -899,13 +904,13 @@ def verify(root: Path, identity: str) -> None:
 
 
 def stop(root: Path, identity: str) -> None:
-    """Stop the proven client ID before gateway ID and confirm each stopped state."""
+    """Stop the proven dependent IDs before the gateway ID and confirm each stopped state."""
     if installation_manifest(root)["identity"] != identity:
         raise Refusal("container_ownership")
     containers = json.loads(json.dumps(inspect_owned(identity)))
     by_name = {item["Name"].lstrip("/"): item for item in containers}
     failures = []
-    for role in ("client", "gluetun"):
+    for role in STOP_ORDER:
         item = by_name.get(PROJECT_PREFIX + identity + "-" + role)
         if item is None:
             continue
@@ -935,10 +940,17 @@ def remove_stopped(root: Path, identity: str) -> None:
     by_name = {item["Name"].lstrip("/"): item for item in containers}
     if any(item.get("State", {}).get("Running") is not False for item in containers):
         raise Refusal("removal_requires_stopped_services")
-    for role in ("client", "gluetun"):
+    for role in STOP_ORDER:
         item = by_name.get(PROJECT_PREFIX + identity + "-" + role)
         if item is not None:
             command(["docker", "rm", item["Id"]])
+
+
+def require_legacy_lifecycle(root: Path) -> None:
+    """Keep the empty-only controller from verifying or replacing tracked clients."""
+    history = root / "dispatch"
+    if history.exists() or history.is_symlink():
+        raise Refusal("tracked_controller_lifecycle_required")
 
 
 def start(root: Path, identity: str) -> None:
@@ -947,6 +959,7 @@ def start(root: Path, identity: str) -> None:
     Any failure after mutation attempts an ordered stop. Failure is never presented
     as readiness and the private installation is retained for diagnosis.
     """
+    require_legacy_lifecycle(root)
     inspect_owned(identity)
     empty_persisted_queue(root)
     verify_network_plan(root, identity)
@@ -976,6 +989,9 @@ def start(root: Path, identity: str) -> None:
 def lifecycle(operation: str, root: Path) -> None:
     """Run one locked lifecycle operation, withdrawing the installation on failure."""
     with locked(root):
+        if operation != "stop":
+            # Refuse before legacy preflight and its automatic cleanup can affect tracked jobs.
+            require_legacy_lifecycle(root)
         # Establish ownership independently of runtime files and expiry so
         # failed preflight/status can still withdraw the owned installation.
         manifest = installation(root, require_reserve=False)
@@ -997,10 +1013,27 @@ def lifecycle(operation: str, root: Path) -> None:
             raise
 
 
+def check_layout(mount: Path) -> None:
+    """Inspect this namespace only. Never start, lock or clean up the installation."""
+    verified = storage(mount, runtime_layout=True)
+    root = mount / "retrieval"
+    if installation_manifest(root)["storage_uuid"] != verified.uuid:
+        raise Refusal("installation_filesystem_changed")
+    device = mount.stat().st_dev
+    if guarded_downloads(root).stat().st_dev != device:
+        raise Refusal("storage_downloads_unsafe")
+    snapshot = Path("/proc/self/mountinfo").read_text(encoding="utf-8")
+    if payload_access(snapshot, device) != "ro":
+        raise Refusal("storage_host_payload_not_readonly")
+    LOGGER.info("retrieval.host_layout_verified")
+
+
 def refusal(args: argparse.Namespace) -> str | None:
     """Run the requested operation and return its categorical refusal, if any."""
     try:
-        if args.operation != "init":
+        if args.operation == "check-layout":
+            check_layout(args.storage)
+        elif args.operation != "init":
             lifecycle(args.operation, args.storage / "retrieval")
         elif args.wireguard is None:
             raise Refusal("wireguard_path_required")
@@ -1017,7 +1050,9 @@ def main() -> int:
     """Expose explicit initialization and lifecycle operations with categorical errors only."""
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("init", "start", "status", "stop"))
+    parser.add_argument(
+        "operation", choices=("init", "start", "status", "stop", "check-layout")
+    )
     parser.add_argument("--storage", required=True, type=Path)
     parser.add_argument("--wireguard", type=Path)
     reason = refusal(parser.parse_args())

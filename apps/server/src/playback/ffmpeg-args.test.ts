@@ -13,6 +13,38 @@ function valueOf(args: readonly string[], flag: string): string | undefined {
 }
 
 describe('ffmpegArgs', () => {
+  it('restricts verified input to sequential H.264/AAC MP4 stdin and keeps file inputs confined', () => {
+    const streams = [stream('video', 'h264'), stream('audio', 'aac')];
+    const args = ffmpegArgs('pipe:0', streams, '/t', 0, 0, 'verified');
+    expect(valueOf(args ?? [], '-protocol_whitelist')).toBe('pipe');
+    expect(valueOf(args ?? [], '-format_whitelist')).toBe('mov');
+    expect(valueOf(args ?? [], '-i')).toBe('pipe:0');
+    expect(valueOf(ffmpegArgs('/m/a.mp4', streams, '/t') ?? [], '-protocol_whitelist')).toBe(
+      'file',
+    );
+    expect(() => ffmpegArgs('/m/a.mp4', streams, '/t', 0, 0, 'verified')).toThrow(RangeError);
+    expect(() => ffmpegArgs('pipe:0', streams, '/t', 10, 0, 'verified')).toThrow(RangeError);
+    expect(
+      ffmpegArgs(
+        'pipe:0',
+        [stream('video', 'hevc'), stream('audio', 'aac')],
+        '/t',
+        0,
+        0,
+        'verified',
+      ),
+    ).toBeNull();
+    expect(
+      ffmpegArgs(
+        'pipe:0',
+        [stream('video', 'h264'), stream('audio', 'ac3')],
+        '/t',
+        0,
+        0,
+        'verified',
+      ),
+    ).toBeNull();
+  });
   it('copies H.264 video and AAC audio (remux only)', () => {
     const args = ffmpegArgs('/m/a.mkv', [stream('video', 'h264'), stream('audio', 'aac')], '/t');
 

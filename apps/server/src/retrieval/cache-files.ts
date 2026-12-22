@@ -56,6 +56,11 @@ export interface CacheSample {
 export interface CacheFiles {
   /** Explicit deployment-qualified metadata allowance; it is not inferred from block size. */
   readonly provisioningAllowanceBytes: number;
+  allocationRoot(): {
+    readonly device: string;
+    readonly inode: string;
+    readonly blockBytes: number;
+  };
   create(id: string): CacheFileIdentity;
   sample(objects: readonly CacheObject[]): CacheSample;
   canCancelEviction(id: string, expected: CacheFileIdentity): boolean;
@@ -353,6 +358,16 @@ export function openCacheFiles(
 
   return {
     provisioningAllowanceBytes,
+    allocationRoot() {
+      available();
+      const info = fstatSync(root, { bigint: true });
+      const volume = statfsSync(`/proc/self/fd/${root}`, { bigint: true });
+      return {
+        device: info.dev.toString(),
+        inode: info.ino.toString(),
+        blockBytes: safeNumber(volume.bsize),
+      };
+    },
     create(id) {
       available();
       checkId(id);

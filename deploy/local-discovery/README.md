@@ -2,6 +2,10 @@
 
 This separate installation provisions authenticated, locally patched Prowlarr and Radarr images without indexers, download clients, media mounts or external searches.
 
+For the later #313 acquisition configuration, see the
+[operator setup research](prowlarr-acquisition-setup.md). It does not convert this empty
+installation or authorize external indexers here.
+
 ## Build prerequisites
 
 Run commands from the repository root. Install Docker with Buildx/Compose and the
@@ -123,6 +127,8 @@ returns 503; a fresh search must still reach the healthy source. Their download
 URLs always return 410 and serve no media. These sources exist only in temporary
 state and never enter the operator installation. Ephemeral loopback ports avoid
 conflicts with the operator's fixed administration ports.
+The search goes through the engine's relay on a temporary private socket, so the journey
+must run as UID and GID 1000, with a short `TMPDIR` that is not a symbolic link.
 
 For a diff that touches a discovery path, the full L2 gate requires
 `SIXLABORS_LICENSE_FILE` to name your existing private license file: it rebuilds both

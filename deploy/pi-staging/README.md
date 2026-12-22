@@ -54,6 +54,11 @@ uncompressed Git archive and the trusted checksum recorded on the checkout. Set
 sh deploy/pi-staging/build-image.sh /path/to/popcorntv-release.tar "$archive_sha256"
 ```
 
+For a retrieval release, prefix the build command with `PCTV_STAGE_RETRIEVAL=1`.
+This selects the `retrieval-runtime` target and a separate `-retrieval-arm64` tag.
+Use its returned immutable image ID for the overlay. Both build and launch check the
+guard version, entrypoint, command and health check. A standard image cannot run the overlay.
+
 The script verifies a private snapshot against that checksum before handing
 it to Docker. The build uses the archive's full commit for the revision label and its first
 12 characters for `APP_VERSION`. It prints the build invocation's immutable
@@ -126,6 +131,31 @@ Keep its bind directories. Use the approved
 staging backup for fixture rollback. Promote the exact validated application image
 to the separate production project after approval. Production has no QA or smoke run.
 
+
+## Opt-in retrieval overlay (ADR-0053, F1)
+
+Retrieval stays off by default. To start staging with it, the native engine must already run
+(`retrieval-native-<generation>.service` active, both sockets present). With the six
+`PCTV_STAGE_*` variables exported as above:
+
+```bash
+PCTV_STAGE_RETRIEVAL=1 PCTV_RETRIEVAL_GENERATION=<32 hex> sh deploy/pi-staging/start.sh
+```
+
+`start.sh` then runs `check-retrieval.py`, which refuses unless:
+
+- `/etc/popcorntv/retrieval-server.json` is `root:1000`, mode `0440`, one link, kind
+  `popcorntv-server-retrieval-v1`;
+- `/run/popcorntv-retrieval` is uid 1000, mode `0700`, with `control.sock` and `search.sock`
+  (`0600`);
+- the dedicated `retrieval/application` directory contains only `cache` and `quarantine`
+  on a single writable bind for atomic eviction. The server sees `retrieval/transfer/downloads`
+  read-only. All directories must be private and owned by uid 1000 on the configured storage UUID;
+- the merged Compose model adds exactly those binds, as uid 1000, and never binds
+  `/etc/popcorntv` as a directory (the Prowlarr key stays out of the server, ADR-0049).
+
+Retrieval stays fail-closed until the Pi qualification (#509). Any other value of
+`PCTV_STAGE_RETRIEVAL` is refused.
 
 ## Operator SSH and current preparation hold
 
