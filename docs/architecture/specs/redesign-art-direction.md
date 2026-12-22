@@ -1,7 +1,7 @@
 # Redesign — art direction: moodboard and four style tiles
 
 Four candidate looks for the redesigned front end, drawn as style tiles, compared by an MCDA, so
-one direction can be recorded in ADR-0042.
+one direction can be recorded in ADR-0042, then ADR-0052.
 
 - Status: **decided** — direction D, rendered flat, chosen by the owner on 2026-12-22, recorded in
   [ADR-0052](../decisions/0052-adopt-the-flat-spatial-gallery-art-direction.md); it supersedes
@@ -200,6 +200,6 @@ Every TV board shows the 5 % safe area as a dashed guide. Observations from draw
 
 ## 6. Next steps
 
-1. The design system (#399) turns C's values into tokens (DTCG JSON, ADR-0050) and spends the boldness on
-   the focused poster's size and ring, the weak point of C on identity.
-2. The wireframes (#398) stay grey; C applies from the mockups (step 7).
+1. The design system (#399) carries flat D since 2026-12-22 (ADR-0052, #481): tokens in DTCG JSON
+   (ADR-0050), the boldness spent on the focused poster's ring, glow and the glass bars.
+2. The wireframes (#398) stay grey; flat D applies from the mockups (#481).

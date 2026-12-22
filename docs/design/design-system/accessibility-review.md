@@ -13,19 +13,20 @@ any screen is drawn at high fidelity.
 Computed from the tokens by `scripts/check-design-tokens.mjs`, which runs in the local gate and
 fails on any pair under its threshold: [contrast table](contrast-table.generated.md).
 
-- 46 pairs, 0 failing: text 4.5:1 (SC 1.4.3), control boundaries, focus ring and graphics 3:1
+- 47 pairs, 0 failing: text 4.5:1 (SC 1.4.3), control boundaries, focus ring and graphics 3:1
   (SC 1.4.11).
-- Lowest text pair: label on the pressed primary action, 4.79:1. Lowest non-text pair: progress
-  fill on its track, 3.77:1.
+- Lowest text pair: label on the pressed danger action, 6.03:1. Lowest non-text pair: control
+  boundary on the raised surface, 3.89:1.
 - Two pairs carry no threshold, each with its reason in `contrast-pairs.json`: the disabled label
-  (2.25:1, exempt under SC 1.4.3) and the progress track on its surface (1.55:1, decorative: the
+  (2.29:1, exempt under SC 1.4.3) and the progress track on its surface (1.35:1, decorative: the
   fill and the text value carry the information).
 - `color.border.subtle` is a separator only; a control boundary uses `color.border.strong`
-  (4.17:1 at worst).
-- Translucent colours (`color.scrim`, `color.veil`, `color.hover-overlay`) have no fixed ratio
-  and the checker refuses them in a pair. Text over an image always sits on `color.veil`
-  (92 % of the background colour): the worst case, a white image under the veil, is checked on
-  each mockup in #481.
+  (3.89:1 at worst).
+- Translucent colours (`color.scrim`, `color.veil`, `color.hover-overlay`, `color.glass.fill`,
+  `color.glass.edge`) have no fixed ratio and the checker refuses them in a pair. Text over an
+  image always sits on `color.veil` (92 % of the background colour) or on `color.glass.fill`
+  (88 %). Worst case, a white picture behind: muted text 6.73:1 on the veil, 5.21:1 on the glass;
+  each mockup in #481 is checked against it.
 
 ## Colour-vision deficiency
 
@@ -36,6 +37,7 @@ simulated colours (below about 0.1 they read as one hue).
 |---|---:|---|
 | Success text / danger text | 0.052 | Indistinguishable by hue |
 | Primary action (cyan) / info text | 0.049 | Indistinguishable by hue |
+| Link text (cyan) / info text | 0.097 | Close; links are underlined |
 
 Rule that follows (SC 1.4.1): **no state is carried by colour alone.**
 

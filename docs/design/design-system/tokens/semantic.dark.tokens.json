@@ -193,10 +193,10 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [0.0588, 0.0706, 0.1255],
-          "alpha": 0.72,
+          "alpha": 0.88,
           "hex": "#0f1220"
         },
-        "$description": "Glass panel fill (bars, menus, player panels); no live blur by default"
+        "$description": "Glass fill of the header bar and the phone navigation bar; muted text 5.2:1 over a white picture (ADR-0052)"
       },
       "edge": {
         "$value": {
@@ -206,6 +206,12 @@
           "hex": "#eef1ff"
         },
         "$description": "Glass panel and poster 1 px edge; decorative, never a control boundary"
+      }
+    },
+    "backdrop": {
+      "aurora": {
+        "$value": "{color.aurora.500}",
+        "$description": "Static aurora light of the home backdrop, under color.veil; never text"
       }
     }
   }

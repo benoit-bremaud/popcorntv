@@ -56,9 +56,12 @@ and 700 (`font.weight.bold`); sizes in `rem` (16 px root).
   focus plus the ring; label above, hint and error below in `type.meta`.
 - `Chip`: `control.height-compact`, radius `chip.radius`.
 - `Avatar`: fill `avatar.fill.<AVATAR_COLORS key>`, initial `color.text.on-avatar`.
-- Glass: bars, menus, the track panel and the player chrome fill with `color.glass.fill` and a
-  1 px `color.glass.edge`; no live `backdrop-filter` unless measured on the TV (ADR-0052). The
-  edge is decorative: a control's boundary stays `color.border.strong`.
+- Glass: the header bar and the phone navigation bar fill with `color.glass.fill` and a 1 px
+  `color.glass.edge`; no live `backdrop-filter` unless measured on the TV (ADR-0052). Menus,
+  sheets and dialogs stay opaque (`color.surface.raised`). The edge is decorative: a control's
+  boundary stays `color.border.strong`.
+- Backdrop: the home hero lays a static radial gradient of `color.backdrop.aurora` behind the
+  picture, under `color.veil`; never animated, never under text without the veil.
 - `Dialog` / `Sheet`: radius `dialog.radius` / `sheet.radius` (24 px), `shadow.raised`,
   `color.surface.raised`, over `color.scrim`; dialog width 400–560 px, full width under 768 px.
 - Layers: `z.sticky` header, `z.overlay` menus, `z.dialog` dialogs, sheets and the player,

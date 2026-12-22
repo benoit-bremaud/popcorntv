@@ -14,7 +14,7 @@ redesign (epic #401, step 6 of the design study, #399), built on art direction C
 |---|---|
 | [`tokens/`](tokens/) | The token master, DTCG 2025.10 JSON, five sets |
 | [`contrast-pairs.json`](contrast-pairs.json) | The colour pairs to check, each with its threshold or its exemption |
-| [`contrast-table.generated.md`](contrast-table.generated.md) | 46 colour pairs, computed from the tokens, 0 failing |
+| [`contrast-table.generated.md`](contrast-table.generated.md) | 47 colour pairs, computed from the tokens, 0 failing |
 | [`component-inventory.md`](component-inventory.md) | Every component, where it is used, its variants and states |
 | [`ux-writing.md`](ux-writing.md) | Voice, rules and the French and English strings of the fixed interface |
 | [`accessibility-review.md`](accessibility-review.md) | WCAG 2.2 AA review of the system |
@@ -118,7 +118,7 @@ comparison with a Penpot export is not in C; it is #489.
 | The checker can enforce it | 20 | 3 — needs a per-component allow list | 3 — layer order for aliases; a colour read by a component is caught in review | 1 |
 | Total /500 | 100 | 340 | **440** | 220 |
 
-Sensitivity: A leads only if a second theme changed the spacing too, which ADR-0042 rules out.
+Sensitivity: A leads only if a second theme changed the spacing too, which ADR-0052 rules out (dark only).
 The avatar palette (`avatar.fill.*`) is an identity palette: it aliases its primitives directly
 because a profile keeps its colour whatever the theme.
 
