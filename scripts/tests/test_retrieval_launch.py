@@ -79,7 +79,8 @@ class Fixture(WriterFixture):
         write_private(self.root / "resolv.conf", "nameserver 127.0.0.1\n")
         self.settings = self.root / "config/qBittorrent/qBittorrent.conf"
         write_private(
-            self.settings, client_settings(self.password, secrets.token_bytes(16))
+            self.settings,
+            client_settings(self.password, secrets.token_bytes(16), 5_120_000),
         )
         self.start_allowed = True
         self.start_failure = ""
@@ -212,6 +213,29 @@ def test_preflight_refuses_before_start_intent_or_command(
         h.launch()
     assert h.record() == ("prepared", "unissued", None, None)
     assert h.count("start") == h.count("stop") == 0
+
+
+@pytest.mark.parametrize(
+    "before,after",
+    [
+        ("Session\\GlobalDLSpeedLimit=5000\n", ""),
+        ("GlobalDLSpeedLimit=5000", "GlobalDLSpeedLimit=0"),
+        ("Session\\GlobalDLSpeedLimit=5000", "Session\\GlobalDLSpeedLimit=9999999"),
+        ("Session\\AlternativeGlobalDLSpeedLimit=5000\n", ""),
+        ("AlternativeGlobalDLSpeedLimit=5000", "AlternativeGlobalDLSpeedLimit=5001"),
+    ],
+)
+def test_launch_refuses_missing_unlimited_or_unequal_global_limits(
+    tmp_path: Path, before: str, after: str
+) -> None:
+    h = Fixture(tmp_path)
+    settings = h.settings.read_text()
+    assert before in settings
+    h.settings.write_text(settings.replace(before, after))
+    with pytest.raises(Refusal, match="writer_initial_settings|client_download_limit"):
+        h.launch()
+    assert h.record() == ("prepared", "unissued", None, None)
+    assert h.count("start") == 0
 
 
 @pytest.mark.parametrize("when", ["before", "after"])

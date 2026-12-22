@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import base64
 import http.client
 import json
@@ -68,7 +69,28 @@ def initialized(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         return original_run(arguments, **kwargs)
 
     monkeypatch.setattr(subprocess, "run", run)
-    return runtime.initialize(mount, source)
+    return runtime.initialize(mount, source, MAXIMUM_RATE)
+
+
+def test_initialize_writes_both_global_limits_in_kib(initialized: Path) -> None:
+    settings = (initialized / "config/qBittorrent/qBittorrent.conf").read_text()
+    assert "\nSession\\GlobalDLSpeedLimit=5000\n" in settings
+    assert "\nSession\\AlternativeGlobalDLSpeedLimit=5000\n" in settings
+
+
+def test_invalid_maximum_rate_refuses_before_any_write(tmp_path: Path) -> None:
+    mount = tmp_path / "not-yet-mounted"
+    with pytest.raises(Refusal, match="client_download_limit_invalid"):
+        runtime.initialize(mount, tmp_path / "absent-input", 1023)
+    assert not mount.exists()
+
+
+def test_init_requires_an_explicit_maximum_rate(tmp_path: Path) -> None:
+    args = argparse.Namespace(
+        operation="init", storage=tmp_path, wireguard=tmp_path / "x", maximum_rate=None
+    )
+    assert runtime.refusal(args) == "maximum_rate_required"
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_initialize_is_private_and_non_destructive(initialized: Path) -> None:
@@ -80,7 +102,7 @@ def test_initialize_is_private_and_non_destructive(initialized: Path) -> None:
     assert "identity" in runtime.installation(root)
     before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
     with pytest.raises(Refusal, match="installation_already_exists"):
-        runtime.initialize(root.parent, root.parent.parent / "source")
+        runtime.initialize(root.parent, root.parent.parent / "source", MAXIMUM_RATE)
     assert all(p.read_bytes() == contents for p, contents in before.items())
 
 
@@ -258,6 +280,8 @@ def test_actual_cli_refuses_unbounded_directory_without_docker(tmp_path: Path) -
             str(tmp_path),
             "--wireguard",
             str(tmp_path / "missing"),
+            "--maximum-rate",
+            str(MAXIMUM_RATE),
         ],
         env={**os.environ, "PATH": str(tmp_path) + ":" + os.environ.get("PATH", "")},
         capture_output=True,
@@ -1324,6 +1348,7 @@ def test_reviewed_probe_targets_are_accepted() -> None:
     }
 
 
+MAXIMUM_RATE = 5_120_000
 PROBE_TARGETS = {
     "trace_ipv4": "https://192.0.2.1/trace",
     "resolver_ipv4": "192.0.2.1",
@@ -1406,7 +1431,9 @@ def test_root_operator_cannot_initialize_a_root_running_client(
 ) -> None:
     monkeypatch.setattr(os, "getuid", lambda: 0)
     with pytest.raises(Refusal, match="non_root_operator_required"):
-        runtime.initialize(tmp_path / "not-yet-mounted", tmp_path / "absent-input")
+        runtime.initialize(
+            tmp_path / "not-yet-mounted", tmp_path / "absent-input", MAXIMUM_RATE
+        )
     assert not (tmp_path / "not-yet-mounted").exists()
 
 
@@ -1557,7 +1584,7 @@ def test_storage_sharing_a_tree_with_the_library_is_refused_before_any_write(
     with pytest.raises(Refusal, match="storage_inside_media_root"):
         runtime.installation(initialized)
     with pytest.raises(Refusal, match="storage_inside_media_root"):
-        runtime.initialize(mount, mount.parent / "source")
+        runtime.initialize(mount, mount.parent / "source", MAXIMUM_RATE)
     assert sorted(path.name for path in initialized.iterdir()) == before
 
 
@@ -1581,7 +1608,7 @@ def test_undeclared_library_refuses_before_any_write_but_never_the_stop_identity
     with pytest.raises(Refusal, match="media_root_undeclared"):
         runtime.installation(initialized)
     with pytest.raises(Refusal, match="media_root_undeclared"):
-        runtime.initialize(mount, mount.parent / "source")
+        runtime.initialize(mount, mount.parent / "source", MAXIMUM_RATE)
     assert sorted(path.name for path in initialized.iterdir()) == before
     assert runtime.installation(initialized, require_reserve=False)["version"] == 2
 

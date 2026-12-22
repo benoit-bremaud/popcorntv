@@ -109,7 +109,7 @@ spacing / typography, tests with every feature (Vitest unit, Playwright e2e late
   regenerates the table.
 - `mise x -- just retrieval-check` (component suite, in the gate) · `retrieval-contract` (Docker
   inspect semantics). Owner-run only, with the real VPN file: `retrieval-build`, `retrieval-init
-  /abs/storage /abs/wireguard.conf`, `retrieval-start | retrieval-status | retrieval-stop /abs/storage`,
+  /abs/storage /abs/wireguard.conf MAXIMUM_RATE` (bytes/s), `retrieval-start | retrieval-status | retrieval-stop /abs/storage`,
   `retrieval-fault-f01 | retrieval-fault-f02` (`deploy/local-retrieval/README.md`).
 - `mise x -- just discovery-build /abs/sixlabors.lic` then `mise x -- just discovery-init |
   discovery-start | discovery-status | discovery-stop` — empty local Prowlarr / Radarr on loopback

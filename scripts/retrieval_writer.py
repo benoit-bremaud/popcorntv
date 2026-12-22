@@ -692,13 +692,20 @@ class WriterLifecycle:
             r'(?m)^WebUI\\Password_PBKDF2="@ByteArray\(([A-Za-z0-9+/=]+):[A-Za-z0-9+/=]+\)"$',
             settings,
         )
-        if re.fullmatch(r"[0-9a-f]{64}", password) is None or match is None:
+        limit = re.search(
+            r"(?m)^Session\\GlobalDLSpeedLimit=([1-9][0-9]{0,6})$", settings
+        )
+        if (
+            re.fullmatch(r"[0-9a-f]{64}", password) is None
+            or match is None
+            or limit is None
+        ):
             raise Refusal("writer_initial_settings_invalid")
         try:
             salt = base64.b64decode(match[1], validate=True)
         except ValueError:
             raise Refusal("writer_initial_settings_invalid") from None
-        expected = client_settings(password, salt)
+        expected = client_settings(password, salt, int(limit[1]) * 1024)
         if not hmac.compare_digest(settings.encode(), expected.encode()):
             raise Refusal("writer_initial_settings_changed")
 

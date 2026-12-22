@@ -72,7 +72,10 @@ class Rig:
             mountinfo.write_text("".join(" ".join(parts) + "\n" for parts in lines))
         self.guard = _stat(stat.S_IFREG | 0o755)
         self.root = _stat(stat.S_IFDIR | 0o700, uid=1000)
-        self.preferences: dict[str, object] = {"dl_limit": 50, "alt_dl_limit": 100}
+        self.preferences: dict[str, object] = {
+            "dl_limit": 51200,
+            "alt_dl_limit": 102400,
+        }
         self.reading = ProjectQuotaReading(DEVICE, 101, 4096, 4096, 0, 100, 100, 0)
         self.record: dict[str, object] = {
             "device": DEVICE,
@@ -551,12 +554,12 @@ def test_lifetime_needs_the_configured_package_digest(rig: Rig, case: str) -> No
 def test_rate_needs_both_limits_within_the_maximum(rig: Rig, case: str) -> None:
     limits: dict[str, dict[str, object]] = {
         "unset": {},
-        "one-unset": {"dl_limit": 50},
-        "zero": {"dl_limit": 0, "alt_dl_limit": 50},
-        "unlimited": {"dl_limit": -1, "alt_dl_limit": 50},
-        "above": {"dl_limit": 50, "alt_dl_limit": 101},
-        "boolean": {"dl_limit": True, "alt_dl_limit": 50},
-        "text": {"dl_limit": "50", "alt_dl_limit": 50},
+        "one-unset": {"dl_limit": 51200},
+        "zero": {"dl_limit": 0, "alt_dl_limit": 51200},
+        "unlimited": {"dl_limit": -1, "alt_dl_limit": 51200},
+        "above": {"dl_limit": 51200, "alt_dl_limit": 102401},
+        "boolean": {"dl_limit": True, "alt_dl_limit": 51200},
+        "text": {"dl_limit": "50", "alt_dl_limit": 51200},
     }
     if case in limits:
         rig.preferences = limits[case]
@@ -575,8 +578,8 @@ def test_rate_needs_both_limits_within_the_maximum(rig: Rig, case: str) -> None:
     _only_false(rig.observe(), "rate_policy_enforced")
 
 
-def test_rate_boundary_is_the_maximum_in_kib(rig: Rig) -> None:
-    rig.preferences = {"dl_limit": 100, "alt_dl_limit": 1}
+def test_rate_boundary_is_the_maximum_in_bytes_per_second(rig: Rig) -> None:
+    rig.preferences = {"dl_limit": 102400, "alt_dl_limit": 1}
     assert rig.observe().rate_policy_enforced is True
 
 
