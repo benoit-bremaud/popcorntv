@@ -704,7 +704,7 @@ export class RetrievalScheduler {
   }
 }
 
-/** Bounded exponential backoff: 1 s, doubling, at most 30 s. */
+/** One engine acknowledgement. */
 type EngineReply = Awaited<ReturnType<SchedulerEngine['apply']>>[number];
 
 /** Every control answered once, by its own target, within its grant; else undefined. */
@@ -736,6 +736,7 @@ function withinGrant(control: SchedulerControl, observed: SchedulerObservation):
   return !control.running || observed.failure !== null;
 }
 
+/** Bounded exponential backoff: 1 s, doubling, at most 30 s. */
 function backoffMs(failures: number): number {
   return Math.min(30_000, 1000 * 2 ** Math.max(0, failures - 1));
 }
