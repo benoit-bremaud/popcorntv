@@ -135,7 +135,9 @@ can interpret zero as unlimited. Equal integer shares never exceed the total bud
 
 `RetrievalScheduler` serializes complete owned-transfer snapshots and acknowledged controls.
 It confirms pauses and rate reductions before new/increased grants, retries failures with
-bounded exponential backoff and preserves unresolved operations after a timeout. It pauses
+bounded exponential backoff (1 s doubling to 30 s) and preserves unresolved operations after a
+timeout. An explicit retry bypasses the backoff only after a failure, and not before half of the
+current step has elapsed. It pauses
 orphan running jobs and retains bytes on consumer close. A returned `buffered` state is a
 display observation; it grants no access to sparse files. Verified playback reads, buffer
 exhaustion/pause/resume and session-owned playback/seek requests remain #313 work.
@@ -166,9 +168,12 @@ Durable target creation follows authorization, identity and capacity checks sync
 rejected retargets/capacity refusals do not create rows. It reuses existing movie targets
 without adding wishes, favourites, interests or retrieval attempts.
 
-In-memory limits are 512 tracked targets, 4096 consumers, 64 pending consumers per account
-and 64 consumers per target. Full queues explicitly refuse additional demands. Only stopped,
-fulfilled targets can be forgotten under pressure; unfinished queued work is retained.
+In-memory limits are 512 tracked targets, 4096 consumers, 64 pending consumers per account,
+64 consumers per target and 8 per account on one target. Full queues explicitly refuse additional demands. Only stopped targets
+whose remaining demand is fulfilled, or that have no demand left, can be forgotten under pressure;
+unfinished queued work is retained. 512 bounds the admission of new targets: untracked paused
+transfers are ignored, and a running untracked transfer is tracked even past 512 until it is
+paused. An engine reply above 4096 entries is refused (fail-closed).
 Demand lifecycle is in memory; after restart consumers must re-register, and owned running
 orphans are paused. Persistent target retention remains part of the later lifecycle work.
 The source engine, web sheet/player wiring and persistent owner policy/settings remain
@@ -449,7 +454,7 @@ this file.
 | Notifications | [`NotificationRepository`](../../../apps/server/src/discover/notification-repository.ts), [`registerNotificationRoutes`](../../../apps/server/src/discover/notification-routes.ts) | new reasons; channels (slice 3) |
 | Notice timer | [`availabilityEvents`](../../../apps/server/src/discover/availability-check.ts), `startAvailabilityCheck` | « À venir » search cadence (slice 3) |
 | Timers | [`startSerialTimer`](../../../apps/server/src/timer.ts) | deletion and purge sweep |
-| Retrieval scheduler | `apps/server/src/retrieval/scheduler.ts`, `scheduling-policy.ts`, `scheduler-routes.ts` | local implementation: priorities, quotas, bandwidth acknowledgements and authenticated demands; execution validation and engine/UI integration pending |
+| Retrieval scheduler | `apps/server/src/retrieval/scheduler.ts`, `scheduling-policy.ts`, `scheduler-routes.ts` | built (#438): priorities, quotas, bandwidth acknowledgements and authenticated demands; engine/UI integration pending |
 | Retrieval cache | `apps/server/src/retrieval/cache.ts`, `cache-repository.ts`, `cache-files.ts`, `cache-policy.ts` | built (#311): generations, verified ranges, ceiling, eviction; no runtime registration yet |
 | Retrieval source | `apps/server/src/discover/prowlarr-discovery.ts`, `MovieSourceSearch` | #310 [read-only sheet search](on-demand-source-search.md); version admission (#437), actual retrieval and reviewed VPN wiring remain separate |
 | Deletion sweep | `apps/server/src/retrieval/sweep.ts` | planned: 6 h purge, 48 h deletion, favourite trim |
