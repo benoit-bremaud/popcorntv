@@ -452,6 +452,123 @@ re-planned issue states what it may reuse after review: the verified-read cache 
 (empty installation and controller; migration and saved-transfer tooling dropped). The daily preparation of every
 wish (#310, #314 A) is dropped.
 
+## 11. Retrieval session (#564)
+
+Proposed design of the owner command chosen on 2026-12-23 (option B, 335/500). Not implemented.
+Facts below were read in the code of `8046877`; nothing was run on the Pi.
+Sequence: [SEQ-retrieval-session](../diagrams/on-demand-retrieval/02-sequence-retrieval-session.md).
+
+A **retrieval session** is one engine generation, one guarded client, one journal and one
+single-use permit. It ends at the first engine stop, crash or reboot. It is never resumed.
+
+### What blocks a start today
+
+| # | Fact | Source |
+|---|---|---|
+| 1 | Nothing in production creates the journal or calls `prepare` or `launch`. | `retrieval_dispatch.py`, `retrieval_writer.py` |
+| 2 | The permit must equal the ownership record, which holds the inode of the writer slice. That slice starts only after the engine, which first consumes the permit. The order is circular. | `retrieval_lifetime.py`, `retrieval_service.py` |
+| 3 | The installation lock never waits. A launch from another process makes the engine's supervision refuse, and the engine shuts down. | `local_retrieval.py` `locked`, `retrieval_native_socket.py` `service_actions` |
+| 4 | Creating the client requires storage without submounts. The engine requires a read-only parent with five binds. No tool changes from one layout to the other. | `retrieval_config.py` `storage_from_mount` |
+
+### What blocks a second session
+
+| # | Fact | Source |
+|---|---|---|
+| 5 | Once the slice is gone or the Pi has rebooted, the old client can no longer be fenced or retired: both need the original group and boot. Unless it was fenced before, it blocks every new client in that journal. | `retrieval_writer.py` `_parent`, `prepare` |
+| 6 | Client creation requires an empty journal and empty downloads. Any provider retirement also blocks `prepare` for good. Nothing resets an existing installation. | `retrieval_creation.py`, `retrieval_writer.py`, `local_retrieval.py` `initialize` |
+| 7 | The server does not start while its ledger holds a provisioned film the new client does not know. | `movie-runtime.ts` `cache.recover` |
+| 8 | **One client serves one film.** A second film is refused after the first promotion. | `retrieval_native_preparation.py` `apply`, `retrieval_promotion.py` |
+
+### Separate blockers for a first film
+
+This command alone does not make a film playable on the Pi. These come first:
+
+- #562: the live quota is not readable by the engine.
+- #563: no global download limit is set, so registration refuses.
+- #566: the server creates the film in one folder and the engine expects it in another.
+- #509: the owner's qualification on the Pi.
+
+### Rules
+
+- **S1** — First start and later sessions use the same path: a session starts from an empty journal,
+  initial client settings and new containers. The installation identity, VPN file, password and
+  Prowlarr settings are kept.
+- **S2** — A generation is issued once. A durable root-owned marker is created before the permit,
+  because the permit and its spent mark are in `/run` and vanish at reboot.
+- **S3** — The permit becomes its own type: generation, installation, storage, client and boot. The
+  group device and inode stay in the ownership record, written after the slice starts. Withdrawal
+  still requires the full ownership record.
+- **S4** — The engine alone launches the client, before it opens its sockets. It first verifies its
+  own unit, the active slice and the installed files: a spent permit alone is not enough. Every
+  exit after the launch intent stops the client.
+- **S5** — The command never writes the qualification record or the network policy, and never
+  derives that policy from the running gateway. It adds only the new client and namespace ids.
+- **S6** — Any failure after the issued marker spends the session. The only next step is to close it.
+- **S7** — Closing requires every recorded container to be confirmed stopped. A missing record or
+  container is a refusal, never a proof. A partial installation without `tracked.json` needs the
+  owner to confirm the exact ids the command lists.
+- **S8** — Cached films are not carried over. Closing first writes a durable list of exact files, then
+  deletes only those, with the owner's explicit consent. An unknown entry is a refusal.
+  The journal and client state are archived, never reused.
+- **S9** — The server releases the rows of a closed session only when its root-owned configuration
+  names that installation and client as closed. A missing file alone is never proof.
+- **S10** — Root runs only an installed root-owned copy, never a checkout. Lifecycle steps run as uid
+  1000. Secrets are never printed.
+
+### Cases
+
+| Case | Result |
+|---|---|
+| First start | Plan, write the owner records, then start. |
+| Engine stop, crash or client stop | Close, then start a new session. |
+| Reboot | Nothing restarts alone. Close, then start a new session. |
+| Failed start | The session is spent. Close it, then use a new generation. |
+| Saved transfer state | Archived with the old session, never loaded by the new client. |
+| Server running during the change | Refused. The server is stopped first and started last. |
+| Engine code change | Out of scope: the installer refuses a different engine tree. Needs an upgrade path. |
+
+### Effort finding and delivery
+
+The effort is much higher than the estimate behind the 335/500 score. The command also changes the
+permit, the engine start, the storage layout and the server ledger. The issue asks to return to
+the owner in that case. Scores are estimates.
+
+| Criterion (weight) | A — all at once | B — start only | C — start and close without film, then films | D — reusable client, several films |
+|---|---|---|---|---|
+| Unblocks the Pi test (30) | 3 | 4 | 4 | 2 |
+| Effort before the first test (25) | 1 | 3 | 2 | 1 |
+| Safety of each step (25) | 4 | 4 | 4 | 2 |
+| Restart covered (20) | 4 | 1 | 3 | 5 |
+| **Total /500** | 295 | 315 | **330** | 235 |
+
+Sensitivity: with restart at 40 and the others scaled down, A 321, B 261, C 323, D 301. C still
+leads, but A is then almost equal. Fallback: B.
+
+C comes in two deliveries:
+
+1. **Start and close without a film**: S1–S7, S10. A failed first start can be closed and tried again.
+2. **Close a session that held a film**: S8, S9.
+
+Fact 8 stays true in A, B and C: a second film needs a new session and loses the first one. That
+fits a supervised test, not daily use. It needs its own decision before production.
+
+### What implementation changes
+
+- **Permit and records**: `retrieval_lifetime.py`, `retrieval_native_lifetime.py`,
+  `retrieval_native_config.py`.
+- **Engine start**: `retrieval_native_main.py`, `retrieval_native_service.py`.
+- **Command**: new module, storage layout, journal creation and reset.
+- **Server**: `server-config.ts` and the cache and registration repositories (delivery 2).
+- **Accepted rule to amend**: "create once, then reuse the exact ids" (2026-12-18) in ADR-0053, the
+  lifecycle sequence, the local retrieval README and `retrieval_tracked.py`. The lifecycle
+  sequence also shows `systemctl stop` and an engine restart, which this design replaces.
+
+### To prove before relying on it
+
+- systemd: the slice starts only with the engine, the real stop order, and whether the withdrawal
+  helper reports a failure after a clean stop. Use disposable units.
+- The space of deleted films returns to the project quota.
+
 ## Code map
 
 Existing files and symbols the flow touches or extends, and planned ones. Paths are relative to
