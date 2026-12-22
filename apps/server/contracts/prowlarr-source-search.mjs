@@ -1,30 +1,22 @@
 // Invoked only by the disposable, network-isolated discovery contract journey.
-/* global AbortSignal, Request */
+/* global AbortSignal */
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import process from 'node:process';
 import { createProwlarrDiscovery } from '../src/discover/prowlarr-discovery.ts';
+import { createNativeSearchTransport } from '../src/retrieval/native-search-transport.ts';
 
 let phase = 'input';
-let summary = '';
 try {
   let input = '';
   for await (const chunk of process.stdin) input += chunk;
-  const { origin, apiKey, expectedIndexers } = JSON.parse(input);
+  const { socketPath, credential, expectedIndexers } = JSON.parse(input);
   const deferred = new Set();
   const search = createProwlarrDiscovery({
-    origin,
-    apiKey,
-    fetch: async (...args) => {
-      const response = await globalThis.fetch(...args);
-      const [input] = args;
-      const address = input instanceof Request ? input.url : input.toString();
-      if (address.includes('/search?') && response.ok) {
-        const rows = await response.clone().json();
-        const row = Array.isArray(rows) ? rows[0] : undefined;
-        summary = `release-count=${Array.isArray(rows) ? rows.length : -1},hash=${typeof row?.infoHash},imdb=${typeof row?.imdbId},protocol=${row?.protocol === 'torrent'},id=${typeof row?.indexerId},size=${typeof row?.size},categories=${Array.isArray(row?.categories)}`;
-      }
-      return response;
-    },
+    transport: createNativeSearchTransport({
+      socketPath,
+      credential: { ...credential, key: Buffer.from(credential.key, 'base64') },
+    }),
     metadata: {
       details: async () => ({
         id: 603,
@@ -53,6 +45,6 @@ try {
   process.stdout.write('Prowlarr source contract passed\n');
 } catch {
   // Credentials and upstream payloads never appear in the contract failure output.
-  process.stderr.write(`Prowlarr source contract failed: ${phase} ${summary}\n`);
+  process.stderr.write(`Prowlarr source contract failed: ${phase}\n`);
   process.exitCode = 1;
 }

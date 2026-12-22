@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import base64
 import copy
 import json
 import logging
+import secrets
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -18,6 +21,9 @@ from pathlib import Path
 
 import local_discovery as discovery
 import pytest
+from retrieval_client import MAX_METAINFO
+from retrieval_native_socket import NativeSocketCredential
+from retrieval_search import NativeSearchServer, NativeSearchService, ProwlarrKey
 
 CANARY_IMAGE = "node:22.23.4-trixie-slim@sha256:be1e2a3dc2c4fd68cdfadad2a696a280e0d2749098bee509230174d72fb768c6"
 
@@ -282,7 +288,10 @@ def provider_rows(value: object) -> list[dict[str, object]]:
 def verify_source_adapter(
     installation: discovery.Installation, indexers: list[int]
 ) -> None:
-    """Pass actual pinned-service responses through the production TypeScript adapter."""
+    """Pass real Prowlarr answers through the engine relay and the TypeScript adapter.
+
+    Only the VPN guard is replaced: this disposable instance has no tunnel to read through.
+    """
     service = discovery.SERVICES[0]
     ingress = next(
         row
@@ -299,28 +308,62 @@ def verify_source_adapter(
         installation, service, ports.get(f"{service.port}/tcp")
     )
     api = discovery.Api(installation, service, published=True, port=port)
-    result = subprocess.run(
-        [
-            "pnpm",
-            "--filter",
-            "@popcorntv/server",
-            "exec",
-            "tsx",
-            "contracts/prowlarr-source-search.mjs",
-        ],
-        cwd=discovery.ROOT,
-        input=json.dumps(
-            {
-                "origin": api.base,
-                "apiKey": api.credential.api_key,
-                "expectedIndexers": indexers,
-            }
-        ),
-        text=True,
-        capture_output=True,
-        timeout=75,
-        check=False,
-    )
+
+    def gateway(path: str) -> bytes:
+        request = urllib.request.Request(
+            api.base + path,
+            headers={"X-Api-Key": api.credential.api_key},
+        )
+        with api.opener.open(request, timeout=20) as response:
+            body: bytes = response.read(MAX_METAINFO + 1)
+        assert len(body) <= MAX_METAINFO
+        return body
+
+    key = secrets.token_bytes(32)
+    expiry = time.time_ns() // 1_000_000 + 3_600_000
+    with tempfile.TemporaryDirectory(prefix="pctv-search-") as folder:
+        path = Path(folder) / "search.sock"
+        server = NativeSearchServer(
+            path,
+            NativeSearchService(
+                NativeSocketCredential("discovery-contract", key, expiry),
+                ProwlarrKey("prowlarr-contract", api.credential.api_key, expiry),
+                gateway,
+            ),
+        )
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            result = subprocess.run(
+                [
+                    "pnpm",
+                    "--filter",
+                    "@popcorntv/server",
+                    "exec",
+                    "tsx",
+                    "contracts/prowlarr-source-search.mjs",
+                ],
+                cwd=discovery.ROOT,
+                input=json.dumps(
+                    {
+                        "socketPath": str(path),
+                        "credential": {
+                            "name": "discovery-contract",
+                            "key": base64.b64encode(key).decode(),
+                            "expiresAtMs": expiry,
+                        },
+                        "expectedIndexers": indexers,
+                    }
+                ),
+                text=True,
+                capture_output=True,
+                timeout=75,
+                check=False,
+            )
+        finally:
+            server.shutdown()
+            thread.join(5)
+            server.server_close()
     assert result.returncode == 0, result.stderr.strip()
     assert result.stdout.strip() == "Prowlarr source contract passed"
 
