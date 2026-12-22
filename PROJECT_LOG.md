@@ -12,8 +12,14 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
 - Decision (owner, MCDA flat D 400 / full 3D D 385 / keep C 340): ADR-0052 supersedes ADR-0042;
   D's look in flat CSS, no WebGL. #512's colour, type and icon tokens change before the
   high-fidelity mockups.
-- Blocker: the Penpot MCP setup of the project is not done (`penpot-project-check.sh`: no key,
-  no `.mcp.json`, no `CLAUDE.md` block).
+- Penpot MCP set up for the project: account `popcorntv@penpot.local` (editor of the team
+  only), Chrome profile `popcorntv` (serves the whole project, owner decision; convention change
+  in agents-skills #681), key expiring 2027-06-20, `.mcp.json` and the `CLAUDE.md` block.
+- Study audit: Penpot placeholders outside the tree deleted with the owner's yes
+  (`90_archive-local`, two empty `50_work` files); wireframe exports to the repository still owed.
+- Owner decisions (MCDA): two PRs for #481, this one for ADR-0052, tokens and setup (460 vs 300);
+  competitor screenshots in the private Penpot file `00_readme/01_benchmark`, never in this
+  public repository (410 vs 310 vs 300; list in the benchmark § 8).
 
 ## 2026-12-21 — #311 cache ledger, coordinator and ceiling floor
 
