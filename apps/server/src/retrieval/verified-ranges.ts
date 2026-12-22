@@ -91,17 +91,20 @@ export function fingerprintPreparationLayout(layout: PreparationPieceLayout): st
   return createHash('sha256').update(JSON.stringify(identity)).digest('hex');
 }
 
-/**
- * Rechecks completion hints against an admitted single-file v1 layout and an owned
- * descriptor. The half-open ranges describe observations for recovery, not proof
- * for a later playback read of a mutable file. Read failures and cancellation
- * propagate so callers cannot mistake partial results for completed reconciliation.
- */
 /** Resumable work: ranges already verified in this epoch, and how many new bytes to hash. */
 export interface RevalidationProgress {
   readonly verified?: readonly VerifiedPreparationRange[];
   readonly budgetBytes?: number;
 }
+
+/**
+ * Rechecks completion hints against an admitted single-file v1 layout and an owned
+ * descriptor. The half-open ranges describe observations for recovery, not proof
+ * for a later playback read of a mutable file. Pieces wholly inside `progress.verified`
+ * and still hinted are kept unhashed; of the rest, at most `budgetBytes` are hashed,
+ * lowest offset first (one piece always fits). Read failures and cancellation
+ * propagate so callers cannot mistake partial results for completed reconciliation.
+ */
 
 export async function revalidatePreparationRanges(
   file: PreparationPieceReader,
@@ -125,7 +128,10 @@ export async function revalidatePreparationRanges(
   }
   const verified = progress.verified ?? [];
   const budget = progress.budgetBytes ?? Number.POSITIVE_INFINITY;
+  if (!(budget >= 0)) throw new RangeError('Invalid revalidation budget');
   let hashed = 0;
+  // Candidates and stored ranges are both sorted and disjoint: one cursor walks the ranges.
+  let cursor = 0;
 
   const ranges: VerifiedPreparationRange[] = [];
   const append = (start: number, end: number) => {
@@ -139,12 +145,13 @@ export async function revalidatePreparationRanges(
     const end = Math.min(start + pieceSize, fileSize);
     // A piece hashed earlier in this epoch is kept while it is still reported complete;
     // playback hashes every delivered piece again, so this only measures progress.
-    if (verified.some((range) => range.start <= start && range.end >= end)) {
+    while (cursor < verified.length && verified[cursor].end < end) cursor += 1;
+    if (cursor < verified.length && verified[cursor].start <= start) {
       append(start, end);
       continue;
     }
     // The budget bounds one call; the pieces left over are hashed by the next call.
-    if (hashed >= budget) continue;
+    if (hashed > 0 && hashed + (end - start) > budget) continue;
     hashed += end - start;
     const bytes = await reader.read(file, index, signal);
     if (bytes === undefined) continue;

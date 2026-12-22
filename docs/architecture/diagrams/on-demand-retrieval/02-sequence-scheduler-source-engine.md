@@ -33,7 +33,7 @@ sequenceDiagram
   N-->>Q: finite exact permission or refusal
   Q-->>E: exact observed transfer, never POST-only acknowledgement
   E->>G: settle observed rate or pause before releasing old budget
-  E->>C: refresh and hash current payload pieces
+  E->>C: refresh: hash new payload pieces (≤ 128 MiB per generation)
   C-->>E: verified ranges or unavailable
   E->>I: revalidate complete native inventory
   E-->>S: token-bound actual running/rate and locally verified progress

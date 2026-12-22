@@ -32,6 +32,12 @@ export interface CacheTransport {
   ): Promise<CacheEvictionProof | undefined>;
 }
 
+/**
+ * New bytes one refresh hashes per generation, so routine refreshes stay short on the Pi;
+ * recovery is unbounded and hashes every hinted piece.
+ */
+const REFRESH_BUDGET_BYTES = 128 * 1024 * 1024;
+
 type Unavailable = { readonly state: 'busy' | 'stopped' | 'unavailable' };
 type EvictionFailure = { readonly state: 'eviction_unconfirmed' | 'eviction_budget_exhausted' };
 type ReservationFailure = Exclude<
@@ -148,7 +154,7 @@ export class RetrievalCache {
     );
   }
 
-  /** Skips a row reconciled in this epoch, releases an unprovisioned one, rehashes the rest. */
+  /** Skips a row reconciled in this epoch, releases an unprovisioned one, hashes the rest in full. */
   private async recoverRow(
     row: CacheGeneration,
     signal: AbortSignal,
@@ -224,7 +230,7 @@ export class RetrievalCache {
       async (bounded) => {
         const row = this.repository.list().find((candidate) => candidate.id === generationId);
         if (!row) return { state: 'reconciliation_required' };
-        const ranges = await this.reconcileRow(row, bounded);
+        const ranges = await this.reconcileRow(row, bounded, REFRESH_BUDGET_BYTES);
         return ranges ? { state: 'reconciled', ranges } : { state: 'reconciliation_required' };
       },
       signal,
@@ -295,10 +301,13 @@ export class RetrievalCache {
   private async reconcileRow(
     row: CacheGeneration,
     signal: AbortSignal,
+    budgetBytes?: number,
   ): Promise<VerifiedPreparationRange[] | undefined> {
     const observed = await this.observe(row, signal);
     signal.throwIfAborted();
-    return observed ? this.repository.reconcile(this.epoch, observed, signal) : undefined;
+    return observed
+      ? this.repository.reconcile(this.epoch, observed, signal, budgetBytes)
+      : undefined;
   }
 
   /** Every adapter call is bounded, even inside an operation without an overall deadline. */

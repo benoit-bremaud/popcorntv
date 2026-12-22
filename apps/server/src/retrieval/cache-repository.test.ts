@@ -611,6 +611,34 @@ describe('cache recovery fencing and coverage', () => {
     ).resolves.toEqual([{ start: 0, end: 8 }]);
   });
 
+  it('hashes only the given budget per call and resumes from the stored ranges', async () => {
+    const h = setup();
+    const row = h.reserve();
+    expect(h.repo.provision(h.epoch, row.id)).toBe(true);
+    writeFileSync(h.payload(row.id), 'abcdefgh');
+    await expect(h.repo.reconcile(h.epoch, h.observation(row), undefined, 4)).resolves.toEqual([
+      { start: 0, end: 4 },
+    ]);
+    await expect(
+      h.repo.reconcile(h.epoch, h.observation(h.repo.list()[0] ?? row), undefined, 4),
+    ).resolves.toEqual([{ start: 0, end: 8 }]);
+  });
+
+  it('hashes again ranges recorded under another epoch', async () => {
+    const h = setup();
+    const row = h.reserve();
+    expect(h.repo.provision(h.epoch, row.id)).toBe(true);
+    writeFileSync(h.payload(row.id), 'abcdefgh');
+    await h.repo.reconcile(h.epoch, h.observation(row));
+    h.db.$client
+      .prepare("UPDATE retrieval_cache_generations SET reconciled_epoch = 'old' WHERE id = ?")
+      .run(row.id);
+    writeFileSync(h.payload(row.id), 'abcdBROKEN');
+    await expect(
+      h.repo.reconcile(h.epoch, h.observation(h.repo.list()[0] ?? row)),
+    ).resolves.toEqual([{ start: 0, end: 4 }]);
+  });
+
   it('requires all retained generations to be reconciled, not just the first one', async () => {
     const h = setup();
     const first = h.reserve();

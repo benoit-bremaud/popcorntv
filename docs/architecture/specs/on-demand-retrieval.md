@@ -253,9 +253,12 @@ before descriptor bytes are rehashed. The epoch and coverage revision are compar
 asynchronous reads, preventing stale observations from committing. Failed, cancelled or partial
 recovery keeps admission closed. No submission or restart of a transfer happens in this module.
 
-Reconciliation is resumable so that one call fits the scheduler's 10 s deadline on the Pi. Each
-call hashes at most 128 MiB of pieces not yet verified in the current epoch, lowest offset first,
-and records the ranges reached; the next call continues from them. A piece verified earlier in the
+Recovery hashes every hinted piece of each owned generation. A refresh is resumable instead, so
+that routine refreshes stay short on the Pi: each refresh of one generation hashes at most
+128 MiB of pieces not yet verified in the current epoch (one piece always fits), lowest offset
+first, and records the ranges reached; the next refresh continues from them. A scheduler tick
+refreshes every owned generation, so its hashing grows with the number of generations that have
+new pieces. A piece verified earlier in the
 same epoch is kept, without hashing it again, while the engine still reports it complete. The
 ranges only measure progress (start buffer, favourite third, readiness): playback hashes every
 delivered piece again, so bytes changed on disk after their verification are refused at delivery.

@@ -263,6 +263,7 @@ it('opens an authenticated HLS session from real verified cache and serves owned
   for (const secret of ['private-transfer', 'private-source', h.binding.generationId, h.payload])
     expect(response.body).not.toContain(secret);
   await Promise.all(h.feeds);
+  expect(h.exits).toEqual([0]);
   expect(h.db.select().from(retrievalCachePins).all()).toHaveLength(1);
   const closed = await h.app.inject({
     method: 'DELETE',
@@ -284,7 +285,14 @@ it('observes verified readiness without opening a decoder, playback pin or sched
   expect(h.transcoder).not.toHaveBeenCalled();
   expect(h.jobs.size).toBe(0);
   expect(h.db.select().from(retrievalCachePins).all()).toEqual([]);
-  // Progress verified in this epoch is kept, but every delivered piece is hashed again.
+});
+
+it('keeps progress verified in this epoch but refuses tampered bytes at delivery', async () => {
+  const h = await fixture();
+  const url = h.url.replace('/playback', '/readiness');
+  expect((await h.app.inject({ url, headers: h.headers })).json()).toMatchObject({
+    state: 'buffered',
+  });
   writeFileSync(h.payload, Buffer.alloc(reference.length));
   const kept = await h.app.inject({ url, headers: h.headers });
   expect(kept.json()).toMatchObject({ state: 'buffered', fillRatio: 1 });

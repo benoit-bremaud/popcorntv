@@ -21,9 +21,6 @@ import {
 } from './verified-ranges.js';
 import type { PreparationPieceLayout, VerifiedPreparationRange } from './verified-ranges.js';
 
-/** New bytes hashed per reconciliation, so one call fits the scheduler's 10 s deadline on the Pi. */
-const RECONCILE_BUDGET_BYTES = 128 * 1024 * 1024;
-
 /** Durable internal record; never sent directly to a browser. */
 export type CacheGeneration = typeof generations.$inferSelect;
 
@@ -312,11 +309,15 @@ export class CacheRepository {
     );
   }
 
-  /** Rehashes current descriptor bytes and rejects stale epochs/revisions after asynchronous IO. */
+  /**
+   * Hashes hinted pieces not yet verified in this epoch, at most `budgetBytes` of them
+   * (unbounded by default), and rejects stale epochs/revisions after asynchronous IO.
+   */
   async reconcile(
     epoch: string,
     observation: CacheObservation,
     signal?: AbortSignal,
+    budgetBytes = Number.POSITIVE_INFINITY,
   ): Promise<VerifiedPreparationRange[] | undefined> {
     signal?.throwIfAborted();
     // Both fingerprinting and hashing use this bounded snapshot, never caller-owned arrays.
@@ -347,7 +348,7 @@ export class CacheRepository {
     const ranges = await this.files.read(row.id, row.cacheObject, (file) =>
       revalidatePreparationRanges(file, layout, completedPieces, signal, {
         verified: row.reconciledEpoch === epoch ? row.verifiedRanges : [],
-        budgetBytes: RECONCILE_BUDGET_BYTES,
+        budgetBytes,
       }),
     );
     signal?.throwIfAborted();

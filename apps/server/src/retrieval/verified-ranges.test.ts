@@ -144,6 +144,30 @@ it('hashes at most the budget per call and resumes from the pieces already verif
   }
 });
 
+it('hashes one piece even when it alone exceeds the budget, then stops', async () => {
+  const file = await openCache();
+  try {
+    await file.write(fixture.join(''), 0, 'utf8');
+    const read = vi.spyOn(file, 'read');
+    for (const budgetBytes of [0, 6])
+      await expect(
+        revalidatePreparationRanges(file, layout, [0, 1, 2], undefined, { budgetBytes }),
+      ).resolves.toEqual([{ start: 0, end: 4 }]);
+    expect(read).toHaveBeenCalledTimes(2);
+  } finally {
+    await file.close();
+  }
+});
+
+it('rejects an invalid budget before reading bytes', async () => {
+  const read = vi.fn<Parameters<typeof revalidatePreparationRanges>[0]['read']>();
+  for (const budgetBytes of [Number.NaN, -1])
+    await expect(
+      revalidatePreparationRanges({ read }, layout, [0], undefined, { budgetBytes }),
+    ).rejects.toThrow(RangeError);
+  expect(read).not.toHaveBeenCalled();
+});
+
 it('keeps a verified piece only while it is still reported complete', async () => {
   const file = await openCache();
   try {
