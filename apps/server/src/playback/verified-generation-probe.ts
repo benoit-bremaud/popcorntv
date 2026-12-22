@@ -11,40 +11,22 @@ import type { PreparationPieceLayout } from '../retrieval/verified-ranges.js';
 import type { RetrievedMovieBinding } from './retrieved-movie-repository.js';
 import { MAX_PROBE_PREFIX_BYTES } from './verified-ffprobe.js';
 import type { VerifiedPrefixProbe } from './verified-ffprobe.js';
+import { prefixBox, validFileType } from './mp4-profile.js';
 
 /** Conservative first-profile box framing, not a codec/encryption or full-file validity proof. */
 export function frontIndexedMp4Prefix(bytes: Buffer): boolean {
   if (bytes.length > MAX_PROBE_PREFIX_BYTES) return false;
   let offset = 0;
   let boxes = 0;
-  let typed = false;
   while (offset + 8 <= bytes.length && boxes++ < 4096) {
-    let size = bytes.readUInt32BE(offset);
-    const type = bytes.toString('latin1', offset + 4, offset + 8);
-    let header = 8;
-    if (size === 1) {
-      if (offset + 16 > bytes.length) return false;
-      const wide = bytes.readBigUInt64BE(offset + 8);
-      if (wide > BigInt(Number.MAX_SAFE_INTEGER)) return false;
-      size = Number(wide);
-      header = 16;
-    }
-    // A prefix ending here is not logical media EOF: size=0 cannot use bytes.length.
-    if (size < header || size > bytes.length - offset) return false;
+    const box = prefixBox(bytes, offset);
+    if (!box) return false;
     if (offset === 0) {
-      if (
-        type !== 'ftyp' ||
-        size < header + 8 ||
-        !['isom', 'iso2', 'mp41', 'mp42', 'avc1'].includes(
-          bytes.toString('latin1', header, header + 4),
-        )
-      )
-        return false;
-      typed = true;
-    } else if (type === 'ftyp') return false;
-    if (type === 'mdat') return false;
-    if (type === 'moov') return typed && size > header;
-    offset += size;
+      if (!validFileType(bytes, box)) return false;
+    } else if (box.type === 'ftyp') return false;
+    if (box.type === 'mdat') return false;
+    if (box.type === 'moov') return box.end > box.data;
+    offset = box.end;
   }
   return false;
 }
@@ -103,8 +85,7 @@ export class VerifiedGenerationProber {
         .find((candidate) => candidate.id === owned.generationId);
       if (
         !this.deps.cache.isCurrent() ||
-        !current ||
-        current.attemptId !== owned.attemptId ||
+        current?.attemptId !== owned.attemptId ||
         current.backend !== owned.backend ||
         current.upstreamReference !== owned.upstreamReference ||
         current.sourceId !== owned.sourceId ||

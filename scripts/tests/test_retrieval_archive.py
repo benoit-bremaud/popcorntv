@@ -31,7 +31,8 @@ def test_archive_keeps_original_inode_contents_and_has_no_new_config(
     archive.archive_configuration(root, CLIENT, identity)
     assert not (root / "config").exists()
     status = target.stat()
-    assert (status.st_dev, status.st_ino) == identity
+    actual_identity = (status.st_dev, status.st_ino)
+    assert actual_identity == identity
     assert (target / "saved-state").read_bytes() == b"private saved state"
     archive.observe_archived_configuration(root, CLIENT, identity)
     archive.archive_configuration(

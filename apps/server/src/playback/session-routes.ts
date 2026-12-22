@@ -150,17 +150,12 @@ export function registerSessionRoutes(app: FastifyInstance, deps: SessionRoutesD
     const handle = await openOrNull(path);
     // Not written yet, or removed by a concurrent close.
     if (handle === null) return reply.code(404).send(apiError('segment_not_found'));
-    const isPlaylist = file === PLAYLIST_NAME;
+    let contentType = 'video/mp2t';
+    if (file === PLAYLIST_NAME) contentType = 'application/vnd.apple.mpegurl';
+    else if (file === RETRIEVED_SUBTITLE_NAME) contentType = 'text/vtt; charset=utf-8';
     return reply
       .code(200)
-      .header(
-        'Content-Type',
-        isPlaylist
-          ? 'application/vnd.apple.mpegurl'
-          : file === RETRIEVED_SUBTITLE_NAME
-            ? 'text/vtt; charset=utf-8'
-            : 'video/mp2t',
-      )
+      .header('Content-Type', contentType)
       .header('Cache-Control', 'no-store')
       .send(handle.createReadStream());
   });

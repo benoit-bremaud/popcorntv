@@ -14,12 +14,12 @@ type Props = {
 
 type Readiness = MoviePlaybackSnapshot['readiness'];
 
-const TERMINAL_STATES: readonly Readiness['state'][] = [
+const TERMINAL_STATES = new Set<Readiness['state']>([
   'failed',
   'unsupported',
   'not_allowed',
   'not_configured',
-];
+]);
 
 function preparationText(state: Readiness['state']): string {
   switch (state) {
@@ -55,7 +55,7 @@ function PreparationMessage({
     <div className="retrieved-player__message">
       <h2>{title}</h2>
       <output>{preparationText(readiness.state)}</output>
-      {!TERMINAL_STATES.includes(readiness.state) && (
+      {!TERMINAL_STATES.has(readiness.state) && (
         <progress aria-label="Playback preparation" max={1} value={readiness.fillRatio} />
       )}
       {readiness.state === 'failed' && (

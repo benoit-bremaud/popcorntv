@@ -214,7 +214,7 @@ export function createMoviePlayback(
     try {
       while (!abort.signal.aborted) {
         if (stopped || value.session) {
-          await wait();
+          await wait(); // NOSONAR — Suspend polling until the session can resume.
           continue;
         }
         const ticket = version;

@@ -59,12 +59,12 @@ export async function* verifiedPreparationStream(
   const time = options.clock ?? clock;
   for (let index = 0; index < reader.pieceCount; index += 1) {
     const deadline = time.now() + pieceTimeoutMs;
-    let bytes = await reader.read(file, index, signal);
+    let bytes = await reader.read(file, index, signal); // NOSONAR — Backpressure requires delivering pieces in order.
     while (bytes === undefined) {
       const remaining = deadline - time.now();
       if (remaining <= 0) throw new PreparationPieceTimeout();
-      await time.wait(Math.min(pollMs, remaining), signal);
-      bytes = await reader.read(file, index, signal);
+      await time.wait(Math.min(pollMs, remaining), signal); // NOSONAR — Each retry must wait within the current piece deadline.
+      bytes = await reader.read(file, index, signal); // NOSONAR — Recheck the same piece only after the wait.
     }
     if (time.now() > deadline) throw new PreparationPieceTimeout();
     yield bytes;

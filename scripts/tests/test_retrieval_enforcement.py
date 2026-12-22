@@ -639,8 +639,10 @@ def test_refuses_without_scope_profile_or_root(rig: Rig, case: str, code: str) -
         rig.stat_path = _unavailable_stat  # type: ignore[method-assign]
     else:
         rig.root = _stat(stat.S_IFREG | 0o600)
-    with runtime.locked(rig.h.root), pytest.raises(Refusal, match=f"^{code}$"):
-        rig.reader()(binding, None)
+    with runtime.locked(rig.h.root):
+        reader = rig.reader()
+        with pytest.raises(Refusal, match=f"^{code}$"):
+            reader(binding, None)
 
 
 def test_no_fact_is_true_without_its_measurement(rig: Rig) -> None:

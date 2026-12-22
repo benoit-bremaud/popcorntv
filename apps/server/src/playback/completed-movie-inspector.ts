@@ -84,7 +84,7 @@ async function wholeMp4(
       const index = Math.floor((position + copied) / reader.pieceSize);
       let piece = cache.get(index);
       if (!piece) {
-        piece = await reader.read(file, index, signal);
+        piece = await reader.read(file, index, signal); // NOSONAR — The verified piece determines how many header bytes remain.
         if (!piece) throw new Error('Unverified MP4 header');
         if (cache.size === 2) cache.delete(cache.keys().next().value ?? -1);
         cache.set(index, piece);
@@ -99,24 +99,22 @@ async function wholeMp4(
     }
     return result;
   };
-  let at = 0;
-  let moov = 0;
-  let media = 0;
-  let boxes = 0;
-  while (at < layout.fileSize) {
-    if (++boxes > 4096 || layout.fileSize - at < 8) return false;
+  async function headerAt(at: number) {
     const head = await exact(at, 8);
     const type = head.toString('latin1', 4, 8);
     let size = head.readUInt32BE();
     let header = 8;
     if (size === 1) {
-      if (layout.fileSize - at < 16) return false;
+      if (layout.fileSize - at < 16) return undefined;
       const wide = (await exact(at + 8, 8)).readBigUInt64BE();
-      if (wide > BigInt(Number.MAX_SAFE_INTEGER)) return false;
+      if (wide > BigInt(Number.MAX_SAFE_INTEGER)) return undefined;
       size = Number(wide);
       header = 16;
     } else if (size === 0 && type === 'mdat') size = layout.fileSize - at;
-    if (size < header || size > layout.fileSize - at) return false;
+    if (size < header || size > layout.fileSize - at) return undefined;
+    return { type, size };
+  }
+  function acceptBox(type: string, at: number): boolean {
     if (at === 0) {
       if (type !== 'ftyp') return false;
     } else if (type === 'moov') {
@@ -125,7 +123,17 @@ async function wholeMp4(
       if (moov !== 1) return false;
       media++;
     } else if (!['free', 'skip', 'wide'].includes(type)) return false;
-    at += size;
+    return true;
+  }
+  let at = 0;
+  let moov = 0;
+  let media = 0;
+  let boxes = 0;
+  while (at < layout.fileSize) {
+    if (++boxes > 4096 || layout.fileSize - at < 8) return false;
+    const box = await headerAt(at); // NOSONAR — The current box determines the next header offset.
+    if (!box || !acceptBox(box.type, at)) return false;
+    at += box.size;
   }
   return moov === 1 && media >= 1;
 }
@@ -159,13 +167,7 @@ export class CompletedMovieInspector {
     return row;
   }
 
-  async inspect(
-    binding: RetrievedMovieBinding,
-    signal: AbortSignal,
-  ): Promise<RetrievedMovieObservation | undefined> {
-    signal.throwIfAborted();
-    if (this.abort.signal.aborted) return undefined;
-    const owned = Object.freeze({ ...binding });
+  private currentEvidence(owned: RetrievedMovieBinding): Evidence | undefined {
     const row = this.row(owned);
     let stored = this.evidence.get(owned.generationId);
     if (
@@ -189,6 +191,53 @@ export class CompletedMovieInspector {
       this.evidence.delete(owned.generationId);
       stored = undefined;
     }
+    return stored;
+  }
+
+  private scheduleInspection(
+    owned: RetrievedMovieBinding,
+    layout: PreparationPieceLayout,
+    complete: boolean,
+  ): void {
+    const now = this.now();
+    // A settled failure is forgotten once its back-off has been idle for the longest step.
+    for (const [id, retry] of this.retries) {
+      if (retry.at + MAX_RETRY_MS <= now) this.retries.delete(id);
+    }
+    // Completion adds new evidence, so a failed prefix need not delay the first full scan.
+    const retry = this.retries.get(owned.generationId);
+    if (retry && retry.at > now && (retry.complete || !complete)) return;
+    let failed = false;
+    const work = this.prepare(owned, layout, complete)
+      .catch(() => {
+        failed = true;
+        this.options.logger.warn(
+          { event: 'playback.retrieved.inspection_unavailable' },
+          'Completed movie inspection unavailable',
+        );
+      })
+      .finally(() => {
+        if (this.evidence.has(owned.generationId)) this.retries.delete(owned.generationId);
+        else {
+          // Repeated failures of the same evidence double the wait, 5 s up to 5 min; a prefix
+          // that is merely still too short keeps the first step.
+          const attempts = failed && retry?.complete === complete ? retry.attempts + 1 : 1;
+          const delay = Math.min(FIRST_RETRY_MS * 2 ** (attempts - 1), MAX_RETRY_MS);
+          this.retries.set(owned.generationId, { at: this.now() + delay, complete, attempts });
+        }
+        this.active = undefined;
+      });
+    this.active = work;
+  }
+
+  async inspect(
+    binding: RetrievedMovieBinding,
+    signal: AbortSignal,
+  ): Promise<RetrievedMovieObservation | undefined> {
+    signal.throwIfAborted();
+    if (this.abort.signal.aborted) return undefined;
+    const owned = Object.freeze({ ...binding });
+    const stored = this.currentEvidence(owned);
     const snapshot = await this.options.control.observe(native(owned), signal);
     if (
       snapshot.state !== 'confirmed' ||
@@ -205,37 +254,8 @@ export class CompletedMovieInspector {
     while (pieces[contiguous] === contiguous) contiguous++;
     const available = contiguous * layout.pieceSize;
     if (!stored) {
-      if (!this.active && (complete || available >= 65536)) {
-        const now = this.now();
-        // A settled failure is forgotten once its back-off has been idle for the longest step.
-        for (const [id, retry] of this.retries) {
-          if (retry.at + MAX_RETRY_MS <= now) this.retries.delete(id);
-        }
-        // Completion adds new evidence, so a failed prefix need not delay the first full scan.
-        const retry = this.retries.get(owned.generationId);
-        if (retry && retry.at > now && (retry.complete || !complete)) return undefined;
-        let failed = false;
-        const work = this.prepare(owned, layout, complete)
-          .catch(() => {
-            failed = true;
-            this.options.logger.warn(
-              { event: 'playback.retrieved.inspection_unavailable' },
-              'Completed movie inspection unavailable',
-            );
-          })
-          .finally(() => {
-            if (this.evidence.has(owned.generationId)) this.retries.delete(owned.generationId);
-            else {
-              // Repeated failures of the same evidence double the wait, 5 s up to 5 min; a prefix
-              // that is merely still too short keeps the first step.
-              const attempts = failed && retry?.complete === complete ? retry.attempts + 1 : 1;
-              const delay = Math.min(FIRST_RETRY_MS * 2 ** (attempts - 1), MAX_RETRY_MS);
-              this.retries.set(owned.generationId, { at: this.now() + delay, complete, attempts });
-            }
-            this.active = undefined;
-          });
-        this.active = work;
-      }
+      if (!this.active && (complete || available >= 65536))
+        this.scheduleInspection(owned, layout, complete);
       return undefined;
     }
     const buffer = startBufferTarget({
@@ -256,8 +276,8 @@ export class CompletedMovieInspector {
         for (let index = 0; index < Math.ceil(needed / reader.pieceSize); index++) {
           this.row(owned, evidence.identity);
           signal.throwIfAborted();
-          if (!(await reader.read(file, index, signal)))
-            throw new Error('Verified movie buffer unavailable');
+          const piece = await reader.read(file, index, signal); // NOSONAR — Recheck ownership and cancellation before each bounded read.
+          if (!piece) throw new Error('Verified movie buffer unavailable');
         }
       });
       this.row(owned, stored.identity);

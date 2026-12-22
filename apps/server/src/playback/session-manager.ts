@@ -144,40 +144,12 @@ export class SessionManager {
     let transferred = false;
     const input = source?.feed;
     try {
-      if (this.shuttingDown) return { kind: 'failed' };
-      // Supplied only by admitted-media composition, never by browser request fields.
-      if (
-        input &&
-        (inputPath !== 'pipe:0' ||
-          startSec !== 0 ||
-          ffmpegArgs(inputPath, streams, this.options.dir, startSec, audioIndex, 'verified') ===
-            null)
-      )
-        return { kind: 'not_playable' };
-      // Known before any take-over: a title without video must not end someone's stream.
-      if (!streams.some((stream) => stream.type === 'video')) return { kind: 'not_playable' };
-      // A caller bound to be refused costs no probe.
-      if (this.atLimit() && this.victimFor(opener) === undefined) return { kind: 'busy' };
+      const refusal = this.refuseOpen(opener, inputPath, streams, startSec, audioIndex, input);
+      if (refusal) return refusal;
       // Probed before the limit check: nothing may be awaited between it and the reservation.
       const offsetSec = await this.realStart(inputPath, streams, startSec, audioIndex);
-      let preempted: Promise<boolean> | undefined;
-      if (this.atLimit()) {
-        const victim = this.victimFor(opener);
-        if (victim === undefined) return { kind: 'busy' };
-        const { owner, role } = this.sessions.get(victim) ?? {};
-        this.options.logger.info(
-          {
-            event: 'playback.session.takeover',
-            session: victim,
-            victimOwner: owner,
-            victimRole: role,
-            by: opener.userId,
-          },
-          'session taken over',
-        );
-        // `close` forgets the session synchronously: the slot is free before any await.
-        preempted = this.close(victim, 'takeover');
-      }
+      const preempted = this.preemptIfFull(opener);
+      if (preempted === false) return { kind: 'busy' };
       // Reserved before the first await (nothing is awaited since the check), so concurrent
       // opens cannot both pass the limit.
       this.starting += 1;
@@ -187,19 +159,7 @@ export class SessionManager {
         await mkdir(this.options.dir, { recursive: true });
         dir = await mkdtemp(join(this.options.dir, SESSION_PREFIX));
         if (source?.captions !== undefined) {
-          try {
-            await writeFile(join(dir, RETRIEVED_SUBTITLE_NAME), source.captions, {
-              flag: 'wx',
-              mode: 0o600,
-            });
-          } catch {
-            this.options.logger.warn(
-              { event: 'playback.caption_unavailable' },
-              'Playback captions could not be prepared',
-            );
-            await this.remove(dir);
-            return { kind: 'failed' };
-          }
+          if (!(await this.writeCaptions(dir, source.captions))) return { kind: 'failed' };
         }
       } finally {
         this.starting -= 1;
@@ -255,18 +215,7 @@ export class SessionManager {
         await this.remove(dir);
         return { kind: 'failed' };
       }
-      const timer = setTimeout(() => void this.close(id, 'idle'), this.idleMs);
-      this.sessions.set(id, {
-        owner: opener.userId,
-        role: opener.role,
-        dir,
-        handle,
-        timer,
-        hasCaptions: source?.captions !== undefined,
-        ...(source ? { release: source.release } : {}),
-        ...(source?.withdraw ? { withdraw: source.withdraw } : {}),
-        ...(source?.authorized ? { authorized: source.authorized } : {}),
-      });
+      this.registerSession(id, opener, dir, handle, source);
       transferred = true;
 
       const deadline = Date.now() + this.readyTimeoutMs;
@@ -301,6 +250,87 @@ export class SessionManager {
     } finally {
       if (!transferred) await source?.release();
     }
+  }
+
+  private refuseOpen(
+    opener: Opener,
+    inputPath: string,
+    streams: readonly StreamInfo[],
+    startSec: number,
+    audioIndex: number,
+    input: TranscodeInput | undefined,
+  ): OpenResult | undefined {
+    if (this.shuttingDown) return { kind: 'failed' };
+    // Supplied only by admitted-media composition, never by browser request fields.
+    if (
+      input &&
+      (inputPath !== 'pipe:0' ||
+        startSec !== 0 ||
+        ffmpegArgs(inputPath, streams, this.options.dir, startSec, audioIndex, 'verified') === null)
+    )
+      return { kind: 'not_playable' };
+    // Known before any take-over: a title without video must not end someone's stream.
+    if (!streams.some((stream) => stream.type === 'video')) return { kind: 'not_playable' };
+    // A caller bound to be refused costs no probe.
+    if (this.atLimit() && this.victimFor(opener) === undefined) return { kind: 'busy' };
+    return undefined;
+  }
+  private registerSession(
+    id: string,
+    opener: Opener,
+    dir: string,
+    handle: TranscodeHandle,
+    source?: VerifiedSessionSource,
+  ): void {
+    const timer = setTimeout(() => void this.close(id, 'idle'), this.idleMs);
+    this.sessions.set(id, {
+      owner: opener.userId,
+      role: opener.role,
+      dir,
+      handle,
+      timer,
+      hasCaptions: source?.captions !== undefined,
+      ...(source ? { release: source.release } : {}),
+      ...(source?.withdraw ? { withdraw: source.withdraw } : {}),
+      ...(source?.authorized ? { authorized: source.authorized } : {}),
+    });
+  }
+  private preemptIfFull(opener: Opener): Promise<boolean> | false | undefined {
+    if (this.atLimit()) {
+      const victim = this.victimFor(opener);
+      if (victim === undefined) return false;
+      const { owner, role } = this.sessions.get(victim) ?? {};
+      this.options.logger.info(
+        {
+          event: 'playback.session.takeover',
+          session: victim,
+          victimOwner: owner,
+          victimRole: role,
+          by: opener.userId,
+        },
+        'session taken over',
+      );
+      // `close` forgets the session synchronously: the slot is free before any await.
+      return this.close(victim, 'takeover');
+    }
+    return undefined;
+  }
+
+  private async writeCaptions(dir: string, captions: string): Promise<boolean> {
+    try {
+      await writeFile(join(dir, RETRIEVED_SUBTITLE_NAME), captions, {
+        flag: 'wx',
+        mode: 0o600,
+      });
+    } catch {
+      this.options.logger.warn(
+        { event: 'playback.caption_unavailable' },
+        'Playback captions could not be prepared',
+      );
+      await this.remove(dir);
+      return false;
+    }
+    return true;
   }
 
   private atLimit(): boolean {
@@ -482,7 +512,7 @@ export class SessionManager {
     await Promise.all([...this.sessions.keys()].map((id) => this.close(id, 'shutdown')));
     if (
       !(await this.waitForDrain(
-        Promise.all([...this.closing]).then((results) => results.every(Boolean)),
+        Promise.all(this.closing).then((results) => results.every(Boolean)),
       ))
     )
       this.options.logger.warn(

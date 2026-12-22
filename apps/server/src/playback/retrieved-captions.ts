@@ -15,8 +15,8 @@ export function normalizeRetrievedCaptions(
   const normalized = text.replace(/^\uFEFF/u, '').replaceAll('\r\n', '\n');
   const [header, ...blocks] = normalized.trim().split(/\n{2,}/);
   if (!header || !/^WEBVTT(?:[ \t][^\n]*)?$/u.test(header)) return undefined;
-  const stamp = '(?:(\\d{2,}):)?([0-5]\\d):([0-5]\\d)\\.(\\d{3})';
-  const timing = new RegExp(`^${stamp} --> ${stamp}(?:[ \\t].*)?$`, 'u');
+  const stamp = String.raw`(?:(\d{2,}):)?([0-5]\d):([0-5]\d)\.(\d{3})`;
+  const timing = new RegExp(String.raw`^${stamp} --> ${stamp}(?:[ \t].*)?$`, 'u');
   let cues = 0;
   for (const block of blocks) {
     if (/^NOTE(?:[ \t\n]|$)/u.test(block)) continue;
@@ -41,7 +41,7 @@ export function normalizeRetrievedCaptions(
 }
 function hasUnsafeControls(text: string): boolean {
   for (let index = 0; index < text.length; index += 1) {
-    const code = text.charCodeAt(index);
+    const code = text.codePointAt(index) ?? 0;
     if (code < 32 && ![9, 10, 13].includes(code)) return true;
   }
   return false;

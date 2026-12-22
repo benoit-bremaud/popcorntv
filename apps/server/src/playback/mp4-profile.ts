@@ -13,6 +13,60 @@ export interface ClearMp4Profile {
   readonly prefixCueCount?: number;
 }
 
+function one(entries: readonly Box[], type: string): Box {
+  const selected = entries.filter((entry) => entry.type === type);
+  if (selected.length !== 1 || !selected[0]) throw new Error('Ambiguous MP4 structure');
+  return selected[0];
+}
+
+/** Return a fully present box only. A partial buffer cannot establish logical EOF. */
+export function prefixBox(bytes: Buffer, at: number, end = bytes.length): Box | undefined {
+  if (end - at < 8) return undefined;
+  let size = bytes.readUInt32BE(at);
+  let header = 8;
+  if (size === 1) {
+    if (end - at < 16) return undefined;
+    const wide = bytes.readBigUInt64BE(at + 8);
+    if (wide > BigInt(Number.MAX_SAFE_INTEGER)) return undefined;
+    size = Number(wide);
+    header = 16;
+  }
+  if (size < header || size > end - at) return undefined;
+  return {
+    type: bytes.toString('latin1', at + 4, at + 8),
+    start: at,
+    data: at + header,
+    end: at + size,
+  };
+}
+
+export function validFileType(bytes: Buffer, box: Box): boolean {
+  return (
+    box.type === 'ftyp' &&
+    box.end - box.data >= 8 &&
+    ['isom', 'iso2', 'mp41', 'mp42', 'avc1'].includes(
+      bytes.toString('latin1', box.data, box.data + 4),
+    )
+  );
+}
+
+function sampleFormat(type: string): { fixed: number; allowed: readonly string[] } {
+  switch (type) {
+    case 'avc1':
+      return { fixed: 78, allowed: ['avcC', 'btrt', 'pasp', 'colr', 'clap', 'fiel'] };
+    case 'mp4a':
+      return { fixed: 28, allowed: ['esds', 'btrt'] };
+    case 'tx3g':
+      return { fixed: 38, allowed: ['ftab', 'btrt'] };
+    default:
+      throw new Error('Protected or unsupported sample');
+  }
+}
+
+function validTrackCounts(video: number, audio: number, subtitles: number): boolean {
+  return video === 1 && audio >= 1 && audio <= 16 && subtitles >= 1 && subtitles <= 16;
+}
+
 /** Conservative non-fragmented first profile; absence of DRM declarations is not proof of valid samples. */
 export function clearMp4Profile(
   input: Uint8Array,
@@ -25,23 +79,10 @@ export function clearMp4Profile(
     const result: Box[] = [];
     for (let at = start; at < end;) {
       if (++count > 4096 || end - at < 8) throw new Error('MP4 box budget');
-      let size = bytes.readUInt32BE(at);
-      let header = 8;
-      if (size === 1) {
-        if (end - at < 16) throw new Error('MP4 truncated wide box');
-        const wide = bytes.readBigUInt64BE(at + 8);
-        if (wide > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('MP4 wide box');
-        size = Number(wide);
-        header = 16;
-      }
-      if (size < header || size > end - at) throw new Error('MP4 box bounds');
-      result.push({
-        type: bytes.toString('latin1', at + 4, at + 8),
-        start: at,
-        data: at + header,
-        end: at + size,
-      });
-      at += size;
+      const box = prefixBox(bytes, at, end);
+      if (!box) throw new Error('MP4 box bounds');
+      result.push(box);
+      at = box.end;
     }
     return result;
   }
@@ -50,11 +91,6 @@ export function clearMp4Profile(
     if (entries.some((entry) => !allowed.includes(entry.type)))
       throw new Error('Unsupported MP4 structure');
     return entries;
-  }
-  function one(entries: readonly Box[], type: string): Box {
-    const selected = entries.filter((entry) => entry.type === type);
-    if (selected.length !== 1 || !selected[0]) throw new Error('Ambiguous MP4 structure');
-    return selected[0];
   }
   function references(dinf: Box): void {
     const dref = one(children(dinf, ['dref']), 'dref');
@@ -87,115 +123,105 @@ export function clearMp4Profile(
     )
       throw new Error('Invalid sample description');
     const type = sample.type;
-    const fixed = type === 'avc1' ? 78 : type === 'mp4a' ? 28 : type === 'tx3g' ? 38 : 0;
-    if (!fixed || sample.end - sample.data < fixed)
-      throw new Error('Protected or unsupported sample');
+    const { fixed, allowed } = sampleFormat(type);
+    if (sample.end - sample.data < fixed) throw new Error('Protected or unsupported sample');
     if (type === 'mp4a' && bytes.readUInt16BE(sample.data + 8) !== 0)
       throw new Error('Unsupported audio version');
     const extra = boxes(sample.data + fixed, sample.end);
-    const allowed =
-      type === 'avc1'
-        ? ['avcC', 'btrt', 'pasp', 'colr', 'clap', 'fiel']
-        : type === 'mp4a'
-          ? ['esds', 'btrt']
-          : ['ftab', 'btrt'];
     if (extra.some((entry) => !allowed.includes(entry.type)))
       throw new Error('Protected or unsupported sample extension');
     if (type === 'avc1') one(extra, 'avcC');
     if (type === 'mp4a') one(extra, 'esds');
     return type as 'avc1' | 'mp4a' | 'tx3g';
   }
-  try {
+  function frontMovie(): Box | undefined {
     // Stop at the complete front moov; a partial mdat must never be treated as logical EOF.
     let at = 0;
-    let moov: Box | undefined;
-    while (at + 8 <= bytes.length && !moov) {
-      let size = bytes.readUInt32BE(at);
-      let header = 8;
-      if (size === 1) {
-        if (at + 16 > bytes.length) return undefined;
-        const wide = bytes.readBigUInt64BE(at + 8);
-        if (wide > BigInt(Number.MAX_SAFE_INTEGER)) return undefined;
-        size = Number(wide);
-        header = 16;
-      }
-      if (size < header || size > bytes.length - at || ++count > 4096) return undefined;
-      const type = bytes.toString('latin1', at + 4, at + 8);
+    while (at + 8 <= bytes.length) {
+      const box = prefixBox(bytes, at);
+      if (!box || ++count > 4096) return undefined;
       if (at === 0) {
-        if (
-          type !== 'ftyp' ||
-          size < header + 8 ||
-          !['isom', 'iso2', 'mp41', 'mp42', 'avc1'].includes(
-            bytes.toString('latin1', at + header, at + header + 4),
-          )
-        )
-          return undefined;
-      } else if (type === 'moov') moov = { type, start: at, data: at + header, end: at + size };
-      else if (!['free', 'skip', 'wide'].includes(type)) return undefined;
-      at += size;
+        if (!validFileType(bytes, box)) return undefined;
+      } else if (box.type === 'moov') return box;
+      else if (!['free', 'skip', 'wide'].includes(box.type)) return undefined;
+      at = box.end;
     }
-    if (!moov) return undefined;
-    const tracks = children(moov, ['mvhd', 'trak', 'udta', 'meta', 'iods']).filter(
-      (entry) => entry.type === 'trak',
-    );
-    if (tracks.length < 3 || tracks.length > 33) return undefined;
+    return undefined;
+  }
+  function trackSamples(track: Box): Box[] {
+    const mdia = one(children(track, ['tkhd', 'edts', 'mdia', 'udta']), 'mdia');
+    const minf = one(children(mdia, ['mdhd', 'hdlr', 'minf']), 'minf');
+    const media = children(minf, ['vmhd', 'smhd', 'nmhd', 'stbl', 'dinf']);
+    references(one(media, 'dinf'));
+    const samples = children(one(media, 'stbl'), [
+      'stsd',
+      'stts',
+      'stsc',
+      'stsz',
+      'stco',
+      'co64',
+      'ctts',
+      'stss',
+      'sgpd',
+      'sbgp',
+    ]);
+    for (const group of samples.filter((entry) => ['sgpd', 'sbgp'].includes(entry.type))) {
+      if (
+        group.end - group.data < 8 ||
+        !['roll', 'prol', 'rap ', 'sync'].includes(
+          bytes.toString('latin1', group.data + 4, group.data + 8),
+        )
+      )
+        throw new Error('Unsupported MP4 sample group');
+    }
+    return samples;
+  }
+  function summarize(tracks: Box[], moov: Box): ClearMp4Profile | undefined {
     let videoTracks = 0;
     let audioTracks = 0;
     let subtitleTracks = 0;
     let prefixCueCount: number | undefined;
     for (const track of tracks) {
-      const mdia = one(children(track, ['tkhd', 'edts', 'mdia', 'udta']), 'mdia');
-      const minf = one(children(mdia, ['mdhd', 'hdlr', 'minf']), 'minf');
-      const media = children(minf, ['vmhd', 'smhd', 'nmhd', 'stbl', 'dinf']);
-      references(one(media, 'dinf'));
-      const samples = children(one(media, 'stbl'), [
-        'stsd',
-        'stts',
-        'stsc',
-        'stsz',
-        'stco',
-        'co64',
-        'ctts',
-        'stss',
-        'sgpd',
-        'sbgp',
-      ]);
-      for (const group of samples.filter((entry) => ['sgpd', 'sbgp'].includes(entry.type))) {
-        if (
-          group.end - group.data < 8 ||
-          !['roll', 'prol', 'rap ', 'sync'].includes(
-            bytes.toString('latin1', group.data + 4, group.data + 8),
-          )
-        )
-          return undefined;
-      }
+      const samples = trackSamples(track);
       const codec = description(one(samples, 'stsd'));
-      if (codec === 'avc1') videoTracks++;
-      else if (codec === 'mp4a') audioTracks++;
-      else {
-        subtitleTracks++;
-        if (partialFileSize !== undefined) {
-          if (subtitleTracks !== 1 || samples.length !== 5) return undefined;
-          prefixCueCount = countPrefixCues(
-            bytes,
-            at,
-            partialFileSize,
-            one(samples, 'stsz'),
-            one(samples, 'stco'),
-            one(samples, 'stsc'),
-            one(samples, 'stts'),
-          );
-          if (!prefixCueCount) return undefined;
-        }
+      if (codec === 'avc1') {
+        videoTracks++;
+        continue;
       }
+      if (codec === 'mp4a') {
+        audioTracks++;
+        continue;
+      }
+      subtitleTracks++;
+      if (partialFileSize === undefined) continue;
+      if (subtitleTracks !== 1 || samples.length !== 5) return undefined;
+      prefixCueCount = countPrefixCues(
+        bytes,
+        moov.end,
+        partialFileSize,
+        one(samples, 'stsz'),
+        one(samples, 'stco'),
+        one(samples, 'stsc'),
+        one(samples, 'stts'),
+      );
+      if (!prefixCueCount) return undefined;
     }
-    return videoTracks === 1 &&
-      audioTracks >= 1 &&
-      audioTracks <= 16 &&
-      subtitleTracks >= 1 &&
-      subtitleTracks <= 16
-      ? { videoTracks, audioTracks, subtitleTracks, ...(prefixCueCount ? { prefixCueCount } : {}) }
-      : undefined;
+    if (!validTrackCounts(videoTracks, audioTracks, subtitleTracks)) return undefined;
+    return {
+      videoTracks,
+      audioTracks,
+      subtitleTracks,
+      ...(prefixCueCount ? { prefixCueCount } : {}),
+    };
+  }
+  try {
+    const moov = frontMovie();
+    if (!moov) return undefined;
+    const tracks = children(moov, ['mvhd', 'trak', 'udta', 'meta', 'iods']).filter(
+      (entry) => entry.type === 'trak',
+    );
+    if (tracks.length < 3 || tracks.length > 33) return undefined;
+    return summarize(tracks, moov);
   } catch {
     // log: n/a — pure untrusted format admission returns unsupported; callers log the outcome.
     return undefined;
@@ -245,18 +271,22 @@ function countPrefixCues(
     const duration = word(times, 3 + 2 * run);
     if (!length || index + length > count) return 0;
     for (let n = 0; n < length; n++, index++) {
-      const offset = word(offsets, 2 + index);
-      const size = word(sizes, 3 + index);
-      if (offset < end || size < 2 || offset + size > fileSize) return 0;
-      end = offset + size;
-      // A zero-duration terminal length field has no room for dialogue.
-      if (index === count - 1 && duration === 0 && size === 2 && offset >= bytes.length) continue;
-      if (end > bytes.length || bytes.readUInt16BE(offset) !== size - 2) return 0;
-      if (size > 2) {
-        if (!duration) return 0;
-        cues++;
-      }
+      if (!readCue(duration)) return 0;
     }
   }
   return index === count ? cues : 0;
+
+  function readCue(duration: number): boolean {
+    const offset = word(offsets, 2 + index);
+    const size = word(sizes, 3 + index);
+    if (offset < end || size < 2 || offset + size > fileSize) return false;
+    end = offset + size;
+    // A zero-duration terminal length field has no room for dialogue.
+    if (index === count - 1 && duration === 0 && size === 2 && offset >= bytes.length) return true;
+    if (end > bytes.length || bytes.readUInt16BE(offset) !== size - 2) return false;
+    if (size === 2) return true;
+    if (!duration) return false;
+    cues++;
+    return true;
+  }
 }

@@ -34,6 +34,8 @@ export class VerifiedStartBufferPending extends Error {
   }
 }
 
+const DEFAULT_WAIT = Object.freeze({ pieceTimeoutMs: 30_000, pollMs: 200 });
+
 /**
  * One-shot internal decoder input. The caller must authorize the account/profile, admitted media
  * and progressive MP4 profile before opening a session. This layer binds bytes to the immutable
@@ -47,7 +49,7 @@ export function createVerifiedGenerationInput(
     readonly files: Pick<CacheFiles, 'read'>;
   },
   admission: VerifiedGenerationAdmission,
-  options: Omit<VerifiedStreamOptions, 'signal'> = { pieceTimeoutMs: 30_000, pollMs: 200 },
+  options: Omit<VerifiedStreamOptions, 'signal'> = DEFAULT_WAIT,
 ): TranscodeInput {
   const { generationId, attemptId, startBufferBytes } = admission;
   const layout = Object.freeze({
@@ -98,9 +100,10 @@ export function createVerifiedGenerationInput(
         const reader = createVerifiedPreparationReader(layout);
         // Readiness retains at most one piece. Delivery rereads and verifies private buffers,
         // so writes between readiness and decoding can never redirect unchecked bytes.
-        for (let index = 0; index < Math.ceil(startBufferBytes / reader.pieceSize); index += 1)
-          if ((await reader.read(guarded, index, bounded)) === undefined)
-            throw new VerifiedStartBufferPending();
+        for (let index = 0; index < Math.ceil(startBufferBytes / reader.pieceSize); index += 1) {
+          const piece = await reader.read(guarded, index, bounded); // NOSONAR — Verify one piece at a time to bound memory and stop at the first gap.
+          if (piece === undefined) throw new VerifiedStartBufferPending();
+        }
         check();
         const source = verifiedPreparationStream(guarded, layout, { ...wait, signal: bounded });
         const output = new Writable({

@@ -846,7 +846,7 @@ describe('partially retrieved movie file', () => {
     h.state.completed = [];
     const reads = h.read.mock.calls.length;
     expect(await h.inspector.inspect(h.bindingOf(), h.signal)).toBeUndefined();
-    expect(h.read.mock.calls.length).toBe(reads);
+    expect(h.read.mock.calls).toHaveLength(reads);
   });
 });
 
@@ -915,7 +915,7 @@ describe('serving a stored inspection', () => {
     await expect(h.inspector.inspect(h.bindingOf(), h.signal)).rejects.toThrow(
       'Movie inspection pin unavailable',
     );
-    expect(h.read.mock.calls.length).toBe(reads);
+    expect(h.read.mock.calls).toHaveLength(reads);
   });
 
   it('fails when the pin release is not confirmed, even if the read worked', async () => {
@@ -980,7 +980,7 @@ describe('shutdown', () => {
     await h.inspector.stop();
     const calls = h.observe.mock.calls.length;
     expect(await h.inspector.inspect(h.bindingOf(), h.signal)).toBeUndefined();
-    expect(h.observe.mock.calls.length).toBe(calls);
+    expect(h.observe.mock.calls).toHaveLength(calls);
   });
 
   it('aborts an inspection in flight and releases its resources', async () => {

@@ -59,6 +59,10 @@ export interface RetrievedMoviePlaybackOptions {
 }
 
 type PendingState = Exclude<RetrievedMovieStart['state'], 'ready'>;
+function validStartBytes(bytes: number, fileSize: number): boolean {
+  return Number.isSafeInteger(bytes) && bytes >= 0 && bytes <= fileSize;
+}
+
 function pending(
   state: PendingState,
   fillRatio = 0,
@@ -78,6 +82,72 @@ type Admission =
       readonly buffer: StartBufferTarget;
       readonly captions: string;
     };
+
+function admittedMedia(
+  binding: RetrievedMovieBinding,
+  observed: RetrievedMovieObservation,
+  audioIndex: number,
+) {
+  if (
+    !Array.isArray(observed.layout.pieceHashes) ||
+    observed.layout.pieceHashes.length > MAX_PREPARATION_PIECES ||
+    !Array.isArray(observed.media.streams) ||
+    observed.media.streams.length > 128
+  )
+    return pending('unsupported');
+  const layout = Object.freeze({
+    ...observed.layout,
+    pieceHashes: Object.freeze([...observed.layout.pieceHashes]),
+  });
+  if (
+    fingerprintPreparationLayout(layout) !== binding.layoutFingerprint ||
+    layout.fileSize !== binding.fileSize
+  )
+    return pending('unavailable');
+  const captions =
+    observed.frenchCaptions?.complete === true
+      ? normalizeRetrievedCaptions(observed.frenchCaptions.text, observed.durationSec)
+      : undefined;
+  if (
+    observed.container !== 'mp4' ||
+    observed.frontIndexed !== true ||
+    observed.encrypted !== false ||
+    !captions
+  )
+    return pending('unsupported');
+  const streams = observed.media.streams.map((stream) => Object.freeze({ ...stream }));
+  const audios = streams.filter((stream) => stream.type === 'audio');
+  if (
+    !Number.isInteger(audioIndex) ||
+    audioIndex < 0 ||
+    !audios[audioIndex] ||
+    audios[audioIndex]?.codec.toLowerCase() !== 'aac' ||
+    streams.find((stream) => stream.type === 'video')?.codec.toLowerCase() !== 'h264'
+  )
+    return pending('unsupported');
+  if (
+    versionVerdict({ ...observed.media, streams, externalSubtitleLanguages: ['fr'] }).state !==
+    'conforming'
+  )
+    return pending('unsupported');
+  if (
+    observed.verifiedStartBytes !== undefined &&
+    !validStartBytes(observed.verifiedStartBytes, binding.fileSize)
+  )
+    return pending('unavailable');
+  return { state: 'supported' as const, layout, captions, streams };
+}
+
+function demandFailure(state: string): PendingState {
+  if (state === 'not_allowed' || state === 'vpn_unavailable' || state === 'source_unavailable')
+    return state;
+  return 'busy';
+}
+
+function sessionFailure(kind: 'busy' | 'not_playable' | 'failed'): PendingState {
+  if (kind === 'busy') return 'busy';
+  return kind === 'not_playable' ? 'unsupported' : 'unavailable';
+}
 
 /** One bounded admission at a time; a timed-out underlying operation retains its occupied slot. */
 export class RetrievedMoviePlayback {
@@ -198,6 +268,21 @@ export class RetrievedMoviePlayback {
     }
   }
 
+  private observationFailure(observed: RetrievedMovieObservation) {
+    const at = this.now();
+    if (
+      !Number.isSafeInteger(at) ||
+      at < 0 ||
+      !Number.isSafeInteger(observed.observedAtMs) ||
+      observed.observedAtMs < 0 ||
+      observed.observedAtMs > at ||
+      at - observed.observedAtMs > 5000
+    )
+      return pending('unavailable');
+    if (observed.vpnReady !== true) return pending('vpn_unavailable', 0, this.now() + 1000);
+    return undefined;
+  }
+
   private async admit(
     principal: SchedulerPrincipal,
     tmdbId: number,
@@ -211,68 +296,14 @@ export class RetrievedMoviePlayback {
     signal.throwIfAborted();
     if (!this.allowed(principal)) return pending('not_allowed');
     if (!observed || !this.matches(binding, observed)) return pending('unavailable');
-    const at = this.now();
-    if (
-      !Number.isSafeInteger(at) ||
-      at < 0 ||
-      !Number.isSafeInteger(observed.observedAtMs) ||
-      observed.observedAtMs < 0 ||
-      observed.observedAtMs > at ||
-      at - observed.observedAtMs > 5000
-    )
-      return pending('unavailable');
-    if (observed.vpnReady !== true) return pending('vpn_unavailable', 0, this.now() + 1000);
+    const failure = this.observationFailure(observed);
+    if (failure) return failure;
     const { durationSec, measuredBitsPerSec } = observed;
-    if (
-      !Array.isArray(observed.layout.pieceHashes) ||
-      observed.layout.pieceHashes.length > MAX_PREPARATION_PIECES ||
-      !Array.isArray(observed.media.streams) ||
-      observed.media.streams.length > 128
-    )
-      return pending('unsupported');
-    const layout = Object.freeze({
-      ...observed.layout,
-      pieceHashes: Object.freeze([...observed.layout.pieceHashes]),
-    });
-    if (
-      fingerprintPreparationLayout(layout) !== binding.layoutFingerprint ||
-      layout.fileSize !== binding.fileSize
-    )
-      return pending('unavailable');
-    const captions =
-      observed.frenchCaptions?.complete === true
-        ? normalizeRetrievedCaptions(observed.frenchCaptions.text, observed.durationSec)
-        : undefined;
-    if (
-      observed.container !== 'mp4' ||
-      observed.frontIndexed !== true ||
-      observed.encrypted !== false ||
-      !captions
-    )
-      return pending('unsupported');
-    const streams = observed.media.streams.map((stream) => Object.freeze({ ...stream }));
-    const audios = streams.filter((stream) => stream.type === 'audio');
-    if (
-      !Number.isInteger(audioIndex) ||
-      audioIndex < 0 ||
-      !audios[audioIndex] ||
-      audios[audioIndex]?.codec.toLowerCase() !== 'aac' ||
-      streams.find((stream) => stream.type === 'video')?.codec.toLowerCase() !== 'h264'
-    )
-      return pending('unsupported');
-    if (
-      versionVerdict({ ...observed.media, streams, externalSubtitleLanguages: ['fr'] }).state !==
-      'conforming'
-    )
-      return pending('unsupported');
+    const media = admittedMedia(binding, observed, audioIndex);
+    if (media.state !== 'supported') return media;
+    const { layout, captions, streams } = media;
     let contiguous: number;
     if (observed.verifiedStartBytes !== undefined) {
-      if (
-        !Number.isSafeInteger(observed.verifiedStartBytes) ||
-        observed.verifiedStartBytes < 0 ||
-        observed.verifiedStartBytes > binding.fileSize
-      )
-        return pending('unavailable');
       contiguous = observed.verifiedStartBytes;
     } else {
       const refreshed = await this.options.cache.refresh(binding.generationId, signal);
@@ -329,17 +360,7 @@ export class RetrievedMoviePlayback {
       if (!selected || !this.matches(binding, selected) || !this.allowed(principal))
         return pending('unavailable');
       if (!['retrieving', 'buffered'].includes(demand.state))
-        return pending(
-          demand.state === 'not_allowed'
-            ? 'not_allowed'
-            : demand.state === 'vpn_unavailable'
-              ? 'vpn_unavailable'
-              : demand.state === 'source_unavailable'
-                ? 'source_unavailable'
-                : 'busy',
-          buffer.fillRatio,
-          demand.retryAtMs,
-        );
+        return pending(demandFailure(demand.state), buffer.fillRatio, demand.retryAtMs);
       source = createVerifiedGenerationSource(this.options, {
         generationId: binding.generationId,
         attemptId: binding.attemptId,
@@ -359,14 +380,7 @@ export class RetrievedMoviePlayback {
       };
       handedOff = true;
       const result = await this.sessions.open(opener, 'pipe:0', streams, 0, audioIndex, owned);
-      if (result.kind !== 'ready')
-        return pending(
-          result.kind === 'busy'
-            ? 'busy'
-            : result.kind === 'not_playable'
-              ? 'unsupported'
-              : 'unavailable',
-        );
+      if (result.kind !== 'ready') return pending(sessionFailure(result.kind));
       if (signal.aborted || !this.allowed(principal)) {
         await this.sessions.close(result.id);
         return pending('unavailable');

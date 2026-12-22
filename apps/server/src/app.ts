@@ -156,6 +156,36 @@ const RATE_LIMIT_MAX = 300;
 /** Media routes get their own bucket, this many times larger (spec auth R13). */
 const MEDIA_FACTOR = 10;
 
+function libraryMetadata(options: AppOptions, app: FastifyInstance) {
+  const artwork = options.tmdb ? new ArtworkCache(options.artworkDir, options.tmdb) : null;
+  const metadata =
+    options.tmdb && artwork
+      ? new MetadataService({
+          repository: new MetadataRepository(options.db),
+          client: options.tmdb,
+          artwork,
+          logger: app.log,
+        })
+      : null;
+  const enrich = metadata ? (library: Library) => metadata.enrich(library) : null;
+  return { artwork, metadata, enrich };
+}
+
+function movieSourceSearch(options: AppOptions) {
+  const sourceRepository = new SourceSearchRepository(options.db);
+  return options.search && options.tmdb
+    ? new MovieSourceSearch(
+        sourceRepository,
+        createProwlarrDiscovery({
+          transport: options.search,
+          archiveMovie: options.retrievalConfig?.archiveMovie,
+          metadata: options.tmdb,
+          backoff: sourceRepository,
+        }),
+      )
+    : null;
+}
+
 /** Builds the HTTP application without listening — the tests inject requests directly. */
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   // Trust the listed proxy addresses only, never `true`: a peer outside the list (another
@@ -251,17 +281,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const repository = new LibraryRepository(options.db);
   const lock = new LibraryLock();
   const scanner = new LibraryScanner(repository, options.probe, options.mediaRoot);
-  const artwork = options.tmdb ? new ArtworkCache(options.artworkDir, options.tmdb) : null;
-  const metadata =
-    options.tmdb && artwork
-      ? new MetadataService({
-          repository: new MetadataRepository(options.db),
-          client: options.tmdb,
-          artwork,
-          logger: app.log,
-        })
-      : null;
-  const enrich = metadata ? (library: Library) => metadata.enrich(library) : null;
+  const { artwork, metadata, enrich } = libraryMetadata(options, app);
   registerLibraryRoutes(app, { repository, scanner, lock, mediaRoot: options.mediaRoot, enrich });
   let stopSchedule: (() => Promise<void>) | null = null;
   registerMetadataRoutes(app, {
@@ -321,19 +341,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     profiles,
     providers,
   });
-  const sourceRepository = new SourceSearchRepository(options.db);
-  const sourceSearch =
-    options.search && options.tmdb
-      ? new MovieSourceSearch(
-          sourceRepository,
-          createProwlarrDiscovery({
-            transport: options.search,
-            archiveMovie: options.retrievalConfig?.archiveMovie,
-            metadata: options.tmdb,
-            backoff: sourceRepository,
-          }),
-        )
-      : null;
+  const sourceSearch = movieSourceSearch(options);
   registerSourceSearchRoutes(app, { profiles, search: sourceSearch });
   if (options.retrievalConfig && options.retrieval)
     throw new Error('Ambiguous retrieval configuration');
