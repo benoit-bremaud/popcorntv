@@ -4,6 +4,7 @@ import {
   DEFAULT_SCHEDULER_SETTINGS,
   startRetrievalScheduler,
 } from './scheduler.js';
+import type { RetrievalIntent } from './scheduling-policy.js';
 import type {
   RetrievalAccountPolicy,
   SchedulerControl,
@@ -16,6 +17,63 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
+
+function pausedTransfer(targetId: string): SchedulerObservation {
+  return {
+    targetId,
+    running: false,
+    downloadLimitBytesPerSecond: 0,
+    complete: false,
+    startBufferFull: false,
+    favouriteThirdFull: false,
+    searchComplete: false,
+    readySeekOffsets: [],
+    failure: null,
+  };
+}
+
+type Harness = ReturnType<typeof fixture>;
+
+/** A browser-leased consumer: it must renew within the lease or its demand lapses. */
+function browser(
+  h: Harness,
+  actor: SchedulerPrincipal,
+  consumerId: string,
+  targetId: string,
+  intent: RetrievalIntent = 'prefetch',
+) {
+  return h.scheduler.requestTarget(
+    actor,
+    consumerId,
+    { existingId: targetId, create: () => targetId },
+    intent,
+    true,
+  );
+}
+
+/** The engine now reports the target as paused by a source or VPN failure. */
+function failJob(h: Harness, targetId: string, failure: 'source' | 'vpn'): void {
+  const current = h.jobs.get(targetId);
+  if (!current) throw new Error('Expected a tracked target');
+  h.jobs.set(targetId, {
+    ...current,
+    running: false,
+    downloadLimitBytesPerSecond: 0,
+    failure,
+  });
+}
+
+/** Browser `a` (lease ends at 1_060_000) and session `b` share `movie`, which fails at 1_059_000. */
+async function sharedFailure(h: Harness) {
+  const a = h.principal('a');
+  const b = h.principal('b');
+  await browser(h, a, 'sheet', 'movie');
+  await h.scheduler.request(b, 'play', 'movie', 'playback');
+  h.advance(59_000);
+  failJob(h, 'movie', 'vpn');
+  await h.scheduler.tick();
+  return { a, b };
+}
 
 function fixture(maxConcurrent = 3, renew?: SchedulerEngine['renew']) {
   let time = 1_000_000;
@@ -160,6 +218,7 @@ describe('retrieval scheduling control', () => {
       ),
     ).rejects.toThrow('ownership');
   });
+
   it('starts on sheet open, refreshes the same job and never demotes active playback on another open', async () => {
     const h = fixture();
     const actor = h.principal('a');
@@ -373,9 +432,188 @@ describe('retrieval scheduling control', () => {
     const stop = h.scheduler.stop();
     await vi.advanceTimersByTimeAsync(101);
     expect(await stop).toBe(false);
+    expect(h.logger.warn).toHaveBeenCalledWith(
+      { event: 'retrieval.scheduler.stop_unconfirmed' },
+      'Retrieval scheduler stop timed out',
+    );
     settle([]);
     await vi.runAllTimersAsync();
     expect(await h.scheduler.stop()).toBe(true);
+  });
+
+  it('forgets closed never-granted demands instead of refusing every new title', async () => {
+    const h = fixture();
+    h.scheduler.configure({ ...DEFAULT_SCHEDULER_SETTINGS, linkBytesPerSecond: 0 });
+    const actor = h.principal('a');
+    for (let index = 0; index < 512; index += 1) {
+      expect((await h.scheduler.request(actor, `c${index}`, `t${index}`)).state).toBe('queued');
+      await h.scheduler.close(actor, `c${index}`);
+    }
+    expect((await h.scheduler.request(actor, 'next', 'fresh')).state).toBe('queued');
+    expect(h.apply).not.toHaveBeenCalled();
+  });
+
+  it('keeps unfinished queued demand when the job table is full', async () => {
+    const h = fixture();
+    h.scheduler.configure({ ...DEFAULT_SCHEDULER_SETTINGS, linkBytesPerSecond: 0 });
+    for (let index = 0; index < 512; index += 1)
+      await h.scheduler.request(h.principal(`u${index % 8}`), `c${index}`, `t${index}`);
+    expect((await h.scheduler.request(h.principal('late'), 'c', 'fresh')).state).toBe('busy');
+  });
+
+  it('keeps scheduling when the engine retains more paused transfers than the job table', async () => {
+    const h = fixture();
+    const actor = h.principal('a');
+    for (let index = 0; index < 513; index += 1) {
+      await h.scheduler.request(actor, `c${index}`, `t${index}`);
+      await h.scheduler.close(actor, `c${index}`);
+    }
+    expect(h.jobs.size).toBe(513);
+    expect([...h.jobs.values()].every((job) => !job.running)).toBe(true);
+    expect((await h.scheduler.request(actor, 'next', 'fresh')).state).toBe('retrieving');
+    expect(h.jobs.get('fresh')?.running).toBe(true);
+    expect(await h.scheduler.stop()).toBe(true);
+    expect(h.jobs.get('fresh')?.running).toBe(false);
+    expect(h.logger.warn).not.toHaveBeenCalled();
+  });
+
+  it('ignores untracked paused transfers so they never fill the job table', async () => {
+    const h = fixture();
+    for (let index = 0; index < 512; index += 1)
+      h.jobs.set(`kept${index}`, pausedTransfer(`kept${index}`));
+    const actor = h.principal('a');
+    expect((await h.scheduler.request(actor, 'x', 'fresh')).state).toBe('retrieving');
+    expect((await h.scheduler.request(actor, 'y', 'fresh2')).state).toBe('retrieving');
+  });
+
+  it('refuses an engine reply above the inventory bound without controlling anything', async () => {
+    const h = fixture();
+    for (let index = 0; index < 4097; index += 1)
+      h.jobs.set(`r${index}`, pausedTransfer(`r${index}`));
+    expect(await h.scheduler.tick()).toBe('unavailable');
+    expect(h.apply).not.toHaveBeenCalled();
+    expect(h.logger.warn).toHaveBeenCalledWith(
+      { event: 'retrieval.scheduler.cycle_unconfirmed' },
+      'Retrieval scheduling could not be confirmed',
+    );
+  });
+
+  it('pauses a running orphan even when the job table is full', async () => {
+    const h = fixture();
+    h.scheduler.configure({ ...DEFAULT_SCHEDULER_SETTINGS, linkBytesPerSecond: 0 });
+    for (let index = 0; index < 512; index += 1)
+      await h.scheduler.request(h.principal(`u${index % 8}`), `c${index}`, `t${index}`);
+    h.jobs.set('orphan', {
+      targetId: 'orphan',
+      running: true,
+      downloadLimitBytesPerSecond: 100,
+      complete: false,
+      startBufferFull: false,
+      favouriteThirdFull: false,
+      searchComplete: false,
+      readySeekOffsets: [],
+      failure: null,
+    });
+    expect(await h.scheduler.stop()).toBe(true);
+    expect(h.jobs.get('orphan')?.running).toBe(false);
+  });
+
+  it('sends the reopened sheet timestamp before a paused job can be forgotten', async () => {
+    const h = fixture();
+    const a = h.principal('a');
+    await h.scheduler.request(a, 'sheet', 'T');
+    const started = h.jobs.get('T');
+    if (!started) throw new Error('Expected started target');
+    h.jobs.set('T', { ...started, startBufferFull: true });
+    await h.scheduler.tick();
+    expect(h.jobs.get('T')?.running).toBe(false);
+    h.scheduler.configure({ ...DEFAULT_SCHEDULER_SETTINGS, linkBytesPerSecond: 0 });
+    for (let index = 0; index < 510; index += 1)
+      await h.scheduler.request(h.principal(`u${index % 8}`), `c${index}`, `q${index}`);
+    h.jobs.set('orphan', { ...pausedTransfer('orphan'), running: true });
+    h.advance(60_000);
+    h.trace.length = 0;
+    expect((await h.scheduler.request(a, 'sheet', 'T')).state).toBe('buffered');
+    expect(
+      h.trace
+        .flat()
+        .some((control) => control.targetId === 'T' && control.lastSheetOpenedAt === 1_060_000),
+    ).toBe(true);
+    expect(h.jobs.get('orphan')?.running).toBe(false);
+  });
+
+  it('forgets a paused playback-only job once its demand is gone', async () => {
+    const h = fixture();
+    h.scheduler.configure({ ...DEFAULT_SCHEDULER_SETTINGS, linkBytesPerSecond: 0 });
+    const a = h.principal('a');
+    expect((await h.scheduler.request(a, 'p', 'P', 'playback')).state).toBe('queued');
+    h.jobs.set('P', pausedTransfer('P'));
+    await h.scheduler.tick();
+    await h.scheduler.close(a, 'p');
+    for (let index = 0; index < 511; index += 1)
+      await h.scheduler.request(h.principal(`u${index % 8}`), `c${index}`, `q${index}`);
+    expect((await h.scheduler.request(h.principal('late'), 'c', 'fresh')).state).toBe('queued');
+  });
+
+  it('caps one account per title so another account can still join it', async () => {
+    const h = fixture();
+    const a = h.principal('a');
+    for (let index = 0; index < 8; index += 1)
+      expect((await h.scheduler.request(a, `c${index}`, 'movie')).state).not.toBe('busy');
+    expect(await h.scheduler.request(a, 'c8', 'movie')).toMatchObject({ state: 'busy' });
+    expect((await h.scheduler.request(h.principal('b'), 'c0', 'movie')).state).not.toBe('busy');
+  });
+
+  it('bypasses a failure backoff only after half of it and never without a failure', async () => {
+    const h = fixture();
+    const actor = h.principal('a');
+    await h.scheduler.request(actor, 'play', 'movie', 'playback');
+    let calls = h.apply.mock.calls.length;
+    await h.scheduler.retry(actor, 'play');
+    expect(h.apply).toHaveBeenCalledTimes(calls);
+    const original = h.jobs.get('movie');
+    if (!original) throw new Error('Expected running target');
+    h.jobs.set('movie', {
+      ...original,
+      failure: 'source',
+      running: false,
+      downloadLimitBytesPerSecond: 0,
+    });
+    await h.scheduler.tick();
+    calls = h.apply.mock.calls.length;
+    h.advance(499);
+    expect(await h.scheduler.retry(actor, 'play')).toMatchObject({ retryAtMs: 1_001_000 });
+    expect(h.apply).toHaveBeenCalledTimes(calls);
+    h.advance(1);
+    await h.scheduler.retry(actor, 'play');
+    expect(h.apply.mock.calls.length).toBeGreaterThan(calls);
+    expect(h.scheduler.observe(actor, 'play')).toMatchObject({
+      state: 'source_unavailable',
+      retryAtMs: 1_000_500 + 2000,
+    });
+    expect((await h.scheduler.retry(h.principal('b'), 'play')).state).toBe('not_allowed');
+  });
+
+  it('sends the owed pause to a failed playback-only job before it can be forgotten', async () => {
+    const h = fixture();
+    const actor = h.principal('a');
+    await h.scheduler.request(actor, 'play', 'movie', 'playback');
+    const original = h.jobs.get('movie');
+    if (!original) throw new Error('Expected running target');
+    h.jobs.set('movie', {
+      ...original,
+      failure: 'vpn',
+      running: false,
+      downloadLimitBytesPerSecond: 0,
+    });
+    h.trace.length = 0;
+    await h.scheduler.tick();
+    expect(h.trace.flat()).toMatchObject([
+      { targetId: 'movie', running: false, lastSheetOpenedAt: null },
+    ]);
+    h.trace.length = 0;
+    await h.scheduler.tick();
+    expect(h.trace).toHaveLength(0);
   });
 
   it('uses a serial one-second timer and stops it before draining transfers', async () => {
@@ -444,4 +682,343 @@ it('reports failed authority renewal without issuing another transfer command', 
   h.apply.mockClear();
   expect(await h.scheduler.tick()).toBe('unavailable');
   expect(h.apply).not.toHaveBeenCalled();
+});
+
+describe('browser lease expiry and shared retry timing', () => {
+  it('keeps the backoff of a job another live interest holds, and lets that interest drive it', async () => {
+    const h = fixture();
+    const { a, b } = await sharedFailure(h);
+    expect(h.scheduler.observe(b, 'play')).toMatchObject({
+      state: 'vpn_unavailable',
+      retryAtMs: 1_060_500 - 500,
+    });
+    const calls = h.apply.mock.calls.length;
+    h.advance(1000);
+    await h.scheduler.tick();
+    expect(h.scheduler.observe(a, 'sheet')).toBeUndefined();
+    expect(h.apply.mock.calls.length).toBeGreaterThan(calls);
+    expect(h.scheduler.observe(b, 'play')).toMatchObject({
+      state: 'vpn_unavailable',
+      retryAtMs: 1_060_000 + 2000,
+    });
+  });
+
+  it('does not touch the backoff, nor send a command, when the lease expires before the retry is due', async () => {
+    const h = fixture();
+    const a = h.principal('a');
+    const b = h.principal('b');
+    await browser(h, a, 'sheet', 'movie');
+    await h.scheduler.request(b, 'play', 'movie', 'playback');
+    h.advance(59_500);
+    failJob(h, 'movie', 'vpn');
+    await h.scheduler.tick();
+    const calls = h.apply.mock.calls.length;
+    h.advance(500);
+    await h.scheduler.tick();
+    expect(h.scheduler.observe(a, 'sheet')).toBeUndefined();
+    expect(h.scheduler.observe(b, 'play')).toMatchObject({
+      state: 'vpn_unavailable',
+      retryAtMs: 1_060_500,
+    });
+    expect(h.apply).toHaveBeenCalledTimes(calls);
+  });
+
+  it.each([
+    { at: 59_999, bypassed: true },
+    { at: 60_000, bypassed: false },
+  ])(
+    'lets the lease owner retry early only while the lease is live (at +$at ms)',
+    async ({ at, bypassed }) => {
+      const h = fixture();
+      const { a, b } = await sharedFailure(h);
+      const calls = h.apply.mock.calls.length;
+      h.advance(at - 59_000);
+      const status = await h.scheduler.retry(a, 'sheet');
+      if (bypassed) {
+        expect(h.apply.mock.calls.length).toBeGreaterThan(calls);
+        expect(status).toMatchObject({ state: 'vpn_unavailable', retryAtMs: 1_059_999 + 2000 });
+      } else {
+        expect(status.state).toBe('not_allowed');
+        expect(h.apply).toHaveBeenCalledTimes(calls);
+        expect(h.scheduler.observe(b, 'play')).toMatchObject({ retryAtMs: 1_060_000 });
+      }
+    },
+  );
+
+  it('lets the remaining interest retry early once the other one expired', async () => {
+    const h = fixture();
+    const { b } = await sharedFailure(h);
+    const calls = h.apply.mock.calls.length;
+    h.advance(1000);
+    expect((await h.scheduler.retry(b, 'play')).state).toBe('vpn_unavailable');
+    expect(h.apply.mock.calls.length).toBeGreaterThan(calls);
+  });
+
+  it('keeps the failure history on the job so a later consumer inherits the escalated backoff', async () => {
+    const h = fixture();
+    const a = h.principal('a');
+    await browser(h, a, 'sheet', 'movie');
+    h.advance(59_000);
+    failJob(h, 'movie', 'source');
+    await h.scheduler.tick();
+    h.advance(1000);
+    const late = h.principal('c');
+    expect(await h.scheduler.request(late, 'sheet', 'movie')).toMatchObject({
+      state: 'source_unavailable',
+      retryAtMs: 1_060_000 + 2000,
+    });
+    expect(h.scheduler.observe(a, 'sheet')).toBeUndefined();
+  });
+});
+
+describe('browser lease expiry and shared seek state', () => {
+  async function seekers(h: Harness, firstOffset: number, secondOffset: number) {
+    const a = h.principal('a');
+    const b = h.principal('b');
+    await browser(h, a, 'sheet', 'movie', 'early_play');
+    await h.scheduler.seek(a, 'sheet', firstOffset);
+    await h.scheduler.request(b, 'play', 'movie', 'playback');
+    await h.scheduler.seek(b, 'play', secondOffset);
+    return { a, b };
+  }
+  const lastOffsets = (h: Harness) => [...(h.trace.flat().at(-1)?.seekOffsets ?? [])].sort();
+
+  it('asks for every live consumer window, then only for the remaining consumer once one expires', async () => {
+    const h = fixture();
+    const { a, b } = await seekers(h, 8192, 4096);
+    expect(lastOffsets(h)).toEqual([4096, 8192]);
+    h.advance(60_000);
+    await h.scheduler.tick();
+    expect(lastOffsets(h)).toEqual([4096]);
+    expect(h.jobs.get('movie')?.running).toBe(true);
+    expect(h.scheduler.observe(b, 'play')?.state).toBe('retrieving');
+    expect(h.scheduler.observe(a, 'sheet')).toBeUndefined();
+  });
+
+  it('refuses a seek from an expired consumer without altering the shared windows', async () => {
+    const h = fixture();
+    const { a } = await seekers(h, 8192, 4096);
+    h.advance(60_000);
+    await h.scheduler.tick();
+    const commands = h.trace.length;
+    expect((await h.scheduler.seek(a, 'sheet', 12_288)).state).toBe('not_allowed');
+    expect(h.trace).toHaveLength(commands);
+    expect(lastOffsets(h)).toEqual([4096]);
+  });
+
+  it('sends no command when the expired consumer asked for the window another one still needs', async () => {
+    const h = fixture();
+    await seekers(h, 8192, 8192);
+    const commands = h.trace.length;
+    h.advance(60_000);
+    await h.scheduler.tick();
+    expect(h.trace).toHaveLength(commands);
+    expect(lastOffsets(h)).toEqual([8192]);
+  });
+
+  it('starts a re-posted expired consumer without its old window', async () => {
+    const h = fixture();
+    const { a } = await seekers(h, 8192, 4096);
+    h.advance(60_000);
+    await h.scheduler.tick();
+    await browser(h, a, 'sheet', 'movie', 'early_play');
+    expect(lastOffsets(h)).toEqual([4096]);
+    expect(h.scheduler.observe(a, 'sheet')?.state).toBe('retrieving');
+  });
+});
+
+describe('engine grant renewal', () => {
+  const newRenew = () => vi.fn<NonNullable<SchedulerEngine['renew']>>(async () => true);
+  const renewedTargets = (renew: ReturnType<typeof newRenew>) =>
+    renew.mock.lastCall?.[0].map((control) => control.targetId);
+
+  it('renews a frozen set of the granted controls only after the cycle commands are acknowledged', async () => {
+    const renew = newRenew();
+    const h = fixture(3, renew);
+    await h.scheduler.request(h.principal('a'), 'sheet', 'movie');
+    const controls = renew.mock.lastCall?.[0];
+    expect(controls).toMatchObject([{ targetId: 'movie', running: true }]);
+    expect(Object.isFrozen(controls)).toBe(true);
+    expect(h.apply.mock.invocationCallOrder.at(-1)).toBeLessThan(
+      renew.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it.each([
+    {
+      name: 'an empty acknowledgement',
+      arm: (h: Harness) => h.apply.mockResolvedValueOnce([]),
+    },
+    {
+      name: 'a rejected command',
+      arm: (h: Harness) => h.apply.mockRejectedValueOnce(new Error('engine down')),
+    },
+    {
+      name: 'an acknowledgement with a forged token',
+      arm: (h: Harness) =>
+        h.apply.mockImplementationOnce(async (controls) =>
+          controls.map((control) => ({
+            token: 'forged',
+            observation: pausedTransfer(control.targetId),
+          })),
+        ),
+    },
+    {
+      name: 'an unavailable inventory',
+      arm: (h: Harness) => h.inspect.mockRejectedValueOnce(new Error('inventory down')),
+    },
+    {
+      name: 'a duplicated transfer identity',
+      arm: (h: Harness) =>
+        h.inspect.mockResolvedValueOnce({
+          complete: true,
+          jobs: [pausedTransfer('twin'), pausedTransfer('twin')],
+        }),
+    },
+  ])('never renews on $name, and renews once the retried cycle is confirmed', async ({ arm }) => {
+    const renew = newRenew();
+    const h = fixture(3, renew);
+    const actor = h.principal('a');
+    arm(h);
+    await h.scheduler.request(actor, 'sheet', 'movie');
+    expect(renew).not.toHaveBeenCalled();
+    expect(await h.scheduler.tick()).toBe('applied');
+    expect(renew).toHaveBeenCalledOnce();
+    expect(h.apply.mock.invocationCallOrder.at(-1)).toBeLessThan(
+      renew.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it('never renews while a reduction is unconfirmed', async () => {
+    const renew = newRenew();
+    const h = fixture(3, renew);
+    const actor = h.principal('a');
+    await h.scheduler.request(actor, 'one', 'one');
+    renew.mockClear();
+    h.apply.mockResolvedValueOnce([]);
+    await h.scheduler.request(actor, 'two', 'two');
+    expect(renew).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      name: 'refuses',
+      arm: (renew: ReturnType<typeof newRenew>) => renew.mockResolvedValueOnce(false),
+      warned: false,
+    },
+    {
+      name: 'throws',
+      arm: (renew: ReturnType<typeof newRenew>) => renew.mockRejectedValueOnce(new Error('down')),
+      warned: true,
+    },
+  ])(
+    'replays no transfer command when the engine $name a renewal, then renews on the next tick',
+    async ({ arm, warned }) => {
+      const renew = newRenew();
+      const h = fixture(3, renew);
+      await browser(h, h.principal('a'), 'sheet', 'movie');
+      h.apply.mockClear();
+      h.logger.warn.mockClear();
+      renew.mockClear();
+      arm(renew);
+      expect(await h.scheduler.tick()).toBe('unavailable');
+      expect(h.logger.warn).toHaveBeenCalledTimes(warned ? 1 : 0);
+      expect(await h.scheduler.tick()).toBe('applied');
+      expect(h.apply).not.toHaveBeenCalled();
+      expect(renew).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('renews only the granted targets, never a queued one', async () => {
+    const renew = newRenew();
+    const h = fixture(1, renew);
+    await h.scheduler.request(h.principal('a'), 'sheet', 'one');
+    await h.scheduler.request(h.principal('b'), 'sheet', 'two');
+    expect(renewedTargets(renew)).toEqual(['one']);
+  });
+
+  it('stops renewing the target of an account whose policy was revoked', async () => {
+    const renew = newRenew();
+    const h = fixture(3, renew);
+    await h.scheduler.request(h.principal('a'), 'sheet', 'one');
+    await h.scheduler.request(h.principal('b'), 'sheet', 'two');
+    expect(renewedTargets(renew)?.sort()).toEqual(['one', 'two']);
+    h.policies.set('a', { adult: false, group: 'household' });
+    await h.scheduler.tick();
+    expect(renewedTargets(renew)).toEqual(['two']);
+  });
+
+  it('stops renewing a target once its last browser lease expired', async () => {
+    const renew = newRenew();
+    const h = fixture(3, renew);
+    await browser(h, h.principal('a'), 'sheet', 'movie');
+    expect(renewedTargets(renew)).toEqual(['movie']);
+    h.advance(60_000);
+    expect(await h.scheduler.tick()).toBe('applied');
+    expect(renewedTargets(renew)).toEqual([]);
+  });
+});
+
+describe('browser lease expiry owes the pause', () => {
+  it('sends the pause carrying the sheet timestamp once the last interest expires, and only once', async () => {
+    const h = fixture();
+    await browser(h, h.principal('a'), 'sheet', 'movie');
+    h.advance(60_000);
+    h.trace.length = 0;
+    await h.scheduler.tick();
+    expect(h.trace.flat()).toMatchObject([
+      { targetId: 'movie', running: false, lastSheetOpenedAt: 1_000_000 },
+    ]);
+    expect(h.jobs.get('movie')?.running).toBe(false);
+    expect(h.jobs.has('movie')).toBe(true);
+    h.trace.length = 0;
+    await h.scheduler.tick();
+    expect(h.trace).toHaveLength(0);
+  });
+
+  it('keeps owing the pause until the engine acknowledges it', async () => {
+    const h = fixture();
+    await browser(h, h.principal('a'), 'sheet', 'movie');
+    h.advance(60_000);
+    h.apply.mockResolvedValueOnce([]);
+    expect(await h.scheduler.tick()).toBe('unavailable');
+    expect(h.jobs.get('movie')?.running).toBe(true);
+    expect(await h.scheduler.tick()).toBe('applied');
+    expect(h.jobs.get('movie')?.running).toBe(false);
+  });
+
+  it('does not pause a job another interest still holds', async () => {
+    const h = fixture();
+    await browser(h, h.principal('a'), 'sheet', 'movie');
+    await h.scheduler.request(h.principal('b'), 'play', 'movie', 'playback');
+    h.advance(60_000);
+    h.trace.length = 0;
+    await h.scheduler.tick();
+    expect(h.trace.flat().some((control) => !control.running)).toBe(false);
+    expect(h.jobs.get('movie')?.running).toBe(true);
+  });
+
+  it('still sends the pause when the engine reports a failure after the last lease expired', async () => {
+    const h = fixture();
+    await browser(h, h.principal('a'), 'sheet', 'movie');
+    h.advance(60_000);
+    failJob(h, 'movie', 'vpn');
+    h.trace.length = 0;
+    await h.scheduler.tick();
+    expect(h.trace.flat()).toMatchObject([{ targetId: 'movie', running: false }]);
+  });
+
+  it('does not forget the running job under job-table pressure before its pause is sent', async () => {
+    const h = fixture();
+    await browser(h, h.principal('a'), 'sheet', 'movie');
+    for (let index = 0; index < 511; index += 1)
+      await h.scheduler.request(h.principal(`u${index % 8}`), `c${index}`, `t${index}`);
+    h.advance(60_000);
+    expect((await h.scheduler.request(h.principal('late'), 'c', 'fresh')).state).toBe('busy');
+    expect(h.jobs.get('movie')?.running).toBe(true);
+    h.trace.length = 0;
+    await h.scheduler.tick();
+    expect(h.trace.flat().some((c) => c.targetId === 'movie' && !c.running)).toBe(true);
+    expect(h.jobs.get('movie')?.running).toBe(false);
+  });
 });
