@@ -420,6 +420,12 @@ export class RetrievalScheduler {
   private async cycle(signal: AbortSignal, stopping: boolean): Promise<TickState> {
     const inventory = await this.engine.inspect(signal);
     signal.throwIfAborted();
+    this.track(inventory);
+    // Re-plan after every acknowledged reduction: arrivals, settings and progress can change.
+    return this.reconcile(signal, stopping, 3);
+  }
+
+  private track(inventory: Awaited<ReturnType<SchedulerEngine['inspect']>>): void {
     if (
       inventory.complete !== true ||
       !Array.isArray(inventory.jobs) ||
@@ -448,36 +454,46 @@ export class RetrievalScheduler {
       this.record(this.job(observed.targetId), observed, false);
     }
     this.prune();
-    // Re-plan after every acknowledged reduction: arrivals, settings and progress can change.
-    for (let round = 0; round < 3; round += 1) {
-      signal.throwIfAborted();
-      const plan = this.plan(stopping);
-      this.queued = new Map(plan.queued);
-      const grants = new Map(plan.selected.map((entry) => [entry.targetId, entry]));
-      const reductions: SchedulerControl[] = [];
-      for (const job of this.jobs.values()) {
-        const grant = grants.get(job.targetId);
-        const control = this.control(job, grant);
-        if (
-          (job.mayRun &&
-            (!grant || job.rate === 0 || job.rate > grant.downloadLimitBytesPerSecond)) ||
-          (!grant && this.owesStop(job, control))
-        )
-          reductions.push(control);
-      }
-      if (reductions.length) {
-        if (!(await this.apply(reductions, signal))) return 'unavailable';
-        continue;
-      }
-      const commands = plan.selected
-        .map((entry) => this.control(this.job(entry.targetId), entry))
-        .filter((entry) => {
-          const job = this.job(entry.targetId);
-          return !job.mayRun || job.signature !== this.signature(entry);
-        });
-      return !commands.length || (await this.apply(commands, signal)) ? 'applied' : 'unavailable';
+  }
+
+  /** Confirms every reduction before any grant; at most `rounds` re-plans per cycle. */
+  private async reconcile(
+    signal: AbortSignal,
+    stopping: boolean,
+    rounds: number,
+  ): Promise<TickState> {
+    if (rounds === 0) return 'busy';
+    signal.throwIfAborted();
+    const plan = this.plan(stopping);
+    this.queued = new Map(plan.queued);
+    const reductions = this.reductions(plan);
+    if (reductions.length)
+      return (await this.apply(reductions, signal))
+        ? this.reconcile(signal, stopping, rounds - 1)
+        : 'unavailable';
+    const commands = plan.selected
+      .map((entry) => this.control(this.job(entry.targetId), entry))
+      .filter((entry) => {
+        const job = this.job(entry.targetId);
+        return !job.mayRun || job.signature !== this.signature(entry);
+      });
+    return !commands.length || (await this.apply(commands, signal)) ? 'applied' : 'unavailable';
+  }
+
+  private reductions(plan: SchedulingPlan): SchedulerControl[] {
+    const grants = new Map(plan.selected.map((entry) => [entry.targetId, entry]));
+    const reductions: SchedulerControl[] = [];
+    for (const job of this.jobs.values()) {
+      const grant = grants.get(job.targetId);
+      const control = this.control(job, grant);
+      if (
+        (job.mayRun &&
+          (!grant || job.rate === 0 || job.rate > grant.downloadLimitBytesPerSecond)) ||
+        (!grant && this.owesStop(job, control))
+      )
+        reductions.push(control);
     }
-    return 'busy';
+    return reductions;
   }
 
   private plan(stopping: boolean): SchedulingPlan {
@@ -553,24 +569,8 @@ export class RetrievalScheduler {
     }
     const replies = await this.engine.apply(Object.freeze([...controls]), signal);
     signal.throwIfAborted();
-    if (replies.length !== controls.length) return false;
-    const byToken = new Map(replies.map((reply) => [reply.token, reply]));
-    if (byToken.size !== replies.length) return false;
-    const checked: Array<{ control: SchedulerControl; observed: SchedulerObservation }> = [];
-    for (const control of controls) {
-      const reply = byToken.get(control.token);
-      if (!reply || reply.observation.targetId !== control.targetId) return false;
-      const observed = observation(reply.observation);
-      if (
-        observed.running &&
-        (!control.running ||
-          observed.downloadLimitBytesPerSecond === 0 ||
-          observed.downloadLimitBytesPerSecond > control.downloadLimitBytesPerSecond)
-      )
-        return false;
-      if (control.running && !observed.running && observed.failure === null) return false;
-      checked.push({ control, observed });
-    }
+    const checked = checkedReplies(controls, replies);
+    if (!checked) return false;
     for (const { control, observed } of checked) {
       const job = this.job(control.targetId);
       this.record(job, observed, control.running);
@@ -705,6 +705,37 @@ export class RetrievalScheduler {
 }
 
 /** Bounded exponential backoff: 1 s, doubling, at most 30 s. */
+type EngineReply = Awaited<ReturnType<SchedulerEngine['apply']>>[number];
+
+/** Every control answered once, by its own target, within its grant; else undefined. */
+function checkedReplies(
+  controls: readonly SchedulerControl[],
+  replies: readonly EngineReply[],
+): Array<{ control: SchedulerControl; observed: SchedulerObservation }> | undefined {
+  if (replies.length !== controls.length) return undefined;
+  const byToken = new Map(replies.map((reply) => [reply.token, reply]));
+  if (byToken.size !== replies.length) return undefined;
+  const checked: Array<{ control: SchedulerControl; observed: SchedulerObservation }> = [];
+  for (const control of controls) {
+    const reply = byToken.get(control.token);
+    if (reply?.observation.targetId !== control.targetId) return undefined;
+    const observed = observation(reply.observation);
+    if (!withinGrant(control, observed)) return undefined;
+    checked.push({ control, observed });
+  }
+  return checked;
+}
+
+function withinGrant(control: SchedulerControl, observed: SchedulerObservation): boolean {
+  if (observed.running)
+    return (
+      control.running &&
+      observed.downloadLimitBytesPerSecond !== 0 &&
+      observed.downloadLimitBytesPerSecond <= control.downloadLimitBytesPerSecond
+    );
+  return !control.running || observed.failure !== null;
+}
+
 function backoffMs(failures: number): number {
   return Math.min(30_000, 1000 * 2 ** Math.max(0, failures - 1));
 }
