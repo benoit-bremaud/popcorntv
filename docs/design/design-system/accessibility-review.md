@@ -15,7 +15,7 @@ fails on any pair under its threshold: [contrast table](contrast-table.generated
 
 - 47 pairs, 0 failing: text 4.5:1 (SC 1.4.3), control boundaries, focus ring and graphics 3:1
   (SC 1.4.11).
-- Lowest text pair: label on the pressed danger action, 6.03:1. Lowest non-text pair: control
+- Lowest text pair: initial on the green avatar, 5.13:1. Lowest non-text pair: control
   boundary on the raised surface, 3.89:1.
 - Two pairs carry no threshold, each with its reason in `contrast-pairs.json`: the disabled label
   (2.29:1, exempt under SC 1.4.3) and the progress track on its surface (1.35:1, decorative: the
@@ -25,7 +25,7 @@ fails on any pair under its threshold: [contrast table](contrast-table.generated
 - Translucent colours (`color.scrim`, `color.veil`, `color.hover-overlay`, `color.glass.fill`,
   `color.glass.edge`) have no fixed ratio and the checker refuses them in a pair. Text over an
   image always sits on `color.veil` (92 % of the background colour) or on `color.glass.fill`
-  (88 %). Worst case, a white picture behind: muted text 6.73:1 on the veil, 5.21:1 on the glass;
+  (88 %). Worst case, a white picture behind: muted text 6.73:1 on the veil, 5.19:1 on the glass;
   each mockup in #481 is checked against it.
 
 ## Colour-vision deficiency
@@ -84,7 +84,7 @@ Rule that follows (SC 1.4.1): **no state is carried by colour alone.**
 
 ## Motion and time
 
-- `prefers-reduced-motion: reduce`: no scale, no slide, no skeleton shimmer, no spinner rotation
+- `prefers-reduced-motion: reduce`: no scale, no glow, no slide, no skeleton shimmer, no spinner rotation
   (static icon + text); opacity changes of `duration.ui` at most remain. This goes beyond AA
   (SC 2.3.3 is AAA) at no cost.
 - Nothing flashes more than three times a second (SC 2.3.1); no video or trailer plays without

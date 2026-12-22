@@ -75,8 +75,9 @@ The owner chose C, flat D, on 2026-12-22.
 ## Decision
 
 Direction **D — Spatial gallery, flat** is the look of the redesigned front end. The values are
-those of the spec § D except three deviations, stated below: phone meta 14 px (brief G6),
-unfocused posters not dimmed, no gradient on display titles.
+those of the spec § D except five deviations, stated below: phone meta 14 px (brief G6),
+unfocused posters not dimmed, no gradient on display titles, glass limited to the top bar and the
+phone tabs, the player chrome on the veil gradient instead of glass controls.
 
 - **Colour**: ground `#05060b`, surface `#0f1220` (the glass bars at 88 %), raised `#191d30` (menus, cards),
   ink `#eef1ff` (18.0:1 on ground), muted ink `#97a0c3` (7.8:1 on ground, 6.5:1 on raised), cyan
@@ -89,7 +90,8 @@ unfocused posters not dimmed, no gradient on display titles.
 - **Shapes and images**: posters as rounded glass slabs: artwork, a 1 px light edge and a soft
   highlight; unfocused posters keep full brightness (artwork is never dimmed to carry state); the
   backdrop sits under a deep-black veil with a static aurora gradient.
-- **Glass**: only the top bar and the phone bottom tabs are glass, at rest and scrolled, a deep fill at 88 % with
+- **Glass**: the only glass panels (`color.glass.fill`) are the top bar and the phone bottom
+  tabs; posters take only the 1 px `color.glass.edge`. The bars are glass at rest and scrolled, a deep fill at 88 % with
   a 1 px light edge and no live blur by default; muted text keeps 5.2:1 over a white picture.
   Menus, sheets (the track panel included) and dialogs stay opaque on the raised surface; the
   player chrome stays on the veil gradient.

@@ -11,7 +11,7 @@ web TV breakpoint build the same spatial navigation (#446, epic #401).
 - Player: [ADR-0051](../../architecture/decisions/0051-custom-player-controls-with-an-in-player-track-panel.md),
   state diagram [05-state-player-focus](../../architecture/diagrams/redesign/05-state-player-focus.md).
 - Penpot: the overlay of these maps on the TV boards of `04_wireframes` is drawn with the library
-  in #496, once the Penpot connection is back (#466). This document is the source.
+  in #496. This document is the source.
 
 ## 1. Rules for every screen
 

@@ -28,7 +28,8 @@ Requirement → screen → component → test links: [traceability matrix](../ar
 
 Team `PopCornTV` on the homelab Penpot; project ids in [`CLAUDE.md`](../../CLAUDE.md) § Penpot.
 
-- `00_readme` — map of the workspace.
+- `00_readme` — map of the workspace; `01_benchmark` holds the competitor screenshots (private,
+  [benchmark § 8](../architecture/specs/redesign-benchmark.md)).
 - `01_foundations` — tokens, type, colour, grid (from #399).
 - `10_components` — the component library (from #399).
 - `20_surfaces` — validated screens: `04_wireframes`.

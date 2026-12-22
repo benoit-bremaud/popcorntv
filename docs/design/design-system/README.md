@@ -129,11 +129,10 @@ because a profile keeps its colour whatever the theme.
 
 ## Penpot
 
-- Files created in `50_work`: `06_foundations` (shared library) and `06_components`, both empty.
+- Connected through the project MCP key on 2026-12-22 (#481); the two empty `50_work` files
+  created on 2026-12-17 were deleted that day.
 - Not done: token import, the foundations boards, the component sheets (web and TV), PNG exports.
-  The Penpot MCP entry is missing from the workstation configuration; the drawing is #496, resumed
-  when the owner restores it.
-- After validation the files move to `01_foundations` and `10_components`.
+  The drawing is #496: draw in `50_work`, then move to `01_foundations` and `10_components`.
 
 ## Exit check
 

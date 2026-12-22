@@ -7,7 +7,7 @@ profiles, and what PopCornTV should take or avoid, as input to the redesign brie
 - Scope: epic #401, phase 1. Feeds [04-redesign-brief.md](../../requirements/04-redesign-brief.md),
   the UX structure (#396) and the wireframes (#398).
 - Rules: written findings and links only. No third-party screenshot is stored in this repository
-  (public); the screenshots live in the private Penpot file `00_readme/01_benchmark` (§ 8).
+  (public); the screenshots go to the private Penpot file `00_readme/01_benchmark` (§ 8).
 - Trust tags: **[v]** the source was read; **[u]** search snippet, forum post or indirect source,
   to re-check before a decision rests on it. Official pages of Plex support answered 403 and are
   therefore mostly **[u]**.
@@ -167,12 +167,6 @@ Avoid:
   ([NN/g](https://www.nngroup.com/articles/ux-research-cheat-sheet/)). Basis of the discovery
   interviews and #411.
 
-## Gaps
-
-Plex official pages (403), Netflix and Apple detail-page layouts, preview delays and the default
-sound state, Jellyfin avatars and parental ratings, and tvOS search input were not sourced. None
-blocks the brief; re-check before the wireframes rely on them.
-
 ## 8. Screenshot set (owner request 2026-12-22, #481)
 
 The owner asked to compare PopCornTV with its competitors screen by screen. The screenshots go
@@ -184,8 +178,8 @@ the device; this section keeps the list and the findings in text.
 | Page | Screen | Sizes | Products |
 |---|---|---|---|
 | 1 | Home: hero and first two rows | TV 1920 × 1080, phone | Netflix, Apple TV, Plex, Jellyfin, Infuse |
-| 2 | Title detail (film, then series with seasons) | TV, phone | same |
-| 3 | Player with its controls shown, then the audio and subtitle panel | TV | same |
+| 2 | Title detail (film, then series with seasons) | TV, phone | same as page 1 |
+| 3 | Player with its controls shown, then the audio and subtitle panel | TV | same as page 1 |
 | 4 | Profiles: *Who's watching?* | TV | Netflix, Apple TV, Plex, Jellyfin |
 | 5 | Search: input and results | TV, phone | same as page 1 |
 | 6 | Focus on a TV row: what changes on the focused card | TV | same as page 1 |
@@ -194,3 +188,9 @@ the device; this section keeps the list and the findings in text.
   public pages (the public Jellyfin demo). File names `<product>-<page>-<size>-<yyyy-mm-dd>.png`.
 - Privacy: no profile name, avatar photo or viewing history of a real person; crop or blur them
   before the import.
+
+## Gaps
+
+Plex official pages (403), Netflix and Apple detail-page layouts, preview delays and the default
+sound state, Jellyfin avatars and parental ratings, and tvOS search input were not sourced. None
+blocks the brief; re-check before the wireframes rely on them.

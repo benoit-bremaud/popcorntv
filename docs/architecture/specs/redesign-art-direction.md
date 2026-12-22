@@ -108,7 +108,9 @@ one direction can be recorded in ADR-0042, then ADR-0052.
   strong bloom, 240 ms ease-out. Reduced motion, or no WebGL: the
   same layout flat in 2D, cyan ring only.
 - **Rules**: text stays HTML over the canvas (screen readers, zoom, subtitles); the 3D never
-  carries information; the player has no 3D (glass controls only).
+  carries information; the player has no 3D (glass controls only). Flat D (ADR-0052) changes
+  this: the player chrome sits on the veil gradient, glass is limited to the top bar and the
+  phone tabs.
 - **Performance budget**: pixel ratio 1 on TV; about 130 draw calls and 15 000 triangles per board
   (measured on the WebGL 2 backend, § 5); the scene renders only while it changes.
 - **Boldness spent on**: the depth — the focused poster leaves the row.
