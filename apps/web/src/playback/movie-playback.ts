@@ -196,8 +196,9 @@ export function createMoviePlayback(
       if (stale(ticket)) return;
     }
     if (register && !(await registerDemand(ticket))) return;
+    if (stale(ticket)) return;
     const observed = value.requested ? await startPlayer(ticket) : await observeReadiness(ticket);
-    if (!observed) return;
+    if (!observed || stale(ticket)) return;
     if (['not_configured', 'not_allowed', 'unsupported'].includes(value.readiness.state))
       await halt();
     else await wait(delay(value.readiness.retryAtMs));

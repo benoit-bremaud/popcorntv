@@ -146,3 +146,28 @@ it('retries transport failures explicitly without mixing profile/consumer identi
   await h.owner.close();
   expect(other.api.release).not.toHaveBeenCalled();
 });
+
+it('starts only after early play when a click races prefetch registration', async () => {
+  const h = fixture();
+  h.owner.retain();
+  queueMicrotask(() => h.owner.play());
+  await h.flush();
+  expect(h.api.prepare.mock.calls.map((call) => call[3])).toEqual(['prefetch', 'early_play']);
+  expect(h.api.start).toHaveBeenCalledTimes(1);
+  expect(h.api.prepare.mock.invocationCallOrder[1]).toBeLessThan(
+    h.api.start.mock.invocationCallOrder[0] ?? 0,
+  );
+  expect(h.api.stop).not.toHaveBeenCalled();
+});
+
+it('does not delay a play request made when readiness is published', async () => {
+  const h = fixture();
+  h.api.readiness.mockResolvedValueOnce({ state: 'waiting', fillRatio: 0.25, retryAtMs: null });
+  h.owner.subscribe(({ readiness }) => {
+    if (readiness.state === 'waiting') queueMicrotask(() => h.owner.play());
+  });
+  h.owner.retain();
+  await h.flush();
+  expect(h.api.start).toHaveBeenCalledTimes(1);
+  expect(h.owner.snapshot().session).toEqual(READY_MOVIE);
+});

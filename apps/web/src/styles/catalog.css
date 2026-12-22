@@ -617,6 +617,9 @@
   margin: 0;
 }
 .retrieved-player__notice {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
   position: absolute;
   inset-inline: var(--space-5);
   inset-block-start: calc(var(--touch-target) + var(--space-5));

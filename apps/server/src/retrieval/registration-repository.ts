@@ -189,8 +189,9 @@ export class RegistrationRepository {
     return this.db.transaction(
       () => {
         const current = this.find(plan.attemptId);
+        if (!current) return false;
         if (
-          current?.targetId !== plan.targetId ||
+          current.targetId !== plan.targetId ||
           !same(current, plan) ||
           current.state !== 'uncertain' ||
           current.dispatchedAtMs !== null ||
@@ -239,8 +240,9 @@ export class RegistrationRepository {
     return this.db.transaction(
       () => {
         const current = this.find(plan.attemptId);
+        if (!current) return false;
         return (
-          current?.targetId === plan.targetId &&
+          current.targetId === plan.targetId &&
           same(current, plan) &&
           current.dispatchedAtMs !== null &&
           this.preparation.accept(plan.attemptId, current.reference)
