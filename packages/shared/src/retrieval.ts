@@ -236,3 +236,22 @@ export function rankVersions<T extends RankedVersion>(
     degraded: sorted.filter((version) => version.verdict.state === 'degraded'),
   };
 }
+/** Consumer-private scheduling state; buffered does not authorize media byte access. */
+export interface RetrievalQueueStatus {
+  readonly state:
+    | 'not_configured'
+    | 'queued'
+    | 'retrieving'
+    | 'buffered'
+    | 'source_unavailable'
+    | 'vpn_unavailable'
+    | 'not_allowed'
+    | 'stopped'
+    | 'busy'
+    | 'unavailable';
+  readonly reason: RetrievalQueueReason | null;
+  readonly retryAtMs: number | null;
+}
+
+export type RetrievalQueueReason =
+  'account_quota' | 'global_quota' | 'bandwidth_unavailable' | 'retrying';
