@@ -367,6 +367,28 @@ describe('retrieval scheduling control', () => {
     expect((await h.scheduler.retry(h.principal('b'), 'play')).state).toBe('not_allowed');
   });
 
+  it('sends the owed pause to a failed playback-only job before it can be forgotten', async () => {
+    const h = fixture();
+    const actor = h.principal('a');
+    await h.scheduler.request(actor, 'play', 'movie', 'playback');
+    const original = h.jobs.get('movie');
+    if (!original) throw new Error('Expected running target');
+    h.jobs.set('movie', {
+      ...original,
+      failure: 'vpn',
+      running: false,
+      downloadLimitBytesPerSecond: 0,
+    });
+    h.trace.length = 0;
+    await h.scheduler.tick();
+    expect(h.trace.flat()).toMatchObject([
+      { targetId: 'movie', running: false, lastSheetOpenedAt: null },
+    ]);
+    h.trace.length = 0;
+    await h.scheduler.tick();
+    expect(h.trace).toHaveLength(0);
+  });
+
   it('uses a serial one-second timer and stops it before draining transfers', async () => {
     const h = fixture();
     let run: () => void = () => undefined;

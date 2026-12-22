@@ -107,6 +107,8 @@ interface Job {
   rate: number;
   lastSheetOpenedAt: number | null;
   signature: string | undefined;
+  /** The last acknowledged control asked the engine to run; a pause is still owed if it failed. */
+  lastControlRunning: boolean;
   failures: number;
   retryAtMs: number;
   failedAtMs: number;
@@ -434,6 +436,7 @@ export class RetrievalScheduler {
         job.unconfirmed = false;
         job.rate = 0;
         job.signature = undefined;
+        job.lastControlRunning = false;
       }
     for (const observed of snapshots.values()) {
       if (!this.jobs.has(observed.targetId) && !observed.running) continue;
@@ -457,7 +460,7 @@ export class RetrievalScheduler {
           (!grant &&
             job.observation !== undefined &&
             job.signature !== this.signature(control) &&
-            job.lastSheetOpenedAt !== null)
+            (job.lastSheetOpenedAt !== null || job.lastControlRunning))
         )
           reductions.push(control);
       }
@@ -562,6 +565,7 @@ export class RetrievalScheduler {
       const job = this.job(control.targetId);
       this.record(job, observed, control.running);
       job.signature = this.signature(control);
+      job.lastControlRunning = control.running;
     }
     return true;
   }
@@ -617,6 +621,7 @@ export class RetrievalScheduler {
         rate: 0,
         lastSheetOpenedAt: null,
         signature: undefined,
+        lastControlRunning: false,
         failures: 0,
         retryAtMs: 0,
         failedAtMs: 0,
@@ -642,7 +647,8 @@ export class RetrievalScheduler {
           // Never-granted or vanished jobs have nothing left to stop once their demand is gone.
           !job.mayRun &&
           !job.unconfirmed &&
-          (job.observation === undefined || job.signature !== undefined) &&
+          (job.observation === undefined ||
+            (job.signature !== undefined && !job.lastControlRunning)) &&
           [...this.interests.values()]
             .filter((interest) => interest.targetId === job.targetId)
             .every((interest) => this.satisfied(interest)),

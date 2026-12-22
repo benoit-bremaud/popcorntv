@@ -12,7 +12,7 @@ Pre-push review of issue #438 (priority scheduler and demand routes) after rebas
 
 ## Adversarial review, round 1
 
-Fresh Opus `adversarial-reviewer`; verdict: Must 3, Should 9, Nice 6, push gate closed.
+Fresh-context adversarial review; verdict: Must 3, Should 9, Nice 6, push gate closed.
 
 | # | Finding | Outcome |
 |---|---|---|
@@ -20,18 +20,33 @@ Fresh Opus `adversarial-reviewer`; verdict: Must 3, Should 9, Nice 6, push gate 
 | M2 | Silent `catch` in `stop()`: `log-coverage` red | fixed: logs `retrieval.scheduler.stop_unconfirmed` |
 | M3 | Never-granted jobs were never pruned: after 512 closed sheets every new title answered 429 | fixed: jobs with no live demand and nothing to stop are prunable; regression test |
 | S1 | One account could fill the 64 consumers of a title | fixed: 8 consumers per account and title; test |
-| S2 | Consumers never expire | deferred to #313, whose branch adds browser leases |
+| S2 | Consumers never expire | deferred to #313, whose branch adds browser leases (tracked on #313) |
 | S3 | Any consumer could bypass the backoff at will | fixed: retry only after a failure and after half the current step; test |
 | S4 | Stale review record | fixed: this record replaces it |
 | S5 | Stale status in spec and matrix, T-57 named no test | fixed |
 | S6 | Done-when not met in the product (no engine wired) | PR uses `Refs #438`; the issue stays open for the engine and UI integration |
-| S7 | Concurrency cap also applies to playback | owner decision, filed as an issue |
-| S8 | Untested branches (`revokeAccount`, `configure`, malformed engine replies, backoff cap) | prune, retry and stop log covered here; the rest filed as an issue |
+| S7 | Concurrency cap also applies to playback | owner decision, #538 |
+| S8 | Untested branches (`revokeAccount`, `configure`, malformed engine replies, backoff cap) | prune, retry and stop log covered here; the rest #539 |
 | S9 | Nested ternary in `sendStatus`; possible cognitive complexity above 15 | ternary removed; complexity checked by the SonarQube scan |
-| N1–N6 | Error class for client input, shutdown answers, test payload, field name, duplicated union, oversized seek list | filed as one issue |
+| N1–N6 | Error class for client input, shutdown answers, test payload, field name, duplicated union, oversized seek list | #540 |
+
+Out of scope: spec § 4 and § 5 disagree on the early-click priority, #541.
+
+## Verification round on `b3c8c65`
+
+M1–M3, S1, S3, S4, S5 confirmed fixed; S9 partly (complexity left to SonarQube). New findings:
+
+| # | Finding | Outcome |
+|---|---|---|
+| M1 | This record named the review model | fixed: wording without a model name |
+| S1 | A failed job whose last control asked it to run could be pruned without the owed pause (playback-only jobs never got one) | fixed: `lastControlRunning` blocks pruning and forces the pause; test |
+| S2 | Any adult account can create durable movie targets for arbitrary ids | #542 |
+| S3 | Lease deferral to #313 was not tracked | tracked on #313 |
+| N1 | Pruning a failed job resets its backoff | accepted: bounded by the 512-job pressure condition |
+| N2 | The "never without a failure" retry assertion is weak | accepted: covered by the half-step boundary assertions |
 
 ## Execution checks
 
-- `pnpm typecheck`, `pnpm lint` (ESLint and log coverage), scheduler suites (25 tests): green on the fix commit.
+- `pnpm typecheck`, `pnpm lint` (ESLint and log coverage), retrieval suites (184 tests): green on the fix commits.
 - `mise x -- just check` and the SonarQube scan: run on the pushed head before the merge gate.
 - No real source, VPN, Pi or storage operation was performed.
