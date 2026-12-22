@@ -87,12 +87,12 @@ phone tabs, the player chrome on the veil gradient instead of glass controls.
   TV display 80 / title 52 / body 28 / meta 24 px, phone 34 / 24 / 16 / 14 px; display tracking
   −0.02 em.
 - **Icons**: Iconoir (MIT), 1.5 px stroke.
-- **Shapes and images**: posters as rounded glass slabs: artwork, a 1 px light edge and a soft
+- **Shapes and images**: posters as rounded slabs: artwork, a 1 px glass edge and a soft
   highlight; unfocused posters keep full brightness (artwork is never dimmed to carry state); the
   backdrop sits under a deep-black veil with a static aurora gradient.
 - **Glass**: the only glass panels (`color.glass.fill`) are the top bar and the phone bottom
-  tabs; posters take only the 1 px `color.glass.edge`. The bars are glass at rest and scrolled, a deep fill at 88 % with
-  a 1 px light edge and no live blur by default; muted text keeps 5.2:1 over a white picture.
+  tabs; posters take only the 1 px `color.glass.edge`. The bars are glass at rest and scrolled,
+  a deep fill at 88 % with a 1 px light edge and no live blur by default; muted text keeps 5.2:1 over a white picture.
   Menus, sheets (the track panel included) and dialogs stay opaque on the raised surface; the
   player chrome stays on the veil gradient.
 - **Focus and motion**: the focused poster grows 1.06 with a cyan ring and a soft cyan glow, 240 ms

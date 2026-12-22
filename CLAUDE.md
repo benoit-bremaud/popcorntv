@@ -82,9 +82,9 @@ The Chrome profile serves the whole project, not only Penpot (owner decision 202
 - MCP variable: `PENPOT_MCP_KEY_POPCORNTV`, key file `~/.local/opt/penpot/keys/popcorntv.key` (`mcp-popcorntv-2026`), expires `2027-06-20`
 
 Roles of the projects (tree of skill `design-study` § 1; study map `docs/design/README.md`):
-`00_readme` workspace map and `01_benchmark` (competitor screenshots, private); `01_foundations` tokens and `10_components` components (from #399);
-`20_surfaces` validated screens (`04_wireframes`); `50_work` the step being drawn (empty between
-steps); `90_archive` closed or superseded work (`02_art-direction`: style tiles A–C, D on page
+`00_readme` workspace map (file `01_benchmark`: competitor screenshots, private);
+`01_foundations` tokens and `10_components` components (from #399); `20_surfaces` validated
+screens (`04_wireframes`); `50_work` the step being drawn (empty between steps); `90_archive` closed or superseded work (`02_art-direction`: style tiles A–C, D on page
 `D · Spatial gallery`; `99_spikes`). The empty placeholders imported from the laptop instance
 (`90_archive-local`, two `50_work` files) were deleted on 2026-12-22.
 
