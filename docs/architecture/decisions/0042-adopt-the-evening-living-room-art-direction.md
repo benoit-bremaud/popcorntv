@@ -1,6 +1,7 @@
 # ADR-0042 — Adopt the "evening living room" art direction
 
-- Status: accepted (owner, 2026-12-09, #397)
+- Status: superseded by [ADR-0052](0052-adopt-the-flat-spatial-gallery-art-direction.md) (owner,
+  2026-12-22, #481); accepted 2026-12-09, #397
 - Date: 2026-12-09
 - Deciders: owner
 - Supersedes: the look of ADR-0004 (palette, type scale, focus); its view-state part was already

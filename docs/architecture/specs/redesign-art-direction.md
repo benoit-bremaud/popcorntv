@@ -3,8 +3,10 @@
 Four candidate looks for the redesigned front end, drawn as style tiles, compared by an MCDA, so
 one direction can be recorded in ADR-0042.
 
-- Status: **decided** — direction C chosen by the owner on 2026-12-09, recorded in
-  [ADR-0042](../decisions/0042-adopt-the-evening-living-room-art-direction.md). Directions validated
+- Status: **decided** — direction D, rendered flat, chosen by the owner on 2026-12-22, recorded in
+  [ADR-0052](../decisions/0052-adopt-the-flat-spatial-gallery-art-direction.md); it supersedes
+  direction C of
+  [ADR-0042](../decisions/0042-adopt-the-evening-living-room-art-direction.md) (2026-12-09). Directions validated
   by the owner on 2026-11-23 (#397); tiles and boards drawn
   2026-11-26 (§ 5); direction D added by the owner on 2026-12-09 and rendered from three.js;
   household preference test dropped by the owner on 2026-12-09, the MCDA alone decides (§ 4).

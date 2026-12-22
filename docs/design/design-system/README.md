@@ -1,7 +1,8 @@
 # Design system
 
 The tokens, components, wording, accessibility review and handoff specs of the PopCornTV
-redesign (epic #401, step 6 of the design study, #399), built on art direction C (ADR-0042).
+redesign (epic #401, step 6 of the design study, #399), built on art direction C (ADR-0042). ADR-0052 replaced C with flat D on 2026-12-22: the colour,
+type and icon tokens change in #481 before the mockups.
 
 - Status: repository part **validated** by the owner on 2026-12-17; the Penpot library is drawn
   in #496 (see § Penpot).
