@@ -63,7 +63,7 @@ tracks a running one so that it is paused. Adversarial round: Must 0, Should 4, 
 | N3 | Prune evicted satisfied consumer state before demand-less orphans | fixed: demand-less jobs first |
 | Pre-existing | A paused, never-granted playback-only job could never be pruned | fixed: prunable when nothing is owed (no running control, no unsent sheet timestamp) |
 
-Verification round on `428a59a`: S1–S4, N1–N3 and the pre-existing leak confirmed fixed. New findings:
+Verification round on `428a59a` (gate open after `522db89`): S1–S4, N1–N3 and the pre-existing leak confirmed fixed. New findings:
 
 | # | Finding | Outcome |
 |---|---|---|
@@ -71,7 +71,7 @@ Verification round on `428a59a`: S1–S4, N1–N3 and the pre-existing leak conf
 | S1 | No test pinned the playback-only prune branch | fixed: test |
 | N1 | Prune filter was O(jobs × interests) under pressure | fixed: interests grouped by target once |
 | N2 | The untracked-paused test passes through either the skip or the prune rule | accepted: it pins the property |
-| Out of scope | `request()` answers `stopped` when pressure forgot the consumer | follow-up issue |
+| Out of scope | `request()` answers `stopped` when pressure forgot the consumer | #546 |
 
 ## Execution checks
 
