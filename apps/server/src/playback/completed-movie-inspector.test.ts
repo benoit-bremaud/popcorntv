@@ -178,6 +178,8 @@ function harness(setup: Setup) {
     current: true,
     clock: 1_000,
     observedAt: 5_000,
+    /** Generation the client reports as bound; defaults to the first one. */
+    observedId: ids[0] ?? 'generation',
     completed: setup.completed ?? layout.pieceHashes.map((_hash, index) => index),
     readable: setup.readable ?? bytes.length,
     layout,
@@ -205,7 +207,7 @@ function harness(setup: Setup) {
       observation: {
         observedAtMs: state.observedAt,
         binding: {
-          ...bindingOf(),
+          ...bindingOf(state.observedId),
           expectedBytes: bytes.length,
         },
         phase: state.phase,
@@ -665,13 +667,48 @@ describe('complete movie file that cannot be admitted', () => {
     expect(h.probe).not.toHaveBeenCalled();
   });
 
-  it('retries a complete file on the next poll without waiting for the back-off', async () => {
+  it.each([
+    [4_999, 1],
+    [5_000, 2],
+  ])(
+    'backs a failed complete file off five seconds from settlement (%i ms later: %i probes)',
+    async (elapsed, probes) => {
+      const h = complete();
+      h.probe.mockRejectedValueOnce(new Error('transient'));
+      await h.prepare();
+      h.state.clock = 1_000 + elapsed;
+      await h.inspector.inspect(h.bindingOf(), h.signal);
+      await h.inspector.drain();
+      expect(h.probe).toHaveBeenCalledTimes(probes);
+    },
+  );
+
+  it('serves a complete file once its retry after the back-off succeeds', async () => {
     const h = complete();
     h.probe.mockRejectedValueOnce(new Error('transient'));
     await h.prepare();
+    h.state.clock = 6_000;
     await h.prepare();
-    expect(h.probe).toHaveBeenCalledTimes(2);
     expect(await h.inspector.inspect(h.bindingOf(), h.signal)).toBeDefined();
+    expect(h.logger.warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('never re-runs a permanently inadmissible complete file on every poll', async () => {
+    const h = complete();
+    h.probe.mockRejectedValue(new Error('unsupported codec'));
+    for (let poll = 0; poll < 5; poll += 1) await h.prepare();
+    expect(h.probe).toHaveBeenCalledTimes(1);
+    expect(h.logger.warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets another film start while a failed one backs off', async () => {
+    const h = harness({ bytes: completeMp4(), pieceSize: 64, ids: ['first', 'second'] });
+    h.probe.mockRejectedValueOnce(new Error('transient'));
+    await h.prepare(h.bindingOf('first'));
+    h.state.observedId = 'second';
+    await h.prepare(h.bindingOf('second'));
+    expect(h.probe).toHaveBeenCalledTimes(2);
+    expect(await h.inspector.inspect(h.bindingOf('second'), h.signal)).toBeDefined();
   });
 });
 
@@ -753,6 +790,16 @@ describe('partially retrieved movie file', () => {
     await h.prepare();
     expect(h.probe).toHaveBeenCalledTimes(2);
     expect(h.logger.warn).toHaveBeenCalledTimes(2);
+  });
+
+  it('scans the completed file at once after a failed prefix attempt', async () => {
+    const h = partial();
+    h.probe.mockRejectedValueOnce(new Error('ffprobe died'));
+    await h.prepare();
+    h.state.completed = h.layout.pieceHashes.map((_hash, index) => index);
+    h.state.readable = Number.POSITIVE_INFINITY;
+    await h.prepare();
+    expect(h.probe).toHaveBeenCalledTimes(2);
   });
 
   it('backs off after an inconclusive attempt too', async () => {
