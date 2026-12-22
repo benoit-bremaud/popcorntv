@@ -196,7 +196,7 @@
           "alpha": 0.88,
           "hex": "#0f1220"
         },
-        "$description": "Glass fill of the header bar and the phone navigation bar; muted text 5.2:1 over a white picture (ADR-0052)"
+        "$description": "Glass fill of the top bar and the phone bottom tabs; muted text 5.2:1 over a white picture (ADR-0052)"
       },
       "edge": {
         "$value": {

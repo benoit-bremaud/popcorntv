@@ -69,7 +69,7 @@ Shared rules, not repeated in the tables:
 
 | Component | Where used | Variants | States | Notes |
 |---|---|---|---|---|
-| `AppHeader` | S06–S09, S12, S16 | web (top bar), phone (top bar + bottom tabs), TV (left rail, D4) | nominal, scrolled (opaque surface); role: owner sees Administration (X8) | Sticky; never hides the focused element (WCAG 2.4.11) |
+| `AppHeader` | S06–S09, S12, S16 | web (top bar), phone (top bar + bottom tabs), TV (left rail, D4) | nominal, scrolled (top bar and bottom tabs `color.glass.fill` with a 1 px `color.glass.edge` at rest and scrolled; TV rail opaque `color.surface.default`); role: owner sees Administration (X8) | Sticky; never hides the focused element (WCAG 2.4.11) |
 | `PosterRow` | S06, S12, R2 | default, continue watching (with progress), reserved suggestions slot | loading (skeleton row), empty (row absent — continue watching, or the reserved slot until C2), nominal, overflowing (horizontal scroll with previous / next buttons on the web, D-pad on TV), partial (fewer cards than the width), error (row replaced by a one-line `InlineMessage` with retry), stale (served from cache, no mark: refreshed silently) | Heading is a link to the full list when one exists |
 | `PosterGrid` | S07, S08 | default | loading, empty (`EmptyState`), nominal, overflowing (windowed past 200 items), error | Column count from `poster.width` and the gutter |
 | `Hero` | S06 (D4), S09 | home, title | loading, nominal, partial (no backdrop → `color.surface.default`) | No autoplay (X5); text over `color.veil` gradient |

@@ -56,8 +56,9 @@ and 700 (`font.weight.bold`); sizes in `rem` (16 px root).
   focus plus the ring; label above, hint and error below in `type.meta`.
 - `Chip`: `control.height-compact`, radius `chip.radius`.
 - `Avatar`: fill `avatar.fill.<AVATAR_COLORS key>`, initial `color.text.on-avatar`.
-- Glass: the header bar and the phone navigation bar fill with `color.glass.fill` and a 1 px
-  `color.glass.edge`; no live `backdrop-filter` unless measured on the TV (ADR-0052). Menus,
+- Glass: the top bar and the phone bottom tabs fill with `color.glass.fill` and a 1 px
+  `color.glass.edge`; no live `backdrop-filter` unless measured on the TV (ADR-0052). The TV left
+  rail is opaque `color.surface.default`. Menus,
   sheets and dialogs stay opaque (`color.surface.raised`). The edge is decorative: a control's
   boundary stays `color.border.strong`.
 - Backdrop: the home hero lays a static radial gradient of `color.backdrop.aurora` behind the
