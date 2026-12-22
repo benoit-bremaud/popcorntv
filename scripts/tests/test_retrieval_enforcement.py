@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import shutil
@@ -32,7 +33,7 @@ from retrieval_native_service import (
     compose_native_service,
 )
 from retrieval_network import RegistrationNetworkObservation, WritableNetworkObservation
-from retrieval_view import WritableViewObservation
+from retrieval_view import WritableViewObservation, _read
 from test_retrieval_authority import AuthorityFixture
 
 DEVICE = os.makedev(0, 38)
@@ -451,6 +452,69 @@ def test_the_guarded_writer_is_required_even_in_the_read_only_phase(rig: Rig) ->
     status = rig.proc / "101/status"
     status.write_text(status.read_text().replace("Seccomp_filters:\t2\n", ""))
     _only_false(rig.observe(), "all_writers_guarded")
+
+
+@pytest.mark.parametrize(
+    ("status", "safe"),
+    [
+        ("Name:\tchild\nState:\tZ (zombie)\nThreads:\t1\n", True),
+        ("State:\tZ (zombie)\n", False),
+        ("State:\tZ (zombie)\nThreads:\t2\n", False),
+        ("State:\tZ (zombie)\nThreads:\t1\nThreads:\t1\n", False),
+        ("State:\tZ (zombie)\nThreads:\t1x\n", False),
+        ("State:\tS (sleeping)\nThreads:\t1\n", False),
+        ("State:\tZ (zombie)\nState:\tR (running)\nThreads:\t1\n", False),
+        ("State:\tZombie\nThreads:\t1\n", False),
+        ("", False),
+        (None, False),
+    ],
+)
+def test_failed_mount_read_requires_proof_of_exit(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, status: str | None, safe: bool
+) -> None:
+    entry = rig.proc / "401"
+    entry.mkdir()
+    if status is not None:
+        (entry / "status").write_text(status)
+
+    def read_proc(path: Path) -> str:
+        if path == entry / "mountinfo":
+            raise OSError(errno.EINVAL, "unavailable mount namespace")
+        return _read(path)
+
+    monkeypatch.setattr(enforcement, "_read", read_proc)
+    assert rig.observe().all_writers_guarded is safe
+
+
+def test_process_vanishes_during_mount_read(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = rig.proc / "401"
+    entry.mkdir()
+
+    def read_proc(path: Path) -> str:
+        if path == entry / "mountinfo":
+            entry.rmdir()
+        return _read(path)
+
+    monkeypatch.setattr(enforcement, "_read", read_proc)
+    assert rig.observe().all_writers_guarded is True
+    assert not entry.exists()
+
+
+@pytest.mark.parametrize("pid", ["401", "101"])
+def test_invalid_mount_bytes_cannot_hide_a_live_process_or_replace_the_writer(
+    rig: Rig, pid: str
+) -> None:
+    entry = rig.proc / pid
+    entry.mkdir(exist_ok=True)
+    (entry / "mountinfo").write_bytes(b"\xff")
+    (entry / "status").write_text(
+        "State:\tZ (zombie)\nThreads:\t1\n"
+        if pid == "101"
+        else "State:\tR (running)\nThreads:\t1\n"
+    )
+    assert rig.observe().all_writers_guarded is False
 
 
 def test_all_writers_skips_unrelated_processes(rig: Rig) -> None:
