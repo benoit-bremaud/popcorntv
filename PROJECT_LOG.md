@@ -4,6 +4,12 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-23 — #591 largest server configuration checked in both languages
+
+- The largest valid configuration written by the start command is now given to the real server parser. A
+  limit changed on one side only makes a test fail. No product code changed.
+- #585 was delivered by PR 593 (`e2e5391`).
+
 ## 2026-12-23 — #585 a gateway image that can be restored
 
 - The pinned AMD64 gateway image was gone from Docker, so local retrieval could not start and three tests
