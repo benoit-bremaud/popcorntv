@@ -19,10 +19,50 @@ owner, never by an agent (NFR-17).
   version `v3.41.3-popcorntv.4` (image tag `popcorntv-gluetun:v3.41.3-pctv.4`). Its checked-in Go manifests patch the vulnerable
   dependencies; Go 1.27.5 and supported Alpine 3.24 are pinned in the Dockerfile.
 - Local Gluetun Docker image ID (build tests, Trivy scans and contract only; connected start pending, see the QA record):
-  `sha256:9b2075c3ac0449b4c8466338083190de1a4b0aa34c4e449c34e52afaa83618f9`.
+  `sha256:74b3c7b5dd16d4e995d97db8818db91a2eb4107a92ebe3e2c8ab71c3a571090b`.
   Compose uses this immutable local ID, not a floating build tag. A cold rebuild can
   produce another image identity; inspect and scan it, then review an explicit pin
   update before adoption. The build includes pinned `wg` for read-only F02 peer observation. Do not silently substitute an image or publish a private registry.
+
+### Keep and restore the gateway image
+
+Once the build cache is gone, a rebuild gives another image ID: Alpine updates its packages, and the build
+writes dates. Every start then refuses. So keep a copy outside Docker.
+
+Run these three commands from the root of the main checkout, never from a worktree: `data/` is not in Git, and it
+disappears with the worktree.
+
+1. **Check**. The ID must be the one above. Otherwise do not use the image, and do not save it.
+
+   ```bash
+   docker image inspect --format '{{.Id}}' popcorntv-gluetun:v3.41.3-pctv.4
+   ```
+
+2. **Restore**, when the image is missing or has another ID. Then check again.
+
+   ```bash
+   docker load -i data/build-artifacts/local-retrieval/gluetun-amd64.tar
+   ```
+
+3. **Save**, only after a correct check. This replaces the previous copy.
+
+   ```bash
+   mkdir -p data/build-artifacts/local-retrieval && docker save -o data/build-artifacts/local-retrieval/gluetun-amd64.tar popcorntv-gluetun:v3.41.3-pctv.4
+   ```
+
+**No copy left, or a new version**: only then build. `retrieval-build` moves the tag away from the pinned
+image, and a Docker cleanup can then delete that image. Build, scan and run the contract from the worktree
+that holds the change.
+
+```sh
+mise x -- just retrieval-build
+make scan-docker-image TRIVY_EXIT=1 IMAGE=popcorntv-gluetun:v3.41.3-pctv.4
+```
+
+Pin the new ID here and in `compose.json`, run `mise x -- just retrieval-contract` (it also needs the client
+image), then save the copy.
+
+The ARM64 pin still names the old `.2` image. Rebuild it, do not restore it (#483).
 
 The original stable Gluetun image had 41 HIGH matches/37 distinct CVEs. A first rebuilt
 runtime still had three HIGH Alpine matches and was refused. The final complete runtime
@@ -70,13 +110,15 @@ Keep tracked history intact and use the qualified controller lifecycle when it b
 ```sh
 mise install --locked
 mise x -- uv sync --frozen --group ci
-mise x -- just retrieval-build
 mise x -- just retrieval-check
 mise x -- just retrieval-client-build
 mise x -- just retrieval-contract
 ```
 
-Build runs the upstream firewall/settings/WireGuard test packages. It does not use the VPN
+Before `retrieval-contract`, [restore the pinned gateway image](#keep-and-restore-the-gateway-image). Do not
+rebuild it here.
+
+The gateway build runs the upstream firewall/settings/WireGuard test packages. It does not use the VPN
 file. The Gluetun appliance needs root, NET_ADMIN and DAC_OVERRIDE to read the owner's
 0600 bind files; the client is non-root, drops all capabilities and sets no-new-privileges.
 All services have read-only roots, bounded tmpfs/CPU/memory/PIDs and rotated logs.
