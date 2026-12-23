@@ -67,6 +67,15 @@ def _state(systemctl: Systemctl, unit: str) -> dict[str, str]:
     return values
 
 
+def require_loaded(generation: str, *, systemctl: Systemctl = _systemctl) -> None:
+    """Prove, before a session is spent, that systemd knows the installed units as they are."""
+    for unit in _units(generation):
+        rows = systemctl(["show", "--property=Id,LoadState,NeedDaemonReload", unit])
+        expected = {f"Id={unit}", "LoadState=loaded", "NeedDaemonReload=no"}
+        if len(rows.splitlines()) != 3 or set(rows.splitlines()) != expected:
+            raise Refusal("session_units_not_loaded")
+
+
 def _ended(state: dict[str, str]) -> bool:
     return (
         state["ActiveState"] in ("inactive", "failed")

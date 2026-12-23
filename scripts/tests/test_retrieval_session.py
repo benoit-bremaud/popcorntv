@@ -132,7 +132,7 @@ def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Host:
 
 def test_a_complete_session_is_closed_and_the_next_one_may_start(host: Host) -> None:
     host.issue("installed")
-    host.configure_server({"clientId": IDS.client})
+    host.configure_server({"client": {"clientId": IDS.client}})
     raw = (host.item.root / RECORD).read_bytes()
     assert host.close() == {"generation": host.token, "closed": True}
     assert host.daemon.names == {}
@@ -153,7 +153,7 @@ def test_an_interrupted_close_is_finished_by_the_same_command(
     host: Host, event: str
 ) -> None:
     host.issue("installed")
-    host.configure_server({"clientId": IDS.client})
+    host.configure_server({"client": {"clientId": IDS.client}})
     host.fail = event
     assert host.close() == {"refused": "synthetic_interruption"}
     assert not host.closed()
@@ -265,7 +265,9 @@ def test_another_installation_is_refused(host: Host) -> None:
     assert host.close() == {"refused": "session_installation_mismatch"}
 
 
-@pytest.mark.parametrize("content", ['{"clientId": "other"}', "[]"])
+@pytest.mark.parametrize(
+    "content", ['{"client": {"clientId": "other"}}', '{"client": 1}', "[]"]
+)
 def test_another_server_file_is_left_in_place(host: Host, content: str) -> None:
     host.issue("installed")
     host.configure_server(content)
@@ -277,7 +279,7 @@ def test_an_unclear_server_file_blocks_the_end(host: Host) -> None:
     host.issue("installed")
     host.configure_server("{")
     assert host.close() == {"refused": "session_server_file_unconfirmed"}
-    host.configure_server({"clientId": IDS.client})
+    host.configure_server({"client": {"clientId": IDS.client}})
     conflict = host.operator / f"{host.token}.server-closed.json"
     conflict.touch()
     assert host.close() == {"refused": "session_server_file_conflict"}

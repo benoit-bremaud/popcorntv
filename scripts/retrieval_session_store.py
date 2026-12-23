@@ -112,13 +112,20 @@ class SessionStore:
         self._ids: tuple[str, ...] = ()
         self._tracking_attempted = False
         self._confirmed = False
+        self._attempted = installation is not None
 
     def issue(self, installation: str) -> None:
         """Call after preflight, before any installation change or permit creation."""
         if not re.fullmatch(r"[0-9a-f]{16}", installation):
             raise Refusal("session_installation_invalid")
+        self._attempted = True
         self._advance(None, "issued-" + installation)
         self._installation = installation
+
+    @property
+    def issued(self) -> bool:
+        """True as soon as an issued marker may exist, even when its write is uncertain."""
+        return self._attempted
 
     def installing(self) -> None:
         """Call before the first container: from here, an empty Docker list proves less."""
@@ -308,6 +315,32 @@ class SessionStore:
         except OSError:
             self._parent = None
             raise Refusal("session_commit_uncertain") from None
+
+
+def create_store() -> None:
+    """Create the empty durable store once. An existing one is only checked, never repaired."""
+    if os.geteuid() != lifetime._ROOT_UID:
+        raise Refusal("session_store_untrusted")
+    parent, name = _DIRECTORY.rsplit("/", 1)
+    try:
+        for relative in (parent, _DIRECTORY):
+            path = _ROOT / relative
+            above = relative.rsplit("/", 1)[0]
+            with lifetime._directory(_ROOT, above) as folder:
+                if not lifetime._exists(folder, path.name):
+                    mode = 0o700 if path.name == name else 0o755
+                    os.mkdir(path.name, mode, dir_fd=folder)
+                    os.fsync(folder)
+        with lifetime._directory(_ROOT, _DIRECTORY) as store:
+            # A lost lock next to a history is a damage, not a first use.
+            if not lifetime._exists(store, _LOCK) and not os.listdir(store):
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+                os.close(os.open(_LOCK, flags, 0o600, dir_fd=store))
+                os.fsync(store)
+            if not lifetime._exists(store, _LOCK):
+                raise Refusal("session_history_uncertain")
+    except (OSError, lifetime.LifetimeRefusal):
+        raise Refusal("session_store_unavailable") from None
 
 
 @contextmanager

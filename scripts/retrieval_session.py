@@ -1,10 +1,13 @@
-"""Close one retrieval session on the Pi (owner-run as root; #564, S1, S7, S10-S13).
+"""Start or close one retrieval session on the Pi (owner-run as root; #564, S1-S7, S10-S14).
 
-`python3 -I -B /opt/popcorntv/scripts/retrieval_session.py close --generation <hex> --storage <path>`
+`python3 -I -B /opt/popcorntv/scripts/retrieval_session.py plan`
+`... start --generation <hex> --storage <path> --media-root <path or none>`
+`... close --generation <hex> --storage <path>`
 
 Root holds the session lock, the systemd units, the mounts and the durable markers. Every file of
-the storage is read and moved by a separate uid 1000 process. An interrupted close is finished by
-running the same command again. This version refuses a session that holds a film, and deletes
+the storage is read and moved by a separate uid 1000 process. A start that fails after its issued
+marker spends the session: only `close` may follow. An interrupted close is finished by running
+the same command again. This version refuses a session that holds a film, and deletes
 nothing but the exact containers of the session.
 """
 
@@ -20,23 +23,35 @@ if __name__ == "__main__":
 import argparse
 import json
 import os
+import pwd
 import re
 import subprocess
+from uuid import uuid4
 
 import retrieval_lifetime as lifetime
 from retrieval_config import Refusal
+from retrieval_session_config import (
+    OPERATOR_FILES,
+    SERVER_FILE,
+    SessionTemplate,
+    load_template,
+    publish,
+)
 from retrieval_session_containers import (
     docker_group,
     installation_inventory,
     project_running,
 )
-from retrieval_session_engine import withdraw_engine
-from retrieval_session_layout import apply_installation_layout
-from retrieval_session_store import close_tracked_session, session_lock
+from retrieval_session_engine import require_loaded, start_engine, withdraw_engine
+from retrieval_session_layout import apply_installation_layout, apply_runtime_layout
+from retrieval_session_store import (
+    SessionStore,
+    close_tracked_session,
+    create_store,
+    session_lock,
+)
 
 _ROOT = Path("/")
-_OPERATOR_FILES = "etc/popcorntv/retrieval-native"
-_SERVER_FILE = "retrieval-server.json"
 STAGING_PROJECT = "popcorntv-pi-staging"
 STEPS = Path(__file__).with_name("retrieval_session_steps.py")
 _ANSWER_LIMIT = 64 * 1024
@@ -44,24 +59,39 @@ _ANSWER_LIMIT = 64 * 1024
 _CONFIRM = ("session_confirmation_required", "session_confirmation_mismatch")
 
 
-def _step(name: str, request: dict[str, object]) -> dict[str, object]:
+def _step(
+    name: str,
+    request: dict[str, object],
+    *,
+    media_root: str = "",
+    seconds: int = 60,
+) -> dict[str, object]:
     """Run one fixed step as uid 1000. Its answer is data, never a path or a command."""
     group = docker_group()
     try:
+        # The image scan keeps its database and reports in the operator's own cache.
+        home = pwd.getpwuid(1000).pw_dir
+        env = {
+            "PATH": "/usr/bin:/bin",
+            "HOME": home,
+            "LC_ALL": "C",
+            "MEDIA_ROOT": media_root,
+            "TRIVY_OUT": home + "/.cache/popcorntv-trivy",
+        }
         result = subprocess.run(
             ["/usr/bin/python3", "-I", "-B", str(STEPS), name],
             user=1000,
             group=1000,
             extra_groups=[group],
-            env={"PATH": "/usr/bin:/bin", "HOME": "/nonexistent", "LC_ALL": "C"},
+            env=env,
             cwd="/",
             input=json.dumps(request).encode("utf-8"),
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            timeout=60,
+            timeout=seconds,
             check=False,
         )
-    except (OSError, subprocess.SubprocessError):
+    except (KeyError, OSError, subprocess.SubprocessError):
         raise Refusal("session_step_unconfirmed") from None
     return _step_answer(result.returncode, result.stdout)
 
@@ -95,17 +125,18 @@ def _retire_server_file(generation: str, client: str) -> None:
     try:
         with (
             lifetime._directory(_ROOT, "etc/popcorntv") as parent,
-            lifetime._directory(_ROOT, _OPERATOR_FILES) as closed,
+            lifetime._directory(_ROOT, OPERATOR_FILES) as closed,
         ):
-            if not lifetime._exists(parent, _SERVER_FILE):
+            if not lifetime._exists(parent, SERVER_FILE):
                 return
-            value = json.loads(lifetime._read(parent, _SERVER_FILE))
-            if not isinstance(value, dict) or value.get("clientId") != client:
+            value = json.loads(lifetime._read(parent, SERVER_FILE))
+            named = value.get("client") if isinstance(value, dict) else None
+            if not isinstance(named, dict) or named.get("clientId") != client:
                 return
             target = generation + ".server-closed.json"
             if lifetime._exists(closed, target):
                 raise Refusal("session_server_file_conflict")
-            os.rename(_SERVER_FILE, target, src_dir_fd=parent, dst_dir_fd=closed)
+            os.rename(SERVER_FILE, target, src_dir_fd=parent, dst_dir_fd=closed)
             os.fsync(closed)
             os.fsync(parent)
     except (OSError, ValueError, RecursionError, lifetime.LifetimeRefusal):
@@ -200,6 +231,95 @@ def close_session(
     return {"generation": generation, "closed": True}
 
 
+class _Start:
+    """One start. Everything before `issue` changes nothing."""
+
+    def __init__(self, generation: str, storage: Path, media_root: str) -> None:
+        self._generation, self._storage = generation, storage
+        self._media_root = media_root
+        self._request: dict[str, object] = {
+            "generation": generation,
+            "storage": str(storage),
+        }
+
+    def _run(self, name: str, seconds: int) -> dict[str, object]:
+        return _step(name, self._request, media_root=self._media_root, seconds=seconds)
+
+    def preflight(self) -> SessionTemplate:
+        if project_running(STAGING_PROJECT):
+            raise Refusal("session_server_running")
+        template = load_template(self._generation)
+        found = self._run("preflight", 600)
+        for name in ("identity", "storageId"):
+            if not isinstance(found.get(name), str):
+                raise Refusal("session_step_unconfirmed")
+            self._request[name] = found[name]
+        template.require(self._storage, str(found["identity"]), str(found["storageId"]))
+        require_loaded(self._generation)
+        path = lifetime.generation_path(self._generation)
+        self._request.update(
+            maximumRate=template.maximum_rate,
+            clientImageId=template.client_image,
+            qualificationDigest=template.qualification,
+            prowlarrImageId=template.prowlarr_image,
+            cgroupPath=path,
+            cgroupParent=path.rsplit("/", 1)[1],
+        )
+        return template
+
+    def run(self, session: SessionStore) -> None:
+        template = self.preflight()
+        identity = str(self._request["identity"])
+        session.issue(identity)
+        apply_installation_layout(self._storage)
+        self._run("prepare", 60)
+        session.installing()
+        raw = _record(self._run("install", 1200))
+        if raw is None:
+            raise Refusal("session_tracking_missing")
+        session.installed(raw)
+        namespace = self._run("start", 300).get("namespaceId")
+        ids = json.loads(raw)
+        publish(template, ids["client"], ids["gateway"], namespace)
+        apply_runtime_layout(self._storage)
+        self._run("layout", 60)
+        boot = (_ROOT / "proc/sys/kernel/random/boot_id").read_text("ascii").strip()
+        start_engine(
+            lifetime.EnginePermit(
+                self._generation,
+                identity,
+                str(self._request["storageId"]),
+                ids["client"],
+                boot,
+            )
+        )
+
+
+def start_session(generation: str, storage: Path, media_root: str) -> dict[str, object]:
+    """Start once. A refusal says whether the session is spent and must be closed."""
+    spent = False
+    try:
+        with session_lock(generation, closing=False) as session:
+            try:
+                _Start(generation, storage, media_root).run(session)
+            finally:
+                spent = session.issued
+    except (Refusal, lifetime.LifetimeRefusal) as error:
+        return {"refused": str(error), "close_required": spent}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"refused": "session_start_failed", "close_required": spent}
+    return {"generation": generation, "started": True}
+
+
+def plan() -> dict[str, object]:
+    """Name a new generation, and create the durable store the first time."""
+    create_store()
+    return {
+        "generation": uuid4().hex,
+        "next": "install the units, write the owner records, then start",
+    }
+
+
 def _confirmed(values: list[str] | None) -> dict[str, str] | None:
     if values is None:
         return None
@@ -212,19 +332,28 @@ def _confirmed(values: list[str] | None) -> dict[str, str] | None:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("operation", choices=("close",))
-    parser.add_argument("--generation", required=True)
-    parser.add_argument("--storage", required=True, type=Path)
+    parser.add_argument("operation", choices=("plan", "start", "close"))
+    parser.add_argument("--generation", default="")
+    parser.add_argument("--storage", type=Path)
+    parser.add_argument("--media-root", default="")
     parser.add_argument(
         "--confirm-container", action="append", metavar="ROLE=ID", dest="confirmed"
     )
     args = parser.parse_args(argv)
     try:
-        if re.fullmatch(r"[0-9a-f]{32}", args.generation) is None:
+        confirmed = _confirmed(args.confirmed)
+        if args.operation == "plan":
+            result = plan()
+        elif (
+            re.fullmatch(r"[0-9a-f]{32}", args.generation) is None
+            or args.storage is None
+            or (args.operation == "start" and confirmed is not None)
+        ):
             raise Refusal("session_arguments_invalid")
-        result = close_session(
-            args.generation, args.storage, _confirmed(args.confirmed)
-        )
+        elif args.operation == "start":
+            result = start_session(args.generation, args.storage, args.media_root)
+        else:
+            result = close_session(args.generation, args.storage, confirmed)
     except (Refusal, lifetime.LifetimeRefusal) as error:
         result = {"refused": str(error)}
     print(json.dumps(result, sort_keys=True))

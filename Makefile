@@ -23,10 +23,12 @@ TRIVY_CACHE ?= $(HOME)/.cache/trivy
 TRIVY_FORMAT ?= table
 TRIVY_EXIT ?= 1
 TRIVY_OUTPUT ?=
-TRIVY_RUN = docker run --rm --user "$$(id -u):$$(id -g)" -v "$(CURDIR)":/repo:ro -v "$(TRIVY_CACHE)":/cache -v "$(CURDIR)/.trivy":/out -w /repo
+# The installed copy under /opt is read-only, so its caller names another report folder.
+TRIVY_OUT ?= $(CURDIR)/.trivy
+TRIVY_RUN = docker run --rm --user "$$(id -u):$$(id -g)" -v "$(CURDIR)":/repo:ro -v "$(TRIVY_CACHE)":/cache -v "$(TRIVY_OUT)":/out -w /repo
 
 scan-docker-config: ## Trivy misconfiguration scan of the Dockerfiles
-	@mkdir -p "$(TRIVY_CACHE)" .trivy
+	@mkdir -p "$(TRIVY_CACHE)" "$(TRIVY_OUT)"
 	$(TRIVY_RUN) -e TRIVY_MISCONFIG_SCANNERS=dockerfile "$(TRIVY_IMAGE)" \
 		config --cache-dir /cache --severity HIGH,CRITICAL --exit-code 1 --ignorefile .trivyignore.yaml --skip-dirs .claude --skip-dirs .codex --skip-dirs .agents .
 
@@ -35,7 +37,7 @@ scan-docker-config: ## Trivy misconfiguration scan of the Dockerfiles
 scan-docker-image: ## Trivy vulnerability scan: make scan-docker-image IMAGE=name:tag
 scan-docker-image scan-discovery-prowlarr:
 	@test -n "$(IMAGE)" || { echo "usage: make scan-docker-image IMAGE=name:tag"; exit 2; }
-	@mkdir -p "$(TRIVY_CACHE)" .trivy
+	@mkdir -p "$(TRIVY_CACHE)" "$(TRIVY_OUT)"
 	$(TRIVY_RUN) --group-add "$$(stat -c %g /var/run/docker.sock)" -v /var/run/docker.sock:/var/run/docker.sock "$(TRIVY_IMAGE)" \
 		image --cache-dir /cache --severity HIGH,CRITICAL --scanners vuln \
 		--ignorefile $(if $(filter scan-discovery-prowlarr,$@),deploy/local-discovery/.trivyignore.yaml,.trivyignore.yaml) --exit-code "$(TRIVY_EXIT)" --format "$(TRIVY_FORMAT)" \
@@ -54,12 +56,12 @@ check-discovery-prowlarr:
 .PHONY: scan-source-security gate-sbom
 
 scan-source-security: ## Scan tracked source/dependencies with the existing pinned Trivy engine
-	@mkdir -p "$(TRIVY_CACHE)" .trivy
+	@mkdir -p "$(TRIVY_CACHE)" "$(TRIVY_OUT)"
 	$(TRIVY_RUN) "$(TRIVY_IMAGE)" fs --cache-dir /cache --severity HIGH,CRITICAL --scanners vuln,misconfig --ignorefile .trivyignore.yaml --exit-code 1 --skip-dirs node_modules --skip-dirs .git --skip-dirs data --skip-dirs media --skip-dirs .claude --skip-dirs .codex --skip-dirs .agents .
 
 gate-sbom: ## Emit a current-head image SBOM outside the tracked worktree
 	@test -n "$(IMAGE)" || { echo "usage: make gate-sbom IMAGE=name:tag"; exit 2; }
-	@mkdir -p "$(TRIVY_CACHE)" .trivy
+	@mkdir -p "$(TRIVY_CACHE)" "$(TRIVY_OUT)"
 	$(TRIVY_RUN) --group-add "$$(stat -c %g /var/run/docker.sock)" -v /var/run/docker.sock:/var/run/docker.sock "$(TRIVY_IMAGE)" image --cache-dir /cache --format spdx-json --output /out/gate-sbom.spdx.json "$(IMAGE)"
 
 # Local staging (#204): the production image of HEAD run like on the Pi, on

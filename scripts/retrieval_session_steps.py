@@ -18,6 +18,7 @@ from collections.abc import Callable
 
 import local_retrieval as runtime
 import retrieval_session_files as files
+import retrieval_tracked as tracked
 from retrieval_config import Refusal
 from retrieval_lifetime import LifetimeRefusal
 
@@ -48,6 +49,86 @@ def closable(request: Request) -> Request:
     }
 
 
+def _storage_id(root: Path, identity: str) -> str:
+    manifest = runtime.installation_manifest(root)
+    if manifest["identity"] != identity:
+        raise Refusal("session_installation_mismatch")
+    return str(manifest["storage_uuid"])
+
+
+def _require_nothing_installed(root: Path, identity: str) -> None:
+    if (root / tracked.RECORD).exists() or (root / tracked.RECORD).is_symlink():
+        raise Refusal("session_not_archived")
+    if runtime.inspect_owned(identity):
+        raise Refusal("installation_not_empty")
+
+
+def preflight(request: Request) -> Request:
+    """Check all that can be known before the session is spent. Nothing is changed."""
+    root = _root(request)
+    identity = str(runtime.installation_manifest(root)["identity"])
+    _require_nothing_installed(root, identity)
+    files.closable_record(root, _text(request, "generation"))
+    info = ["docker", "info", "--format", "{{.CgroupDriver}} {{.CgroupVersion}}"]
+    if runtime.command(info).strip() != "systemd 2":
+        raise Refusal("session_cgroup_unsupported")
+    runtime.verify_network_plan(root, identity)
+    runtime.qualify_images(root, identity)
+    return {"identity": identity, "storageId": _storage_id(root, identity)}
+
+
+def prepare(request: Request) -> Request:
+    root, identity = _root(request), _text(request, "identity")
+    rate = request["maximumRate"]
+    if type(rate) is not int:
+        raise TypeError
+
+    def qualified() -> bool:
+        """Under the installation lock: same storage, right mount, still nothing installed."""
+        expected = _text(request, "storageId")
+        if _storage_id(root, identity) != expected:
+            raise Refusal("session_installation_mismatch")
+        if runtime.storage(root.parent).uuid != expected:
+            raise Refusal("installation_filesystem_changed")
+        _require_nothing_installed(root, identity)
+        return True
+
+    files.prepare(root, rate, qualified)
+    return {}
+
+
+def install(request: Request) -> Request:
+    root, identity = _root(request), _text(request, "identity")
+    parent, path = _text(request, "cgroupParent"), _text(request, "cgroupPath")
+    tracked.install(
+        root,
+        identity,
+        tracked.InstallPlan(
+            _text(request, "clientImageId"),
+            _text(request, "qualificationDigest"),
+            _text(request, "prowlarrImageId"),
+            parent,
+            path,
+        ),
+        lambda plan: plan.installation_id == identity,
+    )
+    record = files.tracked_record(root, _text(request, "generation"))
+    if record is None:
+        raise Refusal("session_tracking_missing")
+    return {"record": _answer(record)}
+
+
+def start(request: Request) -> Request:
+    root = _root(request)
+    with runtime.locked(root):
+        return {"namespaceId": tracked.start(root, _text(request, "identity"))}
+
+
+def layout(request: Request) -> Request:
+    runtime.check_layout(_root(request).parent)
+    return {}
+
+
 def archive(request: Request) -> Request:
     record, partial = request["record"], request["partial"]
     if not (record is None or isinstance(record, str)) or type(partial) is not bool:
@@ -62,6 +143,11 @@ def archive(request: Request) -> Request:
 
 
 STEPS: dict[str, Callable[[Request], Request]] = {
+    "preflight": preflight,
+    "prepare": prepare,
+    "install": install,
+    "start": start,
+    "layout": layout,
     "closable": closable,
     "archive": archive,
 }

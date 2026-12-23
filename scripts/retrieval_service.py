@@ -22,9 +22,12 @@ PYTHON_PATH = "/usr/bin/python3"
 ENGINE_ROOT = "opt/popcorntv"
 ENTRYPOINT_PATH = f"/{ENGINE_ROOT}/scripts/retrieval_native_main.py"
 ENGINE_FILE_LIMIT = 256 * 1024
-# Every file the running engine imports or reads (ADR-0053, C2): any drift changes the digest.
-# `test_retrieval_service` recomputes the import closure of the entrypoint against this list.
+# Every file the engine and the owner session command import or read (ADR-0053, C2; #564, S10):
+# any drift changes the digest. `test_retrieval_service` recomputes the import closure of the
+# entrypoints against this list. The first two serve the image scan before an installation.
 ENGINE_FILES = (
+    ".trivyignore.yaml",
+    "Makefile",
     "deploy/local-retrieval/client-seccomp.json",
     "deploy/local-retrieval/compose.json",
     "deploy/local-retrieval/probes.json",
@@ -36,6 +39,7 @@ ENGINE_FILES = (
     "scripts/retrieval_client.py",
     "scripts/retrieval_config.py",
     "scripts/retrieval_control.py",
+    "scripts/retrieval_creation.py",
     "scripts/retrieval_dispatch.py",
     "scripts/retrieval_enforcement.py",
     "scripts/retrieval_film.py",
@@ -62,7 +66,16 @@ ENGINE_FILES = (
     "scripts/retrieval_runtime.py",
     "scripts/retrieval_search.py",
     "scripts/retrieval_service.py",
+    "scripts/retrieval_session.py",
+    "scripts/retrieval_session_config.py",
+    "scripts/retrieval_session_containers.py",
+    "scripts/retrieval_session_engine.py",
+    "scripts/retrieval_session_files.py",
+    "scripts/retrieval_session_layout.py",
+    "scripts/retrieval_session_steps.py",
+    "scripts/retrieval_session_store.py",
     "scripts/retrieval_source_pin.py",
+    "scripts/retrieval_tracked.py",
     "scripts/retrieval_view.py",
     "scripts/retrieval_writer.py",
 )

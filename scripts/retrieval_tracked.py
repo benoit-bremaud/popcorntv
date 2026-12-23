@@ -428,8 +428,8 @@ def start(
     proc: Path = Path("/proc"),
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
-) -> None:
-    """Start the recorded gateway, then Prowlarr, and prove one shared namespace."""
+) -> str:
+    """Start the recorded gateway, then Prowlarr. Return their proven shared namespace."""
     if runtime.installation_manifest(root)["identity"] != identity:
         raise Refusal("container_ownership")
     ids = read_record(root)
@@ -467,6 +467,7 @@ def start(
         _withdraw(root, identity)
         raise
     LOGGER.info("retrieval.tracked_started")
+    return namespace
 
 
 def stop(root: Path, identity: str) -> None:
