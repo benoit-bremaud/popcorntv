@@ -254,6 +254,7 @@ def test_engine_files_are_the_exact_import_closure_and_its_data() -> None:
     modules = {path for path in service.ENGINE_FILES if path.endswith(".py")}
     assert modules == _engine_closure()
     assert set(service.ENGINE_FILES) - modules == {
+        "deploy/local-retrieval/client-seccomp.json",
         "deploy/local-retrieval/compose.json",
         "deploy/local-retrieval/probes.json",
         "scripts/retrieval-network-read.sh",

@@ -72,6 +72,7 @@ mise install --locked
 mise x -- uv sync --frozen --group ci
 mise x -- just retrieval-build
 mise x -- just retrieval-check
+mise x -- just retrieval-client-build
 mise x -- just retrieval-contract
 ```
 
@@ -91,7 +92,8 @@ flags, log-policy changes, entrypoint/command overrides and automatic restart. E
 tmpfs size units and option order do not count as drift. Entrypoints are explicit in
 Compose and image commands are cleared. `retrieval-contract` creates, inspects and removes
 one never-started container per pinned image, with `--network=none`, no pull and only
-private disposable dummy inputs. It does not prove connected operation or tunnel failure.
+private disposable dummy inputs. It also starts one disposable guarded client container, without
+network and with a probe in place of `/init`, to check the seccomp profile. It does not prove connected operation or tunnel failure.
 
 
 ## Prepare bounded storage
@@ -213,6 +215,7 @@ client, adding a static fixed-init guard. It stacks a supplemental seccomp filte
 threads before exec of `/init`; root, extra arguments, unsupported architectures, missing
 no-new-privileges or existing seccomp and any installation failure refuse startup. Project-tag
 mutation, quota control and io_uring calls are denied. Existing container filters remain in force.
+`open_tree` and `mount_setattr` are denied too: see [Client seccomp profile](#client-seccomp-profile).
 This does not set or qualify a project quota, enable a writable mount or start a transfer.
 
 `mise x -- just retrieval-client-check` uses the pinned Go builder for formatting, vet and pure
@@ -242,6 +245,23 @@ foreground-exit confirmation and independently observed writable view. Activatio
 actual qualified authority/private IPC, guarded writer integration and operator approval.
 Every payload-capable process must be guarded; guarding client startup alone is insufficient.
 See the [transition sequence](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-writable-mount-primitive.md).
+
+## Client seccomp profile
+
+`docker exec --privileged` keeps the seccomp filter chosen when the container was created. Docker's
+default filter therefore refused the calls of the fixed view and quota helpers (#570,
+[ADR-0054](../../docs/architecture/decisions/0054-open-three-calls-to-the-fixed-helpers.md)).
+
+- `client-seccomp.json` is Docker's default profile (`moby/profiles/seccomp` v0.2.4, Docker 29.9.1,
+  Apache-2.0) plus one rule that allows `open_tree`, `mount_setattr` and `quotactl_fd`.
+- The client still cannot use them: it has no capability, and the image guard denies the three
+  calls. This needs guard version 2, candidate `5.3.0-guard.6`. An older guard label is refused.
+- Creation passes this file. Every later check requires exactly this profile and
+  `no-new-privileges`.
+- When Docker changes its default profile, compare it and update the file and its test digest.
+- `mise x -- just retrieval-client-build`, then `mise x -- just retrieval-contract`, checks it on a
+  real AMD64 container. A probe makes the same calls on a scratch folder. The helpers themselves and
+  the Pi are checked in #509.
 
 ## Inactive server and private-exec guards
 

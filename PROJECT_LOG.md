@@ -4,6 +4,19 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-23 — #570 fixed helpers refused by Docker's default filter (ADR-0054)
+
+- The #566 trial showed that `docker exec --privileged` keeps the container's seccomp filter:
+  promotion could not make the client's view writable. Unit tests simulated the kernel and missed it.
+- Owner decision (MCDA A 365, B 335, C 310 eliminated, D 280): Docker's default profile plus
+  `open_tree` and `mount_setattr`, denied to the client by the image guard.
+- The review found that the quota helpers are refused for the same reason. `quotactl_fd` was added the
+  same way and approved by the owner. A probe checks the profile on a real AMD64 container.
+- Still open: the quota read also fails on a read-only view (#571), so promotion does not work yet.
+- #566 decision the same day (A 380, D 325, C 320 eliminated, B 285): a fixed helper in the guarded
+  client creates and removes the film file. The first trial passed. The product code is not started.
+- The Pi check stays with #509.
+
 ## 2026-12-23 — #573 glibc CVE-2026-146838 accepted until 2027-02-07
 
 - The scan of the application image started to report it and blocked the gate of #572. Debian 13 has

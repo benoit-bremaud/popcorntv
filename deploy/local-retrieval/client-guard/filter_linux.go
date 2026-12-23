@@ -42,8 +42,9 @@ func quotaFilter(arch string) ([]unix.SockFilter, error) {
 			Code: unix.BPF_JMP | unix.BPF_JSET | unix.BPF_K, K: 0x40000000, Jf: 1,
 		}, ret(kill))
 	}
-	// Both supported ABIs: io_uring_setup/enter/register, quotactl_fd, file_setattr.
-	for _, number := range []uint32{quotactl, 425, 426, 427, 443, 469} {
+	// Both supported ABIs: io_uring_setup/enter/register, quotactl_fd, file_setattr, then
+	// open_tree and mount_setattr, which the client profile opens for the view helper only.
+	for _, number := range []uint32{quotactl, 425, 426, 427, 443, 469, 428, 442} {
 		filter = append(filter, eq(number, 0, 1), ret(deny))
 	}
 	filter = append(filter, eq(ioctl, 0, 7), load(24))

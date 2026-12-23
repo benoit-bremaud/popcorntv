@@ -25,6 +25,7 @@ ENGINE_FILE_LIMIT = 256 * 1024
 # Every file the running engine imports or reads (ADR-0053, C2): any drift changes the digest.
 # `test_retrieval_service` recomputes the import closure of the entrypoint against this list.
 ENGINE_FILES = (
+    "deploy/local-retrieval/client-seccomp.json",
     "deploy/local-retrieval/compose.json",
     "deploy/local-retrieval/probes.json",
     "scripts/cache_quota_inspection.py",
