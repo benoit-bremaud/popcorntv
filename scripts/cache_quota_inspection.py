@@ -30,16 +30,6 @@ class QuotaRefusal(RuntimeError):
     """Categorical inspection failure with no host path or raw kernel error."""
 
 
-class QuotaLimitsDenied(QuotaRefusal):
-    """The held directory proved project inheritance, but its limits remain unknown."""
-
-    def __init__(self, directory: os.stat_result, project_id: int) -> None:
-        super().__init__("quota_permission_required")
-        self.device = directory.st_dev
-        self.inode = directory.st_ino
-        self.project_id = project_id
-
-
 class _Quota(ctypes.Structure):
     _fields_ = [
         ("block_hard", ctypes.c_uint64),
@@ -168,7 +158,7 @@ def inspect_project_quota(path: Path, project_id: int) -> ProjectQuotaReading:
             limits = _read_limits(fd, project_id)
         except OSError as error:
             if error.errno in {errno.EPERM, errno.EACCES}:
-                raise QuotaLimitsDenied(os.fstat(fd), observed) from None
+                raise QuotaRefusal("quota_permission_required") from None
             raise
         return ProjectQuotaReading(
             device=os.fstat(fd).st_dev,

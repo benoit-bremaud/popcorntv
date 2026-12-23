@@ -16,9 +16,7 @@ from pathlib import Path
 
 from cache_quota_inspection import (
     ProjectQuotaReading,
-    QuotaLimitsDenied,
     QuotaRefusal,
-    inspect_project_quota,
 )
 from retrieval_authority import NativeEnforcementObservation, installation_password
 from retrieval_client import Executor, PrivateClientSession
@@ -35,6 +33,7 @@ from retrieval_network import (
     WritableNetworkInspector,
     WritableNetworkObservation,
 )
+from retrieval_quota_reader import ClientQuotaReader
 from retrieval_relocation import RelocationDestination
 from retrieval_search import GUARD
 from retrieval_view import _read, _record, process_membership
@@ -70,6 +69,9 @@ _UNMEASURED = (
 )
 
 type NetworkObservation = RegistrationNetworkObservation | WritableNetworkObservation
+type LiveQuotaReader = Callable[
+    [DispatchBinding, NetworkObservation, os.stat_result, float], ProjectQuotaReading
+]
 
 
 def canonical_json(raw: bytes) -> dict[str, object]:
@@ -147,7 +149,7 @@ class ProductionEnforcementReader:
         execute: Executor,
         proc: Path,
         stat_path: Callable[[Path], os.stat_result],
-        quota: Callable[[Path, int], ProjectQuotaReading],
+        quota: LiveQuotaReader,
         qualification: Callable[[], bytes],
         kernel_release: Callable[[], str],
         now: Callable[[], int],
@@ -164,14 +166,17 @@ class ProductionEnforcementReader:
         self._kernel_release, self._now, self._clock = kernel_release, now, monotonic
 
     def __call__(
-        self, binding: DispatchBinding, destination: RelocationDestination | None
+        self,
+        binding: DispatchBinding,
+        destination: RelocationDestination | None,
+        started: float,
     ) -> NativeEnforcementObservation:
         binding.validate()
         configuration = self._configuration
         scope = configuration.inspection_binding
         if any(getattr(binding, key) != getattr(scope, key) for key in _SCOPE):
             raise Refusal("native_enforcement_scope")
-        started, stamp = self._clock(), self._now()
+        stamp = self._now()
         writer = self._writer(binding.client_id)
         if writer.anchor.client_image != configuration.guard.image_id:
             raise Refusal("native_enforcement_profile_unmeasured")
@@ -181,9 +186,9 @@ class ProductionEnforcementReader:
             raise Refusal("native_enforcement_root_unmeasured") from None
         if not stat.S_ISDIR(info.st_mode):
             raise Refusal("native_enforcement_root_unmeasured")
-        project_id, reading = self._project(info)
         network = self._network(binding, destination)
-        return NativeEnforcementObservation(
+        project_id, reading = self._project(binding, network, info, started)
+        observation = NativeEnforcementObservation(
             stamp,
             writer,
             configuration.guard,
@@ -196,6 +201,10 @@ class ProductionEnforcementReader:
             network is not None and self._source(network, writer, binding),
             self._rate(binding, writer, started),
         )
+
+        if self._clock() - started >= 5 or not _fresh(stamp, self._now()):
+            return replace(observation, project_id=0, physical_quota_qualified=False)
+        return observation
 
     def observe_network(self) -> RegistrationNetworkObservation:
         """Locked readonly observation for the search gateway (caller holds the lock)."""
@@ -214,27 +223,26 @@ class ProductionEnforcementReader:
         except _UNMEASURED:
             return False
 
-    def _project(self, root: os.stat_result) -> tuple[int, ProjectQuotaReading | None]:
-        """Keep measured identity separate from permission to read live limits."""
-        try:
-            reading = self._quota(
-                self._configuration.installation_root / "transfer/downloads",
-                self._configuration.project_id,
-            )
-        except QuotaLimitsDenied as denied:
-            if (
-                (denied.device, denied.inode) == (root.st_dev, root.st_ino)
-                and type(denied.project_id) is int
-                and denied.project_id == self._configuration.project_id
-            ):
-                return denied.project_id, None
+    def _project(
+        self,
+        binding: DispatchBinding,
+        network: NetworkObservation | None,
+        root: os.stat_result,
+        started: float,
+    ) -> tuple[int, ProjectQuotaReading | None]:
+        """Require a current helper response before reporting a project identity."""
+        if network is None or self._clock() - started >= 5:
             return 0, None
+        try:
+            reading = self._quota(binding, network, root, started + 5)
         except _UNMEASURED:
             return 0, None
         if (
-            not isinstance(reading, ProjectQuotaReading)
+            self._clock() - started >= 5
+            or not isinstance(reading, ProjectQuotaReading)
             or reading.device != root.st_dev
             or type(reading.project_id) is not int
+            or reading.project_id != self._configuration.project_id
         ):
             return 0, None
         return reading.project_id, reading
@@ -326,7 +334,9 @@ class ProductionEnforcementReader:
             return False
 
     def _network(
-        self, binding: DispatchBinding, destination: RelocationDestination | None
+        self,
+        binding: DispatchBinding,
+        destination: RelocationDestination | None,
     ) -> NetworkObservation | None:
         observers: list[Callable[[DispatchBinding], NetworkObservation]] = [
             self._readonly_network
@@ -406,6 +416,52 @@ class ProductionEnforcementReader:
             return False
 
 
+def _live_quota_reader(parts: EnforcementParts) -> LiveQuotaReader:
+    """Bind the quota helper to the observed mount, including before promotion."""
+    config = parts.configuration
+    readonly = ClientQuotaReader(
+        config.installation_root,
+        parts.writer,
+        parts.readonly_view,
+        config.guard,
+        readonly=True,
+        execute=parts.execute,
+        now=parts.now,
+        monotonic=parts.monotonic,
+    )
+    writable = ClientQuotaReader(
+        config.installation_root,
+        parts.writer,
+        parts.writable_view,
+        config.guard,
+        execute=parts.execute,
+        now=parts.now,
+        monotonic=parts.monotonic,
+    )
+
+    def read(
+        binding: DispatchBinding,
+        network: NetworkObservation,
+        root: os.stat_result,
+        deadline: float,
+    ) -> ProjectQuotaReading:
+        view = network.view
+        if (
+            network.binding != binding
+            or view.binding != binding
+            or (view.device, view.inode) != (root.st_dev, root.st_ino)
+        ):
+            raise Refusal("quota_reader_identity_changed")
+        reader = (
+            writable if isinstance(network, WritableNetworkObservation) else readonly
+        )
+        return reader.read_locked(
+            binding, config.project_id, expected_view=view, deadline=deadline
+        )
+
+    return read
+
+
 def production_enforcement(parts: EnforcementParts) -> ProductionEnforcementReader:
     """Wire the reader to the composed readers and the real host boundaries."""
     configuration = parts.configuration
@@ -435,7 +491,7 @@ def production_enforcement(parts: EnforcementParts) -> ProductionEnforcementRead
         execute=parts.execute,
         proc=parts.proc,
         stat_path=parts.view_stat,
-        quota=inspect_project_quota,
+        quota=_live_quota_reader(parts),
         qualification=lambda: read_operator_file(
             configuration.generation + ".qualification.json", QUALIFICATION_LIMIT
         ),

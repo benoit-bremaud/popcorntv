@@ -164,7 +164,9 @@ flowchart LR
   subgraph Host ["Host evidence"]
     Qual[("[database] Qualification record (root, 0440)")]
     Proc[("[database] /proc mountinfo, cgroup, seccomp")]
-    Quota[("[database] Project quota inspection")]
+  end
+  subgraph Client ["Guarded client container"]
+    QuotaHelp["[component] client-quota-readonly, client-quota-read (fixed helpers)"]
   end
   subgraph Vpn ["VPN namespace"]
     Guard["[component] client-prowlarr-guard (fixed binary in client image)"]
@@ -185,7 +187,7 @@ flowchart LR
   Auth -->|"_qualify: read enforcement"| Reader
   Reader --> Qual
   Reader --> Proc
-  Reader --> Quota
+  Reader -->|"docker exec, exact client and observed view"| QuotaHelp
   Reader -->|"guard profile image id, binary presence, fresh observation"| Obs
 ```
 
@@ -194,6 +196,8 @@ flowchart LR
 - **Enforcement reader**: every boolean of `NativeEnforcementObservation` is measured. Unqualified
   quota, all-writers and rate read False: registration, promotion and control all refuse until
   the owner qualifies the Pi (fail-closed).
+- **Quota**: a fixed helper reads the live limits through the observed client view, before or after
+  promotion. The engine needs no quota capability on the host (#562).
 - **`source_policy_enforced`** means the fixed guard binary in the exact client image, inside the
   namespace with the configured network profile fingerprint (D1). No proxy origin; `source` is
   always None in production.

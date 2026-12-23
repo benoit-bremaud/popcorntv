@@ -59,6 +59,7 @@ class AuthorityFixture(Fixture):
             monotonic=lambda: self.elapsed,
         )
         self.change = ""
+        self.starts: list[float] = []
         self.provider = NativeAuthorityProvider(
             self.readonly_runtime,
             self.preparation,
@@ -98,8 +99,12 @@ class AuthorityFixture(Fixture):
         )
 
     def enforcement(
-        self, binding: DispatchBinding, destination: RelocationDestination | None
+        self,
+        binding: DispatchBinding,
+        destination: RelocationDestination | None,
+        started: float,
     ) -> NativeEnforcementObservation:
+        self.starts.append(started)
         assert binding == self.binding
         assert destination is None or destination == self.destination
         info = (self.root / "transfer/downloads").stat()
@@ -194,6 +199,23 @@ def test_first_promotion_uses_real_pre_and_post_intent_measurements(
     with pytest.raises(Refusal, match="promotion_recovery_required"):
         h.composed_promotion.promote(h.binding, h.destination)
     assert len(h.promotions) == 1
+
+
+def test_enforcement_receives_the_original_start_of_the_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    h = AuthorityFixture(tmp_path, monkeypatch)
+    began = h.elapsed
+
+    def spend(_count: int) -> None:
+        h.elapsed = began + 1
+
+    h.view.on_inspect = spend
+    with runtime.locked(h.root):
+        h.provider.registration(h.binding)
+    assert h.elapsed == began + 1
+    assert h.starts
+    assert set(h.starts) == {began}
 
 
 @pytest.mark.parametrize(
@@ -351,7 +373,7 @@ def test_known_other_job_is_derived_from_actual_native_and_application_history(
         h.readonly_runtime,
         h.preparation,
         h.reader,
-        lambda _binding, _destination: h.enforcement(h.binding, None),
+        lambda _binding, _destination, started: h.enforcement(h.binding, None, started),
         1000,
         now=lambda: h.now,
         monotonic=lambda: h.elapsed,
@@ -379,7 +401,7 @@ def test_native_factory_has_no_missing_enforcement_or_rate_defaults(
     h = AuthorityFixture(tmp_path, monkeypatch)
     invalid = cast(
         Callable[
-            [DispatchBinding, RelocationDestination | None],
+            [DispatchBinding, RelocationDestination | None, float],
             NativeEnforcementObservation,
         ],
         None,
@@ -419,7 +441,7 @@ def test_inconsistent_native_history_never_becomes_a_known_job(
         h.readonly_runtime,
         h.preparation,
         h.reader,
-        lambda _binding, _destination: h.enforcement(h.binding, None),
+        lambda _binding, _destination, started: h.enforcement(h.binding, None, started),
         1000,
         now=lambda: h.now,
         monotonic=lambda: h.elapsed,

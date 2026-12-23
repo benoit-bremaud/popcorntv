@@ -20,7 +20,6 @@ import retrieval_lifetime as lifetime
 import retrieval_native_config as loader
 from cache_quota_inspection import (
     ProjectQuotaReading,
-    QuotaLimitsDenied,
     QuotaRefusal,
 )
 from native_service_fixture import composed, configuration
@@ -115,9 +114,16 @@ class Rig:
             return self.guard
         raise FileNotFoundError(path)
 
-    def quota(self, path: Path, project: int) -> ProjectQuotaReading:
-        assert path == self.config.installation_root / "transfer/downloads"
-        assert project == 101
+    def quota(
+        self,
+        binding: DispatchBinding,
+        network: enforcement.NetworkObservation,
+        root: os.stat_result,
+        deadline: float,
+    ) -> ProjectQuotaReading:
+        assert binding == self.h.binding
+        assert deadline == self.h.elapsed + 5
+        assert root == self.root
         return self.reading
 
     def http(self, args: list[str], data: bytes, _limit: int) -> bytes:
@@ -151,7 +157,7 @@ class Rig:
 
     def observe(self, destination: object = None) -> NativeEnforcementObservation:
         with runtime.locked(self.h.root):
-            return self.reader()(self.h.binding, destination)  # type: ignore[arg-type]
+            return self.reader()(self.h.binding, destination, self.h.elapsed)  # type: ignore[arg-type]
 
 
 @pytest.fixture
@@ -248,7 +254,7 @@ def test_physical_quota_needs_the_record_and_the_live_reading(
         rig.reading = replace(rig.reading, hard_bytes=8192)
     elif case == "quota-refused":
 
-        def refused(_path: Path, _project: int) -> Never:
+        def refused(*_args: object) -> Never:
             raise QuotaRefusal("synthetic")
 
         rig.quota = refused  # type: ignore[method-assign, assignment]
@@ -262,39 +268,12 @@ def test_physical_quota_needs_the_record_and_the_live_reading(
     assert observed.project_id == expected_project
 
 
-@pytest.mark.parametrize(
-    ("case", "project"),
-    [
-        ("matching", 101),
-        ("wrong-device", 0),
-        ("wrong-inode", 0),
-        ("mismatched-project", 0),
-        ("boolean-project", 0),
-        ("permission-before-attributes", 0),
-    ],
-)
-def test_denied_limits_keep_only_a_verified_project_identity(
-    rig: Rig, case: str, project: int
-) -> None:
-    held = {
-        "matching": _stat(stat.S_IFDIR | 0o700),
-        "wrong-device": _stat(stat.S_IFDIR | 0o700, device=DEVICE + 1),
-        "wrong-inode": os.stat_result(
-            (stat.S_IFDIR | 0o700, 4243, DEVICE, 1, 1000, 0, 0, 0, 0, 0)
-        ),
-    }.get(case, _stat(stat.S_IFDIR | 0o700))
-    claimed = {"mismatched-project": 102, "boolean-project": True}.get(case, 101)
-
-    def denied(_path: Path, _project: int) -> Never:
-        if case == "permission-before-attributes":
-            raise QuotaRefusal("quota_permission_required")
-        raise QuotaLimitsDenied(held, claimed)
-
-    rig.quota = denied  # type: ignore[method-assign, assignment]
+@pytest.mark.parametrize("project", [True, 102])
+def test_unexpected_project_cannot_supply_identity(rig: Rig, project: int) -> None:
+    rig.reading = replace(rig.reading, project_id=project)
     observed = rig.observe()
-    # Identity never substitutes for verified hard limits.
     _only_false(observed, "physical_quota_qualified")
-    assert observed.project_id == project
+    assert observed.project_id == 0
 
 
 @pytest.mark.parametrize("case", ["mode", "absent", "oversize"])
@@ -575,7 +554,10 @@ def test_rate_needs_both_limits_within_the_maximum(rig: Rig, case: str) -> None:
             return original(args, data, limit)
 
         rig.http = late  # type: ignore[method-assign, assignment]
-    _only_false(rig.observe(), "rate_policy_enforced")
+    if case == "authority":
+        _only_false(rig.observe(), "rate_policy_enforced", "physical_quota_qualified")
+    else:
+        _only_false(rig.observe(), "rate_policy_enforced")
 
 
 def test_rate_boundary_is_the_maximum_in_bytes_per_second(rig: Rig) -> None:
@@ -658,7 +640,10 @@ def test_source_needs_the_guard_in_the_configured_fresh_namespace(
             }[case]()
 
         rig.network = changed
-    _only_false(rig.observe(), "source_policy_enforced")
+    if case == "network-unavailable":
+        _only_false(rig.observe(), "source_policy_enforced", "physical_quota_qualified")
+    else:
+        _only_false(rig.observe(), "source_policy_enforced")
 
 
 def test_promotion_falls_back_to_the_writable_network(rig: Rig) -> None:
@@ -709,7 +694,7 @@ def test_refuses_without_scope_profile_or_root(rig: Rig, case: str, code: str) -
     with runtime.locked(rig.h.root):
         reader = rig.reader()
         with pytest.raises(Refusal, match=f"^{code}$"):
-            reader(binding, None)
+            reader(binding, None, rig.h.elapsed)
 
 
 def test_no_fact_is_true_without_its_measurement(rig: Rig) -> None:
@@ -726,13 +711,11 @@ def test_no_fact_is_true_without_its_measurement(rig: Rig) -> None:
     assert observed.project_id == 0
 
 
-def test_production_wiring_reads_false_without_operator_qualification(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The real composition: no qualification file, no guard binary, no client limits."""
-    h = AuthorityFixture(tmp_path, monkeypatch)
+def _composed_reader(
+    h: AuthorityFixture, monkeypatch: pytest.MonkeyPatch, helpers: list[str]
+) -> enforcement.ProductionEnforcementReader:
     config = configuration(h, Path("/run/test/control.sock"))
-    monkeypatch.setattr(loader, "_ROOT", tmp_path / "absent-host")
+    monkeypatch.setattr(loader, "_ROOT", h.root / "absent-host")
     monkeypatch.setattr(
         "retrieval_native_service.observe_native_lifetime",
         lambda *args, **kwargs: "a" * 64,
@@ -745,7 +728,13 @@ def test_production_wiring_reads_false_without_operator_qualification(
 
     def capture(parts: EnforcementParts) -> enforcement.ProductionEnforcementReader:
         assert parts.configuration is config
-        reader = enforcement.production_enforcement(parts)
+
+        def execute(args: list[str], data: bytes, limit: int) -> bytes:
+            if args[-1].startswith("/usr/local/bin/client-quota-"):
+                helpers.append(args[-1])
+            return parts.execute(args, data, limit)
+
+        reader = enforcement.production_enforcement(replace(parts, execute=execute))
         readers.append(reader)
         return reader
 
@@ -765,8 +754,147 @@ def test_production_wiring_reads_false_without_operator_qualification(
     monkeypatch.setattr(native_service_fixture, "compose_native_service", compose)
     composed(h, config)
     [reader] = readers
+    return reader
+
+
+@pytest.mark.parametrize("writable", [False, True])
+@pytest.mark.parametrize(
+    "case", ["ok", "refused", "project", "limits", "inodes", "expired"]
+)
+def test_enforcement_reads_live_limits_from_the_active_view(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, writable: bool, case: str
+) -> None:
+    rig = Rig(tmp_path, monkeypatch)
+    h = rig.h
+    helpers: list[str] = []
+    reader = _composed_reader(h, monkeypatch, helpers)
+    rig.record.update(device=h.view.device, kernelRelease=os.uname().release)
+    monkeypatch.setattr(enforcement, "read_operator_file", lambda *_args: rig.encoded())
+    if writable:
+        mount = h.view.proc / "101/mountinfo"
+        mount.write_text(h.view.root_mount + h.view.data_mount.replace(" ro,", " rw,"))
+    if case == "project":
+        h.kernel.project += 1
+    elif case == "limits":
+        h.kernel.hard += 1
+    elif case == "inodes":
+        original = h.kernel.exchange
+
+        def changed(args: list[str], data: bytes, limit: int) -> bytes:
+            return original(args, data, limit).replace(
+                b'"hardInodes":"100"', b'"hardInodes":"101"'
+            )
+
+        monkeypatch.setattr(h.kernel, "exchange", changed)
+    elif case == "refused":
+        h.kernel.after_read = rig.unavailable
+    elif case == "expired":
+
+        def expire(_count: int) -> None:
+            h.elapsed += 5
+
+        h.kernel.after_read = expire
+
     with runtime.locked(h.root):
-        observed = reader(h.binding, None)
+        observed = reader(h.binding, h.destination if writable else None, h.elapsed)
+    assert helpers == [
+        "/usr/local/bin/client-quota-read"
+        if writable
+        else "/usr/local/bin/client-quota-readonly"
+    ]
+    assert observed.physical_quota_qualified is (case == "ok")
+    assert observed.project_id == (101 if case in ("ok", "limits", "inodes") else 0)
+
+
+def test_promotion_uses_readonly_quota_until_the_mount_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    h = AuthorityFixture(tmp_path, monkeypatch)
+    helpers: list[str] = []
+    reader = _composed_reader(h, monkeypatch, helpers)
+    with runtime.locked(h.root):
+        observed = reader(h.binding, h.destination, h.elapsed)
+    assert helpers == ["/usr/local/bin/client-quota-readonly"]
+    assert observed.project_id == 101
+
+
+def test_authority_time_already_spent_is_not_renewed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    h = AuthorityFixture(tmp_path, monkeypatch)
+    helpers: list[str] = []
+    reader = _composed_reader(h, monkeypatch, helpers)
+    with runtime.locked(h.root):
+        observed = reader(h.binding, None, h.elapsed - 5)
+    assert helpers == []
+    assert observed.project_id == 0
+    assert not observed.physical_quota_qualified
+
+
+def test_quota_helper_only_gets_the_time_left_of_the_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    h = AuthorityFixture(tmp_path, monkeypatch)
+    reader = _composed_reader(h, monkeypatch, [])
+    lifetimes: list[int] = []
+    original = h.kernel.exchange
+
+    def exchange(args: list[str], data: bytes, limit: int) -> bytes:
+        request = json.loads(data)
+        lifetimes.append(request["validUntilMs"] - request["issuedAtMs"])
+        return original(args, data, limit)
+
+    monkeypatch.setattr(h.kernel, "exchange", exchange)
+    with runtime.locked(h.root):
+        observed = reader(h.binding, None, h.elapsed - 3)
+    assert lifetimes == [2000]
+    assert observed.project_id == 101
+
+
+@pytest.mark.parametrize("case", ["same", "root", "binding", "view"])
+def test_quota_is_read_only_for_the_view_that_was_observed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    h = AuthorityFixture(tmp_path, monkeypatch)
+    helpers: list[str] = []
+    reader = _composed_reader(h, monkeypatch, helpers)
+    original = reader._quota
+
+    def changed(
+        binding: DispatchBinding,
+        network: enforcement.NetworkObservation,
+        root: os.stat_result,
+        deadline: float,
+    ) -> ProjectQuotaReading:
+        view = network.view
+        if case == "root":
+            root = os.stat_result((root.st_mode, root.st_ino + 1, *root[2:]))
+        elif case == "binding":
+            other = replace(binding, reference="f" * 40)
+            network = replace(network, binding=other)  # type: ignore[type-var]
+        elif case == "view":
+            # The live view was mounted again after the network observation.
+            stale = replace(view, payload_mount_id=view.payload_mount_id + 1)
+            network = replace(network, view=stale)  # type: ignore[arg-type]
+        return original(binding, network, root, deadline)
+
+    monkeypatch.setattr(reader, "_quota", changed)
+    with runtime.locked(h.root):
+        observed = reader(h.binding, None, h.elapsed)
+    same = case == "same"
+    assert helpers == (["/usr/local/bin/client-quota-readonly"] if same else [])
+    assert observed.project_id == (101 if same else 0)
+    assert observed.physical_quota_qualified is False
+
+
+def test_production_wiring_reads_false_without_operator_qualification(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real composition: no qualification file, no guard binary, no client limits."""
+    h = AuthorityFixture(tmp_path, monkeypatch)
+    reader = _composed_reader(h, monkeypatch, [])
+    with runtime.locked(h.root):
+        observed = reader(h.binding, None, h.elapsed)
         network = reader.observe_network()
     assert isinstance(network, RegistrationNetworkObservation)
     assert observed.writer.pid == 101

@@ -4,6 +4,15 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-23 — #562 live quota read through the client view
+
+- The engine runs without privileges, so it could not read the project limits on the host. It now
+  uses the fixed helpers of the guarded client, on the exact view it has observed, before and after
+  promotion. No capability is added to the engine.
+- The helper only gets the time left of the five-second check. A missing, late or changed answer
+  reads as "not qualified".
+- Timing on the Pi is not measured: it stays with #509.
+
 ## 2026-12-23 — #571 quota readable before promotion
 
 - The kernel refuses `Q_GETQUOTA` on a read-only view, so the quota read before promotion always
