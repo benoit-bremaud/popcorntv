@@ -356,7 +356,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       )
     : options.retrieval;
   // A guarded create can take 30 seconds. Only the scheduler stop cycle retains its 10-second budget.
-  const commandBudgetMs = options.retrievalConfig ? 45_000 : undefined;
+  const cycleBudgetMs = options.retrievalConfig ? 45_000 : undefined;
   retrievalScheduler = retrieval
     ? new RetrievalScheduler(
         retrieval.engine,
@@ -365,7 +365,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         retrieval.settings,
         retrieval.now,
         undefined,
-        commandBudgetMs,
+        cycleBudgetMs,
       )
     : null;
   registerRetrievalSchedulerRoutes(app, {

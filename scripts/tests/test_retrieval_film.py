@@ -147,7 +147,7 @@ class FilmFixture(AuthorityFixture):
                 ),
             )
 
-    def steps(self, *operations: str) -> list[object]:
+    def steps(self, *operations: str) -> list[str]:
         return [self.step(operation) for operation in operations]
 
     def step(self, operation: str) -> str:

@@ -1063,8 +1063,8 @@ describe('writer-owned creation', () => {
     renameSync(payload, join(h.folder, 'original'));
     writeFileSync(payload, '', { mode: 0o600 });
     const before = repo.list();
-    expect(() => repo.requalify(h.epoch, row.id)).toThrow();
-    expect(() => repo.beginRecovery()).toThrow();
+    expect(() => repo.requalify(h.epoch, row.id)).toThrow('identity changed');
+    expect(() => repo.beginRecovery()).toThrow('identity changed');
     expect(repo.list()).toEqual(before);
     expect(repo.isCurrent(h.epoch)).toBe(true);
   });

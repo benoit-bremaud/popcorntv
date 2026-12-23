@@ -57,8 +57,9 @@ sequenceDiagram
   paused state removes the grant.
 - The server asks for no free space to take the film back: it adds no byte. The engine keeps its own
   rule: when the volume falls below its reserve, it stops the client, and a new session is needed (#564).
-- The second look covers reads only. If the epoch changes while a start or a stop command runs, the
-  engine stops the client, because the effect of that command is uncertain.
+- The second look covers reads only. If the epoch changes while a start, stop, rate, relocation or
+  promotion command runs, the engine stops the client, because the effect of that command is
+  uncertain. A film creation is the exception: it is asked again.
 - The stop and the first look may each take 45 seconds, because the engine checks everything first.
 - The new epoch may be written in the middle of a check. The engine then checks everything once more, and
   stops the client only if that check fails too.
