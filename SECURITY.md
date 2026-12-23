@@ -22,7 +22,7 @@ vulnerability). Do not open a public issue for a vulnerability.
 Accepted Trivy findings live in `.trivyignore.yaml`, each scoped (`paths`), time-boxed
 (`expired_at`) and justified (`statement`); OS packages are scoped by `purls`, as they have no
 file path. The current entries are unfixed HIGH CVEs in Debian 13 base packages outside the
-media path (see the header of `.trivyignore.yaml`).
+media path, except glibc, which Node loads (see the header of `.trivyignore.yaml`).
 The only other ignore file is `deploy/local-discovery/.trivyignore.yaml`: CVE-2026-142212 in six
 manifests of the local discovery Prowlarr image, until 2027-01-21 (#551). It never applies to the
 application, Pi staging or acquisition images.

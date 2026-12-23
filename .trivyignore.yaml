@@ -4,6 +4,7 @@
 # #110, #502, #528, #573: unfixed HIGH CVEs in Debian 13 base packages of the runtime
 # image. None is in the media path (FFmpeg is a static upstream build, see Dockerfile); the
 # container runs one non-root Node process and never calls these tools on untrusted input.
+# Exception: glibc (#573) is loaded by Node; it is accepted because the vulnerable locale is absent.
 # Debian has no fix yet (status affected / fix_deferred). The image scan runs without
 # --ignore-unfixed, so each entry is what keeps it green; re-check before expiry in #116.
 vulnerabilities:
@@ -79,7 +80,7 @@ vulnerabilities:
   - id: CVE-2026-146838
     purls: [pkg:deb/debian/libc6, pkg:deb/debian/libc-bin]
     expired_at: 2027-02-07
-    statement: 'Overflow in wcrtomb/wcsrtombs under a CP1255 locale (yi_US); the image has only C, C.utf8 and POSIX, and no locale sources (#573). Debian status no-dsa, no fix. Re-check: #116.'
+    statement: 'Overflow in wcrtomb/wcsrtombs under a CP1255 locale (yi_US; CP1258 has no locale); the image has only C, C.utf8 and POSIX, and no locale sources (#573). Debian status no-dsa, no fix. Re-check: #116.'
 # #328: the VPN gateway keeps root with NET_ADMIN to manage the kernel WireGuard interface and the
 # firewall (ADR-0035); the client sharing its namespace is non-root with every capability dropped.
 misconfigurations:
