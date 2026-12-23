@@ -4,9 +4,10 @@ SEQ-film-file-creation shows how the engine creates the empty film file that the
 in the only folder that the client can later write.
 
 > **Feature**: epic #306, issue #566
-> **Status**: engine side implemented, server side pending, not qualified on the Pi
+> **Status**: engine and server sides implemented, not qualified on the Pi
 > **Related ADRs**: ADR-0048, ADR-0053, ADR-0054
-> **See also**: [source preparation](02-sequence-source-preparation.md),
+> **See also**: [film recovery](02-sequence-film-recovery.md),
+> [source preparation](02-sequence-source-preparation.md),
 > [stopped relocation](02-sequence-stopped-relocation.md),
 > [writable mount](02-sequence-writable-mount-primitive.md)
 
@@ -60,6 +61,8 @@ sequenceDiagram
   the identity is in the journal, the file must match it. A foreign or non-empty file is refused.
 - An interruption after the folder or the file is created leaves the intent. The next request
   completes it. Nothing is deleted automatically.
+- At start-up the server asks again for a reservation without a recorded file. It never releases such a
+  reservation, because the file may exist.
 - The server never holds a database transaction open while it waits for the engine.
 - **Deletion is not covered.** The engine confirms a retirement only after the client container is
   removed, so a helper in that container cannot delete the film afterwards.

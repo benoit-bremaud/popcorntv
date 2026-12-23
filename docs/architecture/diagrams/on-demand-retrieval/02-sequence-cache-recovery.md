@@ -1,6 +1,8 @@
 # Sequence diagram — on-demand retrieval — cache recovery
 
 SEQ-cache-recovery realizes UC40/REQ-53 restart fencing inside the Retrieval cache component, under ADR-0034 and ADR-0044.
+It covers a cache that the server can write. On the Pi, where the engine creates the files, see
+[film recovery](02-sequence-film-recovery.md).
 
 ```mermaid
 sequenceDiagram

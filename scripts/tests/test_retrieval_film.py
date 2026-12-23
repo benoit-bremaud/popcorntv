@@ -10,6 +10,7 @@ import os
 import shutil
 import sqlite3
 import struct
+import tempfile
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import replace
@@ -23,7 +24,7 @@ from retrieval_authority import create_native_control_service
 from retrieval_config import Refusal
 from retrieval_dispatch import DispatchBinding, operator_database
 from retrieval_film import FilmAuthority, FilmFileController
-from retrieval_native_socket import NativeSocketCredential
+from retrieval_native_socket import NativeControlServer, NativeSocketCredential
 from retrieval_relocation import RelocationDestination
 from retrieval_source_pin import descriptor_birth_ns
 from test_retrieval_authority import AuthorityFixture
@@ -117,6 +118,30 @@ class FilmFixture(AuthorityFixture):
             db.execute(
                 "UPDATE retrieval_cache_generations SET cache_object=?",
                 (json.dumps(identity),),
+            )
+
+    def restart(self, taken_back: bool = True) -> None:
+        """A new server epoch, while the transfer of the previous one still runs."""
+        epoch = str(uuid4())
+        with closing(sqlite3.connect(self.app_database)) as db, db:
+            target = db.execute(
+                "SELECT target_id FROM preparation_attempts"
+            ).fetchone()[0]
+            db.execute("UPDATE retrieval_cache_runtime SET epoch=?", (epoch,))
+            db.execute(
+                "UPDATE retrieval_cache_generations SET reconciled_epoch=?",
+                (epoch if taken_back else None,),
+            )
+            db.execute(
+                "INSERT INTO retrieval_rate_grants(generation_id,target_id,epoch,token,issued_at_ms,expires_at_ms,maximum_rate,wanted_rate,state) VALUES (?,?,?,?,?,?,1,1,'confirmed')",
+                (
+                    self.generation,
+                    target,
+                    str(uuid4()),
+                    str(uuid4()),
+                    self.now,
+                    self.now + 30_000,
+                ),
             )
 
     def step(self, operation: str) -> str:
@@ -484,17 +509,7 @@ def test_a_server_restart_lets_the_running_film_only_be_stopped(
 ) -> None:
     h = created
     assert [h.step("relocate"), h.step("promote")] == ["preparation"] * 2
-    epoch = str(uuid4())
-    with closing(sqlite3.connect(h.app_database)) as db, db:
-        target = db.execute("SELECT target_id FROM preparation_attempts").fetchone()[0]
-        db.execute("UPDATE retrieval_cache_runtime SET epoch=?", (epoch,))
-        db.execute(
-            "UPDATE retrieval_cache_generations SET reconciled_epoch=?", (epoch,)
-        )
-        db.execute(
-            "INSERT INTO retrieval_rate_grants(generation_id,target_id,epoch,token,issued_at_ms,expires_at_ms,maximum_rate,wanted_rate,state) VALUES (?,?,?,?,?,?,1,1,'confirmed')",
-            (h.generation, target, str(uuid4()), str(uuid4()), h.now, h.now + 30_000),
-        )
+    h.restart()
     h.info[0]["state"] = "downloading"
     assert h.film_service.supervise() is True
     for operation, kind in (("read", "snapshot"), ("start", "unavailable")):
@@ -504,6 +519,33 @@ def test_a_server_restart_lets_the_running_film_only_be_stopped(
             h.film_service.exchange(raw, mac(raw)), str(value["requestId"]), 1
         )
         assert result["kind"] == kind
+
+
+@pytest.mark.parametrize("taken_back", [True, False])
+def test_the_watchdog_waits_for_the_stop_only_when_the_film_is_taken_back(
+    created: FilmFixture, taken_back: bool
+) -> None:
+    h, clock = created, [0.0]
+    assert [h.step("relocate"), h.step("promote")] == ["preparation"] * 2
+    with tempfile.TemporaryDirectory(prefix="pctv-film-") as directory:
+        endpoint = NativeControlServer(
+            Path(directory) / "control.sock", h.film_service, monotonic=lambda: clock[0]
+        )
+        try:
+            h.restart(taken_back)
+            h.info[0]["state"] = "downloading"
+            clock[0] = 2.0
+            endpoint.service_actions()
+            assert endpoint.accepting_requests is taken_back
+            assert h.count("stop") == (0 if taken_back else 1)
+            # The earlier grant ends at its own expiry: the running transfer is withdrawn.
+            h.now += 30_000
+            clock[0] = 4.0
+            endpoint.service_actions()
+            assert endpoint.accepting_requests is False
+            assert h.count("stop") == 1
+        finally:
+            endpoint.server_close()
 
 
 # Shared contract frames, like native-search-v7.json: the server suite can replay the same file.
