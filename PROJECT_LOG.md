@@ -4,6 +4,12 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-23 — #554 Pi staging tests checked by Ruff
+
+- `just fast` and `just check` now lint and check the format of every `test_local_ci_pi_staging_*.py` file.
+  The gate already ran these tests, so no test command was added.
+- #591 was delivered by PR 594 (`c639669`).
+
 ## 2026-12-23 — #591 largest server configuration checked in both languages
 
 - The largest valid configuration written by the start command is now given to the real server parser. A
