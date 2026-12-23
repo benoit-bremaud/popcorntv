@@ -80,7 +80,10 @@ def daemon(monkeypatch: pytest.MonkeyPatch) -> Daemon:
 
 
 @pytest.fixture
-def issued(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str, bytes]:
+def issued(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> tuple[str, bytes]:
+    """An issued session; indirect `False` stops before the installed marker."""
     monkeypatch.setattr(lifetime, "_ROOT_UID", os.geteuid())
     monkeypatch.setattr(store, "_ROOT", tmp_path)
     root = tmp_path / store._DIRECTORY
@@ -91,10 +94,14 @@ def issued(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str, bytes]
         parent.chmod(0o755)
     (root / "session.lock").touch(mode=0o600)
     token = uuid4().hex
+    write_record(tmp_path, IDS)
+    raw = (tmp_path / "tracked.json").read_bytes()
     with store.session_lock(token, closing=False) as session:
         session.issue(IDENTITY)
-    write_record(tmp_path, IDS)
-    return token, (tmp_path / "tracked.json").read_bytes()
+        session.installing()
+        if getattr(request, "param", True):
+            session.installed(raw)
+    return token, raw
 
 
 def test_close_with_archive_retry(issued: tuple[str, bytes], daemon: Daemon) -> None:
@@ -186,6 +193,7 @@ def test_fixed_local_operator(monkeypatch: pytest.MonkeyPatch) -> None:
     run.assert_called_once()
 
 
+@pytest.mark.parametrize("issued", [False], indirect=True)
 def test_partial_install_requires_exact_owner_confirmation_and_resumes(
     issued: tuple[str, bytes], daemon: Daemon
 ) -> None:

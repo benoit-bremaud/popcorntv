@@ -187,6 +187,8 @@ def tracked(ledger: Path, tmp_path: Path) -> tuple[str, bytes]:
     token = uuid4().hex
     with store.session_lock(token, closing=False) as session:
         session.issue("a" * 16)
+        session.installing()
+        session.installed((tmp_path / "tracked.json").read_bytes())
     return token, (tmp_path / "tracked.json").read_bytes()
 
 
@@ -327,3 +329,100 @@ def test_conflicting_installation_markers_block_closing(ledger: Path) -> None:
         store.session_lock(token, closing=True),
     ):
         pytest.fail("conflicting ownership accepted")
+
+
+def test_start_phases_never_skip_repeat_or_accept_another_record(
+    ledger: Path, tmp_path: Path
+) -> None:
+    write_record(tmp_path, IDS)
+    raw = (tmp_path / "tracked.json").read_bytes()
+    token = uuid4().hex
+    with store.session_lock(token, closing=False) as session:
+        for early in (session.installing, lambda: session.installed(raw)):
+            with pytest.raises(Refusal, match="transition_invalid"):
+                early()
+        session.issue("a" * 16)
+        with pytest.raises(Refusal, match="transition_invalid"):
+            session.installed(raw)
+        session.installing()
+        with pytest.raises(Refusal, match="transition_invalid"):
+            session.installing()
+        with pytest.raises(Refusal, match="tracking_invalid"):
+            session.installed(raw + b" ")
+        session.installed(raw)
+        with pytest.raises(Refusal, match="transition_invalid"):
+            session.installed(raw)
+    with store.session_lock(token, closing=True) as close:
+        with pytest.raises(Refusal, match="transition_invalid"):
+            close.installing()
+        other = raw.replace(IDS.client.encode(), b"d" * 64)
+        with pytest.raises(Refusal, match="tracking_changed"):
+            close.begin_close(other)
+
+
+@pytest.mark.parametrize(
+    "kinds",
+    [
+        ["installed-" + "a" * 64],
+        ["installing", "installed-" + "a" * 64, "installed-" + "b" * 64],
+        ["installed-short"],
+    ],
+)
+def test_an_impossible_phase_blocks_start_and_close(
+    ledger: Path, kinds: list[str]
+) -> None:
+    token = uuid4().hex
+    for kind in ["issued-" + "a" * 16, *kinds]:
+        (ledger / f"{token}.{kind}").touch(mode=0o600)
+    for generation, closing in ((token, True), (uuid4().hex, False)):
+        with pytest.raises(Refusal), store.session_lock(generation, closing=closing):
+            pytest.fail("impossible phase accepted")
+
+
+def test_a_phase_without_issue_blocks_everything(ledger: Path) -> None:
+    (ledger / f"{uuid4().hex}.installing").touch(mode=0o600)
+    with (
+        pytest.raises(Refusal, match="history_uncertain"),
+        store.session_lock(uuid4().hex, closing=False),
+    ):
+        pytest.fail("orphan phase accepted")
+
+
+def test_an_installation_that_created_nothing_can_be_closed(ledger: Path) -> None:
+    token = uuid4().hex
+    with store.session_lock(token, closing=False) as session:
+        session.issue("a" * 16)
+        session.installing()
+    with store.session_lock(token, closing=True) as close:
+        close.finish_empty_close(lambda _: ())
+    with store.session_lock(uuid4().hex, closing=False):
+        pass
+
+
+def test_a_confirmed_installation_is_never_closed_as_empty_or_partial(
+    tracked: tuple[str, bytes],
+) -> None:
+    token, _ = tracked
+    with store.session_lock(token, closing=True) as close:
+        with pytest.raises(Refusal, match="empty_unconfirmed"):
+            close.finish_empty_close(lambda _: ())
+        with pytest.raises(Refusal, match="tracking_missing"):
+            close.begin_partial_close("a" * 16, IDS.by_role())
+
+
+def test_a_record_without_its_marker_needs_the_owner_to_confirm_the_ids(
+    ledger: Path, tmp_path: Path
+) -> None:
+    write_record(tmp_path, IDS)
+    raw = (tmp_path / "tracked.json").read_bytes()
+    token = uuid4().hex
+    with store.session_lock(token, closing=False) as session:
+        session.issue("a" * 16)
+        session.installing()
+    wrong = dict(IDS.by_role(), client="f" * 64)
+    for _attempt in range(2):
+        with store.session_lock(token, closing=True) as close:
+            for confirmed in (None, wrong):
+                with pytest.raises(Refusal, match="confirmation_mismatch"):
+                    close.begin_close(raw, confirmed)
+            assert close.begin_close(raw, IDS.by_role()) == IDS

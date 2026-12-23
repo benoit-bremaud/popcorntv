@@ -24,6 +24,7 @@ _LOCK = "session.lock"
 
 
 _STEP = re.compile(r"(?:closing|removing|removed)-[0-9a-f]{64}|stopped")
+_PHASE = re.compile(r"installing|installed-[0-9a-f]{64}")
 Inspect = Callable[[str], Literal["stopped", "absent", "running", "unknown"]]
 
 
@@ -49,8 +50,9 @@ def _record(raw: bytes) -> TrackedIds:
 
 def _history(
     parent: int, generation: str
-) -> tuple[dict[str, str], str | None, set[str]]:
+) -> tuple[dict[str, str], str | None, set[str], str]:
     steps: set[str] = set()
+    phases: dict[str, set[str]] = {}
     tracked: set[str] = set()
     issued: dict[str, str] = {}
     closed: set[str] = set()
@@ -60,7 +62,8 @@ def _history(
         token, _, kind = name.partition(".")
         lifetime.generation_path(token)
         marker = re.fullmatch(r"issued-([0-9a-f]{16})", kind)
-        if not marker and kind != "closed" and not _STEP.fullmatch(kind):
+        phase = _PHASE.fullmatch(kind)
+        if not (marker or phase or kind == "closed" or _STEP.fullmatch(kind)):
             raise Refusal("session_record_invalid")
         info = os.stat(name, dir_fd=parent, follow_symlinks=False)
         lifetime._owned(info, directory=False, device=os.fstat(parent).st_dev)
@@ -72,18 +75,24 @@ def _history(
             issued[token] = marker[1]
         elif kind == "closed":
             closed.add(token)
+        elif phase:
+            phases.setdefault(token, set()).add(kind)
         else:
             tracked.add(token)
             if token == generation:
                 steps.add(kind)
     pending = issued.keys() - closed
-    if (closed | tracked) - issued.keys() or len(pending) > 1:
+    if (closed | tracked | phases.keys()) - issued.keys() or len(pending) > 1:
         raise Refusal("session_history_uncertain")
-    return issued, next(iter(pending), None), steps
+    # One installation per generation, always begun before it is confirmed.
+    if any("installing" not in found or len(found) > 2 for found in phases.values()):
+        raise Refusal("session_history_uncertain")
+    current = max(phases.get(generation, set()), default="", key=len)
+    return issued, next(iter(pending), None), steps, current
 
 
 class SessionStore:
-    """One transition per command. A failed start must use a separate close command."""
+    """Forward-only markers. A failed start must use a separate close command."""
 
     def __init__(
         self,
@@ -92,7 +101,9 @@ class SessionStore:
         closing: bool,
         steps: set[str],
         installation: str | None,
+        phase: str,
     ) -> None:
+        self._phase = phase
         self._parent: int | None = parent
         self._generation = generation
         self._closing = closing
@@ -106,16 +117,46 @@ class SessionStore:
         """Call after preflight, before any installation change or permit creation."""
         if not re.fullmatch(r"[0-9a-f]{16}", installation):
             raise Refusal("session_installation_invalid")
-        self._mark(False, "issued-" + installation)
+        self._advance(None, "issued-" + installation)
+        self._installation = installation
+
+    def installing(self) -> None:
+        """Call before the first container: from here, an empty Docker list proves less."""
+        self._advance("", "installing")
+
+    def installed(self, raw: bytes) -> None:
+        """Bind the exact tracked record as soon as the installation returns."""
+        _record(raw)
+        self._advance("installing", "installed-" + hashlib.sha256(raw).hexdigest())
+
+    def _advance(self, expected: str | None, marker: str) -> None:
+        """Only the start command moves forward; `None` means not issued yet."""
+        reached = None if self._installation is None else self._phase
+        if self._closing or reached != expected:
+            raise Refusal("session_transition_invalid")
+        self._write(marker)
+        self._phase = "" if expected is None else marker
 
     def require_installation(self, identity: str) -> None:
         if not self._closing or self._installation != identity:
             raise Refusal("session_installation_mismatch")
 
-    def begin_close(self, raw: bytes) -> TrackedIds:
-        """Bind the tracked record before revocation, including retries from an archive."""
+    def begin_close(
+        self, raw: bytes, confirmed: dict[str, str] | None = None
+    ) -> TrackedIds:
+        """Bind the tracked record before revocation, including retries from an archive.
+
+        The start may stop between the record and its marker. The owner then confirms the ids.
+        """
         self._reset_close()
         record = _record(raw)
+        if self._phase == "installing":
+            if confirmed != record.by_role():
+                raise Refusal("session_confirmation_mismatch")
+        elif self._phase != "installed-" + hashlib.sha256(raw).hexdigest():
+            raise Refusal("session_tracking_changed")
+        elif confirmed is not None:
+            raise Refusal("session_tracking_exists")
         self._bind(raw, (record.prowlarr, record.client, record.gateway))
         return record
 
@@ -123,6 +164,8 @@ class SessionStore:
         """Only for a proven interrupted install. A retry supplies the same full list."""
         self._reset_close()
         self.require_installation(identity)
+        if self._phase != "installing":
+            raise Refusal("session_tracking_missing")
         roles = ("gluetun", "client", "prowlarr")
         if not confirmed or set(confirmed) != set(roles[: len(confirmed)]):
             raise Refusal("session_partial_invalid")
@@ -217,26 +260,28 @@ class SessionStore:
             raise Refusal("session_removal_unconfirmed")
         if "closing-" + hashlib.sha256(archived_record).hexdigest() not in self._steps:
             raise Refusal("session_archive_mismatch")
-        self._mark(True, "closed")
+        self._mark_closed()
 
     def finish_empty_close(
         self, inventory: Callable[[str], tuple[str, ...] | None]
     ) -> None:
-        """Only for a failed installation proven to have created no containers or record.
+        """Only for a start that ended before any container or tracked record existed.
 
         The operator adapter must return None on uncertainty, including missing history.
         """
         if self._parent is None or not self._closing:
             raise Refusal("session_transition_invalid")
-        if self._steps or self._tracking_attempted or inventory(self._generation) != ():
+        if (
+            self._steps
+            or self._tracking_attempted
+            or self._phase not in ("", "installing")
+            or inventory(self._generation) != ()
+        ):
             raise Refusal("session_empty_unconfirmed")
-        self._mark(True, "closed")
+        self._mark_closed()
 
-    def _mark(self, closing: bool, suffix: str) -> None:
-        parent = self._parent
-        if parent is None or closing != self._closing:
-            raise Refusal("session_transition_invalid")
-        self._write(suffix)
+    def _mark_closed(self) -> None:
+        self._write("closed")
         self._parent = None
 
     def _write(self, suffix: str) -> None:
@@ -283,7 +328,7 @@ def session_lock(generation: str, *, closing: bool) -> Iterator[SessionStore]:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise Refusal("session_busy") from None
-            issued, pending, steps = _history(parent, generation)
+            issued, pending, steps, phase = _history(parent, generation)
             # A previous command may have exited between creating a marker and syncing it.
             os.fsync(parent)
         except (OSError, lifetime.LifetimeRefusal):
@@ -293,7 +338,9 @@ def session_lock(generation: str, *, closing: bool) -> Iterator[SessionStore]:
                 raise Refusal("session_close_mismatch")
         elif pending or generation in issued:
             raise Refusal("session_start_refused")
-        store = SessionStore(parent, generation, closing, steps, issued.get(generation))
+        store = SessionStore(
+            parent, generation, closing, steps, issued.get(generation), phase
+        )
         try:
             yield store
         finally:
@@ -326,9 +373,8 @@ def close_tracked_session(
             containers = SessionContainers(identity, confirmed)
             raw = session.begin_partial_close(identity, confirmed)
         else:
-            if confirmed_partial is not None:
-                raise Refusal("session_tracking_exists")
-            containers = SessionContainers(identity, session.begin_close(raw).by_role())
+            record = session.begin_close(raw, confirmed_partial)
+            containers = SessionContainers(identity, record.by_role())
         if withdraw_engine(generation) is not True:
             raise Refusal("session_engine_unconfirmed")
         session.stop_and_remove(containers)
