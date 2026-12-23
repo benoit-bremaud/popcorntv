@@ -190,7 +190,9 @@ def test_a_film_is_named_by_the_owner_before_anything_changes(host: Host) -> Non
     closed = host.close(film=film)
     assert closed.pop("availableBytes") != 0
     assert closed == {"generation": host.token, "closed": True}
-    assert host.events.index("rm") < host.events.index("remove_film")
+    # The storage is still read-only until the installation layout is back.
+    order = [host.events.index(name) for name in ("rm", "layout", "remove_film")]
+    assert order == sorted(order)
     assert not list((host.item.root / "transfer/downloads").iterdir())
     files.prepare(host.item.root, RATE, lambda: True)
 
@@ -215,7 +217,7 @@ def test_the_next_session_names_the_closed_containers(
 ) -> None:
     host.issue("installed")
     host.close()
-    # A closed session of another installation, and one that never had a container.
+    # An earlier installation counts. A session without a container adds nothing.
     for installation, removed in (("b" * 16, "9" * 64), (IDENTITY, "")):
         token = uuid4().hex
         kinds = ["issued-" + installation, "closed"]
@@ -224,12 +226,12 @@ def test_the_next_session_names_the_closed_containers(
         for kind in kinds:
             write_private(host.ledger / f"{token}.{kind}", "")
     with store.session_lock(uuid4().hex, closing=False) as session:
-        with pytest.raises(Refusal, match="^session_transition_invalid$"):
-            session.closed_containers()
-        session.issue(IDENTITY)
-        assert set(session.closed_containers()) == set(IDS.by_role().values())
+        named = {*IDS.by_role().values(), "9" * 64}
+        assert set(session.closed_containers()) == named
         monkeypatch.setattr(store, "CLOSED_LIMIT", 2)
         assert len(session.closed_containers()) == 2
+    with pytest.raises(Refusal, match="^session_transition_invalid$"):
+        session.closed_containers()
 
 
 def test_the_latest_closed_session_is_named_first(
@@ -248,7 +250,6 @@ def test_the_latest_closed_session_is_named_first(
         os.utime(host.ledger / f"{token}.closed", (closed_at, closed_at))
     monkeypatch.setattr(store, "CLOSED_LIMIT", 2)
     with store.session_lock(uuid4().hex, closing=False) as session:
-        session.issue(IDENTITY)
         assert session.closed_containers() == ["8" * 64, "9" * 64]
 
 
@@ -690,6 +691,31 @@ def _main(argv: list[str], capsys: Capture) -> tuple[int, dict[str, object]]:
     answer = json.loads(capsys.readouterr().out)
     assert isinstance(answer, dict)
     return code, answer
+
+
+def test_the_command_line_deletes_the_named_film(host: Host, capsys: Capture) -> None:
+    host.issue("installed")
+    film = host.film()
+    argv = ["close", "--generation", host.token, "--storage", str(host.storage)]
+    code, answer = _main(argv, capsys)
+    assert (code, answer["film"]) == (1, {"generation": film, "bytes": 5})
+    code, answer = _main([*argv, "--delete-film", film], capsys)
+    assert (code, answer["closed"]) == (0, True)
+    assert not list((host.item.root / "transfer/downloads").iterdir())
+
+
+def test_a_film_that_the_owner_moved_away_no_longer_blocks_the_close(
+    host: Host,
+) -> None:
+    host.issue("installed")
+    film = host.film()
+    with operator_database(host.item.root) as db:
+        db.execute("DELETE FROM films")
+    for _attempt in range(2):
+        assert host.close(film=film) == {"refused": "session_film_unknown"}
+    folder = host.item.root / "transfer/downloads" / film
+    folder.rename(host.tree / "elsewhere")
+    assert host.close(film=film)["closed"] is True
 
 
 def test_the_command_line_closes_a_session(host: Host, capsys: Capture) -> None:

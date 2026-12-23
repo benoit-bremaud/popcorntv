@@ -165,14 +165,17 @@ class SessionStore:
         return dict(self._names)
 
     def closed_containers(self) -> list[str]:
-        """Containers proven removed by the closed sessions of this installation, latest first."""
-        if self._parent is None or self._installation is None:
+        """Containers proven removed by closed sessions, latest first.
+
+        Earlier installations count too: a new one keeps the same server database.
+        """
+        if self._parent is None:
             raise Refusal("session_transition_invalid")
         names = os.listdir(self._parent)
         sessions = []
         for name in names:
             token, _, kind = name.partition(".")
-            if kind == "closed" and f"{token}.issued-{self._installation}" in names:
+            if kind == "closed":
                 info = os.stat(name, dir_fd=self._parent, follow_symlinks=False)
                 sessions.append((info.st_mtime_ns, token))
         found = [
@@ -495,8 +498,8 @@ def close_generation(
 
     The first callback proves staging is down and reads this generation's current or archived
     tracking record. None never means "no container" by itself: Docker must show none, or the
-    owner confirms the exact list. The last callback archives the supplied evidence and must
-    refuse any film or ambiguous state.
+    owner confirms the exact list. The last callback deletes only the film that the
+    owner named, archives the supplied evidence and refuses any other file.
     """
 
     def inventory(_generation: str) -> tuple[str, ...]:

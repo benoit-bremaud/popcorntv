@@ -179,6 +179,12 @@ describe('films of closed sessions (S9)', () => {
     expect(state(accepted.attemptId)?.retirementReason).toBe('finished');
   });
 
+  it('releases a film of an earlier installation, which kept the same database', () => {
+    film(record({ installationId: 'd'.repeat(16), storageId: randomUUID() }));
+    release();
+    expect(start()).toEqual(expect.any(String));
+  });
+
   it('does nothing the second time', () => {
     film(record());
     release();
@@ -193,8 +199,6 @@ describe('films of closed sessions (S9)', () => {
     ['nothing is named', {}, []],
     ['only another container is named', {}, ['3'.repeat(64)]],
     ['the film belongs to the running client', { clientId: client.clientId }, [client.clientId]],
-    ['the film belongs to another installation', { installationId: 'd'.repeat(16) }, [OLD]],
-    ['the film belongs to another storage', { storageId: randomUUID() }, [OLD]],
   ])('keeps the film and its reservation when %s', (_case, patch, closed) => {
     const attempt = record(patch);
     film(attempt);

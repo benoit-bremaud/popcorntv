@@ -105,10 +105,13 @@ def _intend(root: Path, session: str, film: HeldFilm) -> None:
     if raw is None:
         draft = folder / (FILM + ".new")
         draft.unlink(missing_ok=True)
-        write_private(draft, json.dumps(film.__dict__, sort_keys=True))
+        content = json.dumps(film.__dict__, sort_keys=True)
+        write_private(draft, content)
         os.rename(draft, folder / FILM)
-        _sync(folder)
-        return
+        raw = content.encode("ascii")
+    # Also on a second run: the first one may have stopped before its record was durable.
+    for path in (folder, root / ARCHIVE, root):
+        _sync(path)
     known = json.loads(raw)
     if (known["generation"], known["directory_inode"]) != (
         film.generation,
@@ -151,6 +154,8 @@ def remove_film(root: Path, session: str, generation: str) -> int:
             _delete(guarded_downloads(root), film)
             if held_film(root) is not None:
                 raise Refusal("session_film_unconfirmed")
+        # Also without a film: the first run may have stopped before its removal was durable.
+        _sync(guarded_downloads(root))
         # Under a project quota, this folder reports the space left in the quota.
         space = os.statvfs(guarded_downloads(root))
         return space.f_bavail * space.f_frsize

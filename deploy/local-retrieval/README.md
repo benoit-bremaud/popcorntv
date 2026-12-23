@@ -568,7 +568,7 @@ hard quota also applies to it.
 
 `retrieval-contract` runs the helper on a disposable AMD64 ext4 image, full quota included. It is outside
 the gate: run it before each push that changes `client-guard`, and give the result in the pull request. ARM64 and the Pi are not
-measured. Nothing deletes a film yet.
+measured. Only the close command deletes a film ([retrieval session](#retrieval-session-564)).
 
 
 ## Inactive native authority and service composition
@@ -781,8 +781,15 @@ folders of the [tracked lifecycle](#pi-tracked-lifecycle-adr-0053) and
   answer gives its `generation` and its size in bytes. The command cannot know whether it is a
   favourite: check it in PopCornTV first. Then repeat the command with `--delete-film <film generation>`,
   also after an interruption. The film is deleted for good. `availableBytes` gives the space left.
-- **Unknown file** (`session_holds_files`, `session_film_unknown`, `session_film_changed`): closing deletes
-  nothing. Look at `retrieval/transfer/downloads` and `retrieval/downloads` before you do anything.
+  The size is that of the file. A film that is only partly downloaded can use less space.
+- **Unknown file** (`session_holds_files`): nothing has changed. Look at `retrieval/transfer/downloads` and
+  `retrieval/downloads`, and move away what is not the film. Then run the same command again.
+- **Film not recognised** (`session_film_unknown`, `session_film_changed`, `session_film_unconfirmed`): the
+  film is not deleted, but the engine and the containers are already gone. No new session can start until
+  this one is closed. Check the folder `retrieval/transfer/downloads/<film generation>`, move it off this storage or
+  delete it yourself, then run the same command again.
+- **Update order**: update the server image before the first start with this version. An older server
+  refuses a configuration that holds `closedContainers`.
 - **Doubtful containers**: when closing cannot prove what happened to one, for example after
   `docker container prune`, it lists the exact ids of the session. Check them, then repeat the command
   with one `--confirm-container ROLE=ID` for **every** id in the list. Closing keeps the

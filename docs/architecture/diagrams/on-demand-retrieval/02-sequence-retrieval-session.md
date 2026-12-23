@@ -4,7 +4,7 @@ SEQ-retrieval-session shows how one owner-run command starts a complete retrieva
 how a session is closed before the next one.
 
 > **Feature**: epic #306, issue #564
-> **Status**: start and close without a film implemented, closing with films planned, not qualified on the Pi
+> **Status**: start and close implemented, also with a film (#580), not qualified on the Pi
 > **Related ADRs**: ADR-0035, ADR-0048, ADR-0049, ADR-0053
 > **Contract**: [spec § 11](../../specs/on-demand-retrieval.md#11-retrieval-session-564)
 > **See also**: [lifecycle](02-sequence-pi-staging-lifecycle.md),

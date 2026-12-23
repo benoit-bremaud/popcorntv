@@ -4,6 +4,18 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-23 — #580 the close command deletes the film
+
+- Owner decision: the close command deletes the film itself (MCDA F 410). It replaces the isolated tool
+  chosen earlier the same day (A 405), which is now the fallback.
+- Closing first shows the film and changes nothing. The owner names it with `--delete-film`. An
+  interrupted removal is finished by the same command. An unknown or changed file is never deleted.
+- The command cannot know whether the film is a favourite: the owner checks it first.
+- The server refused to start after such a close, because it still knew the film. The next start now
+  names the removed containers, and the server forgets only their films.
+- Reviews asked for a durability check on each retry, and for the case of a new installation.
+- Automatic deletion and kept favourites come next. The Pi is not qualified (#509).
+
 ## 2026-12-23 — #586 first tests for cancelled, late and interrupted playback
 
 - New tests cover cancelled source selection, late replies, refused starts, stalls, lost leases and

@@ -35,8 +35,8 @@ sequenceDiagram
   end
 ```
 
-On the Pi, the server has no writable retrieval bind since #566, so eviction stays refused there until
-the owner decides how a film is deleted.
+On the Pi, the server has no writable retrieval bind since #566, so it never evicts there. The
+close command deletes the film that the owner names ([SEQ-film-removal](02-sequence-film-removal.md)).
 
 After a crash, the new epoch obtains the retained token through `resumeEviction(epoch)` and
 renews the source proof. A failed unlink durability barrier is retried even when the bound

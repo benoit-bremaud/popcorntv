@@ -242,3 +242,85 @@ def test_a_busy_installation_is_refused(film: Film) -> None:
     with runtime.locked(film.root):
         film.refused("installation_busy")
     assert film.payload.exists()
+
+
+@pytest.fixture
+def broken_sync(monkeypatch: pytest.MonkeyPatch) -> set[int]:
+    """Folders, by inode, that cannot be made durable for now."""
+    broken: set[int] = set()
+    genuine = os.fsync
+
+    def _fsync(fd: int) -> None:
+        if os.fstat(fd).st_ino in broken:
+            raise OSError("synthetic durability failure")
+        genuine(fd)
+
+    monkeypatch.setattr(os, "fsync", _fsync)
+    return broken
+
+
+@pytest.mark.parametrize("which", ["folder", "parent"])
+def test_nothing_is_deleted_until_the_intent_is_durable(
+    film: Film, broken_sync: set[int], which: str
+) -> None:
+    folder = film.item.folder
+    folder.mkdir(mode=0o700, parents=True)
+    folder.parent.chmod(0o700)
+    broken_sync.add((folder if which == "folder" else folder.parent).stat().st_ino)
+    for _attempt in range(2):
+        with pytest.raises(OSError, match="synthetic durability"):
+            film.remove()
+        assert (folder / films.FILM).exists()
+        assert film.payload.exists()
+    broken_sync.clear()
+    assert film.remove() > 0
+    assert not film.folder.exists()
+
+
+def test_a_removal_is_not_reported_until_it_is_durable(
+    film: Film, broken_sync: set[int]
+) -> None:
+    broken_sync.add(film.downloads.stat().st_ino)
+    for _attempt in range(2):
+        with pytest.raises(OSError, match="synthetic durability"):
+            film.remove()
+        assert not film.folder.exists()
+    # The archive runs without naming the film, so it checks this too.
+    with pytest.raises(OSError, match="synthetic durability"):
+        files.archive(film.root, film.item.token, film.raw)
+    assert (film.root / "tracked.json").exists()
+    broken_sync.clear()
+    assert film.remove() > 0
+    assert files.archive(film.root, film.item.token, film.raw) == film.raw
+
+
+def test_an_archive_ends_only_when_its_moves_are_durable(
+    film: Film, broken_sync: set[int]
+) -> None:
+    film.remove()
+    broken_sync.add(film.root.stat().st_ino)
+    for _attempt in range(4):
+        with pytest.raises(OSError, match="synthetic durability"):
+            files.archive(film.root, film.item.token, film.raw)
+    broken_sync.clear()
+    assert files.archive(film.root, film.item.token, film.raw) == film.raw
+
+
+def test_a_partial_archive_ends_only_when_its_record_is_durable(
+    film: Film, broken_sync: set[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    film.remove()
+    (film.root / "tracked.json").unlink()
+    for name in files.STATE:
+        (film.root / name).rename(film.item.folder / name)
+    record = b'{"kind": "partial-install-v1"}'
+    # The moves pass, then the record itself cannot be made durable.
+    monkeypatch.setattr(files, "_move", lambda *_args, **_options: None)
+    broken_sync.add(film.item.folder.stat().st_ino)
+    for _attempt in range(2):
+        with pytest.raises(OSError, match="synthetic durability"):
+            files.archive(film.root, film.item.token, record, partial=True)
+    assert (film.item.folder / files.PARTIAL).exists()
+    broken_sync.clear()
+    done = files.archive(film.root, film.item.token, record, partial=True)
+    assert done == record

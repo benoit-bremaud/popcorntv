@@ -15,7 +15,8 @@ import type { QbittorrentClientIdentity } from './qbittorrent-control.js';
 /**
  * Forgets the films of closed sessions (rule S9), before the server reads its film records.
  * `closedContainers` comes from the root-owned configuration: the close command removed these
- * containers and their film. A record of any other client stays, and so does its reservation.
+ * containers and their film. A container id is unique, so it also names a film of an earlier
+ * installation. A record of any other client stays, and so does its reservation.
  */
 export function releaseClosedSessions(
   db: AppDatabase,
@@ -33,8 +34,6 @@ export function releaseClosedSessions(
         .innerJoin(attempts, eq(attempts.id, registrations.attemptId))
         .where(
           and(
-            eq(registrations.installationId, client.installationId),
-            eq(registrations.storageId, client.storageId),
             inArray(registrations.clientId, [...closedContainers]),
             ne(registrations.clientId, client.clientId),
             ne(attempts.state, 'retired'),

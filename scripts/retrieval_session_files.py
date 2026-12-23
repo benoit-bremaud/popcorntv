@@ -153,10 +153,11 @@ def _move(root: Path, folder: Path, name: str, *, required: bool) -> None:
         raise Refusal("session_archive_conflict")
     if here:
         os.rename(source, target)
-        _sync(folder)
-        _sync(root)
     elif required and not there:
         raise Refusal("session_state_missing")
+    # Also when it was already moved: the first run may have stopped before it was durable.
+    _sync(folder)
+    _sync(root)
 
 
 def archive(
@@ -172,8 +173,11 @@ def archive(
             raise Refusal("session_tracking_present")
         if record is not None and not partial and current != record:
             raise Refusal("session_archive_mismatch")
+        # A film removed by an interrupted run must be gone for good before the close ends.
+        _sync(guarded_downloads(root))
         _private_directory(root / ARCHIVE)
         _private_directory(folder)
+        _sync(root / ARCHIVE)
         for name in STATE:
             _move(root, folder, name, required=record is not None)
         if record is None:
@@ -186,13 +190,13 @@ def archive(
                 draft.unlink(missing_ok=True)
                 write_private(draft, record.decode("ascii"))
                 os.rename(draft, folder / PARTIAL)
-                _sync(folder)
                 saved = _bytes(folder / PARTIAL)
+            _sync(folder)
             if saved != record:
                 raise Refusal("session_archive_mismatch")
             return saved
         if _present(root / RECORD, directory=False):
             os.rename(root / RECORD, folder / RECORD)
-            _sync(folder)
-            _sync(root)
+        _sync(folder)
+        _sync(root)
         return _bytes(folder / RECORD)
