@@ -539,7 +539,7 @@ This command alone does not make a film playable on the Pi. These come first:
 | Failed start | The session is spent. Close it, then use a new generation. |
 | Two starts, or a start and a close, at once | One runs, the other refuses without any change. |
 | Interruption before the engine consumes the permit | Closing revokes it. A late engine start is refused. |
-| Interruption between a removal and its record | Closing again sees "removing" and an absent id: it records the removal. |
+| Interruption between a removal and its record | Closing again sees "removing" and an absent id: it records the absence, and releases nothing without every other proof. |
 | Container removed by something else | Refused. The owner confirms the exact id. |
 | Interruption while archiving `tracked.json` | Closing again accepts the archived copy with the same digest. |
 | Saved transfer state | Archived with the old session, never loaded by the new client. |

@@ -163,10 +163,13 @@ sequenceDiagram
   |---|---|---|
   | stopped | absent | refuse: something else removed it, the owner confirms the exact id |
   | removing | present and stopped | remove again |
-  | removing | absent | this close removed it: write "removed" |
+  | removing | absent | the id is gone after a durable intent: write "removed" |
   | removing or removed | present and running | refuse |
   | removed | absent | next id |
 
+- "Removing" and an absent id prove the absence after a durable intent, not who removed the container.
+  Nothing is released on that alone: the intent must name this generation and this exact id, and every
+  other stop and removal proof of the session must be present.
 - `tracked.json` is moved last. If it is missing, closing accepts it only when the archive of this
   generation holds a copy with the recorded digest. While it is in place, a second installation is refused.
 - A launch with an unknown result stays uncertain, even after a stop: Docker may still act on the late
