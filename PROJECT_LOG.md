@@ -12,6 +12,8 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
   film back in one commit, because the engine checks every second and would otherwise stop the client.
 - The review found that a restart in the middle of such a check also stopped the client for good. The
   engine now looks once more in full before it decides, and waits 0.25 s for a locked database.
+- It also found that a lost answer to a start, or a full disk, blocked every later start of the server.
+  The server now stops the transfer, reads the paused state again, then takes the film back.
 - Deleting a film on the Pi stays refused until the owner decides how. The Pi is not qualified (#509).
 
 ## 2026-12-23 — #562 live quota read through the client view

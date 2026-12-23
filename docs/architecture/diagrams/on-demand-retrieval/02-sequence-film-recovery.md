@@ -36,9 +36,9 @@ sequenceDiagram
     S->>E: read, then stop
     E->>C: stop, read back the paused state
     E-->>S: paused
-    alt [grant confirmed]
-      S->>L: delete exactly this grant
-    else [grant pending]
+    alt [paused state read again, same grant]
+      S->>L: delete exactly this grant, confirmed or pending
+    else [pause not confirmed]
       Note over S,L: the grant stays and recovery fails
     end
   end
@@ -53,6 +53,10 @@ sequenceDiagram
   allows a start or a new rate.
 - If the server stays away until the grant expires while the film runs, the engine stops the client.
   Recovery then fails, and a new session is needed (#564).
+- A grant is pending when the answer to a start was lost. The transfer may then be running, so only a fresh
+  paused state removes the grant.
+- Taking the film back needs no free space: it adds no byte, and a full disk must not prevent the stop.
+- The stop and the first look may each take 45 seconds, because the engine checks everything first.
 - The new epoch may be written in the middle of a check. The engine then checks everything once more, and
   stops the client only if that check fails too.
 - An uncertain relocation or promotion is refused, never repeated.

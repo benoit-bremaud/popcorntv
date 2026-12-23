@@ -9,7 +9,7 @@ title: cd — Retrieval cache ledger (design)
 classDiagram
   class RetrievalCache {
     -epoch string
-    +recover(signal) CacheRecovery
+    +recover(signal, prepare) CacheRecovery
     +admit(request, kind, signal) CacheAdmission
     +grow(id, target, kind, signal) CacheGrowth
     +refresh(id, signal) CacheRefresh
