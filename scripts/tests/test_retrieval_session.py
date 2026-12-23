@@ -7,6 +7,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -426,7 +427,9 @@ def test_steps_run_as_the_operator_with_a_fixed_command(
 
 
 def test_a_late_step_may_stop_its_containers_before_it_ends(tmp_path: Path) -> None:
-    ready, stopped = tmp_path / "ready", tmp_path / "stopped"
+    ready, ending, stopped = (
+        tmp_path / name for name in ("ready", "ending", "stopped")
+    )
     program = """
 import sys, time
 from pathlib import Path
@@ -434,11 +437,24 @@ try:
     Path(sys.argv[1]).touch()
     time.sleep(60)
 finally:
-    time.sleep(0.5)
     Path(sys.argv[2]).touch()
+    time.sleep(0.5)
+    Path(sys.argv[3]).touch()
 """
+
+    def interrupted(_number: int, _frame: object) -> None:
+        raise AssertionError("the cleanup was cut short")
+
+    def interrupt() -> None:
+        while not ending.exists():
+            time.sleep(0.01)
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    signal.signal(signal.SIGTERM, interrupted)
+    owner = threading.Thread(target=interrupt, daemon=True)
+    owner.start()
     with subprocess.Popen(
-        [sys.executable, "-c", program, str(ready), str(stopped)],
+        [sys.executable, "-c", program, str(ready), str(ending), str(stopped)],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
@@ -448,7 +464,10 @@ finally:
             time.sleep(0.01)
         with pytest.raises(subprocess.TimeoutExpired):
             command._exchange(process, b"", 0)
+    owner.join(5)
+    assert not owner.is_alive()
     assert stopped.exists()
+    assert signal.getsignal(signal.SIGTERM) is interrupted
 
 
 STEP = """
@@ -460,6 +479,7 @@ sys.stdin.read()
 try:
     time.sleep(1.5)
 finally:
+    (base / "ending").touch()
     time.sleep(0.3)
     (base / "ended").touch()
 """
@@ -521,10 +541,11 @@ def test_no_other_command_runs_before_the_step_of_a_lost_one_ends(
         while not (base / "ready").exists():
             assert holder.poll() is None
             time.sleep(0.01)
-        # The owner may press Ctrl-C again. sudo and the terminal may both pass a hangup on.
-        for _attempt in range(2):
-            os.killpg(holder.pid, number)
-            time.sleep(0.05)
+        os.killpg(holder.pid, number)
+        # A second signal during the cleanup: another Ctrl-C, or a hangup passed twice.
+        while number is not signal.SIGKILL and not (base / "ending").exists():
+            time.sleep(0.01)
+        os.killpg(holder.pid, number)
         while True:
             try:
                 with store.session_lock(uuid4().hex, closing=False):
