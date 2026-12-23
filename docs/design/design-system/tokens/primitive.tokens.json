@@ -1,159 +1,139 @@
 {
   "color": {
     "$type": "color",
-    "night": {
-      "950": {
+    "deep": {
+      "100": {
         "$value": {
           "colorSpace": "oklch",
-          "components": [0.2212, 0.0411, 266.55],
-          "hex": "#121a2e"
-        }
-      },
-      "900": {
-        "$value": {
-          "colorSpace": "oklch",
-          "components": [0.2731, 0.0505, 267.09],
-          "hex": "#1c2640"
-        }
-      },
-      "850": {
-        "$value": {
-          "colorSpace": "oklch",
-          "components": [0.325, 0.052, 266.8],
-          "hex": "#28334f"
-        }
-      },
-      "800": {
-        "$value": {
-          "colorSpace": "oklch",
-          "components": [0.39, 0.05, 266.8],
-          "hex": "#394460"
-        }
-      },
-      "700": {
-        "$value": {
-          "colorSpace": "oklch",
-          "components": [0.48, 0.046, 266.8],
-          "hex": "#525d78"
-        }
-      },
-      "600": {
-        "$value": {
-          "colorSpace": "oklch",
-          "components": [0.58, 0.042, 266.8],
-          "hex": "#6f7a94"
-        }
-      },
-      "500": {
-        "$value": {
-          "colorSpace": "oklch",
-          "components": [0.67, 0.04, 266.8],
-          "hex": "#8a95af"
-        }
-      },
-      "400": {
-        "$value": {
-          "colorSpace": "oklch",
-          "components": [0.7671, 0.0375, 268.19],
-          "hex": "#a9b3cc"
-        }
-      },
-      "300": {
-        "$value": {
-          "colorSpace": "oklch",
-          "components": [0.84, 0.03, 266.8],
-          "hex": "#c2cadf"
+          "components": [0.94, 0.02, 274],
+          "hex": "#e7ebf9"
         }
       },
       "200": {
         "$value": {
           "colorSpace": "oklch",
-          "components": [0.9, 0.02, 266.8],
-          "hex": "#d8deec"
+          "components": [0.88, 0.03, 274],
+          "hex": "#d1d7ec"
         }
       },
-      "100": {
+      "300": {
         "$value": {
           "colorSpace": "oklch",
-          "components": [0.95, 0.012, 266.8],
-          "hex": "#ebeef7"
+          "components": [0.8, 0.04, 274],
+          "hex": "#b5bcd8"
         }
-      }
-    },
-    "cream": {
-      "50": {
+      },
+      "400": {
         "$value": {
           "colorSpace": "oklch",
-          "components": [0.9549, 0.0114, 71.9],
-          "hex": "#f5efe8"
+          "components": [0.7107, 0.0521, 273.71],
+          "hex": "#97a0c3"
         }
-      }
-    },
-    "coral": {
+      },
+      "500": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [0.58, 0.05, 274],
+          "hex": "#717999"
+        }
+      },
+      "600": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [0.5, 0.048, 274],
+          "hex": "#5a627f"
+        }
+      },
       "700": {
         "$value": {
           "colorSpace": "oklch",
-          "components": [0.55, 0.15, 34.05],
-          "hex": "#b84930"
+          "components": [0.4, 0.045, 274],
+          "hex": "#404660"
         }
       },
-      "600": {
+      "800": {
         "$value": {
           "colorSpace": "oklch",
-          "components": [0.64, 0.168, 34.05],
-          "hex": "#df5e41"
+          "components": [0.3, 0.04, 274],
+          "hex": "#272c42"
         }
       },
-      "500": {
+      "850": {
         "$value": {
           "colorSpace": "oklch",
-          "components": [0.7294, 0.1687, 34.05],
-          "hex": "#ff7a5c"
+          "components": [0.2366, 0.0371, 274.16],
+          "hex": "#191d30"
         }
       },
-      "400": {
+      "900": {
         "$value": {
           "colorSpace": "oklch",
-          "components": [0.79, 0.122, 34.05],
-          "hex": "#fe9d86"
+          "components": [0.1867, 0.029, 274.03],
+          "hex": "#0f1220"
         }
       },
-      "300": {
+      "950": {
         "$value": {
           "colorSpace": "oklch",
-          "components": [0.86, 0.076, 34.05],
-          "hex": "#ffc0b0"
+          "components": [0.1236, 0.013, 273.35],
+          "hex": "#05060b"
         }
       }
     },
-    "butter": {
-      "600": {
+    "ink": {
+      "50": {
         "$value": {
           "colorSpace": "oklch",
-          "components": [0.8, 0.13, 86.06],
-          "hex": "#e3b750"
+          "components": [0.96, 0.019, 276.35],
+          "hex": "#eef1ff"
         }
-      },
-      "500": {
+      }
+    },
+    "cyan": {
+      "300": {
         "$value": {
           "colorSpace": "oklch",
-          "components": [0.8851, 0.1291, 86.06],
-          "hex": "#ffd36e"
+          "components": [0.93, 0.065, 215.35],
+          "hex": "#b6f4ff"
         }
       },
       "400": {
         "$value": {
           "colorSpace": "oklch",
-          "components": [0.92, 0.088, 86.06],
-          "hex": "#ffe1a1"
+          "components": [0.89, 0.095, 215.35],
+          "hex": "#8debff"
         }
       },
-      "300": {
+      "500": {
         "$value": {
           "colorSpace": "oklch",
-          "components": [0.95, 0.054, 86.06],
-          "hex": "#ffedc6"
+          "components": [0.848, 0.1218, 215.35],
+          "hex": "#5ce1ff"
         }
+      },
+      "600": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [0.76, 0.125, 215.35],
+          "hex": "#2fc4e3"
+        }
+      },
+      "700": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [0.66, 0.115, 215.35],
+          "hex": "#0da3be"
+        }
+      }
+    },
+    "aurora": {
+      "500": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [0.6609, 0.189, 285.52],
+          "hex": "#8b7bff"
+        },
+        "$description": "Light only (glows, backdrop gradient), never text; ADR-0052"
       }
     },
     "mint": {
@@ -252,7 +232,7 @@
       "amber": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.6039, 0.3569, 0.0],
+          "components": [0.6039, 0.3569, 0],
           "hex": "#9a5b00"
         }
       },
@@ -266,7 +246,7 @@
       "teal": {
         "$value": {
           "colorSpace": "srgb",
-          "components": [0.0, 0.4745, 0.4196],
+          "components": [0, 0.4745, 0.4196],
           "hex": "#00796b"
         }
       },
@@ -303,18 +283,25 @@
   "font": {
     "family": {
       "$type": "fontFamily",
+      "display": {
+        "$value": ["Space Grotesk", "system-ui", "sans-serif"],
+        "$description": "Space Grotesk (OFL), self-hosted (NFR-14): display, titles, headings; ADR-0052"
+      },
       "base": {
-        "$value": ["Nunito", "system-ui", "sans-serif"],
-        "$description": "Nunito (OFL), self-hosted (NFR-14); ADR-0042"
+        "$value": ["Inter", "system-ui", "sans-serif"],
+        "$description": "Inter (OFL), self-hosted (NFR-14): body, labels, meta; ADR-0052"
       }
     },
     "weight": {
       "$type": "fontWeight",
       "regular": {
+        "$value": 400
+      },
+      "semibold": {
         "$value": 600
       },
       "bold": {
-        "$value": 800
+        "$value": 700
       }
     },
     "size": {
@@ -325,9 +312,9 @@
           "unit": "px"
         }
       },
-      "17": {
+      "16": {
         "$value": {
-          "value": 17,
+          "value": 16,
           "unit": "px"
         }
       },
@@ -343,15 +330,9 @@
           "unit": "px"
         }
       },
-      "26": {
+      "28": {
         "$value": {
-          "value": 26,
-          "unit": "px"
-        }
-      },
-      "30": {
-        "$value": {
-          "value": 30,
+          "value": 28,
           "unit": "px"
         }
       },
@@ -373,9 +354,9 @@
           "unit": "px"
         }
       },
-      "72": {
+      "80": {
         "$value": {
-          "value": 72,
+          "value": 80,
           "unit": "px"
         }
       }
@@ -664,6 +645,33 @@
           "unit": "px"
         }
       }
+    },
+    "glow": {
+      "$value": {
+        "color": {
+          "colorSpace": "srgb",
+          "components": [0.3608, 0.8824, 1],
+          "alpha": 0.55,
+          "hex": "#5ce1ff"
+        },
+        "offsetX": {
+          "value": 0,
+          "unit": "px"
+        },
+        "offsetY": {
+          "value": 0,
+          "unit": "px"
+        },
+        "blur": {
+          "value": 32,
+          "unit": "px"
+        },
+        "spread": {
+          "value": 0,
+          "unit": "px"
+        }
+      },
+      "$description": "Cyan glow around a focused poster or button; dropped under reduced motion with the scale"
     }
   },
   "duration": {
@@ -682,10 +690,10 @@
     },
     "focus": {
       "$value": {
-        "value": 260,
+        "value": 240,
         "unit": "ms"
       },
-      "$description": "Poster focus grow, ADR-0042"
+      "$description": "Poster focus grow and lift, ADR-0052"
     },
     "overlay": {
       "$value": {
@@ -709,7 +717,7 @@
   "scale": {
     "$type": "number",
     "focus": {
-      "$value": 1.1
+      "$value": 1.06
     },
     "press": {
       "$value": 0.97

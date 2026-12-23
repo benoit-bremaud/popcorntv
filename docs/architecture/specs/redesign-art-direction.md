@@ -1,10 +1,12 @@
 # Redesign — art direction: moodboard and four style tiles
 
 Four candidate looks for the redesigned front end, drawn as style tiles, compared by an MCDA, so
-one direction can be recorded in ADR-0042.
+one direction can be recorded in ADR-0042, then ADR-0052.
 
-- Status: **decided** — direction C chosen by the owner on 2026-12-09, recorded in
-  [ADR-0042](../decisions/0042-adopt-the-evening-living-room-art-direction.md). Directions validated
+- Status: **decided** — direction D, rendered flat, chosen by the owner on 2026-12-22, recorded in
+  [ADR-0052](../decisions/0052-adopt-the-flat-spatial-gallery-art-direction.md); it supersedes
+  direction C of
+  [ADR-0042](../decisions/0042-adopt-the-evening-living-room-art-direction.md) (2026-12-09). Directions validated
   by the owner on 2026-11-23 (#397); tiles and boards drawn
   2026-11-26 (§ 5); direction D added by the owner on 2026-12-09 and rendered from three.js;
   household preference test dropped by the owner on 2026-12-09, the MCDA alone decides (§ 4).
@@ -106,7 +108,9 @@ one direction can be recorded in ADR-0042.
   strong bloom, 240 ms ease-out. Reduced motion, or no WebGL: the
   same layout flat in 2D, cyan ring only.
 - **Rules**: text stays HTML over the canvas (screen readers, zoom, subtitles); the 3D never
-  carries information; the player has no 3D (glass controls only).
+  carries information; the player has no 3D (glass controls only). Flat D (ADR-0052) changes
+  this: the player chrome sits on the veil gradient, glass is limited to the top bar and the
+  phone tabs.
 - **Performance budget**: pixel ratio 1 on TV; about 130 draw calls and 15 000 triangles per board
   (measured on the WebGL 2 backend, § 5); the scene renders only while it changes.
 - **Boldness spent on**: the depth — the focused poster leaves the row.
@@ -198,6 +202,6 @@ Every TV board shows the 5 % safe area as a dashed guide. Observations from draw
 
 ## 6. Next steps
 
-1. The design system (#399) turns C's values into tokens (DTCG JSON, ADR-0050) and spends the boldness on
-   the focused poster's size and ring, the weak point of C on identity.
-2. The wireframes (#398) stay grey; C applies from the mockups (step 7).
+1. The design system (#399) carries flat D since 2026-12-22 (ADR-0052, #481): tokens in DTCG JSON
+   (ADR-0050), the boldness spent on the focused poster's ring, glow and the glass bars.
+2. The wireframes (#398) stay grey; flat D applies from the mockups (#481).

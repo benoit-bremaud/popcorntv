@@ -60,27 +60,37 @@ spacing / typography, tests with every feature (Vitest unit, Playwright e2e late
   2026-10-15; Public Release Checklist in the global `CLAUDE.md`).
 - Default labels only until a label triptych is adopted in a dedicated PR.
 
-## Penpot (skill penpot)
+## Penpot (skill penpot-mcp)
 
-- Instance: the homelab Penpot, `https://penpot.bb-homelab.local` (tailnet only). The laptop
-  instance on `localhost:9001` is retired.
-- Account: the owner's single account; the MCP server `penpot` is registered in the user scope
-  with the owner's key. No Penpot server and no key in this repository.
-- Team: `PopCornTV`, id `9a379255-0d06-801d-8009-1358ba8a5cee`. Never write in another team.
-- Projects of the team (tree of skill `design-study` § 1; study map `docs/design/README.md`):
-  - `00_readme`, id `9a379255-0d06-801d-8009-16713b26165c` — file `00_readme`, id
-    `9a379255-0d06-801d-8009-167143f0f795` (workspace map)
-  - `01_foundations`, id `9a379255-0d06-801d-8009-16713b418a32` — tokens (from #399)
-  - `10_components`, id `9a379255-0d06-801d-8009-16713b48014d` — components (from #399)
-  - `20_surfaces`, id `9a379255-0d06-801d-8009-16713b5059c9` — validated screens: file
-    `04_wireframes`, id `9a379255-0d06-801d-8009-14f65534239a`
-  - `50_work`, id `9a379255-0d06-801d-8009-14f6552a82bb` — the step being drawn (empty between
-    steps)
-  - `90_archive`, id `9a379255-0d06-801d-8009-1358bad02178` — closed or superseded: files
-    `02_art-direction` (style tiles A, B, C; D on page `D · Spatial gallery`) and `99_spikes`
-- Promotion: draw in `50_work`, owner validates, move the file to `20_surfaces` (or
-  `01_foundations` / `10_components`); a superseded file goes to `90_archive`. Project moves go
-  through the Penpot RPC from a signed-in browser page (the plugin has no session cookie).
+The homelab Penpot (skill penpot for daily use). The laptop instance on `localhost:9001` is
+retired. Never write in another team; run the file-id test of skill penpot § 3 before every write.
+The Chrome profile serves the whole project, not only Penpot (owner decision 2026-12-22).
+
+- Instance: `https://penpot.bb-homelab.local`
+- Account: `popcorntv@penpot.local`
+- Chrome profile: `popcorntv`
+- Penpot team: `PopCornTV`, id `9a379255-0d06-801d-8009-1358ba8a5cee`
+- Penpot project: `00_readme`, id `9a379255-0d06-801d-8009-16713b26165c`
+- Penpot project: `01_foundations`, id `9a379255-0d06-801d-8009-16713b418a32`
+- Penpot project: `10_components`, id `9a379255-0d06-801d-8009-16713b48014d`
+- Penpot project: `20_surfaces`, id `9a379255-0d06-801d-8009-16713b5059c9`
+- Penpot project: `50_work`, id `9a379255-0d06-801d-8009-14f6552a82bb`
+- Penpot project: `90_archive`, id `9a379255-0d06-801d-8009-1358bad02178`
+- Penpot file: `00_readme`, id `9a379255-0d06-801d-8009-167143f0f795`
+- Penpot file: `04_wireframes`, id `9a379255-0d06-801d-8009-14f65534239a`
+- Penpot file: `02_art-direction`, id `9a379255-0d06-801d-8009-135e43129b6c`
+- MCP variable: `PENPOT_MCP_KEY_POPCORNTV`, key file `~/.local/opt/penpot/keys/popcorntv.key` (`mcp-popcorntv-2026`), expires `2027-06-20`
+
+Roles of the projects (tree of skill `design-study` § 1; study map `docs/design/README.md`):
+`00_readme` workspace map (file `01_benchmark`: competitor screenshots, private);
+`01_foundations` tokens and `10_components` components (from #399); `20_surfaces` validated
+screens (`04_wireframes`); `50_work` the step being drawn (empty between steps); `90_archive` closed or superseded work (`02_art-direction`: style tiles A–C, D on page
+`D · Spatial gallery`; `99_spikes`). The empty placeholders imported from the laptop instance
+(`90_archive-local`, two `50_work` files) were deleted on 2026-12-22.
+
+Promotion: draw in `50_work`, owner validates, move the file to `20_surfaces` (or
+`01_foundations` / `10_components`); a superseded file goes to `90_archive`. Project moves go
+through the Penpot RPC from a signed-in browser page (the plugin has no session cookie).
 
 ## Useful commands
 

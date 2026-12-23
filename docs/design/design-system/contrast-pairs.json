@@ -151,6 +151,12 @@
     "required": 3.0
   },
   {
+    "pair": "Focus ring of a primary action against its gap",
+    "foreground": "color.focus.ring-on-action",
+    "background": "color.focus.gap",
+    "required": 3.0
+  },
+  {
     "pair": "Primary action fill on background",
     "foreground": "color.action.primary.default",
     "background": "color.background.default",

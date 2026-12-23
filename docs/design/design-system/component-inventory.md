@@ -17,7 +17,7 @@ partial, error, stale, offline, unknown, out of range.
 Shared rules, not repeated in the tables:
 
 - **Hover** exists on the web only; the TV and the phone remote have none.
-- **Focus-visible** is the butter ring of [handoff § Focus](handoff.md#focus) on every focusable
+- **Focus-visible** is the cyan ring (ink on a cyan control) of [handoff § Focus](handoff.md#focus) on every focusable
   component, never colour alone.
 - **Dragged**: n/a everywhere except the scrubber thumb — nothing else is moved by drag.
 - **Read-only**: n/a everywhere except the text field — a value that cannot change is drawn as
@@ -38,7 +38,7 @@ Shared rules, not repeated in the tables:
 | `Chip` | Genre filters (S07), player chip row, my providers | filter (toggle), action (opens a panel), with leading icon | rest, hover, focus-visible, pressed, selected (`color.selected.default`, check icon), disabled; loading and error n/a (a filter is applied locally; an action chip opens its panel, which owns those states) | Selected is never colour alone: the check icon is added |
 | `Badge` | Poster, profile tile, title sheet | watched (check), kids, new, count (bell), resolution / audio format (neutral) | nominal; overflowing: count caps at "9+"; unknown: neutral badge hidden rather than "?" | Not focusable; has a text alternative |
 | `Avatar` | S04, S05, header, S15 | sizes header, tile; eight colours; initial or icon | nominal, unknown (no name → person icon) | Colour is decorative; the name is always next to it or in the accessible name |
-| `Icon` | Everywhere | Phosphor bold, sizes sm / md / lg | n/a — not interactive; its control carries the states | Decorative icons are `aria-hidden`; meaningful ones sit in a named control |
+| `Icon` | Everywhere | Iconoir, 1.5 px stroke, sizes sm / md / lg | n/a — not interactive; its control carries the states | Decorative icons are `aria-hidden`; meaningful ones sit in a named control |
 | `ProgressBar` | Poster, episode row, admin scan | determinate, indeterminate | nominal, loading (indeterminate), out of range (clamped to 0–100 %) | `role="progressbar"` with a text value; 3:1 fill on track |
 | `Spinner` | Button, player buffering | sizes sm / lg | loading only | Paired with a `LiveStatus` text; replaced by a static icon under reduced motion |
 | `Skeleton` | X1 on every data view | text line, poster, tile, row | loading only | Final layout, no shimmer under reduced motion |
@@ -69,7 +69,7 @@ Shared rules, not repeated in the tables:
 
 | Component | Where used | Variants | States | Notes |
 |---|---|---|---|---|
-| `AppHeader` | S06–S09, S12, S16 | web (top bar), phone (top bar + bottom tabs), TV (left rail, D4) | nominal, scrolled (opaque surface); role: owner sees Administration (X8) | Sticky; never hides the focused element (WCAG 2.4.11) |
+| `AppHeader` | S06–S09, S12, S16 | web (top bar), phone (top bar + bottom tabs), TV (left rail, D4) | nominal, scrolled (top bar and bottom tabs `color.glass.fill` with a 1 px `color.glass.edge` at rest and scrolled; TV rail opaque `color.surface.default`); role: owner sees Administration (X8) | Sticky; never hides the focused element (WCAG 2.4.11) |
 | `PosterRow` | S06, S12, R2 | default, continue watching (with progress), reserved suggestions slot | loading (skeleton row), empty (row absent — continue watching, or the reserved slot until C2), nominal, overflowing (horizontal scroll with previous / next buttons on the web, D-pad on TV), partial (fewer cards than the width), error (row replaced by a one-line `InlineMessage` with retry), stale (served from cache, no mark: refreshed silently) | Heading is a link to the full list when one exists |
 | `PosterGrid` | S07, S08 | default | loading, empty (`EmptyState`), nominal, overflowing (windowed past 200 items), error | Column count from `poster.width` and the gutter |
 | `Hero` | S06 (D4), S09 | home, title | loading, nominal, partial (no backdrop → `color.surface.default`) | No autoplay (X5); text over `color.veil` gradient |

@@ -4,6 +4,23 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-22 — #481 art direction redecided: flat spatial gallery (ADR-0052)
+
+- Owner asked the front end to follow "the latest space version in Penpot". A read of the team
+  found only direction D (`90_archive/02_art-direction`); the 2026-12-17 files of
+  `90_archive-local` and the `50_work` files are empty.
+- Decision (owner, MCDA flat D 400 / full 3D D 385 / keep C 340): ADR-0052 supersedes ADR-0042;
+  D's look in flat CSS, no WebGL. #512's colour, type and icon tokens change before the
+  high-fidelity mockups.
+- Penpot MCP set up for the project: account `popcorntv@penpot.local` (editor of the team
+  only), Chrome profile `popcorntv` (serves the whole project, owner decision; convention change
+  in agents-skills #681), key expiring 2027-06-20, `.mcp.json` and the `CLAUDE.md` block.
+- Study audit: Penpot placeholders outside the tree deleted with the owner's yes
+  (`90_archive-local`, two empty `50_work` files); wireframe exports to the repository still owed.
+- Owner decisions (MCDA): two PRs for #481, this one for ADR-0052, tokens and setup (460 vs 300);
+  competitor screenshots in the private Penpot file `00_readme/01_benchmark`, never in this
+  public repository (410 vs 310 vs 300; list in the benchmark § 8).
+
 ## 2026-12-21 — #311 cache ledger, coordinator and ceiling floor
 
 - Owner chose (2026-12-18) a free reserve of max(15 %, 2 GiB) for the REQ-53 ceiling (MCDA 445/500,
