@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -448,6 +449,76 @@ finally:
         with pytest.raises(subprocess.TimeoutExpired):
             command._exchange(process, b"", 0)
     assert stopped.exists()
+
+
+STEP = """
+import sys, time
+from pathlib import Path
+base = Path(sys.argv[0]).parent
+sys.stdin.read()
+(base / "ready").touch()
+try:
+    time.sleep(1.5)
+finally:
+    time.sleep(0.3)
+    (base / "ended").touch()
+"""
+HOLDER = """
+import os, signal, subprocess, sys
+from pathlib import Path
+import retrieval_lifetime as lifetime
+import retrieval_session as command
+import retrieval_session_store as store
+base = Path(sys.argv[1])
+lifetime._ROOT_UID = os.getuid()
+store._ROOT = base
+command.STEPS = base / "step.py"
+command.docker_group = lambda: 0
+genuine = subprocess.Popen
+def start(args, **options):
+    for name in ("user", "group", "extra_groups"):
+        del options[name]
+    return genuine(args, **options)
+subprocess.Popen = start
+def hold(*_arguments):
+    with store.session_lock(sys.argv[2], closing=False):
+        return command._step("install", {}, seconds=30)
+command.start_session = hold
+arguments = ["start", "--generation", sys.argv[2], "--storage", "/x"]
+sys.exit(command.main([*arguments, "--media-root", "none"]))
+"""
+
+
+@pytest.mark.parametrize("number", [signal.SIGHUP, signal.SIGTERM, signal.SIGKILL])
+def test_no_other_command_runs_before_the_step_of_a_lost_one_ends(
+    host: Host, number: signal.Signals
+) -> None:
+    base = store._ROOT
+    (base / "step.py").write_text(STEP)
+    argv = [sys.executable, "-c", HOLDER, str(base), uuid4().hex]
+    env = {**os.environ, "PYTHONPATH": str(command.STEPS.parent)}
+    with subprocess.Popen(
+        argv, env=env, stdout=subprocess.PIPE, start_new_session=True
+    ) as holder:
+        while not (base / "ready").exists():
+            assert holder.poll() is None
+            time.sleep(0.01)
+        # sudo and the terminal may both pass the same hangup on.
+        for _attempt in range(2):
+            os.killpg(holder.pid, number)
+            time.sleep(0.05)
+        while True:
+            try:
+                with store.session_lock(uuid4().hex, closing=False):
+                    assert (base / "ended").exists()
+                break
+            except Refusal as error:
+                assert str(error) == "session_busy"
+                time.sleep(0.01)
+        answer = holder.communicate(timeout=10)[0]
+    expected = b"" if number is signal.SIGKILL else b"session_interrupted"
+    assert expected in answer
+    assert bool(answer) is bool(expected)
 
 
 @pytest.mark.parametrize(

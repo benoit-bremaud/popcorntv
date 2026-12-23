@@ -8,6 +8,7 @@ is safe to repeat, so an interrupted change is finished by running the same comm
 from __future__ import annotations
 
 import subprocess
+from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 
@@ -71,9 +72,9 @@ def _bind(path: Path, run: Mount, mounted: Mounted) -> None:
     """Bind a path onto itself, never through a link of the uid 1000 owner."""
     if path != path.resolve():
         raise Refusal("session_layout_unsafe")
-    before = list(mounted())
+    before = Counter(mounted())
     run(["mount", "--bind", str(path), str(path)])
-    added = [found for found in mounted() if found not in before]
+    added = list((Counter(mounted()) - before).elements())
     if added != [path]:
         # The path changed under the command: undo exactly what it did.
         for found in added:

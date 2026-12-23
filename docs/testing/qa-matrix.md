@@ -721,7 +721,7 @@ The runs on the Pi wait for the owner's qualification (#509).
 | E564-07 | A session that holds a film or an unknown file is not closed | Delivery 2 |
 | E564-08 | Subtle: an owner record that already gives an observed id, or whose two parts disagree, is refused before anything changes | Real engine configuration decoder, synthetic values |
 | E564-09 | Subtle: an engine that has bound its sockets but does not listen yet is not reported ready | Real kernel socket table, synthetic engine |
-| E564-10 | Ctrl-C during a step: it stops its own containers, and the answer still says whether to close | Real process, no Docker |
+| E564-10 | Subtle: Ctrl-C, a lost connection or a killed command during a step: no other command gets the lock before the step has ended | Real processes and lock, no Docker, no `sudo` |
 | E564-11 | A first start without the engine's folder, the download folder or the media option is refused before the session is spent | Synthetic root tree |
 
 ## Gateway namespace — #583, 2026-12-23

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -170,6 +171,36 @@ def test_a_bind_that_lands_elsewhere_is_undone(tmp_path: Path) -> None:
             tmp_path, run=swapped, mounted=lambda: kernel.mounts
         )
     assert kernel.mounts == before
+
+
+def test_a_bind_stacked_on_another_mount_is_undone(tmp_path: Path) -> None:
+    kernel = Kernel(tmp_path)
+    before = list(kernel.mounts)
+
+    def swapped(args: list[str]) -> None:
+        if args[:2] == ["mount", "--bind"]:
+            args = [*args[:3], str(tmp_path)]
+        kernel.run(args)
+
+    with pytest.raises(Refusal, match="^session_layout_unconfirmed$"):
+        layout.apply_runtime_layout(
+            tmp_path, run=swapped, mounted=lambda: kernel.mounts
+        )
+    assert kernel.mounts == before
+
+
+@pytest.mark.parametrize(
+    "apply", [layout.apply_runtime_layout, layout.apply_installation_layout]
+)
+def test_a_layout_that_does_not_hold_is_refused(
+    tmp_path: Path, apply: Callable[..., None]
+) -> None:
+    kernel = Kernel(tmp_path)
+    layout.apply_runtime_layout(tmp_path, run=kernel.run, mounted=lambda: kernel.mounts)
+    late = [tmp_path] if apply is layout.apply_runtime_layout else list(kernel.mounts)
+    answers = iter([list(kernel.mounts), late])
+    with pytest.raises(Refusal, match="^session_layout_unconfirmed$"):
+        apply(tmp_path, run=kernel.calls.append, mounted=lambda: next(answers))
 
 
 def test_a_failed_command_is_a_refusal(tmp_path: Path) -> None:

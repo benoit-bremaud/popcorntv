@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 import stat
 import subprocess
 import time
@@ -17,12 +18,14 @@ from pathlib import Path
 
 import retrieval_lifetime as lifetime
 from retrieval_config import Refusal
+from retrieval_session_config import OPERATOR_FILES
 
 _ROOT = Path("/")
 _SOCKETS = ("control.sock", "search.sock")
 _SOCKET_DIRECTORY = "run/popcorntv-retrieval"
 _ENGINE_UID = 1000
 _LISTENING = 0x10000
+_SOCKET_ROW = re.compile(r"\S+: \S+ \S+ ([0-9A-Fa-f]{8}) \S+ \S+ +\d+ (/.*)")
 READY_SECONDS = 60.0
 STOP_SECONDS = 60.0
 FIELDS = ("Id", "LoadState", "ActiveState", "Job")
@@ -70,11 +73,15 @@ def _state(systemctl: Systemctl, unit: str) -> dict[str, str]:
 
 def require_loaded(generation: str, *, systemctl: Systemctl = _systemctl) -> None:
     """Prove, before a session is spent, that the engine's folder and units are in place."""
-    try:
-        with lifetime._directory(_ROOT, lifetime._RECORD_DIRECTORY):
-            pass
-    except (OSError, lifetime.LifetimeRefusal):
-        raise Refusal("session_plan_required") from None
+    records = lifetime._RECORD_DIRECTORY
+    for folder in (records.rpartition("/")[0], records, OPERATOR_FILES):
+        try:
+            with lifetime._directory(_ROOT, folder) as found:
+                mode = os.fstat(found).st_mode
+        except (OSError, lifetime.LifetimeRefusal):
+            raise Refusal("session_plan_required") from None
+        if mode & 0o005 != 0o005:
+            raise Refusal("session_folder_closed")
     for unit in _units(generation):
         rows = systemctl(["show", "--property=Id,LoadState,NeedDaemonReload", unit])
         expected = {f"Id={unit}", "LoadState=loaded", "NeedDaemonReload=no"}
@@ -105,9 +112,10 @@ def _publish(binding: lifetime.LifetimeBinding) -> None:
 
 def _listening() -> set[str]:
     """A bound socket is not enough: the engine listens only after its first supervision."""
-    rows = (_ROOT / "proc/net/unix").read_text("utf-8", "surrogateescape").splitlines()
-    fields = [row.split(maxsplit=7) for row in rows[1:]]
-    return {row[7] for row in fields if len(row) == 8 and int(row[3], 16) & _LISTENING}
+    # Any process may choose a strange socket name: a row that does not fit is ignored.
+    rows = (_ROOT / "proc/net/unix").read_text("utf-8", "surrogateescape").split("\n")
+    found = [match for row in rows if (match := _SOCKET_ROW.fullmatch(row))]
+    return {match[2] for match in found if int(match[1], 16) & _LISTENING}
 
 
 def _sockets_ready() -> bool:

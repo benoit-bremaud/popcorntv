@@ -389,6 +389,27 @@ def test_the_command_line_plans_then_starts(
     assert json.loads(capsys.readouterr().out)["started"] is True
 
 
+def test_a_strict_mask_does_not_close_the_new_folders(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(lifetime, "_ROOT_UID", os.getuid())
+    monkeypatch.setattr(store, "_ROOT", tmp_path)
+    for name in ("etc", "var", "var/lib"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name).chmod(0o755)
+    previous = os.umask(0o077)
+    try:
+        store.create_store()
+        assert os.umask(0o077) == 0o077
+    finally:
+        os.umask(previous)
+    records = tmp_path / lifetime._RECORD_DIRECTORY
+    history = tmp_path / store._DIRECTORY
+    modes = [f.stat().st_mode & 0o777 for f in (records.parent, records, history)]
+    assert modes == [0o755, 0o755, 0o700]
+    assert (history / "session.lock").stat().st_mode & 0o777 == 0o600
+
+
 def test_the_store_is_created_once_and_never_repaired(
     pi: Pi, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -428,7 +449,13 @@ def test_units_must_be_loaded_as_installed(
     monkeypatch.setattr(engine, "_ROOT", pi.records.tree)
     if accepted:
         engine.require_loaded(pi.token, systemctl=systemctl)
-        (pi.records.tree / lifetime._RECORD_DIRECTORY).rmdir()
+        records = pi.records.tree / lifetime._RECORD_DIRECTORY
+        for folder in (records.parent, records, pi.records.operator):
+            folder.chmod(0o700)
+            with pytest.raises(Refusal, match="^session_folder_closed$"):
+                engine.require_loaded(pi.token, systemctl=systemctl)
+            folder.chmod(0o755)
+        records.rmdir()
         with pytest.raises(Refusal, match="^session_plan_required$"):
             engine.require_loaded(pi.token, systemctl=systemctl)
         return

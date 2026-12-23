@@ -260,6 +260,13 @@ def test_the_real_kernel_tells_a_bound_socket_from_a_listening_one(
         assert path in engine._listening()
 
 
+def test_a_strange_socket_name_does_not_hide_the_engine(systemd: Systemd) -> None:
+    systemd.open_sockets()
+    row = "0: 00000002 00000000 00010000 0001 01 7 @odd\nname a b zz d e f\n"
+    systemd.table.write_text(row + systemd.table.read_text())
+    assert engine._sockets_ready()
+
+
 def _running(systemd: Systemd) -> None:
     systemd.on["sleep"] = lambda: systemd.open_sockets()
     systemd.start()

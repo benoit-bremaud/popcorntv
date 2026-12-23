@@ -19,6 +19,7 @@ from retrieval_session_containers import SessionContainers, installation_invento
 from retrieval_tracked import RECORD_KIND, TrackedIds
 
 _ROOT = Path("/")
+_held: list[int] = []
 _DIRECTORY = "var/lib/popcorntv/retrieval-sessions"
 _LOCK = "session.lock"
 
@@ -387,11 +388,18 @@ def _create_folder(relative: str, mode: int) -> None:
             os.fsync(folder)
 
 
+def held_lock() -> tuple[int, ...]:
+    """The session lock of this process, for the step that must not outlive it."""
+    return tuple(_held)
+
+
 def create_store() -> None:
     """Create the empty durable folders once. Existing ones are only checked, never repaired."""
     if os.geteuid() != lifetime._ROOT_UID:
         raise Refusal("session_store_untrusted")
     records = lifetime._RECORD_DIRECTORY
+    # The operator's own mask must not close these folders to the engine.
+    mask = os.umask(0)
     try:
         for relative in (records.rpartition("/")[0], records):
             _create_folder(relative, 0o755)
@@ -409,6 +417,8 @@ def create_store() -> None:
                 raise Refusal("session_history_uncertain")
     except (OSError, lifetime.LifetimeRefusal):
         raise Refusal("session_store_unavailable") from None
+    finally:
+        os.umask(mask)
 
 
 @contextmanager
@@ -433,6 +443,8 @@ def session_lock(generation: str, *, closing: bool) -> Iterator[SessionStore]:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise Refusal("session_busy") from None
+            _held.append(lock)
+            stack.callback(_held.remove, lock)
             issued, pending, steps, phase = _history(parent, generation)
             # A previous command may have exited between creating a marker and syncing it.
             os.fsync(parent)

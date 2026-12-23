@@ -301,6 +301,40 @@ def test_a_missing_container_that_returns_is_refused(
             session.remove_stopped(lambda _: "stopped", removed.append)
 
 
+@pytest.mark.parametrize(
+    "raw",
+    [b"", b" " * 4097, b"[]", b"{", b'{"kind": "other"}', b"\xff"],
+)
+def test_an_unclear_tracking_record_is_refused(
+    tracked: tuple[str, bytes], raw: bytes
+) -> None:
+    token, record = tracked
+    with store.session_lock(token, closing=True) as session:
+        for wrong in (raw, record + b"\n"):
+            with pytest.raises(Refusal, match="tracking_invalid"):
+                session.begin_close(wrong)
+
+
+def test_the_close_steps_cannot_be_skipped(tracked: tuple[str, bytes]) -> None:
+    token, raw = tracked
+    box = Mock(identity="a" * 16)
+    with store.session_lock(token, closing=True) as session:
+        with pytest.raises(Refusal, match="transition_invalid"):
+            session.stop_and_remove(box)
+        with pytest.raises(Refusal, match="transition_invalid"):
+            session.remove_stopped(Mock(), Mock())
+        session.begin_close(raw)
+        with pytest.raises(Refusal, match="tracking_missing"):
+            session.begin_partial_close("a" * 16, None)
+        session.begin_close(raw)
+        states: list[Literal["stopped", "absent"]] = ["stopped"] * 3
+        states += ["stopped", "absent"] * 3
+        answers = iter([*states, "stopped"])
+        with pytest.raises(Refusal, match="removal_unconfirmed"):
+            session.remove_stopped(lambda _: next(answers), Mock())
+    box.stop.assert_not_called()
+
+
 def test_a_foreign_missing_marker_refuses(
     ledger: Path, tracked: tuple[str, bytes]
 ) -> None:

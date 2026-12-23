@@ -167,6 +167,65 @@ def test_running_or_untracked_id_cannot_be_removed(daemon: Daemon) -> None:
     assert not daemon.events
 
 
+@pytest.mark.parametrize(
+    "ids",
+    [
+        {},
+        {"other": "1" * 64},
+        {"client": "short"},
+        {"client": "1" * 64, "gluetun": "1" * 64},
+    ],
+)
+def test_unclear_ids_are_refused(ids: dict[str, str]) -> None:
+    with pytest.raises(Refusal, match="container_invalid"):
+        containers.SessionContainers(IDENTITY, ids)
+
+
+def test_an_invalid_installation_name_is_refused() -> None:
+    with pytest.raises(Refusal, match="installation_invalid"):
+        containers.SessionContainers("../x", IDS.by_role())
+    with pytest.raises(Refusal, match="installation_invalid"):
+        containers.installation_inventory("../x")
+
+
+def test_a_container_that_does_not_stop_is_refused(
+    daemon: Daemon, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        containers, "_docker", lambda a: "" if a[1] == "stop" else daemon.run(a)
+    )
+    with pytest.raises(Refusal, match="stop_unconfirmed"):
+        containers.SessionContainers(IDENTITY, IDS.by_role()).stop(IDS.client)
+
+
+@pytest.mark.parametrize(
+    ("answer", "reason"),
+    [
+        (subprocess.CompletedProcess([], 1, b""), "docker_unconfirmed"),
+        (subprocess.CompletedProcess([], 0, b"\xff"), "docker_unavailable"),
+        (subprocess.TimeoutExpired("docker", 30), "docker_unavailable"),
+        (OSError(), "docker_unavailable"),
+    ],
+)
+def test_a_docker_error_is_never_an_empty_answer(
+    monkeypatch: pytest.MonkeyPatch, answer: object, reason: str
+) -> None:
+    monkeypatch.setattr(containers, "docker_group", lambda: 123)
+    monkeypatch.setattr(subprocess, "run", Mock(side_effect=[answer]))
+    with pytest.raises(Refusal, match=reason):
+        containers.project_running("popcorntv")
+
+
+def test_only_docker_runs_and_a_missing_operator_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(Refusal, match="operator_unavailable"):
+        containers._docker(["sh", "-c", "true"])
+    monkeypatch.setattr(pwd, "getpwuid", Mock(side_effect=KeyError))
+    with pytest.raises(Refusal, match="docker_unavailable"):
+        containers.docker_group()
+
+
 def test_fixed_local_operator(monkeypatch: pytest.MonkeyPatch) -> None:
     run = Mock(return_value=subprocess.CompletedProcess([], 0, b"ok"))
     monkeypatch.setattr(subprocess, "run", run)

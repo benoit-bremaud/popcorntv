@@ -27,6 +27,7 @@ import pwd
 import re
 import signal
 import subprocess
+from types import FrameType
 from uuid import uuid4
 
 import retrieval_lifetime as lifetime
@@ -51,6 +52,7 @@ from retrieval_session_store import (
     SessionStore,
     close_generation,
     create_store,
+    held_lock,
     session_lock,
 )
 
@@ -59,6 +61,7 @@ STAGING_PROJECT = "popcorntv-pi-staging"
 STEPS = Path(__file__).with_name("retrieval_session_steps.py")
 _ANSWER_LIMIT = 64 * 1024
 _END_SECONDS = 60
+_ENDINGS = (signal.SIGHUP, signal.SIGTERM)
 
 
 def _step(
@@ -93,11 +96,20 @@ def _step(
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             start_new_session=True,
+            # If this command is killed, the lock still lasts as long as its step.
+            pass_fds=held_lock(),
         ) as process:
             code, raw = _exchange(process, json.dumps(request).encode(), seconds)
     except (KeyError, OSError, subprocess.SubprocessError):
         raise Refusal("session_step_unconfirmed") from None
     return _step_answer(code, raw)
+
+
+def _hang_up(_number: int, _frame: FrameType | None) -> None:
+    """A lost connection ends like Ctrl-C. sudo may pass the same signal on twice."""
+    for number in _ENDINGS:
+        signal.signal(number, signal.SIG_IGN)
+    raise KeyboardInterrupt
 
 
 def _exchange(
@@ -340,6 +352,8 @@ def main(argv: list[str]) -> int:
         "--confirm-container", action="append", metavar="ROLE=ID", dest="confirmed"
     )
     args = parser.parse_args(argv)
+    for number in _ENDINGS:
+        signal.signal(number, _hang_up)
     try:
         confirmed = _confirmed(args.confirmed)
         if args.operation == "plan":

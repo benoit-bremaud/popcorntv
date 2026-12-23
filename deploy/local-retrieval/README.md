@@ -780,9 +780,11 @@ folders of the [tracked lifecycle](#pi-tracked-lifecycle-adr-0053) and
   is spent: close it, then plan a new one. With `false`, nothing changed.
 - **Doubtful containers**: when closing cannot prove what happened to one, for example after
   `docker container prune`, it lists the exact ids of the session. Check them, then repeat the command
-  with one `--confirm-container ROLE=ID` for **every** id in the list. The confirmation is kept: an
-  interrupted close needs it only once.
-- **Ctrl-C**: the current step stops its own containers first, which can take a minute. The answer then
+  with one `--confirm-container ROLE=ID` for **every** id in the list. Closing keeps the
+  confirmation once the engine is stopped. If it was refused before that, give the ids again.
+- **`session_partial_invalid`**: an interrupted installation has lost its gateway. Remove the
+  containers of this installation yourself, by exact id, then close again.
+- **Ctrl-C or a lost connection**: the current step stops its own containers first, which can take a minute. The answer then
   says whether the session must be closed.
 - **Image scan**: the start scans the images with the pinned Trivy. Its database and reports stay in
   the cache folder of uid 1000.
