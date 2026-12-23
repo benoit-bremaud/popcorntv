@@ -224,7 +224,7 @@ it('halts unsupported playback until an explicit retry', async () => {
 
 it('ignores a late refusal of a cancelled start while the sheet stays open', async () => {
   const h = fixture();
-  let resolve!: (value: RetrievedMovieStart) => void;
+  let resolve: (value: RetrievedMovieStart) => void = () => undefined;
   h.api.start.mockImplementationOnce(
     () =>
       new Promise((done) => {
@@ -266,7 +266,7 @@ it('does not publish an old readiness reply over a new play request', async () =
 
 it('does not re-register after closing during a rejected lease renewal', async () => {
   const h = fixture();
-  let resolve!: (accepted: boolean) => void;
+  let resolve: (accepted: boolean) => void = () => undefined;
   const renewal = new Promise<boolean>((done) => {
     resolve = done;
   });

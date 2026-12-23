@@ -5,6 +5,7 @@ import { RetrievedPlayerDialog } from './RetrievedPlayerDialog.js';
 import { fakeMoviePlaybackApi, READY_MOVIE } from './movie-playback-test-fixtures.js';
 
 afterEach(() => {
+  // Unmount while pause() is still mocked; the global cleanup runs after this hook.
   cleanup();
   vi.restoreAllMocks();
   vi.useRealTimers();

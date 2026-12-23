@@ -456,6 +456,7 @@ describe('retrieval scheduling control', () => {
     const cycles = h.inspect.mock.calls.length;
     expect(h.scheduler.hasAuthorizedDemand('movie')).toBe(false);
     expect((await h.scheduler.seek(actor, 'play', 4096)).state).toBe('stopped');
+    expect((await h.scheduler.seek(actor, 'closed', 4096)).state).toBe('stopped');
     await h.scheduler.revokeAccount('a');
     expect(await h.scheduler.tick()).toBe('stopped');
     expect(h.inspect).toHaveBeenCalledTimes(cycles);
@@ -1048,6 +1049,24 @@ describe('engine grant renewal', () => {
     },
   );
 
+  it('caps a transfer left running without a limit before it starts another one', async () => {
+    const h = fixture();
+    const actor = h.principal('a');
+    h.apply.mockImplementationOnce(async (controls) =>
+      controls.map(({ token, targetId }) => {
+        const observation = { ...pausedTransfer(targetId), running: true };
+        h.jobs.set(targetId, observation);
+        return { token, observation };
+      }),
+    );
+    expect((await h.scheduler.request(actor, 'sheet', 'one')).state).toBe('unavailable');
+    await h.scheduler.request(actor, 'other', 'two');
+    expect(h.trace.map((batch) => batch.map((control) => control.targetId))).toEqual([
+      ['one'],
+      ['two'],
+    ]);
+  });
+
   it('never renews while a reduction is unconfirmed', async () => {
     const renew = newRenew();
     const h = fixture(3, renew);
@@ -1056,13 +1075,6 @@ describe('engine grant renewal', () => {
     renew.mockClear();
     h.apply.mockResolvedValueOnce([]);
     await h.scheduler.request(actor, 'two', 'two');
-    console.log(
-      JSON.stringify(
-        h.apply.mock.calls.map(([c]) =>
-          c.map((x) => [x.targetId, x.running, x.downloadLimitBytesPerSecond]),
-        ),
-      ),
-    );
     expect(renew).not.toHaveBeenCalled();
   });
 
