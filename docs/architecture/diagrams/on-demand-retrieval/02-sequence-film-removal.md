@@ -51,7 +51,8 @@ sequenceDiagram
   else can write or play the film. The step has no root right. It can reach the whole storage and the
   network, so it checks the exact film instead of being isolated from the rest.
 - **Consent.** The server is stopped, so the command cannot know whether the film is a favourite. The
-  owner names the film after checking it in PopCornTV. Deleting a favourite here is the owner's choice.
+  owner checks it in PopCornTV before stopping the server, then names the film. Deleting a favourite here
+  is the owner's choice.
 - **Exact film.** Folder and file must be private, on the same filesystem, alone, and have the inode
   numbers that the engine recorded. The device number is not compared, because it can change after a
   reboot. An interrupted creation has no recorded file: it is deleted only while it is empty.

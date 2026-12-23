@@ -769,7 +769,10 @@ folders of the [tracked lifecycle](#pi-tracked-lifecycle-adr-0053) and
    sudo python3 -I -B /opt/popcorntv/scripts/retrieval_session.py start --generation <hex> --storage <path> --media-root <library path or none>
    ```
 
-5. **Close**, after the server is stopped. If it is interrupted, run the same command again.
+5. **Decide about the film, while the server still runs.** A session holds one film at most, and closing
+   deletes it. Look in PopCornTV: note its title, and check whether someone wants to keep it, for example
+   as a favourite. If so, do not close: a film cannot be carried over to the next session yet.
+6. **Close**, after the server is stopped. If it is interrupted, run the same command again.
 
    ```bash
    sudo python3 -I -B /opt/popcorntv/scripts/retrieval_session.py close --generation <hex> --storage <path>
@@ -778,16 +781,22 @@ folders of the [tracked lifecycle](#pi-tracked-lifecycle-adr-0053) and
 - **Answer**: one JSON line. `refused` gives the reason. `close_required: true` means that the session
   is spent: close it, then plan a new one. With `false`, nothing changed.
 - **Film** (`session_film_confirmation_required`): the session holds a film, and nothing has changed. The
-  answer gives its `generation` and its size in bytes. The command cannot know whether it is a
-  favourite: check it in PopCornTV first. Then repeat the command with `--delete-film <film generation>`,
-  also after an interruption. The film is deleted for good. `availableBytes` gives the space left.
+  answer gives its `generation` and its size in bytes, not its title: PopCornTV does not show this
+  identifier. If you did not decide in step 5, or if you doubt that it is the same film, stop here.
+  Otherwise repeat the command with `--delete-film <film generation>`, also after an interruption. The film is
+  deleted for good. `availableBytes` gives the space left.
   The size is that of the file. A film that is only partly downloaded can use less space.
 - **Unknown file** (`session_holds_files`): nothing is deleted. Look at `retrieval/transfer/downloads` and
   `retrieval/downloads`, and move away what is not the film. Then run the same command again.
-- **Film not recognised** (`session_film_unknown`, `session_film_changed`, `session_film_unconfirmed`): the
-  film is not deleted, but the engine and the containers are already gone. No new session can start until
-  this one is closed. Check the folder `retrieval/transfer/downloads/<film generation>`, move it off this storage or
-  delete it yourself, then run the same command again.
+- **Film not recognised** (`session_film_unknown`, `session_film_changed`): this run did not delete the
+  film, but the engine and the containers are already gone. No new session can start until this one is
+  closed. Do not delete a folder that you cannot identify. Move the whole folder
+  `retrieval/transfer/downloads/<film generation>` off this storage and keep it, then run the same command
+  again.
+- **Result not known** (`session_film_unconfirmed`): the film may be deleted or not. Change nothing by hand.
+  Compare the folder above with `retrieval/archive/<session generation>/film.json`, which names the film
+  before it is deleted. Without this file, nothing was deleted. Run the same command again if the file is
+  missing, if both name the same film, or if the folder is gone. Otherwise stop, and keep everything.
 - **Update order**: update the server image before the first start with this version. An older server
   refuses a configuration that holds `closedContainers`.
 - **Doubtful containers**: when closing cannot prove what happened to one, for example after

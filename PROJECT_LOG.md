@@ -10,7 +10,8 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
   chosen earlier the same day (A 405), which is now the fallback.
 - Closing first shows the film and changes nothing. The owner names it with `--delete-film`. An
   interrupted removal is finished by the same command. An unknown or changed file is never deleted.
-- The command cannot know whether the film is a favourite: the owner checks it first.
+- The command cannot know whether the film is a favourite: the owner checks it before stopping
+  the server.
 - The server refused to start after such a close, because it still knew the film. The next start now
   names the removed containers, and the server forgets only their films.
 - Reviews asked for a durability check on each retry, and for the case of a new installation.
