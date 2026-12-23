@@ -381,6 +381,8 @@ func main() {
 			result, err = readReadonlyQuota(os.Args[1:], os.Getuid(), os.Geteuid(), runtime.GOARCH, raw, nativeKernel())
 		case "quota-read":
 			result, err = readQuota(os.Args[1:], os.Getuid(), os.Geteuid(), runtime.GOARCH, raw, nativeKernel())
+		case "film-create":
+			result, err = createFilm(os.Args[1:], os.Getuid(), os.Geteuid(), runtime.GOARCH, raw, nativeKernel())
 		default:
 			err = errors.New("view_helper_role_invalid")
 		}

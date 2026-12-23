@@ -46,20 +46,28 @@ subprocess.run(["umount", "/srv/disk"], check=True)
 bind(None, b"/", REMOUNT | BIND | RDONLY)
 status = os.stat("/data")
 [mount_id] = [int(l.split()[0]) for l in open("/proc/self/mountinfo") if l.split()[4] == "/data"]
-def call(helper, request):
+def call(helper, request, generation=None):
     now = int(time.time() * 1000)
     grant = dict(device=str(status.st_dev), inode=str(status.st_ino), issuedAtMs=now,
         mountId=mount_id, mountNamespace=os.readlink("/proc/self/ns/mnt"),
         networkNamespace=os.readlink("/proc/self/ns/net"), projectId=42,
         uid=1000, validUntilMs=now + 5000, version=1)
     if request: grant["requestId"] = str(uuid.uuid4())
+    if generation: grant = dict(generationId=generation, grant=grant)
     raw = json.dumps(grant, sort_keys=True, separators=(",", ":")).encode()
     done = subprocess.run(["/usr/local/bin/" + helper], input=raw, capture_output=True)
     print(json.dumps([helper, done.returncode, done.stdout.decode(), done.stderr.decode()]))
+film = "22222222-2222-4222-8222-222222222222"
+call("client-film-create", True, film)
+call("client-film-create", True, film)
+stored = os.lstat("/data/" + film + "/payload")
+folder = os.lstat("/data/" + film)
+print(json.dumps([str(folder.st_ino), str(stored.st_ino), stored.st_uid, stored.st_gid, stored.st_mode, stored.st_size]))
 call("client-quota-readonly", True)
 call("client-view-promote", False)
 call("client-quota-read", True)
 call("client-quota-readonly", True)
+call("client-film-create", True, film)
 """
 
 
@@ -105,11 +113,19 @@ def test_helpers_read_the_quota_before_and_after_a_real_promotion(
             timeout=30,
         )
     assert result.returncode == 0, result.stderr
-    before, promoted, after, refused = map(json.loads, result.stdout.splitlines())
+    created, repeated, stored, before, promoted, after, refused, late = map(
+        json.loads, result.stdout.splitlines()
+    )
+    assert created[1] == repeated[1] == 0, (created, repeated)
+    for answer in (created, repeated):
+        receipt = json.loads(answer[2])
+        assert [receipt["directoryInode"], receipt["inode"]] == stored[:2]
+    assert stored[2:] == [1000, 1000, 0o100600, 0]
     assert before[1] == 0, before
     reading = json.loads(before[2])["reading"]
     assert int(reading["usedBytes"]) >= 1024 * 1024
-    assert reading["usedInodes"] == "2"  # the folder and the film
+    # The payload folder and its test file, then the created folder and film.
+    assert reading["usedInodes"] == "4"
     assert {key: reading[key] for key in ("hardBytes", "softBytes")} == {
         "hardBytes": "8388608",
         "softBytes": "4194304",
@@ -117,5 +133,6 @@ def test_helpers_read_the_quota_before_and_after_a_real_promotion(
     assert (reading["hardInodes"], reading["softInodes"]) == ("100", "90")
     assert promoted[1] == 0 and json.loads(promoted[2])["writable"] is True, promoted
     assert after[1] == 0 and json.loads(after[2])["reading"] == reading, after
-    # The readonly role refuses the promoted view.
+    # The readonly and creation roles refuse the promoted view.
     assert refused[1] != 0 and refused[2] == "", refused
+    assert late[1] != 0 and late[2] == "", late

@@ -24,7 +24,8 @@ RUN --network=none --mount=type=cache,target=/root/.cache/go-build \
     go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -X main.role=client-upload" -o /out/client-upload-guard . && \
     go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" -o /out/client-view-promote ./cmd/client-view-promote && \
     go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -X main.operation=quota-read" -o /out/client-quota-read ./cmd/client-view-promote && \
-    go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -X main.operation=quota-readonly" -o /out/client-quota-readonly ./cmd/client-view-promote
+    go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -X main.operation=quota-readonly" -o /out/client-quota-readonly ./cmd/client-view-promote && \
+    go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -X main.operation=film-create" -o /out/client-film-create ./cmd/client-view-promote
 
 FROM lscr.io/linuxserver/qbittorrent:5.3.0_v2.1.2-ls487@sha256:3d4c4545d51a690a0df15a2ff99038823a88a9822df8e794526447b9afbd7384
 COPY --from=guard-build --chmod=0555 /out/client-quota-guard /usr/local/bin/client-quota-guard
@@ -36,11 +37,13 @@ COPY --from=guard-build --chmod=0555 /out/client-upload-guard /usr/local/bin/cli
 COPY --from=guard-build --chmod=0555 /out/client-view-promote /usr/local/bin/client-view-promote
 COPY --from=guard-build --chmod=0555 /out/client-quota-read /usr/local/bin/client-quota-read
 COPY --from=guard-build --chmod=0555 /out/client-quota-readonly /usr/local/bin/client-quota-readonly
+COPY --from=guard-build --chmod=0555 /out/client-film-create /usr/local/bin/client-film-create
 COPY --chmod=0444 scripts/retrieval-upload.sh /usr/local/libexec/retrieval-upload.sh
 LABEL io.popcorntv.retrieval.quota-guard.version="2" \
     io.popcorntv.retrieval.view-helper.version="1" \
     io.popcorntv.retrieval.quota-reader.version="1" \
-    io.popcorntv.retrieval.readonly-quota-reader.version="1"
+    io.popcorntv.retrieval.readonly-quota-reader.version="1" \
+    io.popcorntv.retrieval.film-creator.version="1"
 # Operator-owned config and tmpfs mounts must already belong to the selected non-root UID.
 USER 1000:1000
 HEALTHCHECK --interval=5s --timeout=3s --start-period=10s --retries=12 CMD ["/usr/local/bin/client-health-guard"]
