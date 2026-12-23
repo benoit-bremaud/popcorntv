@@ -137,10 +137,12 @@ class NativeRateGrantInspector:
                             raise Refusal("rate_grant_invalid")
                         total += maximum
                         if row[0] == destination.generation_id:
-                            if row[1] != target[0] or row[2] != epoch:
+                            if row[1] != target[0]:
                                 raise Refusal("rate_grant_binding_changed")
+                            # After a server restart, the earlier grant only bounds what already
+                            # runs, until its own expiry. It never permits a start or a new rate.
                             if stamp < expiry:
-                                selected = maximum, wanted
+                                selected = maximum, wanted if row[2] == epoch else 0
                     if total > self._maximum:
                         raise Refusal("rate_grant_budget")
                 current = os.stat(path.name, dir_fd=parent, follow_symlinks=False)

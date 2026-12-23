@@ -434,6 +434,11 @@ writer barrier, credentials, policy and current rate grant must remain qualified
 the channel unavailable and attempts exact owned-client fencing. Later ticks retry withdrawal
 only; restored policy cannot automatically re-enable the channel or replay a transfer command.
 
+After a server restart, a grant of the previous epoch only bounds what already runs, until its own
+expiry. It allows reading and stopping the exact transfer, never a start or a new rate. The server must
+take the generation back in the same transaction as its new epoch: between the two, every check refuses
+and the next one-second check withdraws the client.
+
 Graceful socket close requires local drain and attempts owned-writer fencing. Operator runtime
 composition must check `withdrawal_confirmed is True`; false remains unconfirmed and the cache
 barrier stays retained. Positive writer fencing is still not transfer/provider retirement proof.

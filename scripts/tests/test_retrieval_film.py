@@ -9,6 +9,7 @@ import json
 import os
 import shutil
 import sqlite3
+import struct
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import replace
@@ -476,3 +477,83 @@ def test_uncertain_step_of_a_created_film_is_never_repeated(
     assert len(h.promotions) == 1
     # An uncertain preparation withdraws the client, unlike an uncertain creation.
     assert h.count("stop") == 1
+
+
+def test_a_server_restart_lets_the_running_film_only_be_stopped(
+    created: FilmFixture,
+) -> None:
+    h = created
+    assert [h.step("relocate"), h.step("promote")] == ["preparation"] * 2
+    epoch = str(uuid4())
+    with closing(sqlite3.connect(h.app_database)) as db, db:
+        target = db.execute("SELECT target_id FROM preparation_attempts").fetchone()[0]
+        db.execute("UPDATE retrieval_cache_runtime SET epoch=?", (epoch,))
+        db.execute(
+            "UPDATE retrieval_cache_generations SET reconciled_epoch=?", (epoch,)
+        )
+        db.execute(
+            "INSERT INTO retrieval_rate_grants(generation_id,target_id,epoch,token,issued_at_ms,expires_at_ms,maximum_rate,wanted_rate,state) VALUES (?,?,?,?,?,?,1,1,'confirmed')",
+            (h.generation, target, str(uuid4()), str(uuid4()), h.now, h.now + 30_000),
+        )
+    h.info[0]["state"] = "downloading"
+    assert h.film_service.supervise() is True
+    for operation, kind in (("read", "snapshot"), ("start", "unavailable")):
+        value = h.request() | {"operation": operation, "version": 1}
+        raw = encode(value)
+        result = decode(
+            h.film_service.exchange(raw, mac(raw)), str(value["requestId"]), 1
+        )
+        assert result["kind"] == kind
+
+
+# Shared contract frames, like native-search-v7.json: the server suite can replay the same file.
+CONTRACT = json.loads(
+    (Path(__file__).parent / "fixtures" / "native-film-v8.json").read_text("utf-8")
+)
+
+
+class ContractFilms:
+    """The measured answer of the contract, in place of a real folder."""
+
+    def create(self, value: dict[str, object]) -> tuple[RelocationDestination, int]:
+        assert value == CONTRACT["requests"][0]["request"]
+        snapshot = json.loads(CONTRACT["responses"][0]["body"])["snapshot"]
+        return RelocationDestination(
+            snapshot["generationId"],
+            int(snapshot["device"]),
+            int(snapshot["inode"]),
+            int(snapshot["directoryInode"]),
+        ), snapshot["observedAtMs"]
+
+
+@pytest.mark.parametrize("name", ["payload", "unavailable"])
+def test_shared_contract_frames_are_those_of_the_service(
+    h: FilmFixture, name: str
+) -> None:
+    service = create_native_control_service(
+        h.provider,
+        NativeSocketCredential(
+            CONTRACT["credentialName"],
+            bytes.fromhex(CONTRACT["keyHex"]),
+            CONTRACT["credentialExpiresAtMs"],
+        ),
+        now=lambda: CONTRACT["nowMs"],
+    )
+    if name == "payload":
+        service._films = cast(FilmFileController, ContractFilms())
+    request = CONTRACT["requests"][0]
+    raw = request["body"].encode()
+    assert encode(request["request"]) == raw
+    # The real request of the fixture and the contract have the same shape.
+    real = h.request()
+    for part in ("binding", "client"):
+        assert (
+            cast(dict[str, object], real[part]).keys()
+            == request["request"][part].keys()
+        )
+    assert real.keys() == request["request"].keys()
+    response = next(r for r in CONTRACT["responses"] if r["name"] == name)
+    body = response["body"].encode()
+    assert service.exchange(raw, bytes.fromhex(request["macHex"])) == (
+        struct.pack("!I", len(body)) + body + bytes.fromhex(response["macHex"])
+    )
