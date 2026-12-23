@@ -27,7 +27,7 @@ from pathlib import Path
 import local_retrieval as runtime
 from retrieval_config import Refusal
 from retrieval_creation import ClientCreationPlan, GuardedClientCreator
-from retrieval_view import GuardedClientProfile
+from retrieval_view import GuardedClientProfile, gateway_namespace_command
 
 LOGGER = logging.getLogger("retrieval.tracked")
 RECORD = "tracked.json"
@@ -145,15 +145,18 @@ def _state(item: dict[str, object]) -> dict[str, object]:
     return state
 
 
-def _namespace(proc: Path, item: dict[str, object]) -> str:
-    """Measure the running container's network namespace from its host PID."""
-    pid = _state(item).get("Pid")
-    if type(pid) is not int or pid < 1:
-        raise Refusal("namespace_unavailable")
-    namespace = (proc / str(pid) / "ns/net").readlink().as_posix()
+def _qualified(namespace: str) -> str:
     if re.fullmatch(r"net:\[[1-9][0-9]{0,19}\]", namespace) is None:
         raise Refusal("namespace_unavailable")
     return namespace
+
+
+def _namespace(proc: Path, item: dict[str, object]) -> str:
+    """Measure a running uid 1000 container's network namespace from its host PID."""
+    pid = _state(item).get("Pid")
+    if type(pid) is not int or pid < 1:
+        raise Refusal("namespace_unavailable")
+    return _qualified((proc / str(pid) / "ns/net").readlink().as_posix())
 
 
 def _withdraw(root: Path, identity: str) -> None:
@@ -408,13 +411,13 @@ def _wait_healthy(
     identifier: str,
     clock: Callable[[], float],
     sleep: Callable[[float], None],
-) -> dict[str, object]:
+) -> None:
     deadline = clock() + HEALTH_SECONDS
     while True:
         item = _inspect(run, identifier)
         health = _state(item).get("Health")
         if isinstance(health, dict) and health.get("Status") == "healthy":
-            return item
+            return
         if clock() >= deadline:
             raise Refusal("gateway_unhealthy")
         sleep(2)
@@ -448,8 +451,10 @@ def start(
     try:
         if not running["gluetun"]:
             run(["docker", "start", ids.gateway])
-        gateway = _wait_healthy(run, ids.gateway, clock, sleep)
-        namespace = _namespace(proc, gateway)
+        _wait_healthy(run, ids.gateway, clock, sleep)
+        namespace = _qualified(
+            run(gateway_namespace_command(ids.gateway)).removesuffix("\n")
+        )
         if not running["prowlarr"]:
             run(["docker", "start", ids.prowlarr])
         for role in ("prowlarr", "client"):

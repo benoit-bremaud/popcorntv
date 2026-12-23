@@ -211,6 +211,7 @@ class Fixture:
             "",
             "1",
             "nameserver 127.0.0.1",
+            self.binding.namespace_id,
         ]
         self.calls: list[list[str]] = []
         self.view_calls, self.profile_calls = 0, 0
@@ -494,6 +495,14 @@ def test_changes_during_collection_never_publish_an_observation(kind: str) -> No
         h.observe()
 
 
+@pytest.mark.parametrize("value", ["", "net:[1]", "mnt:[1]"])
+def test_gateway_in_another_namespace_refuses(value: str) -> None:
+    h = Fixture()
+    h.frames[15] = value
+    with pytest.raises(Refusal, match="^network_namespace_changed$"):
+        h.observe()
+
+
 @pytest.mark.parametrize("raw", [b"", b"extra\x00", b"\xff", b"x" * (1024 * 1024 + 1)])
 def test_malformed_or_oversized_helper_frames_refuse(raw: bytes) -> None:
     h = Fixture()
@@ -534,6 +543,7 @@ printf '%s\n' "$*"
         "ip6tables-save",
         "ip",
         "cat",
+        "readlink",
     ):
         tool = tools / name
         tool.write_text(stub)
@@ -551,7 +561,8 @@ printf '%s\n' "$*"
     else:
         assert result.returncode == 0
         frames = result.stdout.split(b"\x00")
-        assert len(frames) == 16
+        assert len(frames) == 17
         assert frames[-1] == b""
         assert frames[0] == b"show tun0 public-key\n"
         assert frames[9] == b"-4 route show table all\n"
+        assert frames[15] == b"/proc/self/ns/net\n"

@@ -17,7 +17,8 @@ import local_retrieval as runtime
 import pytest
 from retrieval_config import Refusal
 from retrieval_control import NativeControlAuthority, NativeTransferController
-from retrieval_dispatch import operator_database
+from retrieval_dispatch import DispatchBinding, operator_database
+from retrieval_network import WritableNetworkObservation
 from retrieval_promotion import MountPromotionController, PromotionAuthority
 from retrieval_registration import RegistrationAuthority, StoppedRegistrationController
 from retrieval_relocation import RelocationDestination
@@ -372,6 +373,27 @@ def test_bracketed_inspection_refuses_drift(
 
     kernel.after_read = changed
     with runtime.locked(h.root), pytest.raises(Refusal):
+        h.reader.observe_locked(h.binding, h.destination)
+
+
+def test_gateway_restarted_after_the_network_check_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    h = Fixture(tmp_path)
+    Kernel(h, monkeypatch)
+    observe = h.reader._network.observe_locked
+
+    def restarted(binding: DispatchBinding) -> WritableNetworkObservation:
+        evidence = observe(binding)
+        path = h.view.proc / "201/stat"
+        path.write_text(path.read_text().removesuffix("42") + "43")
+        return evidence
+
+    monkeypatch.setattr(h.reader._network, "observe_locked", restarted)
+    with (
+        runtime.locked(h.root),
+        pytest.raises(Refusal, match="^quota_reader_identity_changed$"),
+    ):
         h.reader.observe_locked(h.binding, h.destination)
 
 
