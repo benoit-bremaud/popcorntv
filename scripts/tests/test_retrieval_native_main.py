@@ -321,6 +321,7 @@ class Lifecycle:
         monkeypatch.setattr(entry, "ProwlarrGateway", Gateway)
         self.events: list[tuple[str, object]] = []
         self.response = b""
+        self.client: threading.Thread | None = None
         self.on_ready: Callable[[], None] = lambda: None
         self.on_launch: Callable[[Callable[[], bool]], None] = lambda _stopped: None
 
@@ -353,10 +354,16 @@ class Lifecycle:
         def hooked() -> None:
             self.events.append(("hook", None))
             before_withdrawal()
+            # Read first: the drain itself must have waited for the gateway's answer.
+            answered = all(gateway.release.is_set() for gateway in Gateway.instances)
+            if self.client is not None:
+                # The answer is sent. Let the client thread finish reading it.
+                self.client.join(5)
             self.events.append(
                 (
                     "drained",
                     (
+                        answered,
                         (self.folder / "search.sock").exists(),
                         path.exists(),
                         self.h.state(),
@@ -423,6 +430,7 @@ def test_sigterm_drains_the_search_then_closes_it_before_withdrawal(
     life: Lifecycle,
 ) -> None:
     client = threading.Thread(target=life.search, args=(life.request("list_indexers"),))
+    life.client = client
 
     def ready() -> None:
         assert (life.folder / "search.sock").stat().st_mode & 0o777 == 0o600
@@ -451,7 +459,8 @@ def test_sigterm_drains_the_search_then_closes_it_before_withdrawal(
     [wait, launched, hook, drained] = life.events
     assert (wait[0], launched[0]) == ("wait", "launch")
     assert hook == ("hook", None)
-    search_exists, control_exists, state, response = drained[1]  # type: ignore[misc]
+    answered, search_exists, control_exists, state, response = drained[1]  # type: ignore[misc]
+    assert answered is True
     assert search_exists is False
     assert control_exists is True
     assert state != "fenced"
