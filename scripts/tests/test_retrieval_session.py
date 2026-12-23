@@ -427,19 +427,22 @@ def test_steps_run_as_the_operator_with_a_fixed_command(
 
 
 def test_a_late_step_may_stop_its_containers_before_it_ends(tmp_path: Path) -> None:
-    ready, ending, stopped = (
-        tmp_path / name for name in ("ready", "ending", "stopped")
-    )
+    ready, ending, sent, stopped = marks = [
+        tmp_path / name for name in ("ready", "ending", "sent", "stopped")
+    ]
     program = """
 import sys, time
 from pathlib import Path
+ready, ending, sent, stopped = map(Path, sys.argv[1:])
 try:
-    Path(sys.argv[1]).touch()
+    ready.touch()
     time.sleep(60)
 finally:
-    Path(sys.argv[2]).touch()
-    time.sleep(0.5)
-    Path(sys.argv[3]).touch()
+    ending.touch()
+    end = time.monotonic() + 10
+    while not sent.exists() and time.monotonic() < end:
+        time.sleep(0.01)
+    stopped.touch()
 """
 
     def interrupted(_number: int, _frame: object) -> None:
@@ -449,12 +452,13 @@ finally:
         while not ending.exists():
             time.sleep(0.01)
         os.kill(os.getpid(), signal.SIGTERM)
+        sent.touch()
 
     signal.signal(signal.SIGTERM, interrupted)
     owner = threading.Thread(target=interrupt, daemon=True)
     owner.start()
     with subprocess.Popen(
-        [sys.executable, "-c", program, str(ready), str(ending), str(stopped)],
+        [sys.executable, "-c", program, *map(str, marks)],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
@@ -475,8 +479,8 @@ import sys, time
 from pathlib import Path
 base = Path(sys.argv[0]).parent
 sys.stdin.read()
-(base / "ready").touch()
 try:
+    (base / "ready").touch()
     time.sleep(1.5)
 finally:
     (base / "ending").touch()
