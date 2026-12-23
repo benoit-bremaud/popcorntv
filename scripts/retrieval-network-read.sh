@@ -31,3 +31,5 @@ cat /proc/sys/net/ipv6/conf/all/disable_ipv6
 printf '\000'
 cat /etc/resolv.conf
 printf '\000'
+readlink /proc/self/ns/net
+printf '\000'

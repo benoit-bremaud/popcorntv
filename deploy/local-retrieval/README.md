@@ -722,8 +722,9 @@ fixes the order.
   The confirmation must equal the installation id. The gateway starts alone; client and Prowlarr
   are created stopped on `container:<gateway id>`; the three ids go to `tracked.json` (`0600`).
 - **Start**: `mise x -- just retrieval-tracked-start <storage>` starts the recorded gateway, waits
-  for it to be healthy, starts Prowlarr, then compares the `/proc/<pid>/ns/net` of every running
-  dependent with the gateway's. The client stays stopped: only the writer launch starts it.
+  for it to be healthy, starts Prowlarr, then compares the network namespace of every running
+  dependent (`/proc/<pid>/ns/net`) with the gateway's. The gateway's is read from inside it, because
+  Linux hides that link of a root process. The client stays stopped: only the writer launch starts it.
 - **Stop**: `mise x -- just retrieval-tracked-stop <storage>` stops Prowlarr, the client, then the
   gateway.
 - **Refusals**: `gateway_replaced_rebuild_required` when the gateway id or namespace differs;

@@ -242,9 +242,11 @@ def _inspect_frames(raw: bytes, profile: RegistrationNetworkProfile, now: int) -
         frames = raw.decode("utf-8").split("\x00")
     except UnicodeError:
         raise Refusal("network_observation_invalid") from None
-    if len(frames) != 16 or frames[-1] != "":
+    if len(frames) != 17 or frames[-1] != "":
         raise Refusal("network_observation_invalid")
     values = [_text(frame) for frame in frames[:-1]]
+    if values[15] != (profile.binding.namespace_id,):
+        raise Refusal("network_namespace_changed")
     public, endpoint, allowed, handshake, mark = values[:5]
     peer = profile.peer_public_key
     if (

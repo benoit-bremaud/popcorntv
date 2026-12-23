@@ -27,6 +27,7 @@ from retrieval_view import (
     _json,
     _read,
     _record,
+    gateway_namespace_command,
     validate_guarded_client,
     validate_view_container,
 )
@@ -224,7 +225,6 @@ class GuardedClientCreator:
         base = self._proc / str(process.pid)
         stat = _read(base / "stat")
         fields = stat.rsplit(") ", 1)[-1].split()
-        namespace = (base / "ns/net").readlink().as_posix()
         groups = _read(base / "cgroup").splitlines()
         if (
             len(groups) != 1
@@ -239,8 +239,15 @@ class GuardedClientCreator:
             not stat.startswith(str(process.pid) + " (")
             or len(fields) < 20
             or re.fullmatch(r"[1-9][0-9]{0,19}", fields[19]) is None
-            or re.fullmatch(r"net:\[[1-9][0-9]{0,19}\]", namespace) is None
         ):
+            raise Refusal("creation_gateway_unqualified")
+        # The caller compares two complete reads, so a restart between these steps is refused.
+        namespace = (
+            self._command(gateway_namespace_command(plan.gateway_id), deadline, 1024)
+            .decode("ascii")
+            .removesuffix("\n")
+        )
+        if re.fullmatch(r"net:\[[1-9][0-9]{0,19}\]", namespace) is None:
             raise Refusal("creation_gateway_unqualified")
         return process.pid, process.started_at, int(fields[19]), namespace
 

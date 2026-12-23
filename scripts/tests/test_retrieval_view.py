@@ -293,8 +293,10 @@ class Fixture:
     ) -> None:
         directory = self.proc / str(pid)
         (directory / "ns").mkdir(parents=True)
-        (directory / "ns/net").symlink_to(self.binding.namespace_id)
-        (directory / "ns/mnt").symlink_to(f"mnt:[{pid}]")
+        # Linux hides the links of the root gateway from the uid 1000 engine (#583).
+        if identifier != self.gateway_id:
+            (directory / "ns/net").symlink_to(self.binding.namespace_id)
+            (directory / "ns/mnt").symlink_to(f"mnt:[{pid}]")
         (directory / "cgroup").write_text(
             "0::/system.slice/docker-" + identifier + ".scope\n"
         )

@@ -22,6 +22,7 @@ from retrieval_tracked import (
     ProwlarrCreator,
     TrackedIds,
 )
+from retrieval_view import gateway_namespace_command
 
 IDENTITY = "0123456789abcdef"
 PREFIX = runtime.PROJECT_PREFIX + IDENTITY + "-"
@@ -70,7 +71,9 @@ class Docker:
         role = str(self.containers[identifier]["Name"]).removeprefix("/" + PREFIX)
         namespace = self.namespaces.get(role, "net:[4026531999]")
         (self.proc / str(pid) / "ns").mkdir(parents=True)
-        (self.proc / str(pid) / "ns/net").symlink_to(namespace)
+        # Linux hides the link of the root gateway from the uid 1000 caller (#583).
+        if role != "gluetun":
+            (self.proc / str(pid) / "ns/net").symlink_to(namespace)
         state: dict[str, object] = {"Running": True, "Pid": pid}
         if role == "gluetun":
             state["Health"] = {"Status": "healthy" if self.healthy else "starting"}
@@ -94,6 +97,9 @@ class Docker:
             return json.dumps(
                 [self.containers.get(key) or by_name[key] for key in args[2:]]
             )
+        if args[:2] == ["docker", "exec"]:
+            assert args == gateway_namespace_command(GATEWAY)
+            return self.namespaces.get("gluetun", "net:[4026531999]") + "\n"
         self.calls.append(args)
         if args[:2] == ["docker", "start"]:
             self.run_container(args[2])

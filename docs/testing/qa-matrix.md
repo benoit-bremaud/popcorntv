@@ -704,3 +704,11 @@ These rows come from local tests only. The runs on the Pi wait for the owner's q
 | E566-06 | Deleting a film is refused on the Pi | Waits for the owner's decision |
 | E566-07 | Subtle: the answer to a start is lost, then the server restarts: the transfer is stopped before anything else. Limit: if the restart falls during a command still running, the client is stopped instead | Not run on the Pi |
 | E566-08 | Subtle: too little space for a new film after a restart: the server still takes the film back and stops it. Limit: when the volume falls below its reserve, the engine stops the client and a new session is needed | Not run on the Pi |
+
+## Gateway namespace — #583, 2026-12-23
+
+| Case | Evidence | Remaining boundary |
+|---|---|---|
+| E583-01 | Real root gateway and uid 1000 client, both offline: the uid 1000 caller measures both | AMD64 only, not run on the Pi (#509) |
+| E583-02 | A gateway in another namespace is refused at creation, at start and at each network check | The answer of the helper is simulated |
+| E583-03 | Subtle: the gateway restarts during a check: its process, start time and namespace change, and the check is refused | The restart during a full check is simulated |

@@ -17,7 +17,9 @@ sequenceDiagram
   O->>C: independently approved immutable profile and fixed installation plan
   C->>C: lock; verify local files, storage identity, empty cache and native history
   C->>D: require fixed client name absent and exact owned gateway running
-  C->>C: capture actual gateway process and namespace identity
+  C->>C: capture actual gateway process identity
+  C->>D: exec the fixed namespace read inside the gateway
+  D-->>C: gateway network namespace
   C->>D: create only; pull never, no restart, guarded non-root readonly profile
   D-->>C: foreground CID or unknown outcome
   alt [exact foreground CID]
