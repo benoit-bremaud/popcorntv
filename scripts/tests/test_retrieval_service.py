@@ -240,9 +240,13 @@ def test_cli_refuses_unavailable_or_invalid_helper_source(
 
 def _engine_closure() -> set[str]:
     scripts = Path(service.__file__).resolve().parent
-    finder = modulefinder.ModuleFinder(path=[str(scripts)])
-    finder.run_script(str(scripts / "retrieval_native_main.py"))
-    files = (getattr(module, "__file__", None) for module in finder.modules.values())
+    files: list[object] = []
+    # The engine, then the root session command and its uid 1000 steps.
+    for name in ("native_main", "session", "session_steps"):
+        finder = modulefinder.ModuleFinder(path=[str(scripts)])
+        finder.run_script(str(scripts / f"retrieval_{name}.py"))
+        files.append(str(scripts / f"retrieval_{name}.py"))
+        files += [getattr(item, "__file__", None) for item in finder.modules.values()]
     return {
         "scripts/" + Path(file).name
         for file in files
@@ -254,6 +258,8 @@ def test_engine_files_are_the_exact_import_closure_and_its_data() -> None:
     modules = {path for path in service.ENGINE_FILES if path.endswith(".py")}
     assert modules == _engine_closure()
     assert set(service.ENGINE_FILES) - modules == {
+        ".trivyignore.yaml",
+        "Makefile",
         "deploy/local-retrieval/client-seccomp.json",
         "deploy/local-retrieval/compose.json",
         "deploy/local-retrieval/probes.json",

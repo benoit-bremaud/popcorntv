@@ -294,7 +294,7 @@ These targets supply packaging, not executable retrieval composition or quota qu
 `WritableViewInspector` requires that profile and separately reads the actual writable kernel
 phase. Its sibling `WritableViewObservation` cannot satisfy the existing readonly network gate.
 Both bracket the actual host proc/storage and Docker metadata observations. The candidate must
-be referenced by its exact image ID, keep its guarded entrypoint/empty command and healthcheck,
+be referenced by its exact image ID, keep its guarded entrypoint/empty command, run no periodic healthcheck,
 and retain inherited no-new-privileges, no capabilities and at least two seccomp filters.
 The qualification digest identifies trusted operator evidence; a label, digest string or filter
 count alone does not qualify its contents. No observer invokes the mount helper or grants
@@ -321,7 +321,12 @@ current runtime caller. It requires the independently qualified immutable image 
 installation/storage IDs and gateway, fresh private files, empty native journal/cache, a safe
 canonical bind path and the first candidate's UID/GID 1000 profile. It creates only one stopped
 client under the fixed installation name, with pull disabled, readonly payload, no restart,
-fixed guarded startup/healthcheck and bounded resources. The current legacy Compose is unchanged.
+fixed guarded startup, no periodic healthcheck and bounded resources. The current legacy Compose is unchanged.
+
+The image keeps its `HEALTHCHECK`, but this client is created with `--no-healthcheck` (#564). Docker
+runs each check as an extra process inside the client, every five seconds. The engine accepts one
+process and no exec there, so it would soon stop the client for good. The engine already checks the
+client every second.
 
 Only a genuine foreground CID followed by fresh exact never-started metadata, storage/permission
 and gateway process/namespace readback returns a creation receipt. No name lookup is adopted;
@@ -672,7 +677,7 @@ refuses registration and control.
 ## Native runtime mounts
 
 Option A (#509, accepted 2026-12-22) separates installation from runtime. The owner
-prepares the tracked installation and journal before changing the layout. During runtime
+uses the session command, which installs the containers and the journal before it changes the layout. During runtime
 the dedicated volume remains writable at the filesystem level but its host mount is
 read-only. A filesystem-wide read-only remount would also disable the journal.
 
@@ -709,8 +714,9 @@ Pi layout while a service holds the previous mount or writable file descriptors.
 ## Pi tracked lifecycle (ADR-0053)
 
 The Pi runs the gateway, the guarded client and the acquisition Prowlarr under one project,
-`pctv-retrieval-<id>`. Containers are created once, then reused by exact id (owner decision
-2026-12-18, option A). The [lifecycle sequence](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-pi-staging-lifecycle.md)
+`pctv-retrieval-<id>`. Containers are created once per session, then reused by exact id until it is
+closed (ADR-0053, amended on 2026-12-23). Use the [session command](#retrieval-session-564): it runs
+the steps below in order. The [lifecycle sequence](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-pi-staging-lifecycle.md)
 fixes the order.
 
 - **Images**: build Prowlarr natively on the Pi with `mise x -- just retrieval-prowlarr-build-arm64`,
@@ -718,20 +724,68 @@ fixes the order.
 - **Prowlarr state**: create `<storage>/retrieval/prowlarr` as uid 1000, mode `0700`, before the
   installation. Prowlarr has no host port; the engine reaches it through the client on
   `127.0.0.1` (ADR-0049).
-- **Install** (first time only): write a plan file, then run
-  `mise x -- just retrieval-tracked-install <storage> <plan.json> <installation id>`. The plan holds
-  `clientImageId`, `qualificationDigest`, `prowlarrImageId`, `cgroupParent` and `cgroupPath`.
-  The confirmation must equal the installation id. The gateway starts alone; client and Prowlarr
-  are created stopped on `container:<gateway id>`; the three ids go to `tracked.json` (`0600`).
-- **Start**: `mise x -- just retrieval-tracked-start <storage>` starts the recorded gateway, waits
-  for it to be healthy, starts Prowlarr, then compares the network namespace of every running
-  dependent (`/proc/<pid>/ns/net`) with the gateway's. The gateway's is read from inside it, because
-  Linux hides that link of a root process. The client stays stopped: only the writer launch starts it.
-- **Stop**: `mise x -- just retrieval-tracked-stop <storage>` stops Prowlarr, the client, then the
-  gateway.
+- **Download folder**: create `<storage>/retrieval/transfer` and `<storage>/retrieval/transfer/downloads`
+  as uid 1000, mode `0700`, before the first session.
+- **Install and start**: only the session command does it. Containers made outside a session cannot be
+  closed by it. The gateway starts alone; client and Prowlarr are created stopped on
+  `container:<gateway id>`; the three ids go to `tracked.json` (`0600`). Prowlarr then starts, and the
+  network namespace of every running dependent is compared with the gateway's. The gateway's is read from
+  inside it, because Linux hides that link of a root process. The engine alone starts the client.
+- **Emergency stop**: `mise x -- just retrieval-tracked-stop <storage>` stops Prowlarr, the client, then
+  the gateway. The session must still be closed.
 - **Refusals**: `gateway_replaced_rebuild_required` when the gateway id or namespace differs;
   `dependent_running_without_gateway` when a dependent runs on a stopped gateway, since a
   restarted gateway would leave it without network. Any failure after a mutation stops all three.
-- **Rebuild**: owner-run. The guarded creator refuses once the journal has history, so a rebuild
-  after use needs an owner decision.
+- **Rebuild**: close the session, then start a new one. The guarded creator refuses once the journal
+  has history.
+
+## Retrieval session (#564)
+
+One owner command starts and closes everything. It is not qualified on the Pi (#509), and this version
+does not close a session that holds a film.
+
+Before the first session, check that `/usr/bin/python3 --version` gives 3.12 or later, then prepare the
+folders of the [tracked lifecycle](#pi-tracked-lifecycle-adr-0053) and
+`/etc/popcorntv/retrieval-native` (owner `root`, mode `0755`).
+
+1. **Plan.** Prints a new generation. It also creates two folders when they are missing:
+   `/var/lib/popcorntv/retrieval-sessions`, the history of every session, and
+   `/etc/popcorntv/retrieval-lifetime`, where the engine finds its session. The very first time, the command is not
+   installed yet: make a generation with `python3 -c 'import uuid; print(uuid.uuid4().hex)'`, do
+   step 2 with it, then run `plan` once for the folders and ignore the generation it prints.
+
+   ```bash
+   sudo python3 -I -B /opt/popcorntv/scripts/retrieval_session.py plan
+   ```
+
+2. **Install the units** of this generation with the installer above, then reload systemd.
+3. **Write two records** in `/etc/popcorntv/retrieval-native/`, owner `root`, group `1000`, mode
+   `0440`: `<generation>.prowlarr.json` and `<generation>.session.json`. The session record holds
+   `kind` (`popcorntv-session-v1`), `prowlarrImageId`, `engine` (the engine configuration) and
+   `server` (the server configuration). Leave out the ids of the client and of the gateway and the
+   network namespace: the command adds them.
+4. **Start.** The staging server must be stopped.
+
+   ```bash
+   sudo python3 -I -B /opt/popcorntv/scripts/retrieval_session.py start --generation <hex> --storage <path> --media-root <library path or none>
+   ```
+
+5. **Close**, after the server is stopped. If it is interrupted, run the same command again.
+
+   ```bash
+   sudo python3 -I -B /opt/popcorntv/scripts/retrieval_session.py close --generation <hex> --storage <path>
+   ```
+
+- **Answer**: one JSON line. `refused` gives the reason. `close_required: true` means that the session
+  is spent: close it, then plan a new one. With `false`, nothing changed.
+- **Doubtful containers**: when closing cannot prove what happened to one, for example after
+  `docker container prune`, it lists the exact ids of the session. Check them, then repeat the command
+  with one `--confirm-container ROLE=ID` for **every** id in the list. Closing keeps the
+  confirmation once the engine is stopped. If it was refused before that, give the ids again.
+- **`session_partial_invalid`**: an interrupted installation has lost its gateway. Remove the
+  containers of this installation yourself, by exact id, then close again.
+- **Ctrl-C or a lost connection**: the current step stops its own containers first, which can take a minute. The answer then
+  says whether the session must be closed.
+- **Image scan**: the start scans the images with the pinned Trivy. Its database and reports stay in
+  the cache folder of uid 1000.
 

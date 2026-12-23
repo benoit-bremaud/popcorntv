@@ -323,6 +323,7 @@ def run_native_service(
     *,
     on_ready: Callable[[], None] = _ready,
     before_withdrawal: Callable[[], None] = lambda: None,
+    stop_requested: Callable[[], bool] = lambda: False,
 ) -> None:
     """Serve one already composed qualified actor on the main thread, then confirm withdrawal.
 
@@ -331,6 +332,7 @@ def run_native_service(
     closing occurs after the existing serialized bounded operation has returned.
     `before_withdrawal` runs first on every exit (the entrypoint stops and drains
     `search.sock` there); control withdrawal follows even when it fails.
+    `stop_requested` reports a signal received before these handlers were installed.
     """
     if (
         not isinstance(service, NativeControlService)
@@ -356,6 +358,9 @@ def run_native_service(
     try:
         for number in (signal.SIGTERM, signal.SIGINT):
             old_handlers[number] = signal.signal(number, stop)
+        if stop_requested():
+            stopping = True
+            service.begin_shutdown()
         endpoint = NativeControlServer(socket_path, service)
         endpoint.timeout = 0.25
         if stopping:

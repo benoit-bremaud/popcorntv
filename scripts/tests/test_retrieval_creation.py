@@ -247,7 +247,9 @@ def test_post_create_drift_retains_stopped_object_without_authority(
         if kind == "entrypoint":
             h.view.client_config["Entrypoint"] = ["/init"]
         elif kind == "health":
-            h.view.client_config["Healthcheck"] = {"Test": ["CMD", "curl"]}
+            h.view.client_config["Healthcheck"] = {
+                "Test": ["CMD", "/usr/local/bin/client-health-guard"]
+            }
         elif kind == "running":
             h.view.client_state.update(Status="running", Running=True, Pid=101)
         elif kind == "readonly":

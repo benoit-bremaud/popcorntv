@@ -1,4 +1,4 @@
-"""Tracked retrieval lifecycle on the Pi (ADR-0053): create once, then reuse the exact IDs.
+"""Tracked retrieval lifecycle on the Pi (ADR-0053): create once per session, reuse the exact IDs.
 
 `install` brings up the gateway alone, creates the guarded client and the acquisition
 Prowlarr stopped on `container:<gateway id>`, and records the three IDs. `start` starts the
@@ -7,7 +7,8 @@ launch alone starts the client. `stop` stops Prowlarr, the client, then the gate
 
 A restarted gateway keeps its ID but gets a new namespace, and running dependents silently
 lose their network. Start therefore never restarts a gateway while a dependent runs, and
-compares namespaces, not IDs. A replaced gateway is refused: rebuilding is owner-run.
+compares namespaces, not IDs. A replaced gateway is refused: close the session, then start a
+new one (`retrieval_session.py`, #564).
 """
 
 from __future__ import annotations
@@ -320,26 +321,6 @@ class InstallPlan:
     cgroup_path: str
 
 
-def read_plan(path: Path) -> InstallPlan:
-    value = json.loads(path.read_text())
-    keys = {
-        "clientImageId",
-        "qualificationDigest",
-        "prowlarrImageId",
-        "cgroupParent",
-        "cgroupPath",
-    }
-    if not isinstance(value, dict) or set(value) != keys:
-        raise Refusal("install_plan_invalid")
-    return InstallPlan(
-        value["clientImageId"],
-        value["qualificationDigest"],
-        value["prowlarrImageId"],
-        value["cgroupParent"],
-        value["cgroupPath"],
-    )
-
-
 def _owned(identity: str, run: Run) -> dict[str, dict[str, object]]:
     containers = runtime.inspect_owned(identity, reader=run)
     prefix = runtime.PROJECT_PREFIX + identity + "-"
@@ -431,8 +412,8 @@ def start(
     proc: Path = Path("/proc"),
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
-) -> None:
-    """Start the recorded gateway, then Prowlarr, and prove one shared namespace."""
+) -> str:
+    """Start the recorded gateway, then Prowlarr. Return their proven shared namespace."""
     if runtime.installation_manifest(root)["identity"] != identity:
         raise Refusal("container_ownership")
     ids = read_record(root)
@@ -472,6 +453,7 @@ def start(
         _withdraw(root, identity)
         raise
     LOGGER.info("retrieval.tracked_started")
+    return namespace
 
 
 def stop(root: Path, identity: str) -> None:
@@ -480,32 +462,17 @@ def stop(root: Path, identity: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Emergency stop only. Installing and starting belong to `retrieval_session.py`."""
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("install", "start", "stop"))
+    parser.add_argument("operation", choices=("stop",))
     parser.add_argument("--storage", required=True, type=Path)
-    parser.add_argument("--plan", type=Path)
-    parser.add_argument("--confirm", default="")
     args = parser.parse_args(argv)
     root = args.storage / "retrieval"
     try:
         identity = str(runtime.installation_manifest(root)["identity"])
-        if args.operation == "install":
-            if args.plan is None:
-                raise Refusal("install_plan_required")
-            confirm = str(args.confirm)
-            install(
-                root,
-                identity,
-                read_plan(args.plan),
-                lambda plan: plan.installation_id == confirm,
-            )
-        elif args.operation == "start":
-            with runtime.locked(root):
-                start(root, identity)
-        else:
-            with runtime.locked(root):
-                stop(root, identity)
+        with runtime.locked(root):
+            stop(root, identity)
     except Refusal as error:
         LOGGER.error("retrieval.refused reason=%s", error)
         return 1

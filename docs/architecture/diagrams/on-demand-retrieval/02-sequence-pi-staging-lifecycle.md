@@ -10,6 +10,8 @@ stack, the native engine and the staging project on the Pi (ADR-0053); it qualif
 
 ## Install and start
 
+> The session command now runs the installation, the start and the engine steps in this order (#564).
+
 ```mermaid
 sequenceDiagram
   title sd — Install and start retrieval on the Pi (owner-run)
@@ -70,6 +72,8 @@ sequenceDiagram
 
 ## Stop
 
+> Superseded by "Stop everything before closing" in [SEQ-retrieval-session](02-sequence-retrieval-session.md) (#564).
+
 ```mermaid
 sequenceDiagram
   title sd — Stop retrieval on the Pi (owner-run)
@@ -92,6 +96,8 @@ sequenceDiagram
 
 ## Engine restart while staging runs
 
+> Superseded (#564): a stopped engine ends its session. The server part stays true.
+
 ```mermaid
 sequenceDiagram
   title sd — Engine restart with the server running
@@ -110,8 +116,11 @@ sequenceDiagram
 
 - Order is fixed by dependencies: the configs bind the actual client id, the engine needs the
   client and Prowlarr running, the server needs the sockets.
-- Create once, then reuse the exact ids (owner decision 2026-12-18, option A). The writer
-  launch alone starts the client.
+- Create once per session, then reuse the exact ids until it is closed (decision of 2026-12-18, amended
+  on 2026-12-23 by #564). The engine alone starts the client.
+- One command now runs these steps in order:
+  [SEQ-retrieval-session](02-sequence-retrieval-session.md). It replaces the `systemctl stop` and the
+  engine restart shown here: a stopped engine ends its session, which must be closed.
 - A Gluetun restart keeps its container id but replaces its namespace, and running dependents
   silently lose their network; the lifecycle therefore compares namespaces, not ids.
 - The gateway runs as root, so Linux hides its `/proc/<pid>/ns` links from the uid 1000 caller. Its

@@ -4,6 +4,17 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-23 — #564 one command to start and close a retrieval session
+
+- Nothing could start retrieval on the Pi: the steps depended on each other in a circle. One root command
+  now plans, starts and closes a session. The engine starts the client itself.
+- Owner decisions: one command (MCDA B 335), start and close first, without a film (C 330, fallback B).
+- A session is used once. After an engine stop, a crash or a reboot, the owner closes it and starts a new
+  one with new containers. This amends the rule of 2026-12-18 (ADR-0053).
+- The engine could not read the namespaces of process 1 without root rights. The root helper records them
+  before the engine starts. Fake `/proc` trees had hidden this defect, like in #583.
+- One film per session remains. Closing a session that held a film comes next. The Pi is not qualified (#509).
+
 ## 2026-12-23 — #583 gateway namespace read without root rights
 
 - The engine runs as uid 1000 and could not read the network namespace of the VPN gateway, which runs

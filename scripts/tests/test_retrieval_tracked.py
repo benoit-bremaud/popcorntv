@@ -543,7 +543,7 @@ def test_install_withdraws_after_a_failed_prowlarr_creation(
 # --- main and runtime order -------------------------------------------------
 
 
-def test_main_routes_operations_and_reports_refusals(
+def test_main_only_stops_and_reports_refusals(
     fixture: Fixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     calls: list[str] = []
@@ -553,48 +553,23 @@ def test_main_routes_operations_and_reports_refusals(
         yield
 
     monkeypatch.setattr(runtime, "locked", locked)
-    monkeypatch.setattr(tracked, "start", lambda *_a: calls.append("start"))
     monkeypatch.setattr(tracked, "stop", lambda *_a: calls.append("stop"))
     storage = ["--storage", str(tmp_path)]
-    assert tracked.main(["start", *storage]) == 0
     assert tracked.main(["stop", *storage]) == 0
-    assert calls == ["start", "stop"]
-    assert tracked.main(["install", *storage]) == 1
-    plan = tmp_path / "plan.json"
-    plan.write_text(json.dumps({"clientImageId": IMAGE}))
-    assert tracked.main(["install", *storage, "--plan", str(plan)]) == 1
-    plan.write_text("{")
-    assert tracked.main(["install", *storage, "--plan", str(plan)]) == 1
+    assert calls == ["stop"]
+    for operation in ("install", "start"):
+        with pytest.raises(SystemExit):
+            tracked.main([operation, *storage])
 
+    def refuse(*_args: object) -> None:
+        raise Refusal("container_ownership")
 
-def test_main_install_permits_only_the_confirmed_installation(
-    fixture: Fixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    seen: list[bool] = []
+    def fail(*_args: object) -> None:
+        raise OSError("private diagnostic")
 
-    def install(
-        _root: Path, _identity: str, plan: InstallPlan, permit: Callable[[object], bool]
-    ) -> None:
-        assert plan == PLAN
-        seen.append(permit(type("Plan", (), {"installation_id": IDENTITY})()))
-        seen.append(permit(type("Plan", (), {"installation_id": "f" * 16})()))
-
-    monkeypatch.setattr(tracked, "install", install)
-    path = tmp_path / "plan.json"
-    path.write_text(
-        json.dumps(
-            {
-                "clientImageId": PLAN.client_image_id,
-                "qualificationDigest": PLAN.qualification_digest,
-                "prowlarrImageId": PLAN.prowlarr_image_id,
-                "cgroupParent": PLAN.cgroup_parent,
-                "cgroupPath": PLAN.cgroup_path,
-            }
-        )
-    )
-    args = ["install", "--storage", str(tmp_path), "--plan", str(path)]
-    assert tracked.main([*args, "--confirm", IDENTITY]) == 0
-    assert seen == [True, False]
+    for failure in (refuse, fail):
+        monkeypatch.setattr(tracked, "stop", failure)
+        assert tracked.main(["stop", *storage]) == 1
 
 
 def test_runtime_stops_dependents_before_the_gateway(

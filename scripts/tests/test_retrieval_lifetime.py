@@ -422,11 +422,14 @@ class AdmissionFixture(Fixture):
         self.latch.mkdir(parents=True, mode=0o755)
         self.latch.parent.chmod(0o755)
         self.permit = self.latch / "admit.json"
-        self.permit.write_text(self.binding.encode())
+        self.permit.write_text(self.binding.permit().encode())
         self.permit.chmod(0o644)
 
     def consume(self) -> dict[str, object]:
         return lifetime.consume_admission(self.token, _root=self.root)
+
+    def revoke(self) -> str:
+        return lifetime.revoke_admission(self.token, _root=self.root)
 
 
 def test_admission_is_single_use_and_retains_original_owner_intent(
@@ -440,9 +443,8 @@ def test_admission_is_single_use_and_retains_original_owner_intent(
         "runtime_authorized": False,
         "cache_retirement_authorized": False,
     }
-    assert (fixture.latch / "consumed").is_dir()
-    assert (fixture.latch / "consumed").stat().st_mode & 0o777 == 0o700
-    assert fixture.permit.read_bytes() == fixture.record.read_bytes() == original
+    assert (fixture.latch / "spent.json").read_bytes() == original
+    assert not fixture.permit.exists()
     fixture.untouched()
     with pytest.raises(lifetime.LifetimeRefusal, match="admission_spent"):
         fixture.consume()
@@ -478,12 +480,13 @@ def test_admission_requires_real_and_effective_root_before_read(
     assert not list(tmp_path.iterdir())
 
 
+@pytest.mark.parametrize("name", ["spent", "revoked"])
 @pytest.mark.parametrize("kind", ["directory", "file", "symlink", "fifo"])
-def test_any_preexisting_marker_is_spent_not_repaired(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+def test_any_preexisting_marker_is_final_not_repaired(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, name: str
 ) -> None:
     fixture = AdmissionFixture(tmp_path, monkeypatch)
-    marker = fixture.latch / "consumed"
+    marker = fixture.latch / (name + ".json")
     if kind == "directory":
         marker.mkdir()
     elif kind == "file":
@@ -492,9 +495,11 @@ def test_any_preexisting_marker_is_spent_not_repaired(
         marker.symlink_to(tmp_path / "absent")
     else:
         os.mkfifo(marker)
-    with pytest.raises(lifetime.LifetimeRefusal, match="admission_spent"):
-        fixture.consume()
+    for use in (fixture.consume, fixture.revoke):
+        with pytest.raises(lifetime.LifetimeRefusal, match="admission_" + name):
+            use()
     assert marker.exists() or marker.is_symlink()
+    assert fixture.permit.exists()
     fixture.untouched()
 
 
@@ -502,7 +507,7 @@ def test_any_preexisting_marker_is_spent_not_repaired(
     "change",
     [
         "absent",
-        "wrong-client",
+        "wrong-generation",
         "noncanonical",
         "symlink",
         "hardlink",
@@ -517,8 +522,10 @@ def test_admission_refuses_bad_permit_without_consuming(
     fixture = AdmissionFixture(tmp_path, monkeypatch)
     if change == "absent":
         fixture.permit.unlink()
-    elif change == "wrong-client":
-        fixture.permit.write_text(replace(fixture.binding, client_id="c" * 64).encode())
+    elif change == "wrong-generation":
+        fixture.permit.write_text(
+            replace(fixture.binding.permit(), generation=uuid4().hex).encode()
+        )
     elif change == "noncanonical":
         fixture.permit.write_text(fixture.permit.read_text().rstrip())
     elif change == "symlink":
@@ -534,7 +541,7 @@ def test_admission_refuses_bad_permit_without_consuming(
         (tmp_path / "proc/sys/kernel/random/boot_id").write_text(str(uuid4()) + "\n")
     with pytest.raises(lifetime.LifetimeRefusal):
         fixture.consume()
-    assert not (fixture.latch / "consumed").exists()
+    assert not (fixture.latch / "spent.json").exists()
     fixture.untouched()
 
 
@@ -549,13 +556,13 @@ def test_fsync_failure_keeps_admission_spent(
     monkeypatch.setattr(os, "fsync", fail)
     with pytest.raises(lifetime.LifetimeRefusal, match="kernel_or_record_unavailable"):
         fixture.consume()
-    assert (fixture.latch / "consumed").is_dir()
+    assert (fixture.latch / "spent.json").exists()
     with pytest.raises(lifetime.LifetimeRefusal, match="admission_spent"):
         fixture.consume()
     fixture.untouched()
 
 
-@pytest.mark.parametrize("change", ["permit", "record", "boot"])
+@pytest.mark.parametrize("change", ["permit", "boot"])
 def test_readback_failure_keeps_admission_spent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
@@ -569,15 +576,16 @@ def test_readback_failure_keeps_admission_spent(
                 str(uuid4()) + "\n"
             )
         else:
-            target = fixture.permit if change == "permit" else fixture.record
-            target.write_text(replace(fixture.binding, client_id="c" * 64).encode())
+            (fixture.latch / "spent.json").write_text(
+                replace(fixture.binding.permit(), client_id="c" * 64).encode()
+            )
 
     monkeypatch.setattr(os, "fsync", mutate)
     with pytest.raises(
         lifetime.LifetimeRefusal, match="admission_mismatch|boot_changed"
     ):
         fixture.consume()
-    assert (fixture.latch / "consumed").is_dir()
+    assert (fixture.latch / "spent.json").exists()
     fixture.untouched()
 
 
@@ -586,6 +594,7 @@ def test_native_admission_does_not_need_future_dependent_slice(
 ) -> None:
     fixture = AdmissionFixture(tmp_path, monkeypatch)
     fixture.parent.rename(fixture.parent.with_name("not-created-yet"))
+    fixture.record.unlink()
     assert fixture.consume()["runtime_authorized"] is False
     assert not fixture.parent.exists()
 
@@ -598,6 +607,145 @@ def test_native_admission_does_not_adopt_or_stop_existing_writer(
     assert fixture.consume()["runtime_authorized"] is False
     assert "populated 1" in (fixture.parent / "cgroup.events").read_text()
     fixture.untouched()
+
+
+def test_a_revoked_permit_never_starts_the_engine(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = AdmissionFixture(tmp_path, monkeypatch)
+    # Closing must work even if the permit cannot be read any more.
+    fixture.permit.write_text("damaged")
+    assert fixture.revoke() == "revoked"
+    with pytest.raises(lifetime.LifetimeRefusal, match="admission_revoked"):
+        fixture.consume()
+    assert fixture.revoke() == "revoked"
+    fixture.untouched()
+
+
+def test_revocation_reports_a_start_or_a_lost_permit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = AdmissionFixture(tmp_path, monkeypatch)
+    fixture.consume()
+    assert fixture.revoke() == "spent"
+    (fixture.latch / "spent.json").unlink()
+    assert fixture.revoke() == "absent"
+    (fixture.latch / "host-namespaces").unlink()
+    fixture.latch.rmdir()
+    assert fixture.revoke() == "absent"
+
+
+@pytest.mark.parametrize("checks", [1, 2])
+def test_a_start_between_two_checks_of_a_revocation_is_reported_as_spent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, checks: int
+) -> None:
+    fixture = AdmissionFixture(tmp_path, monkeypatch)
+    genuine = lifetime._exists
+    calls: list[str] = []
+
+    def exists(parent: int, name: str) -> bool:
+        found = genuine(parent, name)
+        calls.append(name)
+        if len(calls) == checks:
+            (fixture.latch / lifetime._ADMIT).rename(fixture.latch / lifetime._SPENT)
+        return found
+
+    monkeypatch.setattr(lifetime, "_exists", exists)
+    assert fixture.revoke() == "spent"
+
+
+@pytest.mark.parametrize("_round", range(20))
+def test_start_and_revocation_have_one_winner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _round: int
+) -> None:
+    fixture = AdmissionFixture(tmp_path, monkeypatch)
+
+    def start() -> str:
+        try:
+            fixture.consume()
+            return "started"
+        except lifetime.LifetimeRefusal as error:
+            return str(error)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        started, revoked = pool.submit(start), pool.submit(fixture.revoke)
+    assert (started.result(), revoked.result()) in {
+        ("started", "spent"),
+        ("lifetime_admission_revoked", "revoked"),
+    }
+
+
+def test_an_uncertain_revocation_is_refused_then_confirmed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = AdmissionFixture(tmp_path, monkeypatch)
+
+    def fail(_fd: int) -> None:
+        raise OSError("synthetic fsync failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", fail)
+        with pytest.raises(lifetime.LifetimeRefusal, match="unavailable"):
+            fixture.revoke()
+    assert fixture.revoke() == "revoked"
+
+
+def test_an_issued_permit_is_read_by_the_engine_and_never_replaced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = AdmissionFixture(tmp_path, monkeypatch)
+    fixture.permit.unlink()
+    fixture.latch.rmdir()
+    permit = fixture.binding.permit()
+    mask = os.umask(0o077)
+    try:
+        lifetime.issue_permit(permit, _root=tmp_path)
+        assert os.umask(0o077) == 0o077
+    finally:
+        os.umask(mask)
+    assert fixture.permit.read_text() == permit.encode()
+    assert fixture.permit.stat().st_mode & 0o777 == 0o644
+    assert fixture.latch.stat().st_mode & 0o777 == 0o755
+    assert fixture.consume()["admission_consumed"] is True
+    with pytest.raises(lifetime.LifetimeRefusal, match="admission_exists"):
+        lifetime.issue_permit(permit, _root=tmp_path)
+    assert not fixture.permit.exists()
+
+
+@pytest.mark.parametrize("kind", ["boot", "client", "write"])
+def test_a_wrong_permit_is_never_issued(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    fixture = AdmissionFixture(tmp_path, monkeypatch)
+    fixture.permit.unlink()
+    fixture.latch.rmdir()
+    permit = fixture.binding.permit()
+    if kind == "boot":
+        permit = replace(permit, boot_id=str(uuid4()))
+    elif kind == "client":
+        permit = replace(permit, client_id="c")
+    else:
+        monkeypatch.setattr(os, "write", lambda _fd, _data: 1)
+    with pytest.raises(lifetime.LifetimeRefusal):
+        lifetime.issue_permit(permit, _root=tmp_path)
+    if kind == "write":
+        with pytest.raises(lifetime.LifetimeRefusal):
+            fixture.consume()
+    else:
+        assert not fixture.latch.exists()
+
+
+def test_permit_changes_require_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = AdmissionFixture(tmp_path, monkeypatch)
+    permit = fixture.binding.permit()
+    monkeypatch.setattr(os, "geteuid", lambda: 1000)
+    with pytest.raises(lifetime.LifetimeRefusal, match="root_required"):
+        fixture.revoke()
+    with pytest.raises(lifetime.LifetimeRefusal, match="root_required"):
+        lifetime.issue_permit(permit, _root=tmp_path)
+    assert fixture.permit.exists()
 
 
 def test_admission_cli_returns_categorical_result(
@@ -617,3 +765,42 @@ def test_admission_cli_returns_categorical_result(
     assert json.loads(capsys.readouterr().out) == {
         "refused": "lifetime_admission_spent"
     }
+
+
+def test_admission_records_the_namespaces_the_engine_cannot_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = AdmissionFixture(tmp_path, monkeypatch)
+    fixture.consume()
+    record = fixture.latch / "host-namespaces"
+    assert record.read_text() == "mnt:[42]\ncgroup:[42]\n"
+    assert record.stat().st_mode & 0o777 == 0o644
+
+
+def test_a_refused_admission_records_no_namespace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = AdmissionFixture(tmp_path, monkeypatch)
+    target = tmp_path / "proc/1/ns/mnt"
+    target.unlink()
+    target.symlink_to("mnt:[99]")
+    with pytest.raises(lifetime.LifetimeRefusal, match="namespace_invalid"):
+        fixture.consume()
+    assert not (fixture.latch / "host-namespaces").exists()
+
+
+@pytest.mark.skipif(os.getuid() == 0, reason="root reads every namespace")
+def test_the_real_kernel_hides_process_one_but_accepts_the_record() -> None:
+    """The fake tree of the other tests is readable everywhere; the real one is not."""
+    device = Path("/sys/fs/cgroup").stat().st_dev
+    with pytest.raises(PermissionError):
+        lifetime._kernel_scope(Path("/"), device, "/other.slice")
+    own = lifetime._namespaces(Path("/proc/self"))
+    assert (
+        lifetime._kernel_scope(Path("/"), device, "/other.slice", host=own)
+        == Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    )
+    with pytest.raises(lifetime.LifetimeRefusal, match="namespace_invalid"):
+        lifetime._kernel_scope(
+            Path("/"), device, "/other.slice", host="mnt:[1]\ncgroup:[1]\n"
+        )

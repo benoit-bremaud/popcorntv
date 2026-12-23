@@ -531,7 +531,9 @@ def test_guarded_preparation_rejects_profile_bypass_before_launch(
     elif kind == "command":
         h.view.client_config["Cmd"] = ["/bin/sh"]
     elif kind == "health":
-        h.view.client_config["Healthcheck"] = {"Test": ["CMD", "curl"]}
+        h.view.client_config["Healthcheck"] = {
+            "Test": ["CMD", "/usr/local/bin/client-health-guard"]
+        }
     elif kind == "image":
         h.view.client["Image"] = "sha256:" + "3" * 64
     else:

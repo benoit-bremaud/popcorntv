@@ -71,7 +71,7 @@ def guarded_fixture(h: Fixture, *, writable: bool = True) -> GuardedClientProfil
         Image=profile.image_id,
         Entrypoint=["/usr/local/bin/client-quota-guard"],
         Cmd=[],
-        Healthcheck={"Test": ["CMD", "/usr/local/bin/client-health-guard"]},
+        Healthcheck={"Test": ["NONE"]},
     )
     labels = h.client_config["Labels"]
     assert isinstance(labels, dict)
@@ -806,7 +806,9 @@ def test_guarded_image_must_match_before_and_after_observation(
         elif kind == "args":
             h.client["Args"] = ["/bin/sh"]
         elif kind == "health":
-            h.client_config["Healthcheck"] = {"Test": ["CMD", "curl"]}
+            h.client_config["Healthcheck"] = {
+                "Test": ["CMD", "/usr/local/bin/client-health-guard"]
+            }
         elif kind in ("guard-label", "helper-label"):
             labels = h.client_config["Labels"]
             assert isinstance(labels, dict)

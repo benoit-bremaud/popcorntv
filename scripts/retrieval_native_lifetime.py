@@ -60,8 +60,18 @@ def _sole_client(parent: int, device: int, path: str, client: WriterIncarnation)
         return info.st_ino
 
 
+def _empty_group(parent: int, device: int) -> int:
+    """Before the launch, the writer group exists with no process and no child group."""
+    rows = lifetime._read(parent, "cgroup.stat", device=device).splitlines()
+    if [row for row in rows if row.split()[:1] == ["nr_descendants"]] != [
+        "nr_descendants 0"
+    ] or lifetime._read(parent, "cgroup.procs", device=device):
+        raise ValueError
+    return 0
+
+
 def _scope(
-    owner: lifetime.LifetimeBinding, path: str, client: WriterIncarnation
+    owner: lifetime.LifetimeBinding, path: str, client: WriterIncarnation | None
 ) -> tuple[int, int, int, int]:
     token = owner.generation
     with (
@@ -70,8 +80,8 @@ def _scope(
         lifetime._directory(_ROOT, lifetime._CGROUP_DIRECTORY) as tree,
         lifetime._directory(_ROOT, lifetime._CGROUP_DIRECTORY + path) as writer,
     ):
-        marker = os.stat("consumed", dir_fd=latch, follow_symlinks=False)
-        lifetime._owned(marker, directory=True)
+        with lifetime._file(latch, lifetime._SPENT) as spent:
+            marker = os.fstat(spent)
         device = os.fstat(tree).st_dev
         info = os.fstat(writer)
         with (_ROOT / "proc/self/cgroup").open("rb") as stream:
@@ -79,24 +89,31 @@ def _scope(
         if (
             own != f"0::/system.slice/retrieval-native-{token}.service\n".encode()
             or lifetime._record(records, token) != owner
-            or lifetime._decode_record(lifetime._read(latch, "admit.json"), token)
-            != owner
-            or stat.S_IMODE(marker.st_mode) != 0o700
-            or lifetime._kernel_scope(_ROOT, device, path) != owner.boot_id
+            or lifetime._decode(
+                lifetime._read(latch, lifetime._SPENT), token, lifetime.EnginePermit
+            )
+            != owner.permit()
+            or stat.S_IMODE(marker.st_mode) != 0o644
+            or lifetime._kernel_scope(
+                _ROOT, device, path, host=lifetime._read(latch, lifetime._HOST)
+            )
+            != owner.boot_id
             or (info.st_dev, info.st_ino) != (device, int(owner.inode))
             or str(device) != owner.device
             or lifetime._read(writer, "cgroup.type", device=device) != "domain\n"
             or sorted(
                 lifetime._read(writer, "cgroup.events", device=device).splitlines()
             )
-            != ["frozen 0", "populated 1"]
+            != ["frozen 0", "populated 0" if client is None else "populated 1"]
         ):
             raise ValueError
         return (
             marker.st_dev,
             marker.st_ino,
             marker.st_ctime_ns,
-            _sole_client(writer, device, path, client),
+            _empty_group(writer, device)
+            if client is None
+            else _sole_client(writer, device, path, client),
         )
 
 
@@ -155,6 +172,65 @@ def _loaded(
         raise ValueError
 
 
+def _measure(
+    package: LifetimeServicePackage,
+    owner: lifetime.LifetimeBinding,
+    client: WriterIncarnation | None,
+    execute: Executor,
+) -> str:
+    """Compare the group, the installed files and both loaded units, then the group again."""
+    path, native = package["writer_path"], package["native_unit"]
+    before = _scope(owner, path, client)
+    _artifacts(package)
+    _loaded(
+        execute,
+        native,
+        {
+            "MainPID": str(os.getpid()),
+            "ControlGroup": "/system.slice/" + native,
+            "SubState": "running",
+            "User": "1000",
+            "Group": "1000",
+            "KillMode": "control-group",
+            "Restart": "no",
+            "DropInPaths": "/etc/systemd/system/" + native + ".d/10-lifetime.conf",
+        },
+    )
+    _loaded(
+        execute,
+        package["writer_parent"],
+        {"ControlGroup": path, "BindsTo": native, "DropInPaths": ""},
+        after=native,
+    )
+    _artifacts(package)
+    if before != _scope(owner, path, client):
+        raise ValueError
+    return package["package_digest"]
+
+
+_UNMEASURED = (
+    OSError,
+    ValueError,
+    KeyError,
+    IndexError,
+    lifetime.LifetimeRefusal,
+    Refusal,
+)
+
+
+def observe_launch_boundary(
+    generation: str, *, execute: Executor = bounded_exchange
+) -> str:
+    """Return the measured package digest while the writer group is still empty."""
+    try:
+        package = build_lifetime_service_package(generation)
+        with lifetime._directory(_ROOT, lifetime._RECORD_DIRECTORY) as records:
+            owner = lifetime._record(records, generation)
+        return _measure(package, owner, None, execute)
+    except _UNMEASURED:
+        raise Refusal("native_lifetime_unavailable") from None
+
+
 def observe_native_lifetime(
     generation: str, client: WriterIncarnation, *, execute: Executor = bounded_exchange
 ) -> str:
@@ -168,7 +244,6 @@ def observe_native_lifetime(
         anchor.encode()
         package = build_lifetime_service_package(generation)
         path = package["writer_path"]
-        native = package["native_unit"]
         if (
             anchor.cgroup_path != path
             or anchor.cgroup_parent != package["writer_parent"]
@@ -183,38 +258,6 @@ def observe_native_lifetime(
             str(anchor.device),
             str(anchor.inode),
         )
-        before = _scope(owner, path, client)
-        _artifacts(package)
-        _loaded(
-            execute,
-            native,
-            {
-                "MainPID": str(os.getpid()),
-                "ControlGroup": "/system.slice/" + native,
-                "SubState": "running",
-                "User": "1000",
-                "Group": "1000",
-                "KillMode": "control-group",
-                "Restart": "no",
-                "DropInPaths": "/etc/systemd/system/" + native + ".d/10-lifetime.conf",
-            },
-        )
-        _loaded(
-            execute,
-            package["writer_parent"],
-            {"ControlGroup": path, "BindsTo": native, "DropInPaths": ""},
-            after=native,
-        )
-        _artifacts(package)
-        if before != _scope(owner, path, client):
-            raise ValueError
-        return package["package_digest"]
-    except (
-        OSError,
-        ValueError,
-        KeyError,
-        IndexError,
-        lifetime.LifetimeRefusal,
-        Refusal,
-    ):
+        return _measure(package, owner, client, execute)
+    except _UNMEASURED:
         raise Refusal("native_lifetime_unavailable") from None

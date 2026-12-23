@@ -12,18 +12,25 @@ sequenceDiagram
   participant Q as Search server thread (search.sock)
   participant R as Root-owned generation record
   participant K as Kernel cgroup v2
+  participant C as Guarded client
   B-->>S: exact helper plus native lifetime drop-in and bound writer slice
   Note over B,S: package construction does not install or activate units
   S->>H: consume fixed UUID generation before native start
-  H->>R: require identical root-owned explicit permit and ownership
+  H->>R: require the root-owned single-use permit of this boot
   H->>K: verify namespaces, mount and boot (no writer start)
-  H->>R: exclusive mkdir consumed, fsync parent
+  H->>R: rename the permit to its spent name, fsync parent
   alt [first winner and stable readback]
     H-->>S: admission consumed, acquisition still requires qualification
   else [already spent or uncertain]
     H-->>S: refuse start, never remove marker
   end
   S->>N: start retrieval_native_main.py for the generation (ExecStart, no wrapper shell)
+  loop [every 0.1 s, at most 30 s, until the record exists]
+    N->>R: read the ownership record of the writer slice
+  end
+  N->>K: require the installed files, both units and an empty writer group
+  N->>C: start once, then measure the client and its network
+  Note over N,C: any failure from here stops the client, and no socket opens
   N->>Q: start search server in a non-daemon thread
   N->>N: supervise before accepting authenticated local requests
   alt [termination signal]
@@ -55,6 +62,10 @@ sequenceDiagram
     H-->>S: categorical refusal, no kernel write
   end
 ```
+
+Amended 2026-12-23 (#564): the permit is one file, spent by a rename, and names no group. The ownership
+record is published after the slice starts, with one rename. The engine launches the client itself
+before it opens a socket, and keeps any stop signal received during that time.
 
 Amended 2026-12-18: shutdown order is search first, then control withdrawal (ADR-0049). A
 SIGTERM or SIGINT never leaves the search relay serving while the writer is fenced.

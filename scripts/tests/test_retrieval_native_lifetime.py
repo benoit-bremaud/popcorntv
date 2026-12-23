@@ -1,6 +1,7 @@
 """Measure synthetic kernel and manager state without invoking host services."""
 
 import os
+import shutil
 from pathlib import Path
 from uuid import uuid4
 
@@ -44,11 +45,15 @@ from test_retrieval_lifetime import AdmissionFixture
         "moved",
         "late",
         "late-mode",
+        "namespace",
+        "unrecorded",
     ],
 )
 def test_observe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
     f = AdmissionFixture(tmp_path, monkeypatch)
     f.consume()
+    # Real Linux hides process 1 from the engine, so the measurement must not need it.
+    shutil.rmtree(tmp_path / "proc/1")
     monkeypatch.setattr(observer, "_ROOT", tmp_path)
     package = build_lifetime_service_package(f.token)
     native = package["native_unit"]
@@ -107,10 +112,10 @@ def test_observe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> 
         (proc / "stat").write_text("101 (client) S " + "0 " * 18 + "457 0\n")
     elif case == "wrong-scope":
         (proc / "cgroup").write_text("0::/other\n")
-    marker = f.latch / "consumed"
+    marker = f.latch / "spent.json"
     helper = tmp_path / package["files"][0]["path"]
     if case == "marker":
-        marker.chmod(0o755)
+        marker.chmod(0o600)
     elif case == "empty":
         f.events(False)
     elif case == "frozen":
@@ -124,7 +129,12 @@ def test_observe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> 
     elif case == "mode":
         helper.chmod(0o644)
     elif case == "permit":
-        f.permit.write_text("{}")
+        marker.write_text("{}")
+    elif case == "namespace":
+        (tmp_path / "proc/self/ns/mnt").unlink()
+        (tmp_path / "proc/self/ns/mnt").symlink_to("mnt:[99]")
+    elif case == "unrecorded":
+        (f.latch / "host-namespaces").unlink()
     elif case == "owner":
         f.record.write_text("{}")
     elif case == "moved":
