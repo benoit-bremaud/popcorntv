@@ -222,7 +222,7 @@ describe('parseRetrievalConfig schema', () => {
     ],
     ['no tracker', withField('trackers', [])],
     ['33 trackers', withField('trackers', Array(33).fill('https://t.example/a'))],
-    ['an over-long tracker', withField('trackers', ['https://t.example/' + 'a'.repeat(2048)])],
+    ['an over-long tracker', withField('trackers', ['https://t.example/'.padEnd(2049, 'a')])],
     ['a link rate of 1', withField('linkBytesPerSecond', 1)],
     ['a link rate above 32 bits', withField('linkBytesPerSecond', 2147483648)],
     ['a credential with a bad name', withField('credential', { ...credential, name: 'Bad Name' })],
@@ -235,6 +235,10 @@ describe('parseRetrievalConfig schema', () => {
     ['a short client id', { ...valid, client: { ...valid.client, clientId: 'd'.repeat(63) } }],
     ['a bad installation id', { ...valid, client: { ...valid.client, installationId: 'zz' } }],
     ['a bad storage uuid', { ...valid, client: { ...valid.client, storageId: 'not-a-uuid' } }],
+    [
+      'a 21-digit namespace id',
+      { ...valid, client: { ...valid.client, namespaceId: 'net:[' + '9'.repeat(21) + ']' } },
+    ],
     ['a bad namespace id', { ...valid, client: { ...valid.client, namespaceId: 'net:[0]' } }],
     [
       'a zero-led allocation device',
