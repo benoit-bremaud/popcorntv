@@ -83,8 +83,12 @@ sequenceDiagram
 
 ## Delivery order
 
-1. **Delete** a film that is not a favourite. A favourite is refused, never deleted instead.
-2. **Trim** a favourite and carry it over to the next session. Both need the points 2 and 3 below.
+1. **Delete when a session closes.** The close command already proves that the server, the engine and
+   every container are gone, so it is the first user of the tool. It lists the exact film, asks for
+   the owner's consent (rule S8), then deletes it. A favourite is refused, never deleted instead.
+2. **Delete without the owner**, 48 h after the last playback or within the hour after a dislike.
+   This needs point 1 below.
+3. **Trim** a favourite and carry it over to the next session. This needs points 2 and 3 below.
 
 ## Tests required
 
