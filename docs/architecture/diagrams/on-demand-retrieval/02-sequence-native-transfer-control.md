@@ -44,8 +44,10 @@ sequenceDiagram
   S->>N: original native binding and generation, fixed operation
   N->>A: require independently qualified physical policy, credentials and grant
   A->>X: _qualify: read enforcement observation
-  X->>X: re-measure writer, guard profile, root device/inode, project id, lifetime digest
-  X->>X: qualification record vs live quota, all-writers scan, rate limit, guarded source
+  X->>X: re-measure writer, guard profile, root device/inode, lifetime digest
+  X->>Q: fixed quota helper on the observed view, within the time left of the check
+  Q-->>X: project id and live limits, or refusal
+  X->>X: qualification record vs those limits, all-writers scan, rate limit, guarded source
   X-->>A: typed observation (unmeasured or unqualified facts are False)
   alt [concrete runtime composition configured]
     N->>R: original binding and exact generation
