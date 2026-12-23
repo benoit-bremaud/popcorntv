@@ -770,8 +770,8 @@ folders of the [tracked lifecycle](#pi-tracked-lifecycle-adr-0053) and
    ```
 
 5. **Decide about the film, while the server still runs.** A session holds one film at most, and closing
-   deletes it. Look in PopCornTV: note its title, and check whether someone wants to keep it, for example
-   as a favourite. If so, do not close: a film cannot be carried over to the next session yet.
+   deletes it. Note its title, and ask the people who use PopCornTV whether someone wants to keep it. If
+   so, do not close: a film cannot be carried over to the next session yet.
 6. **Close**, after the server is stopped. If it is interrupted, run the same command again.
 
    ```bash
@@ -782,7 +782,8 @@ folders of the [tracked lifecycle](#pi-tracked-lifecycle-adr-0053) and
   is spent: close it, then plan a new one. With `false`, nothing changed.
 - **Film** (`session_film_confirmation_required`): the session holds a film, and nothing has changed. The
   answer gives its `generation` and its size in bytes, not its title: PopCornTV does not show this
-  identifier. If you did not decide in step 5, or if you doubt that it is the same film, stop here.
+  identifier. If you did not decide in step 5, for example after a reboot, ask the same people now.
+  As long as you are not sure, stop here: the film stays, and no new session can start.
   Otherwise repeat the command with `--delete-film <film generation>`, also after an interruption. The film is
   deleted for good. `availableBytes` gives the space left.
   The size is that of the file. A film that is only partly downloaded can use less space.
@@ -797,6 +798,8 @@ folders of the [tracked lifecycle](#pi-tracked-lifecycle-adr-0053) and
   Compare the folder above with `retrieval/archive/<session generation>/film.json`, which names the film
   before it is deleted. Without this file, nothing was deleted. Run the same command again if the file is
   missing, if both name the same film, or if the folder is gone. Otherwise stop, and keep everything.
+  If the answer is the same again and the folder is still there, the journal may be damaged: move the whole
+  folder off this storage, keep it, and run the command again.
 - **Update order**: update the server image before the first start with this version. An older server
   refuses a configuration that holds `closedContainers`.
 - **Doubtful containers**: when closing cannot prove what happened to one, for example after
