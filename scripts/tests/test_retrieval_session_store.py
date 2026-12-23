@@ -4,12 +4,14 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Literal
 from uuid import uuid4
 
 import pytest
 import retrieval_lifetime as lifetime
 import retrieval_session_store as store
 from retrieval_config import Refusal
+from retrieval_tracked import TrackedIds, write_record
 
 
 @pytest.fixture
@@ -32,7 +34,7 @@ def test_preflight_has_no_effect_and_expired_handle_is_useless(ledger: Path) -> 
         store.session_lock(token, closing=False) as handle,
         pytest.raises(Refusal, match="transition_invalid"),
     ):
-        handle.finish_close()
+        handle.finish_empty_close(lambda _: ())
     with store.session_lock(token, closing=False) as current:
         with pytest.raises(Refusal, match="transition_invalid"):
             handle.issue()
@@ -58,7 +60,7 @@ def test_interrupted_commands_require_exact_close_and_fresh_generation(
         with pytest.raises(Refusal), store.session_lock(generation, closing=closing):
             pytest.fail("unresolved session accepted")
     with store.session_lock(token, closing=True) as close:
-        close.finish_close()
+        close.finish_empty_close(lambda _: ())
     for closing in (True, False):
         with pytest.raises(Refusal), store.session_lock(token, closing=closing):
             pytest.fail("spent generation accepted")
@@ -113,12 +115,12 @@ def test_failed_sync_never_rearms(
         raise OSError("private diagnostic")
 
     token = uuid4().hex
-    with monkeypatch.context() as patch:
+    with (
+        store.session_lock(token, closing=False) as start,
+        monkeypatch.context() as patch,
+    ):
         patch.setattr(os, "fsync", fail)
-        with (
-            store.session_lock(token, closing=False) as start,
-            pytest.raises(Refusal, match="^session_commit_uncertain$"),
-        ):
+        with pytest.raises(Refusal, match="^session_commit_uncertain$"):
             start.issue()
     with pytest.raises(Refusal), store.session_lock(token, closing=False):
         pytest.fail("generation rearmed")
@@ -130,6 +132,7 @@ def test_process_exit_releases_lock_but_keeps_generation_spent(ledger: Path) -> 
 import os
 import sys
 from pathlib import Path
+from typing import Literal
 import retrieval_lifetime as lifetime
 import retrieval_session_store as store
 lifetime._ROOT_UID = os.geteuid()
@@ -151,7 +154,7 @@ with store.session_lock(sys.argv[2], closing=False) as session:
     ):
         pytest.fail("crash rearmed a spent generation")
     with store.session_lock(token, closing=True) as close:
-        close.finish_close()
+        close.finish_empty_close(lambda _: ())
 
 
 def test_rejects_bad_generation_without_writing(ledger: Path) -> None:
@@ -167,8 +170,146 @@ def test_restrictive_umask_does_not_prevent_close(ledger: Path) -> None:
         with store.session_lock(token, closing=False) as start:
             start.issue()
         with store.session_lock(token, closing=True) as close:
-            close.finish_close()
+            close.finish_empty_close(lambda _: ())
         with store.session_lock(uuid4().hex, closing=False):
             pass
     finally:
         os.umask(previous)
+
+
+IDS = TrackedIds(gateway="a" * 64, client="b" * 64, prowlarr="c" * 64)
+ORDER = [IDS.prowlarr, IDS.client, IDS.gateway]
+
+
+@pytest.fixture
+def tracked(ledger: Path, tmp_path: Path) -> tuple[str, bytes]:
+    write_record(tmp_path, IDS)
+    token = uuid4().hex
+    with store.session_lock(token, closing=False) as session:
+        session.issue()
+    return token, (tmp_path / "tracked.json").read_bytes()
+
+
+@pytest.mark.parametrize("cut", ORDER)
+@pytest.mark.parametrize("after", [False, True])
+def test_resume_at_exact_removal_intent(
+    ledger: Path, tracked: tuple[str, bytes], cut: str, after: bool
+) -> None:
+    token, raw = tracked
+    removed: list[str] = []
+
+    def inspect(identifier: str) -> Literal["absent", "stopped"]:
+        return "absent" if identifier in removed else "stopped"
+
+    def interrupt(identifier: str) -> None:
+        assert (ledger / f"{token}.removing-{identifier}").is_file()
+        if identifier != cut or after:
+            removed.append(identifier)
+        if identifier == cut:
+            raise RuntimeError("interrupted")
+
+    with (
+        pytest.raises(RuntimeError, match="interrupted"),
+        store.session_lock(token, closing=True) as session,
+    ):
+        session.begin_close(raw)
+        session.remove_stopped(inspect, interrupt)
+    with store.session_lock(token, closing=True) as retry:
+        retry.begin_close(raw)
+        with pytest.raises(Refusal, match="removal_unconfirmed"):
+            retry.finish_close(raw)
+        retry.remove_stopped(inspect, removed.append)
+        with pytest.raises(Refusal, match="archive_mismatch"):
+            retry.finish_close(raw + b" ")
+        retry.finish_close(raw)
+    assert removed == ORDER
+    assert all(
+        (ledger / f"{token}.removed-{identifier}").is_file() for identifier in ORDER
+    )
+
+
+@pytest.mark.parametrize("bad", ["running", "unknown", "absent"])
+def test_all_must_be_stopped_before_first_removal(
+    tracked: tuple[str, bytes], bad: Literal["running", "unknown", "absent"]
+) -> None:
+    token, raw = tracked
+    removed: list[str] = []
+    with store.session_lock(token, closing=True) as session:
+        session.begin_close(raw)
+        with pytest.raises(Refusal, match="stop_unconfirmed"):
+            session.remove_stopped(
+                lambda identifier: bad if identifier == IDS.gateway else "stopped",
+                removed.append,
+            )
+    assert not removed
+
+
+def test_changed_tracking_or_out_of_order_history_refuses(
+    ledger: Path, tracked: tuple[str, bytes]
+) -> None:
+    token, raw = tracked
+    with store.session_lock(token, closing=True) as session:
+        session.begin_close(raw)
+    with store.session_lock(token, closing=True) as retry:
+        with pytest.raises(Refusal, match="tracking_changed"):
+            retry.begin_close(raw.replace(IDS.client.encode(), b"d" * 64))
+        with pytest.raises(Refusal, match="tracking_invalid"):
+            retry.begin_close(raw + b" ")
+    (ledger / f"{token}.removed-{IDS.gateway}").touch(mode=0o600)
+    with (
+        store.session_lock(token, closing=True) as broken,
+        pytest.raises(Refusal, match="tracking_changed"),
+    ):
+        broken.begin_close(raw)
+
+
+def test_removal_requires_absence_and_refuses_a_returned_id(
+    tracked: tuple[str, bytes],
+) -> None:
+    token, raw = tracked
+    removed: list[str] = []
+    with store.session_lock(token, closing=True) as session:
+        session.begin_close(raw)
+        with pytest.raises(Refusal, match="removal_unconfirmed"):
+            session.remove_stopped(lambda _: "stopped", removed.append)
+        assert removed == [IDS.prowlarr]
+        session.remove_stopped(
+            lambda item: "absent" if item in removed else "stopped", removed.append
+        )
+    with store.session_lock(token, closing=True) as retry:
+        retry.begin_close(raw)
+        with pytest.raises(Refusal, match="container_returned"):
+            retry.remove_stopped(lambda _: "stopped", removed.append)
+    assert removed == ORDER
+
+
+def test_rejected_record_cannot_be_treated_as_an_empty_installation(
+    tracked: tuple[str, bytes],
+) -> None:
+    token, raw = tracked
+    with store.session_lock(token, closing=True) as session:
+        with pytest.raises(Refusal, match="tracking_invalid"):
+            session.begin_close(b"invalid")
+        with pytest.raises(Refusal, match="removal_unconfirmed"):
+            session.finish_close(raw)
+        with pytest.raises(Refusal, match="empty_unconfirmed"):
+            session.finish_empty_close(lambda _: ())
+    with (
+        pytest.raises(Refusal, match="start_refused"),
+        store.session_lock(uuid4().hex, closing=False),
+    ):
+        pytest.fail("unresolved installation accepted")
+
+
+@pytest.mark.parametrize("found", [None, (IDS.gateway,)])
+def test_partial_or_uncertain_installation_blocks_empty_close(
+    ledger: Path, found: tuple[str, ...] | None
+) -> None:
+    token = uuid4().hex
+    with store.session_lock(token, closing=False) as session:
+        session.issue()
+    with (
+        store.session_lock(token, closing=True) as close,
+        pytest.raises(Refusal, match="empty_unconfirmed"),
+    ):
+        close.finish_empty_close(lambda generation: found)
