@@ -3,7 +3,8 @@
 The client container gets Docker's default seccomp profile plus `open_tree`, `mount_setattr` and
 `quotactl_fd`, and the image guard denies the three calls to the client itself.
 
-- Status: accepted by the owner 2026-12-23. Not qualified on the Pi (#509).
+- Status: option A accepted by the owner 2026-12-23 for `open_tree` and `mount_setattr`. `quotactl_fd`
+  was added after the review and awaits the owner's approval. Not qualified on the Pi (#509).
 - Date: 2026-12-23.
 - Related: #570, #566, ADR-0048,
   [transition sequence](../diagrams/on-demand-retrieval/02-sequence-writable-mount-primitive.md).

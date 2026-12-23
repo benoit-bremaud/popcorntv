@@ -32,8 +32,9 @@ sequenceDiagram
   end
 ```
 
-The container profile lets `mount_setattr` reach the kernel for this helper only, and the image guard
-denies it to the client ([ADR-0054](../../decisions/0054-open-three-calls-to-the-fixed-helpers.md)).
+The container profile lets `mount_setattr` reach the kernel for processes outside the image guard. Only
+the privileged helper has the capability to use it, and the guard denies it to the client
+([ADR-0054](../../decisions/0054-open-three-calls-to-the-fixed-helpers.md)).
 
 The helper performs no network, quota-setting, project-tag mutation, file creation, namespace
 entry or generic exec. It cannot authorize itself; activation and runtime qualification remain
