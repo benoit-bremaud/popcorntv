@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { RetrievedMovieStart, RetrievalQueueStatus } from '@popcorntv/shared';
-import { createMoviePlayback } from './movie-playback.js';
+import { ApiRequestError } from '../api.js';
+import { createMoviePlayback, moviePlaybackApi } from './movie-playback.js';
 import type { MoviePlayback } from './movie-playback.js';
 import { fakeMoviePlaybackApi, READY_MOVIE } from './movie-playback-test-fixtures.js';
 
@@ -171,3 +172,157 @@ it('does not delay a play request made when readiness is published', async () =>
   expect(h.api.start).toHaveBeenCalledTimes(1);
   expect(h.owner.snapshot().session).toEqual(READY_MOVIE);
 });
+
+it.each([
+  ['busy', 'busy', 60_000, 5000],
+  ['unavailable', 'unavailable', 3000, 3000],
+  ['stopped', 'unavailable', -100, 2000],
+] as const)(
+  'bounds the retry delay for a %s queue without starting playback',
+  async (state, shown, offset, delay) => {
+    const h = fixture();
+    h.api.prepare.mockResolvedValueOnce({ state, reason: null, retryAtMs: Date.now() + offset });
+    h.owner.retain();
+    await vi.advanceTimersByTimeAsync(delay - 1);
+    expect(h.owner.snapshot().readiness.state).toBe(shown);
+    expect(h.api.prepare).toHaveBeenCalledOnce();
+    expect(h.api.readiness).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.api.prepare).toHaveBeenCalledTimes(2);
+    expect(h.owner.snapshot().readiness.state).toBe('buffered');
+    expect(h.api.start).not.toHaveBeenCalled();
+  },
+);
+
+it('withdraws the consumer on a forbidden start and stops polling', async () => {
+  const h = fixture();
+  h.api.start.mockRejectedValueOnce(new ApiRequestError('/playback', 403));
+  h.owner.retain();
+  await h.flush();
+  h.owner.play();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(h.owner.snapshot()).toMatchObject({ session: null, readiness: { state: 'not_allowed' } });
+  expect(h.api.release).toHaveBeenCalledWith('p1', h.api.prepare.mock.calls[0]?.[2]);
+  expect(h.api.start).toHaveBeenCalledOnce();
+  expect(h.api.renew).not.toHaveBeenCalled();
+});
+
+it('halts unsupported playback until an explicit retry', async () => {
+  const h = fixture();
+  h.api.start.mockResolvedValueOnce({ state: 'unsupported', fillRatio: 0, retryAtMs: null });
+  h.owner.retain();
+  await h.flush();
+  h.owner.play();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(h.owner.snapshot().readiness.state).toBe('unsupported');
+  expect(h.api.release).toHaveBeenCalledOnce();
+  expect(h.api.start).toHaveBeenCalledOnce();
+  h.owner.retry();
+  await h.flush();
+  expect(h.owner.snapshot().session).toEqual(READY_MOVIE);
+});
+
+it('ignores a late refusal of a cancelled start while the sheet stays open', async () => {
+  const h = fixture();
+  let resolve: (value: RetrievedMovieStart) => void = () => undefined;
+  h.api.start.mockImplementationOnce(
+    () =>
+      new Promise((done) => {
+        resolve = done;
+      }),
+  );
+  h.owner.retain();
+  await h.flush();
+  h.owner.play();
+  await h.flush();
+  await h.owner.stopPlayer();
+  const states: string[] = [];
+  h.owner.subscribe((value) => states.push(value.readiness.state));
+  resolve({ state: 'not_allowed', fillRatio: 0, retryAtMs: null });
+  await h.flush();
+  expect(states).not.toContain('not_allowed');
+  expect(h.owner.snapshot()).toMatchObject({
+    requested: false,
+    session: null,
+    readiness: { state: 'buffered' },
+  });
+  expect(h.api.start).toHaveBeenCalledOnce();
+});
+
+it('does not publish an old readiness reply over a new play request', async () => {
+  const h = fixture();
+  h.api.readiness.mockImplementationOnce(async () => {
+    h.owner.play();
+    return { state: 'unsupported', fillRatio: 0, retryAtMs: null };
+  });
+  const states: string[] = [];
+  h.owner.subscribe((value) => states.push(value.readiness.state));
+  h.owner.retain();
+  await h.flush();
+  expect(states).not.toContain('unsupported');
+  expect(h.owner.snapshot().readiness.state).toBe('buffered');
+  expect(h.owner.snapshot().session).toEqual(READY_MOVIE);
+});
+
+it('does not re-register after closing during a rejected lease renewal', async () => {
+  const h = fixture();
+  let resolve: (accepted: boolean) => void = () => undefined;
+  const renewal = new Promise<boolean>((done) => {
+    resolve = done;
+  });
+  h.api.renew.mockReturnValueOnce(renewal);
+  h.owner.retain();
+  await vi.advanceTimersByTimeAsync(20_000);
+  const observations = h.api.readiness.mock.calls.length;
+  const closing = h.owner.close();
+  resolve(false);
+  await closing;
+  expect(h.api.renew).toHaveBeenCalledOnce();
+  expect(h.api.readiness).toHaveBeenCalledTimes(observations);
+  expect(h.api.prepare).toHaveBeenCalledOnce();
+  expect(h.api.start).not.toHaveBeenCalled();
+});
+
+it('bounds heartbeat and cleanup requests independently when the network fails', async () => {
+  const request = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('offline'));
+  vi.stubGlobal('fetch', request);
+  const timeout = vi.spyOn(AbortSignal, 'timeout');
+  try {
+    await moviePlaybackApi.heartbeat('session');
+    await moviePlaybackApi.stop('session');
+    await moviePlaybackApi.release('profile', 'consumer');
+    expect(request).toHaveBeenCalledTimes(3);
+    const signals = request.mock.calls.map(([, options]) => options?.signal);
+    expect(new Set(signals).size).toBe(3);
+    for (const [index, signal] of signals.entries()) {
+      expect(timeout).toHaveBeenNthCalledWith(index + 1, 5000);
+      expect(signal).toBe(timeout.mock.results[index]?.value);
+    }
+  } finally {
+    timeout.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each(['not_allowed', 'not_configured'] as const)(
+  'ends polling on %s preparation and lets a detached listener stay silent',
+  async (state) => {
+    const h = fixture();
+    h.api.prepare.mockResolvedValueOnce({ state, reason: null, retryAtMs: null });
+    const listener = vi.fn();
+    const unsubscribe = h.owner.subscribe(listener);
+    h.owner.retain();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(h.owner.snapshot().readiness.state).toBe(state);
+    expect(h.api.prepare).toHaveBeenCalledOnce();
+    expect(h.api.readiness).not.toHaveBeenCalled();
+    expect(h.api.start).not.toHaveBeenCalled();
+    expect(listener).toHaveBeenCalled();
+    unsubscribe();
+    listener.mockClear();
+    h.owner.play();
+    await h.flush();
+    expect(h.owner.snapshot().session).toEqual(READY_MOVIE);
+    expect(listener).not.toHaveBeenCalled();
+  },
+);

@@ -681,12 +681,11 @@ it('falls back from unavailable metadata before dispatching one stopped registra
   expect(h.events.filter((event) => event === 'registered')).toHaveLength(1);
 });
 
-it('bounds metadata fallback to three candidates without creating a registration', async () => {
-  const h = fixture();
+function setCandidates(h: ReturnType<typeof fixture>, indexers: number[]) {
   h.db
     .update(movieSourceSearches)
     .set({
-      candidates: [1, 2, 3, 4].map((indexerId) => ({
+      candidates: indexers.map((indexerId) => ({
         reference,
         expectedBytes: 8,
         indexerId,
@@ -695,6 +694,11 @@ it('bounds metadata fallback to three candidates without creating a registration
       })),
     })
     .run();
+}
+
+it('bounds metadata fallback to three candidates without creating a registration', async () => {
+  const h = fixture();
+  setCandidates(h, [1, 2, 3, 4]);
   h.metadata.mockResolvedValue(undefined);
   await expect(h.make().apply([h.command], signal())).rejects.toThrow(
     'registration remains unconfirmed',
@@ -705,18 +709,7 @@ it('bounds metadata fallback to three candidates without creating a registration
 
 it('never falls back to another source after uncertain native registration', async () => {
   const h = fixture();
-  h.db
-    .update(movieSourceSearches)
-    .set({
-      candidates: [1, 2].map((indexerId) => ({
-        reference,
-        expectedBytes: 8,
-        indexerId,
-        seeders: 10 - indexerId,
-        originalLanguage: 'fr',
-      })),
-    })
-    .run();
+  setCandidates(h, [1, 2]);
   h.vpn(false);
   await expect(h.make().apply([h.command], signal())).rejects.toThrow(
     'registration remains unconfirmed',
@@ -866,3 +859,31 @@ it('rejects an old reservation before native inventory if the physical bound inc
   expect(h.inventory).not.toHaveBeenCalled();
   expect(h.repository.list()[0]?.reservedBytes).toBe(262144);
 });
+
+it.each(['available', 'missing'] as const)(
+  'stops source selection when cancellation races with %s metadata and accepts a fresh request',
+  async (result) => {
+    const h = fixture();
+    const engine = h.make();
+    const controller = new AbortController();
+    setCandidates(h, [1, 2]);
+    h.metadata.mockImplementationOnce(async () => {
+      controller.abort();
+      return result === 'available' ? new Uint8Array(metainfo) : undefined;
+    });
+
+    await expect(engine.apply([h.command], controller.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(h.metadata).toHaveBeenCalledOnce();
+    expect(h.db.select().from(retrievalRegistrations).all()).toEqual([]);
+    expect(h.repository.list()).toEqual([]);
+    expect(h.relocate).not.toHaveBeenCalled();
+    expect(h.post).not.toHaveBeenCalled();
+
+    expect(await engine.apply([h.command], signal())).toMatchObject([
+      { observation: { running: true } },
+    ]);
+    expect(h.events.filter((event) => event === 'registered')).toHaveLength(1);
+  },
+);
