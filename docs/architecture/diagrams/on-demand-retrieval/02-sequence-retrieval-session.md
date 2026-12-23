@@ -1,10 +1,10 @@
 # Sequence diagram — retrieval session start and close
 
-SEQ-retrieval-session proposes how one owner-run command starts a complete retrieval session, and
+SEQ-retrieval-session shows how one owner-run command starts a complete retrieval session, and
 how a session is closed before the next one.
 
 > **Feature**: epic #306, issue #564
-> **Status**: proposed, not implemented, not qualified on the Pi
+> **Status**: start and close without a film implemented, closing with films planned, not qualified on the Pi
 > **Related ADRs**: ADR-0035, ADR-0048, ADR-0049, ADR-0053
 > **Contract**: [spec § 11](../../specs/on-demand-retrieval.md#11-retrieval-session-564)
 > **See also**: [lifecycle](02-sequence-pi-staging-lifecycle.md),
@@ -25,11 +25,13 @@ sequenceDiagram
   participant D as Docker
   participant F as Dedicated storage
   O->>C: plan
-  C-->>O: new generation, fields expected in the owner records
-  O->>O: write the qualification, network policy and Prowlarr key records
+  C-->>O: new generation, the store is created the first time
+  O->>O: install the units of this generation, reload systemd
+  O->>O: write the session record and the Prowlarr key record
   O->>C: start (generation)
   C->>C: take the session lock, without waiting
-  C->>C: check records, cgroup driver, namespace access, no open session, generation never issued
+  C->>C: check records, units, server stopped, no open session, generation never issued
+  C->>L: check storage, network plan, cgroup driver and images (1000)
   alt [lock held or any check fails]
     C-->>O: refuse, nothing created
   else [all pass]
@@ -39,7 +41,7 @@ sequenceDiagram
     C->>L: install, then start (1000)
     L->>D: gateway up, client created stopped, Prowlarr up
     L-->>C: exact ids of the client and the gateway, gateway namespace
-    C->>C: write engine and server configs, install units, reload systemd
+    C->>C: write the engine and server configs with these ids
     C->>F: apply the runtime layout, then check it
     Note over C,F: Continues in "Start the engine and the client"
   end
@@ -103,7 +105,7 @@ sequenceDiagram
   C->>C: write the closing record, with the digest of tracked.json
   C->>C: rename the permit to revoked
   Note over C: One rename wins. A spent permit means that the engine may have started.
-  C->>S: cancel a pending start job, read the unit state
+  C->>S: cancel a start job that is still queued, read the unit state
   opt [engine running or starting]
     C->>S: send SIGTERM to the engine process only
     S->>E: SIGTERM
@@ -144,8 +146,11 @@ sequenceDiagram
     end
   end
   C->>F: apply the installation layout
-  C->>F: write the exact list of files to delete
-  C->>F: delete only those, by path, device and inode
+  opt [the session held a film, planned]
+    C->>F: write the exact list of files to delete
+    C->>F: delete only those, by path, device and inode
+  end
+  C->>C: rename the server config if it names this client
   C->>F: archive the journal and the client state under the generation
   C->>F: move tracked.json to the same archive, if its digest matches
   C->>C: mark the session closed, release the lock
@@ -170,6 +175,10 @@ sequenceDiagram
 - "Removing" and an absent id prove the absence after a durable intent, not who removed the container.
   Nothing is released on that alone: the intent must name this generation and this exact id, and every
   other stop and removal proof of the session must be present.
+- This version refuses to close a session that holds a film or any unknown file.
+- A start job that systemd already runs is not cancelled: its unit would go on without its job.
+  Closing waits for the refused permit to end it.
+- The server configuration is retired only when it names the exact client of this session.
 - `tracked.json` is moved last. If it is missing, closing accepts it only when the archive of this
   generation holds a copy with the recorded digest. While it is in place, a second installation is refused.
 - A launch with an unknown result stays uncertain, even after a stop: Docker may still act on the late
@@ -184,6 +193,6 @@ sequenceDiagram
   slice can only be active while the engine is.
 - Closing signals the engine process instead of running `systemctl stop`. A stop is expected to
   stop the bound slice first, and so remove the evidence the engine needs to confirm the client's
-  exit. This order is read from the unit definitions and must be proven on disposable units.
+  exit. Disposable user units confirmed this order.
 - After a reboot the permit has vanished with `/run`, and it named the previous boot, so no engine can
   use it. After a reboot or a crash, closing still checks the unit, then starts at the container step.

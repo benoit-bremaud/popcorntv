@@ -195,6 +195,7 @@ is added. Secrets cross only protected mounts, not application payloads.
 | #328 → REQ-40; REQ-51 (`MEDIA_ROOT` untouched) | Hard quota, process limits, `MEDIA_ROOT` refusal | Retrieval controller, dedicated filesystem; local deployment | TC-08/09/11 | implemented; component-tested, runtime acceptance owner-run and pending |
 | #328 → REQ-41 | SEQ-start-retrieval; UC34 failure and recovery | Retrieval controller, gateway/client namespace lifecycle | TC-03–06/10 | implemented; tunnel-only failure and transfer recovery pending |
 | #328 → REQ-42 | UC34 integration boundary | Empty client, later cache and scheduler bricks (#311, #437) | TC-06/10 | implemented empty boundary |
+| #564 → UC40 | SEQ-retrieval-session | Session command (root), uid 1000 steps, tracked lifecycle, native engine | `test_retrieval_session*.py`; E564-01–08 | start and close without a film implemented; closing with films planned; Pi run owner-run and pending |
 | NFR-17 | Synthetic or local fixtures only | `just retrieval-check` (gate); `just retrieval-contract` (local Docker, outside the gate) | TC-01–12 component level | `retrieval-check` automated in the gate |
 
 Sequence: [SEQ-start-retrieval](diagrams/nordvpn-retrieval/02-sequence-start-retrieval.md).

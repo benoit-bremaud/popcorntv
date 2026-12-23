@@ -4,8 +4,9 @@ The Pi runs retrieval as two separate Compose projects joined by an opt-in overl
 acquisition Prowlarr made by a fixed creator, the engine code inside the lifetime digest, and
 ARM64 images built and scanned natively on the Pi.
 
-- Status: accepted by the owner 2026-12-18. The runtime layout was amended on 2026-12-22. Nothing here is qualified
-  on the Pi.
+- Status: accepted by the owner 2026-12-18. The runtime layout was amended on 2026-12-22 and the life of
+  the containers on 2026-12-23 (see [Amendment](#amendment-2026-12-23-containers-live-one-session)).
+  Nothing here is qualified on the Pi.
 - Date: 2026-12-18.
 - Related: #313 step 4, #306, #509, ADR-0035, ADR-0036, ADR-0049,
   [deployment diagram](../diagrams/on-demand-retrieval/08-deployment-staging.md),
@@ -114,3 +115,12 @@ Sensitivity: F2 overtakes only when simplicity reaches about 50.
   engine creates each empty film file in `transfer/downloads` through a fixed helper of the guarded
   client ([sequence](../diagrams/on-demand-retrieval/02-sequence-film-file-creation.md)).
   Deleting a film on the Pi stays refused until the owner decides how it is done.
+
+## Amendment 2026-12-23: containers live one session
+
+The rule "create once, then reuse the exact ids" (option A, 2026-12-18) now holds for one retrieval
+session, not for the whole installation (#564). A stopped engine, a crash or a reboot ends the
+session: its journal and client can no longer be proven safe. The owner closes it, then starts a new
+one with new containers. Installation identity, VPN file, password and Prowlarr settings are kept.
+
+Decision and scores: [specification § 11](../specs/on-demand-retrieval.md#11-retrieval-session-564).

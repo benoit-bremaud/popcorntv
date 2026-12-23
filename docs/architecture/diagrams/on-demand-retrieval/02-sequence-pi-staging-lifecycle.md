@@ -108,8 +108,11 @@ sequenceDiagram
 
 - Order is fixed by dependencies: the configs bind the actual client id, the engine needs the
   client and Prowlarr running, the server needs the sockets.
-- Create once, then reuse the exact ids (owner decision 2026-12-18, option A). The writer
-  launch alone starts the client.
+- Create once per session, then reuse the exact ids until it is closed (decision of 2026-12-18, amended
+  on 2026-12-23 by #564). The engine alone starts the client.
+- One command now runs these steps in order:
+  [SEQ-retrieval-session](02-sequence-retrieval-session.md). It replaces the `systemctl stop` and the
+  engine restart shown here: a stopped engine ends its session, which must be closed.
 - A Gluetun restart keeps its container id but replaces its namespace, and running dependents
   silently lose their network; the lifecycle therefore compares namespaces, not ids.
 - A replaced gateway namespace means an ordered rebuild of client and Prowlarr and new

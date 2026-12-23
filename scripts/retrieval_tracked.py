@@ -1,4 +1,4 @@
-"""Tracked retrieval lifecycle on the Pi (ADR-0053): create once, then reuse the exact IDs.
+"""Tracked retrieval lifecycle on the Pi (ADR-0053): create once per session, reuse the exact IDs.
 
 `install` brings up the gateway alone, creates the guarded client and the acquisition
 Prowlarr stopped on `container:<gateway id>`, and records the three IDs. `start` starts the
@@ -7,7 +7,8 @@ launch alone starts the client. `stop` stops Prowlarr, the client, then the gate
 
 A restarted gateway keeps its ID but gets a new namespace, and running dependents silently
 lose their network. Start therefore never restarts a gateway while a dependent runs, and
-compares namespaces, not IDs. A replaced gateway is refused: rebuilding is owner-run.
+compares namespaces, not IDs. A replaced gateway is refused: close the session, then start a
+new one (`retrieval_session.py`, #564).
 """
 
 from __future__ import annotations

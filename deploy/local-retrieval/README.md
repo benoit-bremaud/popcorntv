@@ -712,8 +712,9 @@ Pi layout while a service holds the previous mount or writable file descriptors.
 ## Pi tracked lifecycle (ADR-0053)
 
 The Pi runs the gateway, the guarded client and the acquisition Prowlarr under one project,
-`pctv-retrieval-<id>`. Containers are created once, then reused by exact id (owner decision
-2026-12-18, option A). The [lifecycle sequence](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-pi-staging-lifecycle.md)
+`pctv-retrieval-<id>`. Containers are created once per session, then reused by exact id until it is
+closed (ADR-0053, amended on 2026-12-23). Use the [session command](#retrieval-session-564): it runs
+the steps below in order. The [lifecycle sequence](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-pi-staging-lifecycle.md)
 fixes the order.
 
 - **Images**: build Prowlarr natively on the Pi with `mise x -- just retrieval-prowlarr-build-arm64`,
@@ -734,6 +735,45 @@ fixes the order.
 - **Refusals**: `gateway_replaced_rebuild_required` when the gateway id or namespace differs;
   `dependent_running_without_gateway` when a dependent runs on a stopped gateway, since a
   restarted gateway would leave it without network. Any failure after a mutation stops all three.
-- **Rebuild**: owner-run. The guarded creator refuses once the journal has history, so a rebuild
-  after use needs an owner decision.
+- **Rebuild**: close the session, then start a new one. The guarded creator refuses once the journal
+  has history.
+
+## Retrieval session (#564)
+
+One owner command starts and closes everything. It is not qualified on the Pi (#509), and this version
+does not close a session that holds a film.
+
+1. **Plan.** Prints a new generation, and creates `/var/lib/popcorntv/retrieval-sessions` when it is
+   missing. That folder keeps the history of every session. The very first time, the command is not
+   installed yet: make a generation with `python3 -c 'import uuid; print(uuid.uuid4().hex)'`, do
+   step 2 with it, then run `plan` once for the folder and ignore the generation it prints.
+
+   ```bash
+   sudo python3 -I -B /opt/popcorntv/scripts/retrieval_session.py plan
+   ```
+
+2. **Install the units** of this generation with the installer above, then reload systemd.
+3. **Write two records** in `/etc/popcorntv/retrieval-native/`, owner `root`, group `1000`, mode
+   `0440`: `<generation>.prowlarr.json` and `<generation>.session.json`. The session record holds
+   `kind` (`popcorntv-session-v1`), `prowlarrImageId`, `engine` (the engine configuration) and
+   `server` (the server configuration). Leave out the ids of the client and of the gateway and the
+   network namespace: the command adds them.
+4. **Start.** The staging server must be stopped.
+
+   ```bash
+   sudo python3 -I -B /opt/popcorntv/scripts/retrieval_session.py start --generation <hex> --storage <path> --media-root <library path or none>
+   ```
+
+5. **Close**, after the server is stopped. If it is interrupted, run it again.
+
+   ```bash
+   sudo python3 -I -B /opt/popcorntv/scripts/retrieval_session.py close --generation <hex> --storage <path>
+   ```
+
+- **Answer**: one JSON line. `refused` gives the reason. `close_required: true` means that the session
+  is spent: close it, then plan a new one. With `false`, nothing changed.
+- **Doubtful containers**: when closing cannot prove what happened to one, it lists the exact ids.
+  Check them, then confirm each with `--confirm-container ROLE=ID`.
+- **Image scan**: the start scans the images with the pinned Trivy. Its database and reports stay in
+  the cache folder of uid 1000.
 

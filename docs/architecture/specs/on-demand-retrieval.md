@@ -464,8 +464,12 @@ wish (#310, #314 A) is dropped.
 ## 11. Retrieval session (#564)
 
 Design of the owner command chosen on 2026-12-23 (option B, 335/500). The owner then chose delivery C
-(330/500) the same day, see [Effort finding and delivery](#effort-finding-and-delivery). Not implemented.
-Facts below were read in the code of `8046877`; nothing was run on the Pi.
+(330/500) the same day, see [Effort finding and delivery](#effort-finding-and-delivery).
+
+**State**: delivery 1 (start and close without a film) is implemented in `retrieval_session*.py` and
+tested on this computer only. Delivery 2 waits. Nothing was run on the Pi (#509). The two tables of
+blockers describe the code of `8046877`, before this delivery. Facts 1 to 6 no longer block a session.
+
 Sequence: [SEQ-retrieval-session](../diagrams/on-demand-retrieval/02-sequence-retrieval-session.md).
 
 A **retrieval session** is one engine generation, one guarded client, one journal and one
@@ -478,7 +482,7 @@ single-use permit. It ends at the first engine stop, crash or reboot. It is neve
 | 1 | Nothing in production creates the journal or calls `prepare` or `launch`. | `retrieval_dispatch.py`, `retrieval_writer.py` |
 | 2 | The permit must equal the ownership record, which holds the inode of the writer slice. That slice starts only after the engine, which first consumes the permit. The order is circular. | `retrieval_lifetime.py`, `retrieval_service.py` |
 | 3 | The installation lock never waits. A launch from another process makes the engine's supervision refuse, and the engine shuts down. | `local_retrieval.py` `locked`, `retrieval_native_socket.py` `service_actions` |
-| 4 | Creating the client requires storage without submounts. The engine requires a read-only parent with five binds. No tool changes from one layout to the other. | `retrieval_config.py` `storage_from_mount` |
+| 4 | Creating the client requires storage without submounts. The engine requires a read-only parent with four writable binds. No tool changes from one layout to the other. | `retrieval_config.py` `storage_from_mount` |
 
 ### What blocks a second session
 
@@ -516,6 +520,8 @@ This command alone does not make a film playable on the Pi. These come first:
 - **S5** — The command never writes the qualification record or the network policy, and never
   derives that policy from the running gateway. It adds only what was
   observed after creation: the exact client and gateway container ids, and the gateway namespace id.
+  The owner writes one record per generation, `<generation>.session.json`. It holds the full engine
+  and server configurations without these three facts. A record that already claims one is refused.
 - **S6** — Any failure after the issued marker spends the session. The only next step is to close it.
 - **S7** — Closing first revokes the permit, then confirms that no start is pending and that the unit is
   inactive. It then requires every recorded container to be confirmed stopped. Each removal is recorded
@@ -534,20 +540,23 @@ This command alone does not make a film playable on the Pi. These come first:
   every container is removed. A new installation is refused until then.
 - **S13** — A stop never settles an uncertain launch and never releases cache or quota. Files are
   deleted only after the exact containers are removed.
-- **S14** — Before the first start, a disposable check proves that uid 1000 can read the gateway network
-  namespace and the mount and cgroup namespaces of PID 1. If it cannot, the start is refused. The engine
-  gets no extra privilege.
+- **S14** — The engine gets no extra privilege to read namespaces. Linux refuses those of a root
+  process to uid 1000 (measured 2026-12-23), so no check depends on them any more. The gateway tells its
+  own network namespace from inside it (#583), and the root helper records those of PID 1 before the
+  engine starts. The start reads the gateway as uid 1000 and stops if it cannot.
 
 ### Cases
 
 | Case | Result |
 |---|---|
-| First start | Plan, write the owner records, then start. |
+| First start | Plan, install the units, write the owner records, then start. |
 | Engine stop, crash or client stop | Close, then start a new session. |
 | Reboot | Nothing restarts alone. Close, then start a new session. |
 | Failed start | The session is spent. Close it, then use a new generation. |
 | Two starts, or a start and a close, at once | One runs, the other refuses without any change. |
 | Interruption before the engine consumes the permit | Closing revokes it. A late engine start is refused. |
+| Interruption while systemd is already starting the engine | Closing does not cancel it. It waits: the revoked permit makes the start fail before the engine runs. |
+| Failure before the issued marker | Nothing changed. The answer says that no close is needed, and the same generation can be used again. |
 | Interruption between a removal and its record | Closing again sees "removing" and an absent id: it records the absence, and releases nothing without every other proof. |
 | Container removed by something else | Refused. The owner confirms the exact id. |
 | Interruption while archiving `tracked.json` | Closing again accepts the archived copy with the same digest. |
@@ -588,7 +597,8 @@ fits a supervised test, not daily use. It needs its own decision before producti
 - **Permit and records**: `retrieval_lifetime.py`, `retrieval_native_lifetime.py`,
   `retrieval_native_config.py`.
 - **Engine start**: `retrieval_native_main.py`, `retrieval_native_service.py`.
-- **Command**: new module, storage layout, journal creation and reset.
+- **Command**: `retrieval_session.py` (root), `retrieval_session_steps.py` (uid 1000),
+  `_config`, `_containers`, `_engine`, `_files`, `_layout` and `_store`.
 - **Server**: `server-config.ts` and the cache and registration repositories (delivery 2).
 - **Accepted rule to amend**: "create once, then reuse the exact ids" (2026-12-18) in ADR-0053, the
   lifecycle sequence, the local retrieval README and `retrieval_tracked.py`. The lifecycle
@@ -596,12 +606,12 @@ fits a supervised test, not daily use. It needs its own decision before producti
 
 ### To prove before relying on it
 
-- systemd: the slice starts only with the engine, the real stop order, and whether the withdrawal
-  helper reports a failure after a clean stop. Use disposable units.
-- systemd: cancelling a pending start and the permit rename leave no engine running, whichever wins.
-- Two concurrent starts, a start against a close, and a close interrupted after each step, on disposable
-  containers and units.
-- The namespace check of S14 on the Pi (#509).
+Proved on this computer with disposable user units: the slice stops before the engine on
+`systemctl stop`, a queued start can be cancelled, and a start already running ends on the revoked permit.
+Left to the Pi (#509):
+
+- The whole command as root with system units, real containers, the VPN and ARM64.
+- The namespace reads of S14.
 - The space of deleted films returns to the project quota.
 
 ## Code map
