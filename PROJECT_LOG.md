@@ -4,6 +4,12 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-24 — #449 Pi build date test independent of midnight
+
+- The test now sets the UTC date itself, on two days around a new year. It no longer reads the host clock,
+  so a run that crosses midnight cannot fail by mistake.
+- #554 was delivered by PR 595 (`6072170`).
+
 ## 2026-12-23 — #554 Pi staging tests checked by Ruff
 
 - `just fast` and `just check` now lint and check the format of every `test_local_ci_pi_staging_*.py` file.
