@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import secrets
 import stat
+from collections.abc import Callable
 from pathlib import Path
 
 import local_retrieval as runtime
@@ -101,8 +102,11 @@ def tracked_record(root: Path, generation: str) -> bytes | None:
     return current if archived is None else archived
 
 
-def prepare(root: Path, maximum_rate: int) -> None:
-    """Create the empty journal and initial client settings of a new session."""
+def prepare(root: Path, maximum_rate: int, preflight: Callable[[], bool]) -> None:
+    """Create the initial client settings, then the empty journal of a new session.
+
+    The journal runs `preflight` under the installation lock and is not created if it fails.
+    """
     runtime.owned_root(root)
     if _present(root / RECORD, directory=False):
         raise Refusal("session_not_archived")
@@ -128,7 +132,7 @@ def prepare(root: Path, maximum_rate: int) -> None:
     )
     for path in (profile, root / "config", root):
         _sync(path)
-    initialize_dispatch_journal(root, lambda: True)
+    initialize_dispatch_journal(root, preflight)
 
 
 def _move(root: Path, folder: Path, name: str, *, required: bool) -> None:

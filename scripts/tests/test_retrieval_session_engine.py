@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import socket
 import stat
 import subprocess
+import time
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -54,6 +56,10 @@ class Systemd:
             wanted = args[1].removeprefix("--property=").split(",")
             return "".join(f"{key}={rows[key]}\n" for key in wanted)
         self.calls.append(args)
+        if args[0] == "cancel":
+            if "cancel" in self.on:
+                self.on["cancel"]()
+            return ""
         name = args[0] + " " + ("writer" if unit == self.writer else "native")
         if args[0] == "start":
             self.active[unit] = "active"
@@ -255,7 +261,27 @@ def test_withdrawal_reports_what_is_not_finished(
         systemd.active[systemd.writer] = "active"
     assert systemd.withdraw() is False
     assert systemd.elapsed == engine.STOP_SECONDS
-    assert len(systemd.calls) == (1 if remaining == "process" else 0)
+    assert len(systemd.calls) == (1 if remaining in ("process", "job") else 0)
+
+
+def test_a_queued_start_is_cancelled_once(systemd: Systemd) -> None:
+    systemd.job = "31"
+    systemd.on["cancel"] = systemd.ended
+    assert systemd.withdraw() is True
+    assert systemd.calls == [["cancel", "31"]]
+
+
+def test_a_job_that_ends_before_its_cancellation_is_read_again(
+    systemd: Systemd,
+) -> None:
+    systemd.job = "31"
+
+    def gone() -> None:
+        systemd.ended()
+        raise Refusal("session_systemd_unconfirmed")
+
+    systemd.on["cancel"] = gone
+    assert systemd.withdraw() is True
 
 
 def test_withdrawal_after_a_reboot_needs_no_permit(systemd: Systemd) -> None:
@@ -310,3 +336,58 @@ def test_the_published_record_is_the_one_the_engine_accepts(systemd: Systemd) ->
     )
     with lifetime._directory(engine._ROOT, lifetime._RECORD_DIRECTORY) as parent:
         assert lifetime._record(parent, systemd.token) == systemd.tree.binding
+
+
+USER_UNITS = Path(f"/run/user/{os.getuid()}/systemd/user")
+
+
+def _user_systemctl(args: list[str]) -> str:
+    return subprocess.run(
+        ["systemctl", "--user", "--no-pager", *args],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    ).stdout
+
+
+@pytest.mark.skipif(not USER_UNITS.parent.is_dir(), reason="no user systemd manager")
+@pytest.mark.parametrize("moment", ["queued", "already-starting"])
+def test_real_systemd_never_runs_a_withdrawn_start(
+    systemd: Systemd, tmp_path: Path, moment: str
+) -> None:
+    """The unit spends its permit in ExecStartPre, like the engine unit."""
+    ran, before = tmp_path / "ran", f"before-{systemd.token}.service"
+    lifetime.issue_permit(systemd.tree.binding.permit(), _root=engine._ROOT)
+    spend = f"mv {systemd.latch}/admit.json {systemd.latch}/spent.json"
+    units = {
+        before: "[Service]\nType=oneshot\nExecStart=/bin/sleep 3\n",
+        systemd.native: f"[Unit]\nAfter={before}\n[Service]\nRestart=no\n"
+        f'ExecStartPre=/bin/sh -c "sleep 1; {spend}"\n'
+        f'ExecStart=/bin/sh -c "touch {ran}; sleep 30"\n',
+    }
+    USER_UNITS.mkdir(exist_ok=True)
+    try:
+        for name, content in units.items():
+            (USER_UNITS / name).write_text(content)
+        _user_systemctl(["daemon-reload"])
+        queued = [before] if moment == "queued" else []
+        _user_systemctl(["start", "--no-block", *queued, systemd.native])
+        time.sleep(0.3)
+        state = engine._state(_user_systemctl, systemd.native)
+        assert state["Job"] != ""
+        expected = "inactive" if moment == "queued" else "activating"
+        assert state["ActiveState"] == expected
+        assert engine.withdraw_engine(systemd.token, systemctl=_user_systemctl) is True
+        # Past the moment when the queued start would have run.
+        time.sleep(4 if moment == "queued" else 0.5)
+        assert engine._ended(engine._state(_user_systemctl, systemd.native))
+        assert not ran.exists()
+        assert (systemd.latch / lifetime._REVOKED).exists()
+    finally:
+        for name in units:
+            for verb in ("stop", "reset-failed"):
+                with contextlib.suppress(subprocess.CalledProcessError):
+                    _user_systemctl([verb, name])
+            (USER_UNITS / name).unlink(missing_ok=True)
+        _user_systemctl(["daemon-reload"])

@@ -7,6 +7,7 @@ first: systemd would remove the writer group before the engine has confirmed the
 
 from __future__ import annotations
 
+import contextlib
 import os
 import stat
 import subprocess
@@ -159,8 +160,8 @@ def withdraw_engine(
 ) -> bool:
     """Revoke the permit, ask a running engine to stop, and wait until nothing can start.
 
-    A queued job is not cancelled: systemd lets a start that has begun go on. Its own permit
-    check refuses it instead. False means that a close must be run again later.
+    A queued start is cancelled. A start that has begun cannot be: its own permit check refuses
+    it, and this waits for that end. False means that a close must be run again later.
     """
     native, writer = _units(generation)
     try:
@@ -168,12 +169,20 @@ def withdraw_engine(
     except lifetime.LifetimeRefusal:
         raise Refusal("session_permit_unconfirmed") from None
     deadline = monotonic() + STOP_SECONDS
-    signalled = ""
+    signalled = cancelled = ""
     while True:
         state = _state(systemctl, native)
         if _ended(state):
             break
-        pid = state["MainPID"]
+        pid, job = state["MainPID"], state["Job"]
+        if state["ActiveState"] in ("inactive", "failed") and job not in (
+            "",
+            cancelled,
+        ):
+            cancelled = job
+            # The job may have just begun or ended. Only the next reading decides.
+            with contextlib.suppress(Refusal):
+                systemctl(["cancel", job])
         if state["ActiveState"] == "active" and pid not in ("0", signalled):
             systemctl(["kill", "--kill-whom=main", "--signal=SIGTERM", native])
             signalled = pid

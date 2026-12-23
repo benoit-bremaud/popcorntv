@@ -59,7 +59,7 @@ def item(tmp_path: Path) -> Installation:
 
 
 def test_prepare_archive_and_prepare_again(item: Installation) -> None:
-    files.prepare(item.root, RATE)
+    files.prepare(item.root, RATE, lambda: True)
     first = (item.root / "config/qBittorrent/qBittorrent.conf").read_text()
     assert "GlobalDLSpeedLimit" in first
     raw = item.record()
@@ -71,7 +71,7 @@ def test_prepare_archive_and_prepare_again(item: Installation) -> None:
     assert (item.folder / "dispatch" / dispatch.DATABASE).exists()
     assert files.tracked_record(item.root, item.token) == raw
     # The next session never loads the saved transfers.
-    files.prepare(item.root, RATE)
+    files.prepare(item.root, RATE, lambda: True)
     assert not (item.root / "config/qBittorrent/BT_backup").exists()
     assert (
         item.root / "config/qBittorrent/qBittorrent.conf"
@@ -81,26 +81,43 @@ def test_prepare_archive_and_prepare_again(item: Installation) -> None:
 def test_prepare_refuses_a_client_state_that_was_used(item: Installation) -> None:
     item.used()
     with pytest.raises(Refusal, match="^session_client_state_present$"):
-        files.prepare(item.root, RATE)
+        files.prepare(item.root, RATE, lambda: True)
     assert not (item.root / "dispatch").exists()
+
+
+def test_a_failed_preflight_creates_no_journal_and_can_be_closed(
+    item: Installation,
+) -> None:
+    def failed() -> bool:
+        with (
+            pytest.raises(Refusal, match="^installation_busy$"),
+            runtime.locked(item.root),
+        ):
+            pytest.fail("the preflight must run under the installation lock")
+        return False
+
+    with pytest.raises(Refusal, match="^dispatch_initialization_unqualified$"):
+        files.prepare(item.root, RATE, failed)
+    assert not (item.root / dispatch.JOURNAL_DIRECTORY).exists()
+    assert files.archive(item.root, item.token, None) is None
 
 
 def test_prepare_refuses_an_open_session(item: Installation) -> None:
     item.record()
     with pytest.raises(Refusal, match="^session_not_archived$"):
-        files.prepare(item.root, RATE)
+        files.prepare(item.root, RATE, lambda: True)
 
 
 @pytest.mark.parametrize("folder", ["downloads", "transfer/downloads"])
 def test_a_film_blocks_prepare_and_archive(item: Installation, folder: str) -> None:
-    files.prepare(item.root, RATE)
+    files.prepare(item.root, RATE, lambda: True)
     raw = item.record()
     (item.root / folder / "film").write_bytes(b"x")
     with pytest.raises(Refusal, match="^session_holds_files$"):
         files.archive(item.root, item.token, raw)
     (item.root / RECORD).unlink()
     with pytest.raises(Refusal, match="^session_holds_files$"):
-        files.prepare(item.root, RATE)
+        files.prepare(item.root, RATE, lambda: True)
     assert (item.root / "dispatch").exists()
     assert not (item.root / files.ARCHIVE).exists()
 
@@ -110,10 +127,10 @@ def test_a_film_blocks_prepare_and_archive(item: Installation, folder: str) -> N
 def test_an_interrupted_archive_is_finished_by_a_second_run(
     item: Installation, monkeypatch: pytest.MonkeyPatch, kind: str, cut: int
 ) -> None:
-    files.prepare(item.root, RATE)
-    raw = {"tracked": item.record, "partial": lambda: PARTIAL, "empty": lambda: None}[
-        kind
-    ]()
+    files.prepare(item.root, RATE, lambda: True)
+    raw: bytes | None = PARTIAL if kind == "partial" else None
+    if kind == "tracked":
+        raw = item.record()
     rename = os.rename
     count = 0
 
@@ -144,7 +161,7 @@ def test_an_interrupted_archive_is_finished_by_a_second_run(
 
 
 def test_a_partial_close_is_not_read_as_a_tracked_record(item: Installation) -> None:
-    files.prepare(item.root, RATE)
+    files.prepare(item.root, RATE, lambda: True)
     files.archive(item.root, item.token, PARTIAL, partial=True)
     assert files.tracked_record(item.root, item.token) is None
     with pytest.raises(Refusal, match="^session_archive_mismatch$"):
@@ -192,7 +209,7 @@ def _link(item: Installation) -> None:
 def test_ambiguous_state_never_completes(
     item: Installation, change: Callable[[Installation], None], reason: str
 ) -> None:
-    files.prepare(item.root, RATE)
+    files.prepare(item.root, RATE, lambda: True)
     raw = item.record()
     change(item)
     with pytest.raises(Refusal, match=f"^{reason}$"):
@@ -201,7 +218,7 @@ def test_ambiguous_state_never_completes(
 
 
 def test_a_tracked_session_never_closes_as_an_empty_one(item: Installation) -> None:
-    files.prepare(item.root, RATE)
+    files.prepare(item.root, RATE, lambda: True)
     item.record()
     for raw, partial in ((None, False), (PARTIAL, True)):
         with pytest.raises(Refusal, match="^session_tracking_present$"):
@@ -210,7 +227,7 @@ def test_a_tracked_session_never_closes_as_an_empty_one(item: Installation) -> N
 
 
 def test_two_copies_of_the_record_are_refused(item: Installation) -> None:
-    files.prepare(item.root, RATE)
+    files.prepare(item.root, RATE, lambda: True)
     raw = item.record()
     files.archive(item.root, item.token, raw)
     item.record()
