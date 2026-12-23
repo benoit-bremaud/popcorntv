@@ -4,6 +4,16 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-23 — #585 a gateway image that can be restored
+
+- The pinned AMD64 gateway image was gone from Docker, so local retrieval could not start and three tests
+  failed. A rebuild gives another ID each time.
+- Owner decision: adopt the rebuilt image and keep a copy (MCDA A 445, fallback B 255: a small test image).
+- The new image `sha256:74b3c7b5…` has no known HIGH or CRITICAL vulnerability. A second rebuild gave the
+  same VPN program: only the Alpine package tool, its records and dates differ.
+- The copy is a local file outside Git. The guide says how to save, restore and check it.
+- #580 was delivered by PR 592 (`b5e5c59`). Not covered: a real VPN start, and the ARM64 image (#509).
+
 ## 2026-12-23 — #580 the close command deletes the film
 
 - Owner decision: the close command deletes the film itself (MCDA F 410). It replaces the isolated tool

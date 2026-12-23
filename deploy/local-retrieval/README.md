@@ -19,10 +19,38 @@ owner, never by an agent (NFR-17).
   version `v3.41.3-popcorntv.4` (image tag `popcorntv-gluetun:v3.41.3-pctv.4`). Its checked-in Go manifests patch the vulnerable
   dependencies; Go 1.27.5 and supported Alpine 3.24 are pinned in the Dockerfile.
 - Local Gluetun Docker image ID (build tests, Trivy scans and contract only; connected start pending, see the QA record):
-  `sha256:9b2075c3ac0449b4c8466338083190de1a4b0aa34c4e449c34e52afaa83618f9`.
+  `sha256:74b3c7b5dd16d4e995d97db8818db91a2eb4107a92ebe3e2c8ab71c3a571090b`.
   Compose uses this immutable local ID, not a floating build tag. A cold rebuild can
   produce another image identity; inspect and scan it, then review an explicit pin
   update before adoption. The build includes pinned `wg` for read-only F02 peer observation. Do not silently substitute an image or publish a private registry.
+
+### Keep and restore the gateway image
+
+A rebuild never gives the same image ID: Alpine updates its packages and the build writes dates. So a
+Docker cleanup that removes the image makes every start refuse. Keep a copy outside Docker.
+
+- **Save**, once the new ID is scanned and pinned in `compose.json`:
+
+  ```bash
+  mkdir -p data/build-artifacts/local-retrieval && docker save -o data/build-artifacts/local-retrieval/gluetun-amd64.tar popcorntv-gluetun:v3.41.3-pctv.4
+  ```
+
+- **Restore**, from the folder that holds the copy (`data/` is not in Git, and each worktree has its own):
+
+  ```bash
+  docker load -i data/build-artifacts/local-retrieval/gluetun-amd64.tar
+  ```
+
+- **Check**: the ID must be the one above. Otherwise do not use the image.
+
+  ```bash
+  docker image inspect --format '{{.Id}}' popcorntv-gluetun:v3.41.3-pctv.4
+  ```
+
+- **No copy left**: run `just retrieval-build`, scan the new image, pin its ID here and in `compose.json`, then
+  save it. `just retrieval-contract` must pass before the change is merged.
+
+The ARM64 image of the Pi has its own pin, and no copy of it was found on this computer.
 
 The original stable Gluetun image had 41 HIGH matches/37 distinct CVEs. A first rebuilt
 runtime still had three HIGH Alpine matches and was refused. The final complete runtime
