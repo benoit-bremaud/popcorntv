@@ -284,6 +284,8 @@ class GuardedClientCreator:
             "max-size=10m",
             "--log-opt",
             "max-file=3",
+            # A periodic check would add a second process to the client: the engine then fences it.
+            "--no-healthcheck",
             "--entrypoint",
             "/usr/local/bin/client-quota-guard",
         ]

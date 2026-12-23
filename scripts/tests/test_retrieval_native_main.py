@@ -16,6 +16,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import ClassVar, Never
 
 import pytest
@@ -250,8 +251,9 @@ def test_start_refusal_exits_one_without_serving(
     ) -> object:
         if case != "no-reader":
             factory(None)  # type: ignore[arg-type]
-        return object()
+        return SimpleNamespace(withdraw_owned=lambda: withdrawn.append(True))
 
+    withdrawn: list[bool] = []
     result = entry.main(
         ["--generation", GENERATION],
         load_configuration=refuse if case == "configuration" else lambda _g: config,
@@ -259,9 +261,12 @@ def test_start_refusal_exits_one_without_serving(
         compose=compose,  # type: ignore[arg-type]
         enforcement=lambda _parts: Bracket(),
         run=_forbidden,
+        wait=lambda _g, _stopped: None,
+        launch=lambda _parts, _stopped: None,
         now=lambda: h.now,
     )
     assert result == 1
+    assert withdrawn == ([True] if case == "socket" else [])
     assert not (folder / "search.sock").exists()
 
 
@@ -317,6 +322,7 @@ class Lifecycle:
         self.events: list[tuple[str, object]] = []
         self.response = b""
         self.on_ready: Callable[[], None] = lambda: None
+        self.on_launch: Callable[[Callable[[], bool]], None] = lambda _stopped: None
 
     def compose(
         self,
@@ -326,12 +332,23 @@ class Lifecycle:
         assert factory(None) is self.bracket  # type: ignore[arg-type]
         return composed(self.h, config)
 
+    def wait(self, generation: str, _stopped: Callable[[], bool]) -> None:
+        assert generation == GENERATION
+        self.events.append(("wait", None))
+
+    def launch(self, _parts: EnforcementParts, stopped: Callable[[], bool]) -> None:
+        assert not (self.folder / "search.sock").exists()
+        assert not (self.folder / "control.sock").exists()
+        self.events.append(("launch", None))
+        self.on_launch(stopped)
+
     def run(
         self,
         service: NativeControlService,
         path: Path,
         *,
         before_withdrawal: Callable[[], None],
+        stop_requested: Callable[[], bool],
     ) -> None:
         def hooked() -> None:
             self.events.append(("hook", None))
@@ -349,7 +366,11 @@ class Lifecycle:
             )
 
         run_native_service(
-            service, path, on_ready=self.on_ready, before_withdrawal=hooked
+            service,
+            path,
+            on_ready=self.on_ready,
+            before_withdrawal=hooked,
+            stop_requested=stop_requested,
         )
 
     def main(self) -> int:
@@ -360,6 +381,8 @@ class Lifecycle:
             compose=self.compose,
             enforcement=lambda _parts: self.bracket,
             run=self.run,
+            wait=self.wait,
+            launch=self.launch,
             now=lambda: self.h.now,
         )
 
@@ -425,7 +448,8 @@ def test_sigterm_drains_the_search_then_closes_it_before_withdrawal(
     assert observe == life.bracket.observe_network
     assert permit == life.bracket.permit
     assert gateway.paths == ["/api/v1/indexer", "/api/v1/indexerstatus"]
-    [hook, drained] = life.events
+    [wait, launched, hook, drained] = life.events
+    assert (wait[0], launched[0]) == ("wait", "launch")
     assert hook == ("hook", None)
     search_exists, control_exists, state, response = drained[1]  # type: ignore[misc]
     assert search_exists is False
@@ -444,7 +468,7 @@ def test_unconfirmed_withdrawal_exits_non_zero(life: Lifecycle) -> None:
 
     life.on_ready = ready
     assert life.main() == 1
-    assert [name for name, _ in life.events] == ["hook", "drained"]
+    assert [name for name, _ in life.events] == ["wait", "launch", "hook", "drained"]
     assert not (life.folder / "search.sock").exists()
     assert not any(t.name == "retrieval-search" for t in threading.enumerate())
 
@@ -462,8 +486,13 @@ def test_a_runner_refusal_still_closes_the_search_socket(life: Lifecycle) -> Non
 
 def test_stop_search_is_idempotent(life: Lifecycle) -> None:
     def twice(
-        _service: object, _path: Path, *, before_withdrawal: Callable[[], None]
+        _service: object,
+        _path: Path,
+        *,
+        before_withdrawal: Callable[[], None],
+        stop_requested: Callable[[], bool],
     ) -> None:
+        assert stop_requested() is False
         before_withdrawal()
         before_withdrawal()
 
@@ -499,3 +528,28 @@ def test_a_failing_hook_still_withdraws_control(life: Lifecycle) -> None:
         run_native_service(service, path, on_ready=ready, before_withdrawal=failing)
     assert not path.exists()
     assert life.h.state() == "fenced"
+
+
+def test_a_failed_launch_withdraws_the_client_and_opens_no_socket(
+    life: Lifecycle,
+) -> None:
+    def fail(_stopped: Callable[[], bool]) -> None:
+        raise Refusal("synthetic_launch_failure")
+
+    life.on_launch = fail
+    life.run = _forbidden  # type: ignore[method-assign]
+    assert life.main() == 1
+    assert life.h.state() == "fenced"
+    assert not (life.folder / "search.sock").exists()
+    assert not (life.folder / "control.sock").exists()
+
+
+def test_a_signal_during_the_launch_is_never_lost(life: Lifecycle) -> None:
+    def stop(stopped: Callable[[], bool]) -> None:
+        os.kill(os.getpid(), signal.SIGTERM)
+        assert stopped() is True
+
+    life.on_launch = stop
+    assert life.main() == 0
+    assert life.h.state() == "fenced"
+    assert not (life.folder / "search.sock").exists()

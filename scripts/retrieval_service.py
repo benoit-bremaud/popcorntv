@@ -43,6 +43,7 @@ ENGINE_FILES = (
     "scripts/retrieval_metainfo.py",
     "scripts/retrieval_mounts.py",
     "scripts/retrieval_native_config.py",
+    "scripts/retrieval_native_launch.py",
     "scripts/retrieval_native_lifetime.py",
     "scripts/retrieval_native_main.py",
     "scripts/retrieval_native_preparation.py",

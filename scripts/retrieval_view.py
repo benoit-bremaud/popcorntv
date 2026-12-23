@@ -331,7 +331,7 @@ def validate_guarded_client(raw: object, profile: GuardedClientProfile) -> None:
         or config.get("Cmd") not in (None, [])
         or value.get("Path") != "/usr/local/bin/client-quota-guard"
         or value.get("Args") != []
-        or health.get("Test") != ["CMD", "/usr/local/bin/client-health-guard"]
+        or health.get("Test") != ["NONE"]
         or labels.get("io.popcorntv.retrieval.quota-guard.version") != "2"
         or labels.get("io.popcorntv.retrieval.view-helper.version") != "1"
         or not _client_security(_record(value.get("HostConfig")).get("SecurityOpt"))
