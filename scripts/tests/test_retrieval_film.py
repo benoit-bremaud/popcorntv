@@ -264,6 +264,13 @@ def test_request_cannot_supply_another_binding(h: FilmFixture, key: str) -> None
     assert h.grants == []
 
 
+def test_journal_of_an_older_engine_creates_nothing(h: FilmFixture) -> None:
+    with runtime.locked(h.root), operator_database(h.root) as db:
+        db.execute("DROP TABLE films")
+    assert h.send()["kind"] == "unavailable"
+    assert h.grants == []
+
+
 def test_attempt_cannot_be_its_own_generation(h: FilmFixture) -> None:
     h.generation = h.binding.attempt_id
     assert h.send()["kind"] == "unavailable"
