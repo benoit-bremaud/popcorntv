@@ -10,7 +10,7 @@ SEQ-guarded-client-creation separates stopped container creation from the existi
 ```mermaid
 sequenceDiagram
   title sd — UC40 Create a guarded stopped client before anchoring its writer
-  participant O as Future operator controller
+  participant O as Session command (uid 1000 step)
   participant C as GuardedClientCreator
   participant D as Docker daemon
   participant W as WriterLifecycle
@@ -43,5 +43,5 @@ sequenceDiagram
 Creation cannot launch a payload writer. A delayed creation remains stopped and cannot bypass
 the exact-CID writer anchoring/launch protocol. The creator latches its issued attempt; fresh
 invocations refuse an occupied fixed name. It does not claim a durable cross-process creation
-receipt or resolve an unknown outcome. No current runtime calls this component, and actual
-operator qualification and approval remain mandatory before invocation.
+receipt or resolve an unknown outcome. The session command (#564) calls this component
+during its installation step. The owner qualification stays mandatory before its first use.

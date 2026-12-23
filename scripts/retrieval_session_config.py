@@ -208,6 +208,17 @@ def _publish(folder: str, name: str, content: bytes, generation: str) -> None:
         os.fsync(parent)
 
 
+def server_client(parent: int) -> object:
+    """Name the client of the current server file, within the size that `start` accepts."""
+    with lifetime._file(parent, SERVER_FILE) as fd:
+        raw = os.read(fd, _SERVER_LIMIT + 1)
+    if len(raw) > _SERVER_LIMIT:
+        raise ValueError
+    value: object = json.loads(raw.decode("utf-8"))
+    named = value.get("client") if isinstance(value, dict) else None
+    return named.get("clientId") if isinstance(named, dict) else None
+
+
 def publish(
     template: SessionTemplate, client: str, gateway: str, namespace: object
 ) -> None:

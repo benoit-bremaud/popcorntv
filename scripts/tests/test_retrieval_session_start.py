@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -17,6 +18,7 @@ import retrieval_session_engine as engine
 import retrieval_session_steps as steps
 import retrieval_session_store as store
 import retrieval_tracked as tracked
+import test_retrieval_tracked as lifecycle
 from retrieval_config import Refusal
 from retrieval_tracked import RECORD, InstallPlan, TrackedIds, write_record
 from test_retrieval_session_config import (
@@ -31,6 +33,8 @@ from test_retrieval_session_config import (
 from test_retrieval_session_files import Installation
 
 IDS = TrackedIds(GATEWAY, CLIENT, "5" * 64)
+GENUINE_START = tracked.start
+GENUINE_INSPECT = runtime.inspect_owned
 BOOT = "0f6a1c1e-7a44-4b1c-8f0e-2f6f0a1b2c3d"
 
 
@@ -388,3 +392,72 @@ def test_units_must_be_loaded_as_installed(
         return
     with pytest.raises(Refusal, match="^session_units_not_loaded$"):
         engine.require_loaded(pi.token, systemctl=systemctl)
+
+
+def real_lifecycle_start(
+    pi: Pi, base: Path, monkeypatch: pytest.MonkeyPatch
+) -> lifecycle.Docker:
+    """Give the genuine `tracked.start` only a Docker and a /proc double."""
+    for name, value in (
+        ("IDENTITY", IDENTITY),
+        ("PREFIX", runtime.PROJECT_PREFIX + IDENTITY + "-"),
+        ("GATEWAY", GATEWAY),
+    ):
+        monkeypatch.setattr(lifecycle, name, value)
+    proc = base / "containers-proc"
+    proc.mkdir()
+    docker = lifecycle.Docker(proc)
+    for role, identifier in (
+        ("gluetun", IDS.gateway),
+        ("client", IDS.client),
+        ("prowlarr", IDS.prowlarr),
+    ):
+        docker.add(role, identifier)
+        docker.namespaces[role] = "net:[4026535586]"
+        if role != "gluetun":
+            host = docker.containers[identifier]["HostConfig"]
+            assert isinstance(host, dict)
+            host["NetworkMode"] = "container:" + IDS.gateway
+    # The preflight still sees no container: they exist only after the installation.
+    monkeypatch.setattr(
+        runtime,
+        "inspect_owned",
+        lambda identity, reader=None: (
+            GENUINE_INSPECT(identity, reader=reader) if reader else pi.owned
+        ),
+    )
+    start = partial(GENUINE_START, run=docker, proc=proc)
+    monkeypatch.setattr(tracked, "start", start)
+    monkeypatch.setattr(runtime, "stop", lambda *_args: pi.events.append("stopped"))
+    return docker
+
+
+def test_the_measured_namespace_reaches_both_published_files(
+    pi: Pi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docker = real_lifecycle_start(pi, tmp_path, monkeypatch)
+    assert pi.start() == {"generation": pi.token, "started": True}
+    assert docker.calls == [
+        ["docker", "start", IDS.gateway],
+        ["docker", "start", IDS.prowlarr],
+    ]
+    engine_file = json.loads((pi.records.operator / f"{pi.token}.json").read_bytes())
+    server_file = json.loads(pi.records.server.read_bytes())
+    measured = docker.namespaces["gluetun"]
+    assert engine_file["inspection_binding"]["namespace_id"] == measured
+    assert server_file["client"]["namespaceId"] == measured
+    assert engine_file["network"]["gateway_id"] == IDS.gateway
+
+
+def test_a_dependent_in_another_namespace_publishes_nothing(
+    pi: Pi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docker = real_lifecycle_start(pi, tmp_path, monkeypatch)
+    docker.namespaces["prowlarr"] = "net:[4026535999]"
+    assert pi.start() == {
+        "refused": "gateway_replaced_rebuild_required",
+        "close_required": True,
+    }
+    assert pi.events[-1] == "stopped"
+    assert not pi.records.server.exists()
+    assert not (pi.records.operator / f"{pi.token}.json").exists()

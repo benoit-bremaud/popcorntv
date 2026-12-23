@@ -275,6 +275,27 @@ def test_another_server_file_is_left_in_place(host: Host, content: str) -> None:
     assert host.server.read_text() == content
 
 
+@pytest.mark.parametrize("size", [8193, 64 * 1024])
+def test_every_server_file_that_start_accepts_can_be_closed(
+    host: Host, size: int
+) -> None:
+    host.issue("installed")
+    value = {"client": {"clientId": IDS.client}, "trackers": ["é"]}
+    text = json.dumps(value, ensure_ascii=False)
+    host.configure_server(text + " " * (size - len(text.encode())))
+    assert host.server.stat().st_size == size
+    assert host.close()["closed"] is True
+    assert not host.server.exists()
+
+
+def test_an_oversized_server_file_blocks_the_end(host: Host) -> None:
+    host.issue("installed")
+    text = json.dumps({"client": {"clientId": IDS.client}})
+    host.configure_server(text + " " * (64 * 1024))
+    assert host.close() == {"refused": "session_server_file_unconfirmed"}
+    assert host.server.exists()
+
+
 def test_an_unclear_server_file_blocks_the_end(host: Host) -> None:
     host.issue("installed")
     host.configure_server("{")

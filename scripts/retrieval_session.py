@@ -36,6 +36,7 @@ from retrieval_session_config import (
     SessionTemplate,
     load_template,
     publish,
+    server_client,
 )
 from retrieval_session_containers import (
     docker_group,
@@ -129,9 +130,7 @@ def _retire_server_file(generation: str, client: str) -> None:
         ):
             if not lifetime._exists(parent, SERVER_FILE):
                 return
-            value = json.loads(lifetime._read(parent, SERVER_FILE))
-            named = value.get("client") if isinstance(value, dict) else None
-            if not isinstance(named, dict) or named.get("clientId") != client:
+            if server_client(parent) != client:
                 return
             target = generation + ".server-closed.json"
             if lifetime._exists(closed, target):
