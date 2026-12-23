@@ -15,12 +15,12 @@ sequenceDiagram
   participant K as Persistent isolated kernel parent
   participant S as NativeControlService
   participant R as ReadonlyRuntimeInspector
-  O->>W: launch(tracked ID, start permit, locked network observer)
+  O->>W: launch(tracked ID, engine maximum rate, start permit, locked network observer)
   W->>L: acquire exclusive existing lock
   W->>J: require prepared/unissued and no conflicting pending history
   W->>D: require created, never started and confined profile
   W->>K: require original empty domain parent
-  W->>P: verify runtime files, exact settings, empty queue and current start permit
+  W->>P: verify runtime files, exact settings for that rate, empty queue and current start permit
   P-->>W: qualified or refusal before mutation
   W->>J: commit starting/uncertain before IO
   W->>P: repeat preflight and current permit
