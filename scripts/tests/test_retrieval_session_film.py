@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from uuid import uuid4
 
@@ -324,3 +325,112 @@ def test_a_partial_archive_ends_only_when_its_record_is_durable(
     broken_sync.clear()
     done = files.archive(film.root, film.item.token, record, partial=True)
     assert done == record
+
+
+class Disk:
+    """Remember every folder changed since its last durable write, and fail one of them."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.changed: set[int] = set()
+        self.before_deletion: tuple[Path, ...] = ()
+        self.synced = 0
+        self.fail = 0
+        self._genuine = {
+            name: getattr(os, name)
+            for name in ("fsync", "open", "mkdir", "rename", "unlink", "rmdir")
+        }
+        for name in self._genuine:
+            monkeypatch.setattr(os, name, getattr(self, name))
+
+    def _parent(self, path: str | Path, dir_fd: int | None) -> int:
+        return (
+            os.stat(Path(path).parent).st_ino
+            if dir_fd is None
+            else os.fstat(dir_fd).st_ino
+        )
+
+    def fsync(self, fd: int) -> None:
+        self.synced += 1
+        if self.synced == self.fail:
+            raise OSError("synthetic durability failure")
+        self._genuine["fsync"](fd)
+        self.changed.discard(os.fstat(fd).st_ino)
+
+    def open(
+        self,
+        path: str | Path,
+        flags: int,
+        mode: int = 0o777,
+        *,
+        dir_fd: int | None = None,
+    ) -> int:
+        if flags & os.O_CREAT and not os.path.lexists(path):
+            self.changed.add(self._parent(path, dir_fd))
+        fd: int = self._genuine["open"](path, flags, mode, dir_fd=dir_fd)
+        return fd
+
+    def mkdir(self, path: str | Path, mode: int = 0o777) -> None:
+        self._genuine["mkdir"](path, mode)
+        self.changed.add(self._parent(path, None))
+
+    def rename(self, source: Path, target: Path) -> None:
+        self._genuine["rename"](source, target)
+        self.changed |= {self._parent(source, None), self._parent(target, None)}
+
+    def unlink(self, path: str | Path, *, dir_fd: int | None = None) -> None:
+        if path == films.PAYLOAD:
+            intent = {folder.stat().st_ino for folder in self.before_deletion}
+            assert not intent & self.changed
+        self._genuine["unlink"](path, dir_fd=dir_fd)
+        self.changed.add(self._parent(path, dir_fd))
+
+    def rmdir(self, path: str | Path, *, dir_fd: int | None = None) -> None:
+        gone = os.stat(path, dir_fd=dir_fd).st_ino
+        self._genuine["rmdir"](path, dir_fd=dir_fd)
+        self.changed.discard(gone)
+        self.changed.add(self._parent(path, dir_fd))
+
+
+@pytest.mark.parametrize("named", [True, False])
+@pytest.mark.parametrize("kind", ["film", "tracked", "empty", "partial"])
+def test_a_close_never_ends_before_every_change_is_durable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, named: bool
+) -> None:
+    """Fail each durable write in turn, then run the same step again."""
+    attempt, reached = 0, True
+    while reached:
+        attempt += 1
+        base = tmp_path / str(attempt)
+        base.mkdir()
+        film = Film(base)
+        record: bytes | None = film.raw
+        if kind != "film":
+            film.payload.unlink()
+            film.folder.rmdir()
+        if kind in ("empty", "partial"):
+            (film.root / "tracked.json").unlink()
+            record = b'{"kind": "partial-install-v1"}' if kind == "partial" else None
+
+        def _close(film: Film, record: bytes | None, *, name_it: bool) -> None:
+            if name_it:
+                film.remove()
+            files.archive(film.root, film.item.token, record, partial=kind == "partial")
+
+        with monkeypatch.context() as patch:
+            disk = Disk(patch)
+            disk.fail = attempt
+            disk.before_deletion = (
+                film.item.folder,
+                film.item.folder.parent,
+                film.root,
+            )
+            with suppress(OSError):
+                _close(film, record, name_it=kind == "film")
+            reached = disk.synced >= attempt
+            disk.fail = 0
+            _close(film, record, name_it=film.folder.exists() or named)
+            kept = {
+                path.stat().st_ino for path in film.root.rglob("*") if path.is_dir()
+            }
+            assert not disk.changed & {film.root.stat().st_ino, *kept}
+    assert attempt > 3

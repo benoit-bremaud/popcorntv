@@ -782,7 +782,7 @@ folders of the [tracked lifecycle](#pi-tracked-lifecycle-adr-0053) and
   favourite: check it in PopCornTV first. Then repeat the command with `--delete-film <film generation>`,
   also after an interruption. The film is deleted for good. `availableBytes` gives the space left.
   The size is that of the file. A film that is only partly downloaded can use less space.
-- **Unknown file** (`session_holds_files`): nothing has changed. Look at `retrieval/transfer/downloads` and
+- **Unknown file** (`session_holds_files`): nothing is deleted. Look at `retrieval/transfer/downloads` and
   `retrieval/downloads`, and move away what is not the film. Then run the same command again.
 - **Film not recognised** (`session_film_unknown`, `session_film_changed`, `session_film_unconfirmed`): the
   film is not deleted, but the engine and the containers are already gone. No new session can start until

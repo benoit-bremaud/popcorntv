@@ -185,6 +185,28 @@ describe('films of closed sessions (S9)', () => {
     expect(start()).toEqual(expect.any(String));
   });
 
+  it('keeps the film of a session that is not named, until it is', () => {
+    const other = '3'.repeat(64);
+    const closed = record();
+    film(closed);
+    const open = record({ clientId: other });
+    const kept = film(open);
+    const before = db.select().from(generations).where(eq(generations.id, kept)).get();
+    for (let read = 0; read < 2; read += 1) {
+      release();
+      expect(db.select().from(generations).all()).toEqual([before]);
+      expect(state(open.attemptId)?.state).toBe('accepted');
+    }
+    expect(state(closed.attemptId)?.state).toBe('retired');
+    const releases = logger.info.mock.calls.filter(
+      ([fields]) => (fields as { event: string }).event === 'retrieval.closed_session_released',
+    );
+    expect(releases).toHaveLength(1);
+    release([OLD, other]);
+    expect(db.select().from(generations).all()).toEqual([]);
+    expect(state(open.attemptId)?.state).toBe('retired');
+  });
+
   it('does nothing the second time', () => {
     film(record());
     release();

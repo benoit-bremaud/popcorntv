@@ -171,18 +171,19 @@ class SessionStore:
         """
         if self._parent is None:
             raise Refusal("session_transition_invalid")
-        names = os.listdir(self._parent)
         sessions = []
-        for name in names:
+        removed: dict[str, list[str]] = {}
+        for name in sorted(os.listdir(self._parent)):
             token, _, kind = name.partition(".")
-            if kind == "closed":
+            if kind.startswith("removed-"):
+                removed.setdefault(token, []).append(kind.removeprefix("removed-"))
+            elif kind == "closed":
                 info = os.stat(name, dir_fd=self._parent, follow_symlinks=False)
                 sessions.append((info.st_mtime_ns, token))
         found = [
-            name.partition(".removed-")[2]
+            identifier
             for _closed_at, token in sorted(sessions, reverse=True)
-            for name in sorted(names)
-            if name.startswith(token + ".removed-")
+            for identifier in removed.get(token, [])
         ]
         return found[:CLOSED_LIMIT]
 
