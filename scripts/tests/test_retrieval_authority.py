@@ -98,7 +98,10 @@ class AuthorityFixture(Fixture):
         )
 
     def enforcement(
-        self, binding: DispatchBinding, destination: RelocationDestination | None
+        self,
+        binding: DispatchBinding,
+        destination: RelocationDestination | None,
+        started: float | None = None,
     ) -> NativeEnforcementObservation:
         assert binding == self.binding
         assert destination is None or destination == self.destination
@@ -351,7 +354,7 @@ def test_known_other_job_is_derived_from_actual_native_and_application_history(
         h.readonly_runtime,
         h.preparation,
         h.reader,
-        lambda _binding, _destination: h.enforcement(h.binding, None),
+        lambda _binding, _destination, _started: h.enforcement(h.binding, None),
         1000,
         now=lambda: h.now,
         monotonic=lambda: h.elapsed,
@@ -379,7 +382,7 @@ def test_native_factory_has_no_missing_enforcement_or_rate_defaults(
     h = AuthorityFixture(tmp_path, monkeypatch)
     invalid = cast(
         Callable[
-            [DispatchBinding, RelocationDestination | None],
+            [DispatchBinding, RelocationDestination | None, float],
             NativeEnforcementObservation,
         ],
         None,
@@ -419,7 +422,7 @@ def test_inconsistent_native_history_never_becomes_a_known_job(
         h.readonly_runtime,
         h.preparation,
         h.reader,
-        lambda _binding, _destination: h.enforcement(h.binding, None),
+        lambda _binding, _destination, _started: h.enforcement(h.binding, None),
         1000,
         now=lambda: h.now,
         monotonic=lambda: h.elapsed,

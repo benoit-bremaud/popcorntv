@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 
 import local_retrieval as runtime
@@ -33,6 +34,69 @@ def test_fresh_request_binding_and_inspection_only_reading(
     assert seen[0]["requestId"] != seen[1]["requestId"]
     assert all(item["projectId"] == 101 and item["uid"] == 1000 for item in seen)
     assert h.count("stop") == 0
+
+
+@pytest.mark.parametrize("case", ["expired-before-exec", "remaining", "late-reply"])
+def test_quota_helper_shares_deadline_with_view_inspection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    from retrieval_quota_reader import ClientQuotaReader
+
+    h = Fixture(tmp_path)
+    wire = Kernel(h, monkeypatch)
+    elapsed = 10.0
+    lifetimes: list[int] = []
+
+    def inspect(_count: int) -> None:
+        nonlocal elapsed
+        elapsed = max(elapsed, 11.0 if case == "expired-before-exec" else 10.75)
+
+    def exchange(args: list[str], data: bytes, limit: int) -> bytes:
+        nonlocal elapsed
+        request = json.loads(data)
+        lifetimes.append(request["validUntilMs"] - request["issuedAtMs"])
+        if case == "late-reply":
+            elapsed = 11.01
+        return wire.exchange(args, data, limit)
+
+    h.view.on_inspect = inspect
+    reader = ClientQuotaReader(
+        h.root,
+        h.service,
+        h.writable,
+        h.profile,
+        execute=exchange,
+        now=lambda: h.now,
+        monotonic=lambda: elapsed,
+    )
+    with runtime.locked(h.root):
+        if case == "remaining":
+            assert reader.read_locked(h.binding, 101, deadline=11.0).hard_bytes == 4096
+        else:
+            with pytest.raises(Refusal):
+                reader.read_locked(h.binding, 101, deadline=11.0)
+    assert lifetimes == ([] if case == "expired-before-exec" else [250])
+
+
+@pytest.mark.parametrize("change", ["device", "inode", "stale"])
+def test_enforcement_view_must_still_match_before_quota_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    h = Fixture(tmp_path)
+    wire = Kernel(h, monkeypatch)
+    with runtime.locked(h.root):
+        view = h.writable.observe_locked(h.binding)
+        expected = {
+            "device": replace(view, device=view.device + 1),
+            "inode": replace(view, inode=view.inode + 1),
+            "stale": replace(view, observed_at_ms=h.now - 5001),
+        }[change]
+        with pytest.raises(
+            Refusal,
+            match="^(quota_reader_identity_changed|registration_authority_stale)$",
+        ):
+            h.reader._quota_reader.read_locked(h.binding, 101, expected_view=expected)
+    assert wire.reads == 0
 
 
 @pytest.mark.parametrize(
