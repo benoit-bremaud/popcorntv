@@ -16,63 +16,73 @@ sequenceDiagram
   participant V as PopCornTV server
   participant E as Native engine
   participant J as Private operator journal
+  participant S as Removal step
   participant D as Docker
   participant R as One-shot removal tool
   participant F as Film folder
-  V->>V: check that nobody plays the film, commit the claim, refuse new playbacks
+  V->>V: check that nobody plays or checks the film, commit the claim, refuse new readers
   opt [trim]
-    V->>V: forget every verified range after the first third, commit
+    V->>V: forget every piece that is not fully inside the first third, commit
   end
   V->>E: remove (binding, file identity, delete or trim, bytes to keep)
   E->>E: authenticate, check the time window, take the installation lock
   E->>J: commit the intent with the exact file identity
-  E->>D: stop the client, then remove it by exact id
-  alt [the client is not proven removed]
-    E-->>V: unavailable, the intent stays, nothing is deleted
+  E-->>V: accepted, not done
+  E->>D: stop the client
+  Note over E: the engine withdraws and stops
+  S->>S: require the stopped engine and the installation lock
+  S->>J: read the intent
+  S->>D: remove the client by exact id
+  alt [the engine or the client is not proven gone]
+    Note over S,F: the intent stays, nothing is deleted
   else [no writer is left]
-    E->>D: run the tool once, no network, film folder only {t ≤ 60 s}
+    S->>D: run the tool once, no network, film folder only {t ≤ 60 s}
     D->>R: grant: generation, identities, action, bytes to keep, expiry
     R->>R: check the grant, the folder, the owner and the project
-    alt [the file or the folder is not the expected one]
-      R-->>E: refused, nothing changed
-    else [delete]
+    alt [delete]
       R->>F: delete the file, then its empty folder, sync the parent
-      R-->>E: receipt with the identities
     else [trim]
-      R->>F: free the bytes after the first third, keep the size, sync
-      R-->>E: receipt with the identities and the allocated bytes
+      R->>F: free the bytes after the kept pieces, keep the size, sync
+    else [the file or the folder is not the expected one]
+      Note over R,F: refused, nothing changed
     end
-    E->>F: read the result through its own read-only view
-    E->>E: measure the space again on the same file tree
-    alt [the result matches the intent]
-      E->>J: commit the end of the removal
-      E-->>V: done, measured space
-      V->>V: release the reservation, or keep the first third, commit
-    else [refusal, disagreement or timeout]
-      E-->>V: unavailable, the intent stays
+    R-->>S: receipt or refusal
+    S->>F: read the result through a read-only view
+    S->>S: measure the space again on the same file tree
+    opt [the result matches the intent]
+      S->>J: commit the end of the removal and the measured space
     end
   end
+  V->>J: read the result through the fixed read-only record
+  V->>V: release the reservation, or keep the first third, commit
 ```
 
 ## Notes
 
+- **Why a separate step.** The engine shuts down as soon as its client disappears
+  (`retrieval_native_service.py`), so a removal inside the engine could be cut in the middle. The
+  step runs after the engine has stopped, and it depends only on the intent in the journal.
 - The tool is a new container for each removal. It has no network, no Docker access and no secret. It
   sees the film folder and nothing else, and it stops by itself.
 - The tool acts on one generation. It never lists, guesses or deletes another file. An unknown entry
   in the folder is a refusal.
-- **Interruption.** The intent is written before the client is stopped, so the same request finishes
-  the work. If the file is already gone, this counts as done only when the intent, the removed client
-  and the parent folder identity agree. An absent file without an intent is an error.
-- **Trim.** The file keeps its size and its identity, and only its blocks are freed. The server forgets
-  the verified ranges first: otherwise it could play empty bytes.
+- **Interruption.** The claim and the intent survive a restart until the receipt and the space agree.
+  Running the step again finishes the work. If the file is already gone, this counts as done only when
+  the intent, the removed client and the parent folder identity agree. An absent file without an
+  intent is an error.
+- **Trim.** The file keeps its size and its identity, and only its blocks are freed. A piece that is cut
+  is never kept as complete. A check of the file that was already running must end, or be refused,
+  before the trim: its late result could mark freed bytes as good.
 - A film that is playing is never removed. The claim is refused while a lease is active.
 
 ## Open points before the code
 
-1. **Engine supervision.** The engine shuts down when its client disappears. The removal must be an
-   expected exit, and it must end before the engine stops.
+1. **Start of the step.** It must run without the owner, because the limits are 48 h and 1 h. A system
+   unit bound to the end of the engine is the first candidate.
 2. **Session.** One client serves one film today (fact 8 of the specification § 11). A removed client
    ends the session, and the next film needs a new one.
 3. **Kept favourites.** Rule S8 says that cached films are not carried over to a new session. The
-   owner's rule says that a favourite keeps its first third. Closing must keep that film, never delete
-   it to make the close pass, so S8 and the empty-folder check of the close must change.
+   owner's rule says that a favourite keeps its first third, so S8 needs an exception. The new session
+   adopts the file through one single-use record: old and new generation, storage and file identity,
+   source, pieces, kept bytes and favourite. The kept pieces are checked again before use. An unclear or
+   repeated adoption is refused, and the file is not deleted.
