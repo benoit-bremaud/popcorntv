@@ -102,8 +102,12 @@ sequenceDiagram
 
 ## Open points before the code
 
-1. **Start of the step.** It must run without the owner, because the limits are 48 h and 1 h. A system
-   unit bound to the end of the engine is the first candidate.
+1. **Start of the step.** It must run without the owner, because the limits are 48 h and 1 h. Proposal,
+   not decided: a timer that also runs at boot and reads the pending intents (480/500). A unit bound to
+   the end of the engine misses a removal cut by a reboot (380). Using both is almost equal (470, and
+   ahead when speed counts slightly more), but it adds a second path. Every run takes the same lock
+   as the start and the close, and reads the intent again under it. The delay of the timer, the stop
+   and one retry must fit in the hour.
 2. **Session.** One client serves one film today (fact 8 of the specification § 11). A removed client
    ends the session, and the next film needs a new one. The server also refuses a second film as soon
    as one is recorded (`CacheRepository.reserve`), so a kept favourite would block every other film.
