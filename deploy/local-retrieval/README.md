@@ -29,7 +29,7 @@ owner, never by an agent (NFR-17).
 Once the build cache is gone, a rebuild gives another image ID: Alpine updates its packages, and the build
 writes dates. Every start then refuses. So keep a copy outside Docker.
 
-Run these commands from the root of the main checkout, never from a worktree: `data/` is not in Git, and it
+Run these three commands from the root of the main checkout, never from a worktree: `data/` is not in Git, and it
 disappears with the worktree.
 
 1. **Check**. The ID must be the one above. Otherwise do not use the image, and do not save it.
@@ -51,7 +51,8 @@ disappears with the worktree.
    ```
 
 **No copy left, or a new version**: only then build. `retrieval-build` moves the tag away from the pinned
-image, and a Docker cleanup can then delete that image.
+image, and a Docker cleanup can then delete that image. Build, scan and run the contract from the worktree
+that holds the change.
 
 ```sh
 mise x -- just retrieval-build

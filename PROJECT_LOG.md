@@ -13,7 +13,7 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
   same VPN program: only the Alpine package tool, its records and dates differ.
 - The copy is a local file outside Git. The guide says how to check, restore and save it, and no longer
   asks for a rebuild on each setup. The tests name the guide when the image is missing.
-- #580 was delivered by PR 592 (`b5e5c59`). Not covered: a real VPN start (#509), and
+- #580 was delivered by PR 592 (`b5e5c59`). Not covered: a real VPN start (#328 QA record), and
   the ARM64 image, to rebuild (#483). No copy of it was found on this computer.
 
 ## 2026-12-23 — #580 the close command deletes the film
