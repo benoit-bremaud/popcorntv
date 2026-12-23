@@ -139,13 +139,26 @@ def prepare_wireguard(path: Path) -> str:
         raise Refusal("wireguard_endpoint_resolution") from None
 
 
-def client_settings(password: str, salt: bytes) -> str:
+def stored_download_limit(maximum_rate: int) -> int:
+    """Convert a bytes/s ceiling to the whole KiB/s value qBittorrent stores, never above it.
+
+    qBittorrent 5.3.0 stores KiB/s and reports bytes/s (#563). Zero means unlimited there,
+    so a ceiling below one KiB/s is refused rather than rounded down.
+    """
+    if type(maximum_rate) is not int or not 1024 <= maximum_rate <= 2147483647:
+        raise Refusal("client_download_limit_invalid")
+    return maximum_rate // 1024
+
+
+def client_settings(password: str, salt: bytes, maximum_rate: int) -> str:
     """Prepare qBittorrent authentication and disabled peer discovery before startup.
 
     PBKDF2-SHA512 is qBittorrent's native password format, not an application protocol.
     The initializer supplies a password of at least 32 characters and a 16-byte
-    random salt; invalid lengths raise Refusal.
+    random salt; invalid lengths raise Refusal. The normal and alternative global
+    download limits both come from the same bytes/s ceiling.
     """
+    limit = stored_download_limit(maximum_rate)
     if len(password) < 32 or len(salt) != 16:
         raise Refusal("client_password_input")
     digest = hashlib.pbkdf2_hmac("sha512", password.encode(), salt, 100000, 64)
@@ -157,6 +170,8 @@ def client_settings(password: str, salt: bytes) -> str:
         "Session\\DefaultSavePath=/data/\nSession\\MaxActiveDownloads=1\n"
         "Session\\MaxActiveTorrents=1\nSession\\QueueingSystemEnabled=true\n"
         "Session\\Interface=tun0\nSession\\InterfaceName=tun0\n"
+        f"Session\\GlobalDLSpeedLimit={limit}\n"
+        f"Session\\AlternativeGlobalDLSpeedLimit={limit}\n"
         "[Preferences]\nConnection\\UPnP=false\nGeneral\\CheckForUpdates=false\n"
         "WebUI\\Username=operator\nWebUI\\LocalHostAuth=true\n"
         "WebUI\\AuthSubnetWhitelistEnabled=false\nWebUI\\CSRFProtection=true\n"

@@ -171,7 +171,7 @@ def test_endpoint_resolution_refuses_empty_private_or_mixed_answers(
 
 def test_client_password_hash_matches_native_protocol() -> None:
     password, salt = "generated-test-password-material-1234", bytes(range(16))
-    settings = client_settings(password, salt)
+    settings = client_settings(password, salt, 5_120_000)
     expected = base64.b64encode(
         hashlib.pbkdf2_hmac("sha512", password.encode(), salt, 100000, 64)
     ).decode()
@@ -187,7 +187,31 @@ def test_client_password_hash_matches_native_protocol() -> None:
 @pytest.mark.parametrize("password,salt", [("short", bytes(16)), ("x" * 32, bytes(15))])
 def test_client_password_refuses_unsafe_inputs(password: str, salt: bytes) -> None:
     with pytest.raises(Refusal):
-        client_settings(password, salt)
+        client_settings(password, salt, 5_120_000)
+
+
+@pytest.mark.parametrize(
+    "maximum_rate,stored",
+    [(1024, 1), (2047, 1), (2048, 2), (5_120_000, 5000), (2147483647, 2097151)],
+)
+def test_download_limits_are_stored_in_kib_never_above_the_ceiling(
+    maximum_rate: int, stored: int
+) -> None:
+    settings = client_settings("x" * 32, bytes(16), maximum_rate)
+    session = settings.split("[BitTorrent]\n")[1].split("[")[0].splitlines()
+    assert f"Session\\GlobalDLSpeedLimit={stored}" in session
+    assert f"Session\\AlternativeGlobalDLSpeedLimit={stored}" in session
+    assert stored * 1024 <= maximum_rate
+
+
+@pytest.mark.parametrize(
+    "maximum_rate", [None, True, 0, -1, 1023, 2147483648, 2048.0, "2048"]
+)
+def test_download_limit_refuses_what_would_mean_unlimited_or_unbounded(
+    maximum_rate: object,
+) -> None:
+    with pytest.raises(Refusal, match="client_download_limit_invalid"):
+        client_settings("x" * 32, bytes(16), maximum_rate)  # type: ignore[arg-type]
 
 
 @pytest.fixture

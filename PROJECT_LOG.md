@@ -4,6 +4,17 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-23 — #563 global download limits compared in bytes/s
+
+- `retrieval-init` wrote no global limit, so a new installation never passed the rate check.
+- qBittorrent 5.3.0 stores its global limits in KiB/s and reports bytes/s (measured on the pinned
+  AMD64 image). The engine read the reported value as KiB/s, so its check was 1024 times too strict.
+- Owner decision (MCDA 460/500): prove the unit first, write both limits at installation, compare
+  in bytes/s. `retrieval-init` now takes the maximum rate, and launch refuses installed limits
+  that do not match the engine ceiling.
+- Found on the way: #566 (film location), #567 (flaky shutdown test), #568 (diagrams that do not
+  render). ARM64 is not measured; the Pi qualification stays with #509.
+
 ## 2026-12-22 — #481 art direction redecided: flat spatial gallery (ADR-0052)
 
 - Owner asked the front end to follow "the latest space version in Penpot". A read of the team

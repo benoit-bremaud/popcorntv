@@ -15,12 +15,12 @@ sequenceDiagram
   participant K as Persistent isolated kernel parent
   participant S as NativeControlService
   participant R as ReadonlyRuntimeInspector
-  O->>W: launch(tracked ID, start permit, locked network observer)
+  O->>W: launch(tracked ID, engine maximum rate, start permit, locked network observer)
   W->>L: acquire exclusive existing lock
   W->>J: require prepared/unissued and no conflicting pending history
   W->>D: require created, never started and confined profile
   W->>K: require original empty domain parent
-  W->>P: verify runtime files, exact settings, empty queue and current start permit
+  W->>P: verify runtime files, exact settings for that rate, empty queue and current start permit
   P-->>W: qualified or refusal before mutation
   W->>J: commit starting/uncertain before IO
   W->>P: repeat preflight and current permit
@@ -36,7 +36,7 @@ sequenceDiagram
     W->>D: recheck process after asynchronous work
     W->>J: commit running with immutable PID/start ticks
     W->>W: recheck observation and handshake age after commit
-    W-->>O: running observation; no source/cache grant
+    W-->>O: running observation, no source or cache grant
   else [unknown command outcome, cancellation or failed qualification]
     W->>J: retain/commit fencing with original launch certainty
     W->>D: best-effort exact-ID withdrawal when permitted
@@ -53,7 +53,7 @@ sequenceDiagram
   R->>J: reject pending dispatch/relocation/promotion
   R-->>S: fresh readonly process/network evidence or refusal
   S->>L: release lock
-  Note over S,R: Periodic supervision continues; incomplete promotion refuses and withdraws.
+  Note over S,R: Periodic supervision continues, incomplete promotion refuses and withdraws.
   Note over S,J: Completed promotion switches to the existing writable/source/grant supervisor.
 ```
 

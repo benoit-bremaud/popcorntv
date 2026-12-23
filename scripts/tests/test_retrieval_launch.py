@@ -77,9 +77,11 @@ class Fixture(WriterFixture):
             ),
         )
         write_private(self.root / "resolv.conf", "nameserver 127.0.0.1\n")
+        self.maximum_rate = 5_120_000
         self.settings = self.root / "config/qBittorrent/qBittorrent.conf"
         write_private(
-            self.settings, client_settings(self.password, secrets.token_bytes(16))
+            self.settings,
+            client_settings(self.password, secrets.token_bytes(16), self.maximum_rate),
         )
         self.start_allowed = True
         self.start_failure = ""
@@ -141,7 +143,10 @@ class Fixture(WriterFixture):
 
     def launch(self) -> WriterRunningObservation:
         return self.service.launch(
-            self.client, permit_start=self.permit, observe_network=self.observe_network
+            self.client,
+            maximum_rate=self.maximum_rate,
+            permit_start=self.permit,
+            observe_network=self.observe_network,
         )
 
     def count(self, operation: str) -> int:
@@ -212,6 +217,53 @@ def test_preflight_refuses_before_start_intent_or_command(
         h.launch()
     assert h.record() == ("prepared", "unissued", None, None)
     assert h.count("start") == h.count("stop") == 0
+
+
+@pytest.mark.parametrize(
+    "before,after",
+    [
+        ("Session\\GlobalDLSpeedLimit=5000\n", ""),
+        ("Session\\GlobalDLSpeedLimit=5000", "Session\\GlobalDLSpeedLimit=0"),
+        ("Session\\AlternativeGlobalDLSpeedLimit=5000\n", ""),
+        ("AlternativeGlobalDLSpeedLimit=5000", "AlternativeGlobalDLSpeedLimit=5001"),
+    ],
+)
+def test_launch_refuses_missing_unlimited_or_unequal_global_limits(
+    tmp_path: Path, before: str, after: str
+) -> None:
+    h = Fixture(tmp_path)
+    settings = h.settings.read_text()
+    assert before in settings
+    h.settings.write_text(settings.replace(before, after))
+    with pytest.raises(Refusal, match="writer_initial_settings_changed"):
+        h.launch()
+    assert h.record() == ("prepared", "unissued", None, None)
+    assert h.count("start") == 0
+
+
+@pytest.mark.parametrize("installed", [4_096_000, 51_200_000])
+def test_launch_refuses_limits_installed_for_another_ceiling(
+    tmp_path: Path, installed: int
+) -> None:
+    h = Fixture(tmp_path)
+    h.settings.write_text(
+        client_settings(h.password, secrets.token_bytes(16), installed)
+    )
+    with pytest.raises(Refusal, match="writer_initial_settings_changed"):
+        h.launch()
+    assert h.record() == ("prepared", "unissued", None, None)
+    assert h.count("start") == 0
+
+
+@pytest.mark.parametrize("ceiling", [1024, 5_120_001, 2147483647])
+def test_launch_accepts_limits_installed_for_the_engine_ceiling(
+    tmp_path: Path, ceiling: int
+) -> None:
+    h = Fixture(tmp_path)
+    h.maximum_rate = ceiling
+    h.settings.write_text(client_settings(h.password, secrets.token_bytes(16), ceiling))
+    assert h.launch().anchor == h.anchor
+    assert h.count("start") == 1
 
 
 @pytest.mark.parametrize("when", ["before", "after"])

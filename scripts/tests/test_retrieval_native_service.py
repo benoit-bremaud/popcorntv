@@ -299,7 +299,7 @@ def test_configuration_refuses_bad_scope_before_commands(
     elif kind == "project":
         config = replace(config, project_id=0)
     elif kind == "rate":
-        config = replace(config, maximum_rate=0)
+        config = replace(config, maximum_rate=1023)
     elif kind == "bytes-bool":
         config = replace(config, owner_limit_bytes=True)
     elif kind == "inodes":

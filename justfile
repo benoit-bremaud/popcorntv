@@ -102,8 +102,8 @@ retrieval-fault-f02 storage:
     uv run --frozen --group ci python scripts/retrieval_f02.py --execute --storage {{quote(storage)}}
 
 # Owner-run only: create private state from the owner's WireGuard file; starts nothing.
-retrieval-init storage wireguard:
-    uv run --frozen --group ci python scripts/local_retrieval.py init --storage {{quote(storage)}} --wireguard {{quote(wireguard)}}
+retrieval-init storage wireguard maximum_rate:
+    uv run --frozen --group ci python scripts/local_retrieval.py init --storage {{quote(storage)}} --wireguard {{quote(wireguard)}} --maximum-rate {{quote(maximum_rate)}}
 
 # Owner-run only: scan the images, start the gateway, prove the tunnel, then the client.
 retrieval-start storage:

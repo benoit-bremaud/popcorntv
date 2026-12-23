@@ -381,7 +381,7 @@ class ProductionEnforcementReader:
     def _rate(
         self, binding: DispatchBinding, writer: WriterIncarnation, started: float
     ) -> bool:
-        """Global limits must be set; read as KiB/s, the stricter of the two documented units."""
+        """Both global limits must be set, in the bytes/s the client reports (#563)."""
         maximum = self._configuration.maximum_rate
 
         def authority() -> bool:
@@ -401,10 +401,7 @@ class ProductionEnforcementReader:
             finally:
                 session.close()
             limits = (preferences.get("dl_limit"), preferences.get("alt_dl_limit"))
-            return all(
-                type(limit) is int and 1 <= limit and limit * 1024 <= maximum
-                for limit in limits
-            )
+            return all(type(limit) is int and 1 <= limit <= maximum for limit in limits)
         except _UNMEASURED:
             return False
 

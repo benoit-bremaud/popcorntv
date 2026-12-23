@@ -51,7 +51,7 @@ def configuration(h: AuthorityFixture, path: Path) -> NativeRuntimeConfiguration
         101,
         1024**3,
         10,
-        1000,
+        1024,
         "12345678123442348234123456789abc",
         "a" * 64,
         4096,

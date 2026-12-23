@@ -38,6 +38,7 @@ from retrieval_config import (
     reject_media_root,
     select_subnet,
     storage_from_mount,
+    stored_download_limit,
     wireguard_networks,
     wireguard_text,
     write_private,
@@ -154,7 +155,7 @@ def storage(path: Path, *, runtime_layout: bool = False) -> Storage:
     )
 
 
-def initialize(mount: Path, source: Path) -> Path:
+def initialize(mount: Path, source: Path, maximum_rate: int) -> Path:
     """Create private state once on the verified bounded mount, preserving foreign state.
 
     A failed initialization retains its incomplete private directory for inspection;
@@ -162,6 +163,7 @@ def initialize(mount: Path, source: Path) -> Path:
     """
     if os.getuid() == 0:
         raise Refusal("non_root_operator_required")
+    stored_download_limit(maximum_rate)
     verified = storage(mount)
     adapted = prepare_wireguard(source)
     subnet = select_subnet(network_inventory() + wireguard_networks(adapted))
@@ -187,7 +189,7 @@ def initialize(mount: Path, source: Path) -> Path:
     )
     write_private(
         destination / CLIENT_PROFILE / "qBittorrent.conf",
-        client_settings(password, secrets.token_bytes(16)),
+        client_settings(password, secrets.token_bytes(16), maximum_rate),
     )
     write_private(destination / LOCK_FILE, "")
     write_private(
@@ -1037,8 +1039,10 @@ def refusal(args: argparse.Namespace) -> str | None:
             lifecycle(args.operation, args.storage / "retrieval")
         elif args.wireguard is None:
             raise Refusal("wireguard_path_required")
+        elif args.maximum_rate is None:
+            raise Refusal("maximum_rate_required")
         else:
-            initialize(args.storage, args.wireguard)
+            initialize(args.storage, args.wireguard, args.maximum_rate)
     except Refusal as error:
         return str(error)
     except (OSError, ValueError, KeyError, TypeError):
@@ -1055,6 +1059,9 @@ def main() -> int:
     )
     parser.add_argument("--storage", required=True, type=Path)
     parser.add_argument("--wireguard", type=Path)
+    parser.add_argument(
+        "--maximum-rate", type=int, help="global download ceiling in bytes/s (init)"
+    )
     reason = refusal(parser.parse_args())
     if reason is None:
         return 0

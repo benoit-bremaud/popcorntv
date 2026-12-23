@@ -118,11 +118,17 @@ in chat or a script. The original WireGuard file is read only, validated and cop
 private installation state. The initializer never resets a foreign or partial installation.
 
 ```sh
-mise x -- just retrieval-init /absolute/path/to/new-storage/mount /absolute/path/to/private-wireguard.conf
+mise x -- just retrieval-init /absolute/path/to/new-storage/mount /absolute/path/to/private-wireguard.conf MAXIMUM_RATE
 mise x -- just retrieval-start /absolute/path/to/new-storage/mount
 mise x -- just retrieval-status /absolute/path/to/new-storage/mount
 mise x -- just retrieval-stop /absolute/path/to/new-storage/mount
 ```
+
+`MAXIMUM_RATE` is the global download ceiling in bytes/s, from 1024 to 2147483647. Use the same
+value as `maximum_rate` in the engine configuration. The initializer writes it as both the normal
+and the alternative limit, rounded down to a whole KiB/s. An installation created without these
+limits, or with another ceiling, cannot be launched by the engine: initialize a new installation on
+new storage instead of editing the settings file.
 
 Export `MEDIA_ROOT` (absolute host path of the library) in the shell that runs the provisioner
 and these commands: provisioning, initialization, start and status refuse a mount equal to,
@@ -595,8 +601,9 @@ refuses registration and control.
 - **Project id**: if reading limits fails with a permission error after verifying project
   inheritance, the reader retains the measured project only for the same device and inode.
   Physical quota remains unqualified without live limits.
-- **Rate unit**: qBittorrent documents `dl_limit` in KiB/s. The reader uses that stricter unit:
-  `limit × 1024 ≤ maximum_rate`. Unlimited (`-1`) or unset reads False.
+- **Rate unit**: qBittorrent 5.3.0 stores the global limits in KiB/s and reports `dl_limit` and
+  `alt_dl_limit` in bytes/s (measured on the pinned AMD64 image, #563). The reader requires
+  `1 ≤ limit ≤ maximum_rate` for both, in bytes/s. Zero, unlimited or unset reads False.
 
 ## Native runtime mounts
 
