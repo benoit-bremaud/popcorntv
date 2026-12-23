@@ -104,7 +104,7 @@ export async function startMovieRetrieval(
       },
     });
     movie = runtime;
-    await runtime.engine.inspect(AbortSignal.timeout(10000));
+    await runtime.engine.inspect(AbortSignal.timeout(45_000));
     return {
       engine: runtime.engine,
       playback: runtime.playback,

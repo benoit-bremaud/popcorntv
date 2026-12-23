@@ -694,7 +694,17 @@ describe('guarded client creation', () => {
     expect(pending?.reservedBytes).toBe(request.reservedBytes);
     await first.stop();
     const restarted = h.coordinator();
-    expect(await restarted.recover()).toEqual({ state: 'reconciled', count: 1 });
+    expect(await restarted.recover()).toMatchObject({ state: 'reconciliation_required' });
+    expect(h.createPayload).toHaveBeenCalledOnce();
+    h.observe.mockImplementationOnce(async (binding) => ({
+      ...binding,
+      vpnReady: true,
+      layout,
+      completedPieces: [],
+    }));
+    const prepare = vi.fn(async () => undefined);
+    expect(await restarted.recover(undefined, prepare)).toEqual({ state: 'reconciled', count: 1 });
+    expect(prepare).toHaveBeenCalledOnce();
     const result = await restarted.admit(request);
     expect(result).toMatchObject({
       state: 'admitted',
@@ -707,7 +717,7 @@ describe('guarded client creation', () => {
       [request.attemptId, pending?.id],
       [request.attemptId, pending?.id],
     ]);
-    expect(h.observe).not.toHaveBeenCalled();
+    expect(h.observe).toHaveBeenCalledOnce();
   });
 
   it('does not bind a late receipt after cancellation', async () => {

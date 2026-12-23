@@ -1040,6 +1040,20 @@ describe('writer-owned creation', () => {
     expect(other.completeCreate(epoch, row.id, identity)).toBe(false);
   });
 
+  it('retains the exact film for shutdown below the committed ceiling and refuses another reservation', () => {
+    const h = setup();
+    const row = h.reserve();
+    const files = readonlyView(h);
+    const repo = new CacheRepository(h.db, files, h.now);
+    expect(repo.completeCreate(h.epoch, row.id, h.real.create(row.id))).toBe(true);
+    expect(repo.reserve(h.epoch, accepted(h.db)).state).toBe('identity_conflict');
+    const limited = new CacheRepository(h.db, files, h.now, 1);
+    const epoch = limited.beginRecovery();
+    expect(limited.requalify(epoch, row.id)?.reconciledEpoch).toBe(epoch);
+    expect(limited.retainWriter(epoch, row.id)).toBe(true);
+    expect(limited.list()).toHaveLength(1);
+  });
+
   it('checks headroom before dispatch and preserves the binding if resampling fails', () => {
     const h = setup();
     const row = h.reserve();

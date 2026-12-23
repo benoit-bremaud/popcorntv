@@ -140,7 +140,7 @@ export class CacheRepository {
           if (
             rows.length > 1 ||
             (film?.cacheObject &&
-              (this.eviction() || !this.accepted(film) || !this.hasHeadroom(film, 0)))
+              (this.eviction() || !this.accepted(film) || !this.hasIdentity(film)))
           )
             throw new Error('Cannot recover native film identity');
         }
@@ -153,7 +153,7 @@ export class CacheRepository {
         this.db
           .update(generations)
           .set({
-            // The native watchdog must never see a bound film between epochs.
+            // Publish the new epoch and the matching file binding in one transaction.
             reconciledEpoch: this.readonlyPayloads
               ? sql<
                   string | null
@@ -197,6 +197,7 @@ export class CacheRepository {
             ? { state: 'already_reserved', generation: existing }
             : { state: 'identity_conflict' };
         }
+        if (this.readonlyPayloads && rows.length) return { state: 'identity_conflict' };
         if (rows.some((row) => row.reconciledEpoch !== epoch))
           return { state: 'reconciliation_required' };
         // A promise that provision() must refuse would never get bytes, nor ever be released.
@@ -300,6 +301,11 @@ export class CacheRepository {
     );
   }
 
+  // Stopping an existing writer must remain possible when no new allocation fits.
+  private hasIdentity(row: CacheGeneration): boolean {
+    return this.files.sample([row]).allocated.has(row.id);
+  }
+
   /** Native pins require a current epoch. Restore identity only, never previous byte permissions. */
   requalify(epoch: string, id: string): CacheGeneration | undefined {
     return this.db.transaction(
@@ -311,7 +317,7 @@ export class CacheRepository {
           this.eviction() ||
           !row?.cacheObject ||
           !this.accepted(row) ||
-          !this.hasHeadroom(row, 0)
+          !this.hasIdentity(row)
         )
           return undefined;
         this.db

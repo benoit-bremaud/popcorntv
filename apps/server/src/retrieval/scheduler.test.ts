@@ -168,10 +168,12 @@ describe('retrieval scheduling control', () => {
     const pending = scheduler.tick();
     await vi.advanceTimersByTimeAsync(30_001);
     expect(await pending).toBe('applied');
+    expect(h.inspect).toHaveBeenLastCalledWith(expect.any(AbortSignal), false);
     h.inspect.mockImplementationOnce(() => new Promise(() => undefined));
     const stopping = scheduler.stop();
     await vi.advanceTimersByTimeAsync(10_001);
     expect(await stopping).toBe(false);
+    expect(h.inspect).toHaveBeenLastCalledWith(expect.any(AbortSignal), true);
   });
   it('expires a late browser POST after a lost DELETE, pausing retrieval while retaining bytes', async () => {
     const h = fixture();
