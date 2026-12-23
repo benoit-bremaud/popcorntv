@@ -428,6 +428,54 @@ describe('retrieval scheduling control', () => {
     expect(h.scheduler.observe(actor, 'one')?.state).toBe('unavailable');
   });
 
+  it('revokes every profile of one account while preserving shared playback for another', async () => {
+    const h = fixture();
+    const a = h.principal('a');
+    const sibling = h.principal('a', 'sibling');
+    const b = h.principal('b');
+    await h.scheduler.request(a, 'play', 'shared', 'playback');
+    await h.scheduler.request(sibling, 'sheet', 'private');
+    await h.scheduler.request(b, 'play', 'shared', 'playback');
+
+    await h.scheduler.revokeAccount('a');
+
+    expect(h.scheduler.observe(a, 'play')).toBeUndefined();
+    expect(h.scheduler.observe(sibling, 'sheet')).toBeUndefined();
+    expect(h.jobs.get('private')?.running).toBe(false);
+    expect(h.jobs.get('shared')?.running).toBe(true);
+    expect(h.scheduler.hasAuthorizedDemand('shared')).toBe(true);
+    await h.scheduler.revokeAccount('b');
+    expect(h.jobs.get('shared')?.running).toBe(false);
+  });
+
+  it('ignores late seeks and reconciliation after shutdown', async () => {
+    const h = fixture();
+    const actor = h.principal('a');
+    await h.scheduler.request(actor, 'play', 'movie', 'playback');
+    expect(await h.scheduler.stop()).toBe(true);
+    const cycles = h.inspect.mock.calls.length;
+    expect(h.scheduler.hasAuthorizedDemand('movie')).toBe(false);
+    expect((await h.scheduler.seek(actor, 'play', 4096)).state).toBe('stopped');
+    expect((await h.scheduler.seek(actor, 'closed', 4096)).state).toBe('stopped');
+    await h.scheduler.revokeAccount('a');
+    expect(await h.scheduler.tick()).toBe('stopped');
+    expect(h.inspect).toHaveBeenCalledTimes(cycles);
+    expect(h.jobs.get('movie')?.running).toBe(false);
+  });
+
+  it.each([-1, 0.5, Number.MAX_SAFE_INTEGER + 1])(
+    'rejects invalid seek offset %s without replacing the active window',
+    async (offset) => {
+      const h = fixture();
+      const actor = h.principal('a');
+      await h.scheduler.request(actor, 'play', 'movie', 'playback');
+      await h.scheduler.seek(actor, 'play', 4096);
+      await expect(h.scheduler.seek(actor, 'play', offset)).rejects.toThrow(RangeError);
+      await h.scheduler.tick();
+      expect(h.trace.flat().at(-1)?.seekOffsets).toEqual([4096]);
+    },
+  );
+
   it('withdraws adult-policy revocations and makes shutdown confirmations explicit', async () => {
     const h = fixture();
     const actor = h.principal('a');
@@ -972,6 +1020,54 @@ describe('engine grant renewal', () => {
     ]);
   });
 
+  it.each(['unlimited', 'over budget', 'paused without failure'] as const)(
+    'withholds renewal for a start reported as %s and recovers after reconciliation',
+    async (reply) => {
+      const renew = newRenew();
+      const h = fixture(3, renew);
+      const actor = h.principal('a');
+      h.apply.mockImplementationOnce(async (controls) =>
+        controls.map((control) => ({
+          token: control.token,
+          observation: {
+            ...pausedTransfer(control.targetId),
+            running: reply !== 'paused without failure',
+            downloadLimitBytesPerSecond:
+              reply === 'over budget' ? control.downloadLimitBytesPerSecond + 1 : 0,
+          },
+        })),
+      );
+
+      const result = await h.scheduler.request(actor, 'sheet', 'movie');
+      expect(result.state).toBe('unavailable');
+      expect(renew).not.toHaveBeenCalled();
+
+      await h.scheduler.tick();
+      expect(renewedTargets(renew)).toEqual(['movie']);
+      expect(h.jobs.get('movie')?.running).toBe(true);
+      expect(h.scheduler.observe(actor, 'sheet')?.state).toBe('retrieving');
+    },
+  );
+
+  it('caps a transfer left running without a limit before it starts another one', async () => {
+    const h = fixture();
+    const actor = h.principal('a');
+    h.apply.mockImplementationOnce(async (controls) =>
+      controls.map(({ token, targetId }) => {
+        const observation = { ...pausedTransfer(targetId), running: true };
+        h.jobs.set(targetId, observation);
+        return { token, observation };
+      }),
+    );
+    expect((await h.scheduler.request(actor, 'sheet', 'one')).state).toBe('unavailable');
+    await h.scheduler.request(actor, 'other', 'two');
+    const limited = { running: true, downloadLimitBytesPerSecond: 350 };
+    expect(h.trace).toMatchObject([
+      [{ targetId: 'one', ...limited }],
+      [{ targetId: 'two', ...limited }],
+    ]);
+  });
+
   it('never renews while a reduction is unconfirmed', async () => {
     const renew = newRenew();
     const h = fixture(3, renew);
@@ -980,13 +1076,6 @@ describe('engine grant renewal', () => {
     renew.mockClear();
     h.apply.mockResolvedValueOnce([]);
     await h.scheduler.request(actor, 'two', 'two');
-    console.log(
-      JSON.stringify(
-        h.apply.mock.calls.map(([c]) =>
-          c.map((x) => [x.targetId, x.running, x.downloadLimitBytesPerSecond]),
-        ),
-      ),
-    );
     expect(renew).not.toHaveBeenCalled();
   });
 

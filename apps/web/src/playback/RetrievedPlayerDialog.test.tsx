@@ -1,10 +1,12 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { MoviePlaybackSnapshot } from './movie-playback.js';
 import { RetrievedPlayerDialog } from './RetrievedPlayerDialog.js';
 import { fakeMoviePlaybackApi, READY_MOVIE } from './movie-playback-test-fixtures.js';
 
 afterEach(() => {
+  // Unmount while pause() is still mocked; the global cleanup runs after this hook.
+  cleanup();
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -148,4 +150,69 @@ it('shows preparation progress and permission failures without exposing a video 
   );
   expect(screen.getByText('This profile cannot play this film.')).toBeInTheDocument();
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+});
+
+function renderSession() {
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  const retry = vi.fn(async () => {});
+  const attach = vi.fn(async () => vi.fn());
+  render(
+    <RetrievedPlayerDialog
+      title="Film"
+      snapshot={ready}
+      api={fakeMoviePlaybackApi()}
+      onClose={vi.fn()}
+      onRetry={retry}
+      attach={attach}
+    />,
+  );
+  return { video: screen.getByLabelText('Film'), retry, attach };
+}
+
+it('resumes buffered playback after a stall without restarting the film', () => {
+  const { video, retry, attach } = renderSession();
+  fireEvent.waiting(video);
+  expect(screen.getByText('Waiting for more video…')).toBeInTheDocument();
+  fireEvent.playing(video);
+  expect(screen.queryByText('Waiting for more video…')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Play from beginning' })).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Film')).toBe(video);
+  expect(attach).toHaveBeenCalledOnce();
+  expect(retry).not.toHaveBeenCalled();
+});
+
+it('keeps an explicit restart available after a media error followed by a playing event', async () => {
+  const { video, retry } = renderSession();
+  fireEvent.error(video);
+  fireEvent.playing(video);
+  expect(screen.getByText(/Playback was interrupted/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Play from beginning' }));
+  await waitFor(() =>
+    expect(screen.queryByText(/Playback was interrupted/)).not.toBeInTheDocument(),
+  );
+  expect(retry).toHaveBeenCalledOnce();
+});
+
+it('offers a manual retry only after preparation fails', async () => {
+  const retry = vi.fn(async () => {});
+  const props = { title: 'Film', api: fakeMoviePlaybackApi(), onClose: vi.fn(), onRetry: retry };
+  const snapshot = {
+    requested: true,
+    session: null,
+    readiness: { state: 'source_unavailable' as const, fillRatio: 0, retryAtMs: 1000 },
+  };
+  const view = render(<RetrievedPlayerDialog {...props} snapshot={snapshot} />);
+  expect(screen.getByText(/Trying again shortly/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  view.rerender(
+    <RetrievedPlayerDialog
+      {...props}
+      snapshot={{ ...snapshot, readiness: { state: 'failed', fillRatio: 0, retryAtMs: null } }}
+    />,
+  );
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled());
+  expect(retry).toHaveBeenCalledOnce();
+  expect(view.container.querySelector('video')).toBeNull();
 });

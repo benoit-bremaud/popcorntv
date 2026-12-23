@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { isDocumentary } from './index.js';
 import { DISCOVER_KINDS, DISCOVER_LISTS } from './discover.js';
 import { AVATAR_COLORS, DEFAULT_PROFILE_ID, PROFILE_LIMIT, PROFILE_NAME_MAX } from './profiles.js';
 
@@ -13,5 +14,26 @@ describe('shared enums and limits', () => {
     expect(AVATAR_COLORS).toHaveLength(8);
     expect(DEFAULT_PROFILE_ID).toBe('default');
     expect([PROFILE_NAME_MAX, PROFILE_LIMIT]).toEqual([40, 12]);
+  });
+});
+
+describe('documentary classification', () => {
+  it('recognises a secondary documentary genre regardless of language', () => {
+    expect(
+      isDocumentary({
+        genres: [
+          { id: 18, name: 'Drama' },
+          { id: 99, name: 'Documentaire' },
+        ],
+      }),
+    ).toBe(true);
+  });
+
+  it('does not classify a film by a misleading translated label', () => {
+    expect(isDocumentary({ genres: [{ id: 18, name: 'Documentary' }] })).toBe(false);
+  });
+
+  it('leaves films with no genres unclassified', () => {
+    expect(isDocumentary({ genres: [] })).toBe(false);
   });
 });
