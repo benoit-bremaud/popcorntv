@@ -15,6 +15,7 @@ from typing import Literal
 
 import retrieval_lifetime as lifetime
 from retrieval_config import Refusal
+from retrieval_session_containers import SessionContainers, installation_inventory
 from retrieval_tracked import RECORD_KIND, TrackedIds
 
 _ROOT = Path("/")
@@ -26,7 +27,7 @@ _STEP = re.compile(r"(?:closing|removing|removed)-[0-9a-f]{64}|stopped")
 Inspect = Callable[[str], Literal["stopped", "absent", "running", "unknown"]]
 
 
-def _record(raw: bytes) -> tuple[str, ...]:
+def _record(raw: bytes) -> TrackedIds:
     """Accept only the exact serialization emitted by retrieval_tracked.write_record."""
     try:
         if not 0 < len(raw) <= 4096:
@@ -43,33 +44,40 @@ def _record(raw: bytes) -> tuple[str, ...]:
             raise ValueError
     except (ValueError, KeyError, TypeError, RecursionError):
         raise Refusal("session_tracking_invalid") from None
-    return (ids.prowlarr, ids.client, ids.gateway)
+    return ids
 
 
-def _history(parent: int, generation: str) -> tuple[set[str], str | None, set[str]]:
+def _history(
+    parent: int, generation: str
+) -> tuple[dict[str, str], str | None, set[str]]:
     steps: set[str] = set()
     tracked: set[str] = set()
-    issued: set[str] = set()
+    issued: dict[str, str] = {}
     closed: set[str] = set()
     for name in os.listdir(parent):
         if name == _LOCK:
             continue
         token, _, kind = name.partition(".")
         lifetime.generation_path(token)
-        if kind not in ("issued", "closed") and not _STEP.fullmatch(kind):
+        marker = re.fullmatch(r"issued-([0-9a-f]{16})", kind)
+        if not marker and kind != "closed" and not _STEP.fullmatch(kind):
             raise Refusal("session_record_invalid")
         info = os.stat(name, dir_fd=parent, follow_symlinks=False)
         lifetime._owned(info, directory=False, device=os.fstat(parent).st_dev)
         if info.st_size or stat.S_IMODE(info.st_mode) != 0o600:
             raise Refusal("session_record_invalid")
-        if kind in ("issued", "closed"):
-            (issued if kind == "issued" else closed).add(token)
+        if marker:
+            if token in issued:
+                raise Refusal("session_identity_ambiguous")
+            issued[token] = marker[1]
+        elif kind == "closed":
+            closed.add(token)
         else:
             tracked.add(token)
             if token == generation:
                 steps.add(kind)
-    pending = issued - closed
-    if (closed | tracked) - issued or len(pending) > 1:
+    pending = issued.keys() - closed
+    if (closed | tracked) - issued.keys() or len(pending) > 1:
         raise Refusal("session_history_uncertain")
     return issued, next(iter(pending), None), steps
 
@@ -78,28 +86,70 @@ class SessionStore:
     """One transition per command. A failed start must use a separate close command."""
 
     def __init__(
-        self, parent: int, generation: str, closing: bool, steps: set[str]
+        self,
+        parent: int,
+        generation: str,
+        closing: bool,
+        steps: set[str],
+        installation: str | None,
     ) -> None:
         self._parent: int | None = parent
         self._generation = generation
         self._closing = closing
         self._steps = steps
+        self._installation = installation
         self._ids: tuple[str, ...] = ()
         self._tracking_attempted = False
         self._confirmed = False
 
-    def issue(self) -> None:
+    def issue(self, installation: str) -> None:
         """Call after preflight, before any installation change or permit creation."""
-        self._mark(False)
+        if not re.fullmatch(r"[0-9a-f]{16}", installation):
+            raise Refusal("session_installation_invalid")
+        self._mark(False, "issued-" + installation)
 
-    def begin_close(self, raw: bytes) -> None:
+    def require_installation(self, identity: str) -> None:
+        if not self._closing or self._installation != identity:
+            raise Refusal("session_installation_mismatch")
+
+    def begin_close(self, raw: bytes) -> TrackedIds:
         """Bind the tracked record before revocation, including retries from an archive."""
+        self._reset_close()
+        record = _record(raw)
+        self._bind(raw, (record.prowlarr, record.client, record.gateway))
+        return record
+
+    def begin_partial_close(self, identity: str, confirmed: dict[str, str]) -> bytes:
+        """Only for a proven interrupted install. A retry supplies the same full list."""
+        self._reset_close()
+        self.require_installation(identity)
+        roles = ("gluetun", "client", "prowlarr")
+        if not confirmed or set(confirmed) != set(roles[: len(confirmed)]):
+            raise Refusal("session_partial_invalid")
+        actual = installation_inventory(identity)
+        if not self._steps and actual != confirmed:
+            raise Refusal("session_confirmation_mismatch")
+        raw = json.dumps(
+            {
+                "kind": "partial-install-v1",
+                "installation": identity,
+                "containers": confirmed,
+            },
+            sort_keys=True,
+        ).encode("ascii")
+        self._bind(
+            raw, tuple(confirmed[role] for role in reversed(roles) if role in confirmed)
+        )
+        return raw
+
+    def _reset_close(self) -> None:
         if not self._closing or self._parent is None:
             raise Refusal("session_transition_invalid")
         self._confirmed = False
         self._tracking_attempted = True
         self._ids = ()
-        ids = _record(raw)
+
+    def _bind(self, raw: bytes, ids: tuple[str, ...]) -> None:
         digest = "closing-" + hashlib.sha256(raw).hexdigest()
         sequence = [digest, "stopped"]
         for identifier in ids:
@@ -108,6 +158,16 @@ class SessionStore:
             raise Refusal("session_tracking_changed")
         self._ensure(digest)
         self._ids = ids
+
+    def stop_and_remove(self, containers: SessionContainers) -> None:
+        """Never mask a restarted container after durable stop confirmation."""
+        if self._parent is None or not self._ids:
+            raise Refusal("session_transition_invalid")
+        self.require_installation(containers.identity)
+        if "stopped" not in self._steps:
+            for identifier in self._ids:
+                containers.stop(identifier)
+        self.remove_stopped(containers.inspect, containers.remove)
 
     def remove_stopped(self, inspect: Inspect, remove: Callable[[str], None]) -> None:
         """After unit shutdown, prove all remaining IDs stopped before removing any."""
@@ -157,7 +217,7 @@ class SessionStore:
             raise Refusal("session_removal_unconfirmed")
         if "closing-" + hashlib.sha256(archived_record).hexdigest() not in self._steps:
             raise Refusal("session_archive_mismatch")
-        self._mark(True)
+        self._mark(True, "closed")
 
     def finish_empty_close(
         self, inventory: Callable[[str], tuple[str, ...] | None]
@@ -170,13 +230,13 @@ class SessionStore:
             raise Refusal("session_transition_invalid")
         if self._steps or self._tracking_attempted or inventory(self._generation) != ():
             raise Refusal("session_empty_unconfirmed")
-        self._mark(True)
+        self._mark(True, "closed")
 
-    def _mark(self, closing: bool) -> None:
+    def _mark(self, closing: bool, suffix: str) -> None:
         parent = self._parent
         if parent is None or closing != self._closing:
             raise Refusal("session_transition_invalid")
-        self._write("closed" if closing else "issued")
+        self._write(suffix)
         self._parent = None
 
     def _write(self, suffix: str) -> None:
@@ -233,8 +293,43 @@ def session_lock(generation: str, *, closing: bool) -> Iterator[SessionStore]:
                 raise Refusal("session_close_mismatch")
         elif pending or generation in issued:
             raise Refusal("session_start_refused")
-        store = SessionStore(parent, generation, closing, steps)
+        store = SessionStore(parent, generation, closing, steps, issued.get(generation))
         try:
             yield store
         finally:
             store._parent = None
+
+
+def close_tracked_session(
+    generation: str,
+    identity: str,
+    *,
+    stopped_server_record: Callable[[str], bytes | None],
+    withdraw_engine: Callable[[str], bool],
+    archive_empty_session: Callable[[str, bytes], bytes],
+    confirmed_partial: dict[str, str] | None = None,
+) -> None:
+    """Keep the global lock through withdrawal, exact removal and verified archival.
+
+    The first callback proves staging is down and reads this generation's current
+    or archived tracking record. None requires independent proof of a failed
+    installation before tracked.json, never just a missing file. The last callback
+    archives the supplied evidence and must refuse any film or ambiguous state.
+    """
+    with session_lock(generation, closing=True) as session:
+        session.require_installation(identity)
+        raw = stopped_server_record(generation)
+        if raw is None:
+            if not confirmed_partial:
+                raise Refusal("session_confirmation_required")
+            confirmed = dict(confirmed_partial)
+            containers = SessionContainers(identity, confirmed)
+            raw = session.begin_partial_close(identity, confirmed)
+        else:
+            if confirmed_partial is not None:
+                raise Refusal("session_tracking_exists")
+            containers = SessionContainers(identity, session.begin_close(raw).by_role())
+        if withdraw_engine(generation) is not True:
+            raise Refusal("session_engine_unconfirmed")
+        session.stop_and_remove(containers)
+        session.finish_close(archive_empty_session(generation, raw))

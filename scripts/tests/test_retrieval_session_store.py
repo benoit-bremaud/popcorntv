@@ -37,11 +37,11 @@ def test_preflight_has_no_effect_and_expired_handle_is_useless(ledger: Path) -> 
         handle.finish_empty_close(lambda _: ())
     with store.session_lock(token, closing=False) as current:
         with pytest.raises(Refusal, match="transition_invalid"):
-            handle.issue()
-        current.issue()
+            handle.issue("a" * 16)
+        current.issue("a" * 16)
         with pytest.raises(Refusal, match="transition_invalid"):
-            current.issue()
-    assert (ledger / f"{token}.issued").is_file()
+            current.issue("a" * 16)
+    assert (ledger / f"{token}.issued-aaaaaaaaaaaaaaaa").is_file()
 
 
 def test_interrupted_commands_require_exact_close_and_fresh_generation(
@@ -52,7 +52,7 @@ def test_interrupted_commands_require_exact_close_and_fresh_generation(
         pytest.raises(RuntimeError, match="interrupted"),
         store.session_lock(token, closing=False) as start,
     ):
-        start.issue()
+        start.issue("a" * 16)
         raise RuntimeError("interrupted")
     with store.session_lock(token, closing=True):
         pass
@@ -65,8 +65,8 @@ def test_interrupted_commands_require_exact_close_and_fresh_generation(
         with pytest.raises(Refusal), store.session_lock(token, closing=closing):
             pytest.fail("spent generation accepted")
     with store.session_lock(other, closing=False) as new:
-        new.issue()
-    assert (ledger / f"{token}.issued").exists()
+        new.issue("a" * 16)
+    assert (ledger / f"{token}.issued-aaaaaaaaaaaaaaaa").exists()
 
 
 @pytest.mark.parametrize("closing", [True, False])
@@ -75,7 +75,7 @@ def test_one_lock_across_generations_and_operations(
 ) -> None:
     token = uuid4().hex
     with store.session_lock(token, closing=False) as start:
-        start.issue()
+        start.issue("a" * 16)
         with (
             pytest.raises(Refusal, match="session_busy"),
             store.session_lock(token if closing else uuid4().hex, closing=closing),
@@ -87,12 +87,12 @@ def test_one_lock_across_generations_and_operations(
     "bad", ["orphan", "multiple", "link", "unknown", "lock", "mode", "nonempty"]
 )
 def test_uncertain_history_denies_start(ledger: Path, bad: str) -> None:
-    marker = ledger / f"{uuid4().hex}.issued"
+    marker = ledger / f"{uuid4().hex}.issued-aaaaaaaaaaaaaaaa"
     if bad == "orphan":
         (ledger / f"{uuid4().hex}.closed").touch(mode=0o600)
     elif bad == "multiple":
         marker.touch(mode=0o600)
-        (ledger / f"{uuid4().hex}.issued").touch(mode=0o600)
+        (ledger / f"{uuid4().hex}.issued-aaaaaaaaaaaaaaaa").touch(mode=0o600)
     elif bad == "link":
         marker.symlink_to(ledger / "session.lock")
     elif bad == "unknown":
@@ -121,7 +121,7 @@ def test_failed_sync_never_rearms(
     ):
         patch.setattr(os, "fsync", fail)
         with pytest.raises(Refusal, match="^session_commit_uncertain$"):
-            start.issue()
+            start.issue("a" * 16)
     with pytest.raises(Refusal), store.session_lock(token, closing=False):
         pytest.fail("generation rearmed")
 
@@ -138,7 +138,7 @@ import retrieval_session_store as store
 lifetime._ROOT_UID = os.geteuid()
 store._ROOT = Path(sys.argv[1])
 with store.session_lock(sys.argv[2], closing=False) as session:
-    session.issue()
+    session.issue("a" * 16)
     os._exit(23)
 """
     result = subprocess.run(
@@ -168,7 +168,7 @@ def test_restrictive_umask_does_not_prevent_close(ledger: Path) -> None:
     previous = os.umask(0o777)
     try:
         with store.session_lock(token, closing=False) as start:
-            start.issue()
+            start.issue("a" * 16)
         with store.session_lock(token, closing=True) as close:
             close.finish_empty_close(lambda _: ())
         with store.session_lock(uuid4().hex, closing=False):
@@ -186,7 +186,7 @@ def tracked(ledger: Path, tmp_path: Path) -> tuple[str, bytes]:
     write_record(tmp_path, IDS)
     token = uuid4().hex
     with store.session_lock(token, closing=False) as session:
-        session.issue()
+        session.issue("a" * 16)
     return token, (tmp_path / "tracked.json").read_bytes()
 
 
@@ -307,9 +307,23 @@ def test_partial_or_uncertain_installation_blocks_empty_close(
 ) -> None:
     token = uuid4().hex
     with store.session_lock(token, closing=False) as session:
-        session.issue()
+        session.issue("a" * 16)
     with (
         store.session_lock(token, closing=True) as close,
         pytest.raises(Refusal, match="empty_unconfirmed"),
     ):
         close.finish_empty_close(lambda generation: found)
+
+
+def test_conflicting_installation_markers_block_closing(ledger: Path) -> None:
+    token = uuid4().hex
+    with store.session_lock(token, closing=False) as session:
+        with pytest.raises(Refusal, match="installation_invalid"):
+            session.issue("../invalid")
+        session.issue("a" * 16)
+    (ledger / f"{token}.issued-bbbbbbbbbbbbbbbb").touch(mode=0o600)
+    with (
+        pytest.raises(Refusal, match="identity_ambiguous"),
+        store.session_lock(token, closing=True),
+    ):
+        pytest.fail("conflicting ownership accepted")
