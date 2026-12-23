@@ -13,7 +13,7 @@ places (`docs/requirements/`, `docs/architecture/specs/`) instead of moving them
 | 2 | Definition | [Brief](../requirements/04-redesign-brief.md), [personas](../requirements/06-personas.md), [MoSCoW](../requirements/07-redesign-moscow.md), [use cases](../architecture/diagrams/redesign/01-use-case.md) | #395 | Done |
 | 3 | Information architecture | [IA](../architecture/specs/redesign-information-architecture.md), [screen inventory](../architecture/specs/redesign-screen-inventory.md), [activity diagrams](../architecture/diagrams/redesign/) | #396 | Done |
 | 4 | Low-fidelity wireframes | [Layout options and boards](wireframes/2026-12-12-layout-options.md); [TV focus map](wireframes/2026-12-18-tv-focus-map.md); Penpot `20_surfaces/04_wireframes` (focus overlay #496) | #398, #446 | Done; focus map proposed |
-| 5 | Art direction | [Spec](../architecture/specs/redesign-art-direction.md), [ADR-0042](../architecture/decisions/0042-adopt-the-evening-living-room-art-direction.md) (direction C), [style tiles](style-tiles/); Penpot `90_archive/02_art-direction` | #397 | Done |
+| 5 | Art direction | [Spec](../architecture/specs/redesign-art-direction.md), [ADR-0052](../architecture/decisions/0052-adopt-the-flat-spatial-gallery-art-direction.md) (direction D, flat; supersedes C of [ADR-0042](../architecture/decisions/0042-adopt-the-evening-living-room-art-direction.md)), [style tiles](style-tiles/); Penpot `90_archive/02_art-direction` | #397, #481 | Done; redecided 2026-12-22 |
 | 6 | Design system | [Design system](design-system/README.md): tokens ([ADR-0050](../architecture/decisions/0050-dtcg-json-as-the-design-token-master.md)), [components](design-system/component-inventory.md), [UX writing](design-system/ux-writing.md), [accessibility review](design-system/accessibility-review.md), player ([ADR-0051](../architecture/decisions/0051-custom-player-controls-with-an-in-player-track-panel.md)); Penpot `01_foundations`, `10_components` (to draw) | #399 | Repository part proposed; Penpot library pending |
 | 7 | High-fidelity mockups | `07-mockups.md`, `mockups/` | #481 | Planned |
 | 8 | Interactive prototype | `08-prototype.md` | #411 | Planned |
@@ -28,7 +28,8 @@ Requirement → screen → component → test links: [traceability matrix](../ar
 
 Team `PopCornTV` on the homelab Penpot; project ids in [`CLAUDE.md`](../../CLAUDE.md) § Penpot.
 
-- `00_readme` — map of the workspace.
+- `00_readme` — map of the workspace; `01_benchmark` holds the competitor screenshots (private,
+  [benchmark § 8](../architecture/specs/redesign-benchmark.md)).
 - `01_foundations` — tokens, type, colour, grid (from #399).
 - `10_components` — the component library (from #399).
 - `20_surfaces` — validated screens: `04_wireframes`.

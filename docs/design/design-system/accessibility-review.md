@@ -13,19 +13,20 @@ any screen is drawn at high fidelity.
 Computed from the tokens by `scripts/check-design-tokens.mjs`, which runs in the local gate and
 fails on any pair under its threshold: [contrast table](contrast-table.generated.md).
 
-- 46 pairs, 0 failing: text 4.5:1 (SC 1.4.3), control boundaries, focus ring and graphics 3:1
+- 47 pairs, 0 failing: text 4.5:1 (SC 1.4.3), control boundaries, focus ring and graphics 3:1
   (SC 1.4.11).
-- Lowest text pair: label on the pressed primary action, 4.79:1. Lowest non-text pair: progress
-  fill on its track, 3.77:1.
+- Lowest text pair: initial on the green avatar, 5.13:1. Lowest non-text pair: control
+  boundary on the raised surface, 3.89:1.
 - Two pairs carry no threshold, each with its reason in `contrast-pairs.json`: the disabled label
-  (2.25:1, exempt under SC 1.4.3) and the progress track on its surface (1.55:1, decorative: the
+  (2.29:1, exempt under SC 1.4.3) and the progress track on its surface (1.35:1, decorative: the
   fill and the text value carry the information).
 - `color.border.subtle` is a separator only; a control boundary uses `color.border.strong`
-  (4.17:1 at worst).
-- Translucent colours (`color.scrim`, `color.veil`, `color.hover-overlay`) have no fixed ratio
-  and the checker refuses them in a pair. Text over an image always sits on `color.veil`
-  (92 % of the background colour): the worst case, a white image under the veil, is checked on
-  each mockup in #481.
+  (3.89:1 at worst).
+- Translucent colours (`color.scrim`, `color.veil`, `color.hover-overlay`, `color.glass.fill`,
+  `color.glass.edge`) have no fixed ratio and the checker refuses them in a pair. Text over an
+  image always sits on `color.veil` (92 % of the background colour) or on `color.glass.fill`
+  (88 %). Worst case, a white picture behind: muted text 6.73:1 on the veil, 5.19:1 on the glass;
+  each mockup in #481 is checked against it.
 
 ## Colour-vision deficiency
 
@@ -34,8 +35,9 @@ simulated colours (below about 0.1 they read as one hue).
 
 | Pair | Deuteranopia | Consequence |
 |---|---:|---|
-| Success text / danger text | 0.054 | Indistinguishable by hue |
-| Primary action (coral) / warning text | 0.073 | Indistinguishable by hue |
+| Success text / danger text | 0.052 | Indistinguishable by hue |
+| Primary action (cyan) / info text | 0.049 | Indistinguishable by hue |
+| Link text (cyan) / info text | 0.097 | Close; links are underlined |
 
 Rule that follows (SC 1.4.1): **no state is carried by colour alone.**
 
@@ -49,9 +51,10 @@ Rule that follows (SC 1.4.1): **no state is carried by colour alone.**
 
 ## Focus
 
-- Ring: `color.focus.ring` (butter), `focus.ring-width` 3 px web / 5 px TV, separated from the
-  component by a `focus.ring-offset` gap of `color.focus.gap`. Ring against gap 12.20:1, against
-  a surface 10.56:1 (SC 2.4.7; exceeds SC 2.4.13 AAA: thicker than 2 px, 3:1 against the
+- Ring: `color.focus.ring` (cyan), `focus.ring-width` 3 px web / 5 px TV, separated from the
+  component by a `focus.ring-offset` gap of `color.focus.gap`. Ring against gap 13.18:1, against
+  a surface 10.85:1; on a cyan control the ring is `color.focus.ring-on-action` (ink, 17.99:1
+  against its gap), so focus never reads as a bigger fill (SC 2.4.7; exceeds SC 2.4.13 AAA: thicker than 2 px, 3:1 against the
   unfocused state).
 - `:focus-visible` on the web; always visible on the TV, where focus is the pointer.
 - The focused poster grows by `scale.focus`; under reduced motion the ring alone marks it.
@@ -81,7 +84,7 @@ Rule that follows (SC 1.4.1): **no state is carried by colour alone.**
 
 ## Motion and time
 
-- `prefers-reduced-motion: reduce`: no scale, no slide, no skeleton shimmer, no spinner rotation
+- `prefers-reduced-motion: reduce`: no scale, no glow, no slide, no skeleton shimmer, no spinner rotation
   (static icon + text); opacity changes of `duration.ui` at most remain. This goes beyond AA
   (SC 2.3.3 is AAA) at no cost.
 - Nothing flashes more than three times a second (SC 2.3.1); no video or trailer plays without
@@ -93,7 +96,9 @@ Rule that follows (SC 1.4.1): **no state is carried by colour alone.**
 
 ## Text and layout
 
-- Body text 17 px on the web, 30 px on the TV (read at about 3 m); nothing under 14 px / 24 px.
+- Body text 16 px on the web, 28 px on the TV (read at about 3 m); nothing under 14 px / 24 px (brief G6).
+  Inter's large x-height keeps 28 px legible at 3 m; the high-fidelity mockups (#481) check it on
+  the focused poster and the player.
 - Sizes ship in `rem`; the layout holds at 200 % zoom (SC 1.4.4) and reflows at 320 CSS px
   without horizontal scrolling, poster rows excepted as two-dimensional content (SC 1.4.10).
 - Text spacing overrides (SC 1.4.12) are absorbed: no fixed-height text container; clamped

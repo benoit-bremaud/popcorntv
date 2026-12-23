@@ -26,16 +26,18 @@ What #400 needs to build the components: measurements, behaviour, motion and the
 
 ## Type
 
-Nunito, self-hosted, weights 600 (`font.weight.regular`) and 800 (`font.weight.bold`); sizes in `rem` (16 px root).
+Space Grotesk (`font.family.display`) for display, titles and headings, Inter (`font.family.base`)
+for the rest, both self-hosted; weights 400 (`font.weight.regular`), 600 (`font.weight.semibold`)
+and 700 (`font.weight.bold`); sizes in `rem` (16 px root).
 
-| Style | Web | TV | Weight | Line height | Use |
-|---|---:|---:|---|---:|---|
-| `type.display` | 34 | 72 | bold | 1.1 | Hero title, pairing code |
-| `type.title` | 26 | 52 | bold | 1.1 | Page and sheet title |
-| `type.heading` | 20 | 38 | bold | 1.2 | Row and section heading |
-| `type.body` | 17 | 30 | regular | 1.45 | Running text |
-| `type.label` | 17 | 30 | bold | 1.2 | Buttons, tabs, field labels |
-| `type.meta` | 14 | 24 | regular | 1.2 | Year, duration, hints |
+| Style | Web | TV | Family | Weight | Line height | Use |
+|---|---:|---:|---|---|---:|---|
+| `type.display` | 34 | 80 | display | bold | 1.1 | Hero title, pairing code; letter spacing −0.02 em |
+| `type.title` | 24 | 52 | display | bold | 1.1 | Page and sheet title |
+| `type.heading` | 20 | 38 | display | bold | 1.2 | Row and section heading |
+| `type.body` | 16 | 28 | base | regular | 1.45 | Running text |
+| `type.label` | 16 | 28 | base | semibold | 1.2 | Buttons, tabs, field labels |
+| `type.meta` | 14 | 24 | base | regular | 1.2 | Year, duration, hints |
 
 ## Controls
 
@@ -54,6 +56,13 @@ Nunito, self-hosted, weights 600 (`font.weight.regular`) and 800 (`font.weight.b
   focus plus the ring; label above, hint and error below in `type.meta`.
 - `Chip`: `control.height-compact`, radius `chip.radius`.
 - `Avatar`: fill `avatar.fill.<AVATAR_COLORS key>`, initial `color.text.on-avatar`.
+- Glass: the top bar and the phone bottom tabs fill with `color.glass.fill` and a 1 px
+  `color.glass.edge`; no live `backdrop-filter` unless measured on the TV (ADR-0052). The TV left
+  rail is opaque `color.surface.default`. Menus,
+  sheets and dialogs stay opaque (`color.surface.raised`). The edge is decorative: a control's
+  boundary stays `color.border.strong`.
+- Backdrop: the home hero lays a static radial gradient of `color.backdrop.aurora` behind the
+  picture, under `color.veil`; never animated, never under text without the veil.
 - `Dialog` / `Sheet`: radius `dialog.radius` / `sheet.radius` (24 px), `shadow.raised`,
   `color.surface.raised`, over `color.scrim`; dialog width 400–560 px, full width under 768 px.
 - Layers: `z.sticky` header, `z.overlay` menus, `z.dialog` dialogs, sheets and the player,
@@ -65,7 +74,10 @@ Nunito, self-hosted, weights 600 (`font.weight.regular`) and 800 (`font.weight.b
   `0 0 0 focus.ring-offset color.focus.gap, 0 0 0 calc(focus.ring-offset + focus.ring-width)
   color.focus.ring` — so the gap is painted on any background; it follows the component's radius.
   A transparent `outline` of the same width stays for forced-colours mode.
-- `PosterCard`: scale `poster.focus-scale` (1.10) from the centre, `duration.focus` (260 ms),
+- A control filled with the primary cyan takes `color.focus.ring-on-action` (ink) instead of
+  `color.focus.ring`, so the ring never merges with the fill (ADR-0052).
+- Glow: a focused poster or button adds `shadow.glow` outside the ring; it never replaces it.
+- `PosterCard`: scale `poster.focus-scale` (1.06) from the centre, `duration.focus` (240 ms),
   `ease.out`, above its neighbours (no layout shift: the row reserves the overflow).
 - TV: exactly one focused element at any time; focus is restored per screen on Back; a row
   remembers its column.
@@ -76,13 +88,13 @@ Nunito, self-hosted, weights 600 (`font.weight.regular`) and 800 (`font.weight.b
 |---|---:|---|
 | `duration.press` | 120 ms | Press scale (`scale.press` 0.97) |
 | `duration.ui` | 150 ms | Hover, colour, opacity |
-| `duration.focus` | 260 ms | Focus grow, row scroll |
+| `duration.focus` | 240 ms | Focus grow, row scroll |
 | `duration.overlay` | 300 ms | Dialog, sheet, player chrome |
 
 - Easing `ease.out` for anything entering or answering an input.
 - Reduced motion: see [review § Motion and time](accessibility-review.md#motion-and-time);
   implemented once, as a media query that sets `scale.focus` and `scale.press` to 1, every
-  translation to 0 and keeps only opacity changes.
+  translation to 0, drops `shadow.glow` and keeps only opacity changes.
 
 ## Data states
 

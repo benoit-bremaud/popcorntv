@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "penpot": {
+      "type": "http",
+      "url": "https://penpot.bb-homelab.local/mcp/stream?userToken=${PENPOT_MCP_KEY_POPCORNTV}"
+    }
+  }
+}

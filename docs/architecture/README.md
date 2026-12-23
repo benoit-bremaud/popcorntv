@@ -83,6 +83,7 @@ docs/architecture/
 | [0049](decisions/0049-relay-prowlarr-through-the-native-socket.md) | Relay Prowlarr search and metainfo through the native socket | accepted |
 | [0050](decisions/0050-dtcg-json-as-the-design-token-master.md) | DTCG JSON in the repository as the design token master | proposed |
 | [0051](decisions/0051-custom-player-controls-with-an-in-player-track-panel.md) | Custom player controls with an in-player track panel and a next-episode offer | proposed |
+| [0052](decisions/0052-adopt-the-flat-spatial-gallery-art-direction.md) | Adopt the flat "spatial gallery" art direction (supersedes ADR-0042) | accepted |
 | [0053](decisions/0053-pi-retrieval-topology.md) | Pi retrieval topology and ARM64 builds | accepted, Pi qualification pending |
 
 ## Specifications and QA

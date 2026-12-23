@@ -1,7 +1,8 @@
 # Design system
 
 The tokens, components, wording, accessibility review and handoff specs of the PopCornTV
-redesign (epic #401, step 6 of the design study, #399), built on art direction C (ADR-0042).
+redesign (epic #401, step 6 of the design study, #399), built on art direction C (ADR-0042), then moved to flat direction D (ADR-0052) on 2026-12-22 in
+#481: colour, type, icon and focus-motion tokens.
 
 - Status: repository part **validated** by the owner on 2026-12-17; the Penpot library is drawn
   in #496 (see § Penpot).
@@ -13,7 +14,7 @@ redesign (epic #401, step 6 of the design study, #399), built on art direction C
 |---|---|
 | [`tokens/`](tokens/) | The token master, DTCG 2025.10 JSON, five sets |
 | [`contrast-pairs.json`](contrast-pairs.json) | The colour pairs to check, each with its threshold or its exemption |
-| [`contrast-table.generated.md`](contrast-table.generated.md) | 46 colour pairs, computed from the tokens, 0 failing |
+| [`contrast-table.generated.md`](contrast-table.generated.md) | 47 colour pairs, computed from the tokens, 0 failing |
 | [`component-inventory.md`](component-inventory.md) | Every component, where it is used, its variants and states |
 | [`ux-writing.md`](ux-writing.md) | Voice, rules and the French and English strings of the fixed interface |
 | [`accessibility-review.md`](accessibility-review.md) | WCAG 2.2 AA review of the system |
@@ -41,9 +42,9 @@ Stated once here; every other document links to this section.
 | Set | File | Holds | Applies |
 |---|---|---|---|
 | Primitive | `primitive.tokens.json` | Raw scales: colour (OKLCH, or sRGB for white and the avatar colours, each with its hex), type, space, size, radius, stroke, shadow, motion, z, breakpoints | Always; colours never read by a component directly |
-| Semantic | `semantic.dark.tokens.json` | Roles: background, surface, text, action, focus, status, progress, skeleton, scrim | Always (single dark theme, ADR-0042) |
+| Semantic | `semantic.dark.tokens.json` | Roles: background, surface, text, action, focus, status, progress, skeleton, scrim | Always (single dark theme, ADR-0052) |
 | Viewport web | `viewport.web.tokens.json` | Type styles, control height, target 44 px, gutters, poster and profile sizes | Web shell, any width (a 1920 px window included) |
-| Viewport TV | `viewport.tv.tokens.json` | The same names with TV values: body 30 px, target 72 px, 5 % safe margin | TV shell, 1920 × 1080 |
+| Viewport TV | `viewport.tv.tokens.json` | The same names with TV values: body 28 px, target 72 px, 5 % safe margin | TV shell, 1920 × 1080 |
 | Component | `component.tokens.json` | Per-component aliases (button, avatar, poster, chip, sheet, dialog, player) | Always |
 
 Rules (the checker enforces the alias direction):
@@ -55,10 +56,11 @@ Rules (the checker enforces the alias direction):
 - An alias points down only: primitive → nothing, semantic → primitive, component → semantic or
   primitive, viewport → primitive.
 - The two viewport sets hold the same names and types, so one layout serves both (D1 B).
-- Translucency stays in the three colour tokens that need it (`color.scrim`, `color.veil`,
-  `color.hover-overlay`); there is no opacity scale.
+- Translucency stays in the colour tokens that need it (`color.scrim`, `color.veil`,
+  `color.hover-overlay`, `color.glass.fill`, `color.glass.edge`) and in `shadow.glow`; there is no
+  opacity scale.
 
-Motion: `duration.press` 120 ms, `duration.ui` 150 ms, `duration.focus` 260 ms,
+Motion: `duration.press` 120 ms, `duration.ui` 150 ms, `duration.focus` 240 ms,
 `duration.overlay` 300 ms, `ease.out` for anything entering or answering an input.
 
 ## Choices made in this brick
@@ -116,7 +118,7 @@ comparison with a Penpot export is not in C; it is #489.
 | The checker can enforce it | 20 | 3 — needs a per-component allow list | 3 — layer order for aliases; a colour read by a component is caught in review | 1 |
 | Total /500 | 100 | 340 | **440** | 220 |
 
-Sensitivity: A leads only if a second theme changed the spacing too, which ADR-0042 rules out.
+Sensitivity: A leads only if a second theme changed the spacing too, which ADR-0052 rules out (dark only).
 The avatar palette (`avatar.fill.*`) is an identity palette: it aliases its primitives directly
 because a profile keeps its colour whatever the theme.
 
@@ -127,11 +129,10 @@ because a profile keeps its colour whatever the theme.
 
 ## Penpot
 
-- Files created in `50_work`: `06_foundations` (shared library) and `06_components`, both empty.
+- Connected through the project MCP key on 2026-12-22 (#481); the two empty `50_work` files
+  created on 2026-12-17 were deleted that day.
 - Not done: token import, the foundations boards, the component sheets (web and TV), PNG exports.
-  The Penpot MCP entry is missing from the workstation configuration; the drawing is #496, resumed
-  when the owner restores it.
-- After validation the files move to `01_foundations` and `10_components`.
+  The drawing is #496: draw in `50_work`, then move to `01_foundations` and `10_components`.
 
 ## Exit check
 
