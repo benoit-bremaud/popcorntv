@@ -55,7 +55,10 @@ sequenceDiagram
   Recovery then fails, and a new session is needed (#564).
 - A grant is pending when the answer to a start was lost. The transfer may then be running, so only a fresh
   paused state removes the grant.
-- Taking the film back needs no free space: it adds no byte, and a full disk must not prevent the stop.
+- The server asks for no free space to take the film back: it adds no byte. The engine keeps its own
+  rule: when the volume falls below its reserve, it stops the client, and a new session is needed (#564).
+- The second look covers reads only. If the epoch changes while a start or a stop command runs, the
+  engine stops the client, because the effect of that command is uncertain.
 - The stop and the first look may each take 45 seconds, because the engine checks everything first.
 - The new epoch may be written in the middle of a check. The engine then checks everything once more, and
   stops the client only if that check fails too.

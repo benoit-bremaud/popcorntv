@@ -1054,6 +1054,21 @@ describe('writer-owned creation', () => {
     expect(limited.list()).toHaveLength(1);
   });
 
+  it('refuses a replaced film file and keeps the previous epoch', () => {
+    const h = setup();
+    const row = h.reserve();
+    const repo = new CacheRepository(h.db, readonlyView(h), h.now);
+    expect(repo.completeCreate(h.epoch, row.id, h.real.create(row.id))).toBe(true);
+    const payload = join(h.root, row.id, 'payload');
+    renameSync(payload, join(h.folder, 'original'));
+    writeFileSync(payload, '', { mode: 0o600 });
+    const before = repo.list();
+    expect(() => repo.requalify(h.epoch, row.id)).toThrow();
+    expect(() => repo.beginRecovery()).toThrow();
+    expect(repo.list()).toEqual(before);
+    expect(repo.isCurrent(h.epoch)).toBe(true);
+  });
+
   it('checks headroom before dispatch and preserves the binding if resampling fails', () => {
     const h = setup();
     const row = h.reserve();

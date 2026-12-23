@@ -698,9 +698,9 @@ These rows come from local tests only. The runs on the Pi wait for the owner's q
 |---|---|---|
 | E566-01 | The real server transport and the engine create, measure and promote one same file | Docker, client and Pi are simulated |
 | E566-02 | A lost answer, asked again, returns the same empty file | Not run on the Pi |
-| E566-03 | Server restarted during a transfer: the client stays, the transfer can only be read and stopped | Not run on the Pi |
+| E566-03 | Server restarted during a transfer: the client stays, the transfer can only be read and stopped. Limit: a restart during a start or stop command stops the client, and a new session is needed | Not run on the Pi |
 | E566-04 | Subtle: restart in the middle of a check. The engine looks once more, and stops the client if that fails too | The length of a check on the Pi is not measured |
 | E566-05 | Subtle: server away until the rate grant expires during a transfer: the engine stops the client | A new session is needed (#564) |
 | E566-06 | Deleting a film is refused on the Pi | Waits for the owner's decision |
-| E566-07 | Subtle: the answer to a start is lost, then the server restarts: the transfer is stopped before anything else | Not run on the Pi |
-| E566-08 | Subtle: disk full after a restart: the film is still taken back and stopped | Not run on the Pi |
+| E566-07 | Subtle: the answer to a start is lost, then the server restarts: the transfer is stopped before anything else. Limit: if the restart falls during a command still running, the client is stopped instead | Not run on the Pi |
+| E566-08 | Subtle: too little space for a new film after a restart: the server still takes the film back and stops it. Limit: when the volume falls below its reserve, the engine stops the client and a new session is needed | Not run on the Pi |

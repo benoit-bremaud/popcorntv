@@ -127,7 +127,7 @@ export class RetrievalCache {
 
   /**
    * Resumes a durable eviction before rehashing retained owned objects; no path is adopted.
-   * Rows already reconciled in this epoch are skipped, so a retry resumes the work; every
+   * Rows a writable cache already reconciled in this epoch are skipped, so a retry resumes; every
    * row is tried before reporting the first failure. Local hashing has no overall deadline
    * (only stop() or the caller cancel it); each adapter call keeps its own bound. A row whose
    * adapter call fails counts as failed once that call has settled; an adapter that ignores

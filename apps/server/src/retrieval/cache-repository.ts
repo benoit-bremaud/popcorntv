@@ -137,12 +137,9 @@ export class CacheRepository {
           const rows = this.list();
           if (!rows.length) this.files.sample([]);
           const film = rows[0];
-          if (
-            rows.length > 1 ||
-            (film?.cacheObject &&
-              (this.eviction() || !this.accepted(film) || !this.hasIdentity(film)))
-          )
+          if (rows.length > 1 || (film?.cacheObject && (this.eviction() || !this.accepted(film))))
             throw new Error('Cannot recover native film identity');
+          if (film?.cacheObject) this.assertIdentity(film);
         }
         const epoch = randomUUID();
         this.db
@@ -301,9 +298,13 @@ export class CacheRepository {
     );
   }
 
-  // Stopping an existing writer must remain possible when no new allocation fits.
-  private hasIdentity(row: CacheGeneration): boolean {
-    return this.files.sample([row]).allocated.has(row.id);
+  /**
+   * Throws unless the bound file is still the exact one. No free space is asked for: the bytes are
+   * already reserved, and an existing writer must stay stoppable. The film may also start again,
+   * because the engine checks its own quota before every start.
+   */
+  private assertIdentity(row: CacheGeneration): void {
+    this.files.sample([row]);
   }
 
   /** Native pins require a current epoch. Restore identity only, never previous byte permissions. */
@@ -316,10 +317,10 @@ export class CacheRepository {
           !this.current(epoch) ||
           this.eviction() ||
           !row?.cacheObject ||
-          !this.accepted(row) ||
-          !this.hasIdentity(row)
+          !this.accepted(row)
         )
           return undefined;
+        this.assertIdentity(row);
         this.db
           .update(generations)
           .set({
