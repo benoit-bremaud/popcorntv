@@ -1,7 +1,7 @@
 # Accepted Trivy findings. Every entry needs a scope (`paths`, or `purls` for OS packages,
 # which have no file path), `expired_at` and `statement`.
 #
-# #110, #502, #528: unfixed HIGH CVEs in Debian 13 base packages of the runtime
+# #110, #502, #528, #573: unfixed HIGH CVEs in Debian 13 base packages of the runtime
 # image. None is in the media path (FFmpeg is a static upstream build, see Dockerfile); the
 # container runs one non-root Node process and never calls these tools on untrusted input.
 # Debian has no fix yet (status affected / fix_deferred). The image scan runs without
@@ -76,6 +76,10 @@ vulnerabilities:
     purls: [pkg:deb/debian/perl-base]
     expired_at: 2027-02-07
     statement: 'perl-base is needed by dpkg only; the app never runs Perl. Debian status fix_deferred. Re-check: #116.'
+  - id: CVE-2026-146838
+    purls: [pkg:deb/debian/libc6, pkg:deb/debian/libc-bin]
+    expired_at: 2027-02-07
+    statement: 'Overflow in wcrtomb/wcsrtombs under a CP1255 locale (yi_US); the image has only C, C.utf8 and POSIX, and no locale sources (#573). Debian status no-dsa, no fix. Re-check: #116.'
 # #328: the VPN gateway keeps root with NET_ADMIN to manage the kernel WireGuard interface and the
 # firewall (ADR-0035); the client sharing its namespace is non-root with every capability dropped.
 misconfigurations:
