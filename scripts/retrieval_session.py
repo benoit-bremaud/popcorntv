@@ -25,6 +25,7 @@ import json
 import os
 import pwd
 import re
+import signal
 import subprocess
 from uuid import uuid4
 
@@ -37,17 +38,18 @@ from retrieval_session_config import (
     load_template,
     publish,
     server_client,
+    staged_name,
 )
 from retrieval_session_containers import (
     docker_group,
-    installation_inventory,
     project_running,
 )
 from retrieval_session_engine import require_loaded, start_engine, withdraw_engine
 from retrieval_session_layout import apply_installation_layout, apply_runtime_layout
 from retrieval_session_store import (
+    ConfirmationNeeded,
     SessionStore,
-    close_tracked_session,
+    close_generation,
     create_store,
     session_lock,
 )
@@ -56,8 +58,7 @@ _ROOT = Path("/")
 STAGING_PROJECT = "popcorntv-pi-staging"
 STEPS = Path(__file__).with_name("retrieval_session_steps.py")
 _ANSWER_LIMIT = 64 * 1024
-# Both codes mean that the owner must name the exact containers.
-_CONFIRM = ("session_confirmation_required", "session_confirmation_mismatch")
+_END_SECONDS = 60
 
 
 def _step(
@@ -77,24 +78,42 @@ def _step(
             "HOME": home,
             "LC_ALL": "C",
             "MEDIA_ROOT": media_root,
+            # The operator's own Docker context must never choose another daemon.
+            "DOCKER_HOST": "unix:///var/run/docker.sock",
             "TRIVY_OUT": home + "/.cache/popcorntv-trivy",
         }
-        result = subprocess.run(
+        with subprocess.Popen(
             ["/usr/bin/python3", "-I", "-B", str(STEPS), name],
             user=1000,
             group=1000,
             extra_groups=[group],
             env=env,
             cwd="/",
-            input=json.dumps(request).encode("utf-8"),
+            stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            timeout=seconds,
-            check=False,
-        )
+            start_new_session=True,
+        ) as process:
+            code, raw = _exchange(process, json.dumps(request).encode(), seconds)
     except (KeyError, OSError, subprocess.SubprocessError):
         raise Refusal("session_step_unconfirmed") from None
-    return _step_answer(result.returncode, result.stdout)
+    return _step_answer(code, raw)
+
+
+def _exchange(
+    process: subprocess.Popen[bytes], request: bytes, seconds: int
+) -> tuple[int, bytes]:
+    """Let an interrupted step stop its own containers before it ends."""
+    try:
+        raw, _errors = process.communicate(request, timeout=seconds)
+    except BaseException:
+        try:
+            process.send_signal(signal.SIGINT)
+            process.wait(_END_SECONDS)
+        finally:
+            process.kill()
+        raise
+    return process.returncode, raw
 
 
 def _step_answer(code: int, raw: bytes) -> dict[str, object]:
@@ -128,14 +147,21 @@ def _retire_server_file(generation: str, client: str) -> None:
             lifetime._directory(_ROOT, "etc/popcorntv") as parent,
             lifetime._directory(_ROOT, OPERATOR_FILES) as closed,
         ):
-            if not lifetime._exists(parent, SERVER_FILE):
-                return
-            if server_client(parent) != client:
-                return
-            target = generation + ".server-closed.json"
-            if lifetime._exists(closed, target):
-                raise Refusal("session_server_file_conflict")
-            os.rename(SERVER_FILE, target, src_dir_fd=parent, dst_dir_fd=closed)
+            draft = staged_name(SERVER_FILE, generation)
+            moves = (
+                {draft: ".server-draft.json"} if lifetime._exists(parent, draft) else {}
+            )
+            if (
+                lifetime._exists(parent, SERVER_FILE)
+                and server_client(parent) == client
+            ):
+                moves[SERVER_FILE] = ".server-closed.json"
+            for name, suffix in moves.items():
+                if lifetime._exists(closed, generation + suffix):
+                    raise Refusal("session_server_file_conflict")
+                os.rename(
+                    name, generation + suffix, src_dir_fd=parent, dst_dir_fd=closed
+                )
             os.fsync(closed)
             os.fsync(parent)
     except (OSError, ValueError, RecursionError, lifetime.LifetimeRefusal):
@@ -184,49 +210,22 @@ class _Close:
         return saved or b""
 
 
-def _close_empty(generation: str, identity: str, close: _Close) -> None:
-    def inventory(_generation: str) -> tuple[str, ...]:
-        return tuple(installation_inventory(identity).values())
-
-    with session_lock(generation, closing=True) as session:
-        session.require_installation(identity)
-        if close.stopped_server_record(generation) is not None:
-            raise Refusal("session_tracking_present")
-        if inventory(generation):
-            raise Refusal("session_confirmation_required")
-        # Refuse a lost record before anything moves.
-        session.require_empty(inventory)
-        if withdraw_engine(generation) is not True:
-            raise Refusal("session_engine_unconfirmed")
-        close.archive(generation, None)
-        session.finish_empty_close(inventory)
-
-
 def close_session(
     generation: str, storage: Path, confirmed: dict[str, str] | None
 ) -> dict[str, object]:
     """Close once, or say exactly what the owner must confirm. Safe to run again."""
-    identity = ""
     try:
         close = _Close(generation, storage)
-        # The choice made here is proven again under the session lock.
-        identity, record = close.read()
-        if record is None and confirmed is None:
-            _close_empty(generation, identity, close)
-        else:
-            close_tracked_session(
-                generation,
-                identity,
-                stopped_server_record=close.stopped_server_record,
-                withdraw_engine=withdraw_engine,
-                archive_empty_session=close.archive,
-                confirmed_partial=confirmed,
-            )
-    except Refusal as error:
-        refused: dict[str, object] = {"refused": str(error)}
-        if str(error) in _CONFIRM:
-            refused["containers"] = installation_inventory(identity)
-        return refused
+        close_generation(
+            generation,
+            close.read()[0],
+            stopped_server_record=close.stopped_server_record,
+            withdraw_engine=withdraw_engine,
+            archive=close.archive,
+            confirmed=confirmed,
+        )
+    except ConfirmationNeeded as error:
+        return {"refused": str(error), "containers": error.containers}
     return {"generation": generation, "closed": True}
 
 
@@ -307,6 +306,8 @@ def start_session(generation: str, storage: Path, media_root: str) -> dict[str, 
         return {"refused": str(error), "close_required": spent}
     except (OSError, ValueError, KeyError, TypeError):
         return {"refused": "session_start_failed", "close_required": spent}
+    except KeyboardInterrupt:
+        return {"refused": "session_interrupted", "close_required": spent}
     return {"generation": generation, "started": True}
 
 
@@ -346,7 +347,7 @@ def main(argv: list[str]) -> int:
         elif (
             re.fullmatch(r"[0-9a-f]{32}", args.generation) is None
             or args.storage is None
-            or (args.operation == "start" and confirmed is not None)
+            or (args.operation == "start" and (confirmed or not args.media_root))
         ):
             raise Refusal("session_arguments_invalid")
         elif args.operation == "start":
@@ -355,6 +356,10 @@ def main(argv: list[str]) -> int:
             result = close_session(args.generation, args.storage, confirmed)
     except (Refusal, lifetime.LifetimeRefusal) as error:
         result = {"refused": str(error)}
+    except (OSError, ValueError, KeyError, TypeError):
+        result = {"refused": "session_command_failed"}
+    except KeyboardInterrupt:
+        result = {"refused": "session_interrupted"}
     print(json.dumps(result, sort_keys=True))
     return 1 if "refused" in result else 0
 

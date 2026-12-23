@@ -8,6 +8,7 @@ import os
 import socket
 import stat
 import subprocess
+import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -31,6 +32,8 @@ class Systemd:
         self.sockets = base / "run/popcorntv-retrieval"
         self.sockets.mkdir()
         self.record = self.tree.record
+        self.table = base / "proc/net/unix"
+        self.table.parent.mkdir(parents=True, exist_ok=True)
         self.latch = base / "run" / lifetime._latch(self.token).removeprefix("run/")
         self.native, self.writer = engine._units(self.token)
         self.active = {self.native: "inactive", self.writer: "inactive"}
@@ -69,9 +72,16 @@ class Systemd:
             self.on[name]()
         return ""
 
-    def open_sockets(self, mode: int = 0o600) -> None:
+    def open_sockets(self, mode: int = 0o600, *, listening: bool = True) -> None:
+        flags = "00010000" if listening else "00000000"
+        rows = ["Num RefCount Protocol Flags Type St Inode Path"]
         for name in ("control.sock", "search.sock"):
             path = self.sockets / name
+            rows.append(f"0: 02 0 {flags} 0001 01 9 /run/popcorntv-retrieval/{name}")
+            self.table.write_text("\n".join(rows) + "\n0: 03 0 00000000 0001 03 8\n")
+            if path.exists():
+                path.chmod(mode)
+                continue
             # The real path can exceed the 108-byte socket limit, so bind a relative one.
             before = Path.cwd()
             os.chdir(self.sockets)
@@ -210,10 +220,44 @@ def test_sockets_that_never_come_end_in_a_bounded_refusal(systemd: Systemd) -> N
     assert systemd.elapsed == engine.READY_SECONDS
 
 
-def test_an_open_socket_mode_is_refused(systemd: Systemd) -> None:
-    systemd.on["sleep"] = lambda: systemd.open_sockets(0o666)
+@pytest.mark.parametrize("case", ["mode", "bound"])
+def test_an_engine_that_only_bound_its_sockets_is_not_ready_yet(
+    systemd: Systemd, case: str
+) -> None:
+    def later() -> None:
+        early = systemd.elapsed < 5
+        systemd.open_sockets(
+            0o755 if early and case == "mode" else 0o600,
+            listening=not early or case == "mode",
+        )
+
+    systemd.on["sleep"] = later
+    systemd.start()
+    assert systemd.elapsed == 5
+
+
+def test_a_socket_of_another_user_is_refused(
+    systemd: Systemd, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(engine, "_ENGINE_UID", os.getuid() + 1)
+    systemd.on["sleep"] = lambda: systemd.open_sockets()
     with pytest.raises(Refusal, match="^session_socket_unsafe$"):
         systemd.start()
+
+
+def test_the_real_kernel_tells_a_bound_socket_from_a_listening_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(engine, "_ROOT", Path("/"))
+    with (
+        tempfile.TemporaryDirectory(dir="/tmp") as folder,
+        socket.socket(socket.AF_UNIX) as item,
+    ):
+        path = folder + "/control.sock"
+        item.bind(path)
+        assert path not in engine._listening()
+        item.listen()
+        assert path in engine._listening()
 
 
 def _running(systemd: Systemd) -> None:
@@ -238,6 +282,17 @@ def test_withdrawal_signals_the_engine_once_and_never_stops_a_unit(
     assert systemd.calls == [
         ["kill", "--kill-whom=main", "--signal=SIGTERM", systemd.native]
     ]
+
+
+def test_an_engine_that_ends_before_its_signal_is_read_again(systemd: Systemd) -> None:
+    systemd.active[systemd.native], systemd.pid = "active", "42"
+
+    def gone() -> None:
+        systemd.ended()
+        raise Refusal("session_systemd_unconfirmed")
+
+    systemd.on["kill native"] = gone
+    assert systemd.withdraw() is True
 
 
 def test_withdrawal_revokes_a_permit_before_reading_the_unit(systemd: Systemd) -> None:

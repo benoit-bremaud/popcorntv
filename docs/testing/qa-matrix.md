@@ -712,14 +712,17 @@ The runs on the Pi wait for the owner's qualification (#509).
 
 | Case | Evidence | Remaining boundary |
 |---|---|---|
-| E564-01 | A start runs every step in order. A failure at any step after the marker spends the session, and the close then succeeds | Real run on the Pi |
+| E564-01 | A start runs every step in order. A failure at any step after the marker spends the session, and the close then succeeds. Docker, systemd and mounts are doubles, and this test replaces the container removal | Real run on the Pi |
 | E564-02 | A failure before the marker changes nothing, and the same generation starts afterwards | Real run on the Pi |
 | E564-03 | Subtle: a close interrupted after each step is finished by the same command | Real run on the Pi |
 | E564-04 | Two commands at once: one runs, the other changes nothing | Real lock files, one computer |
 | E564-05 | Subtle: a queued start is cancelled, a running start ends on the revoked permit | Real disposable user units, not system units |
-| E564-06 | A container that is missing without a recorded removal is refused until the owner confirms its exact id | Real run on the Pi |
+| E564-06 | Subtle: one or all containers pruned after a reboot: closing lists the ids, accepts them once confirmed, and a new session can start | Synthetic Docker answers, real run on the Pi |
 | E564-07 | A session that holds a film or an unknown file is not closed | Delivery 2 |
 | E564-08 | Subtle: an owner record that already gives an observed id, or whose two parts disagree, is refused before anything changes | Real engine configuration decoder, synthetic values |
+| E564-09 | Subtle: an engine that has bound its sockets but does not listen yet is not reported ready | Real kernel socket table, synthetic engine |
+| E564-10 | Ctrl-C during a step: it stops its own containers, and the answer still says whether to close | Real process, no Docker |
+| E564-11 | A first start without the engine's folder, the download folder or the media option is refused before the session is spent | Synthetic root tree |
 
 ## Gateway namespace — #583, 2026-12-23
 

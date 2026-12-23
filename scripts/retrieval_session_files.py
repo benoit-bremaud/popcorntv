@@ -84,7 +84,11 @@ def _folder(root: Path, generation: str) -> Path:
 
 
 def _require_no_film(root: Path) -> None:
-    for path in (guarded_downloads(root), root / "downloads"):
+    try:
+        guarded = guarded_downloads(root)
+    except FileNotFoundError:
+        raise Refusal("session_downloads_missing") from None
+    for path in (guarded, root / "downloads"):
         if any(path.iterdir()):
             raise Refusal("session_holds_files")
 

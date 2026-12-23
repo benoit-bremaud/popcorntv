@@ -31,7 +31,8 @@ SERVER_FILE = "retrieval-server.json"
 _SERVER_LIMIT = 64 * 1024
 SOCKET = "/run/popcorntv-retrieval/control.sock"
 # Only used to check the owner's record before any container exists.
-_SAMPLE = ("1" * 64, "2" * 64, "net:[1]")
+# The longest possible namespace, so that the size check covers every real one.
+_SAMPLE = ("1" * 64, "2" * 64, "net:[" + "9" * 20 + "]")
 _NAMESPACE = re.compile(r"net:\[[1-9][0-9]{0,19}\]")
 _CREDENTIALS = (("credential", "credential"), ("search_credential", "searchCredential"))
 
@@ -184,9 +185,13 @@ def load_template(generation: str) -> SessionTemplate:
         raise Refusal("session_record_invalid") from None
 
 
+def staged_name(name: str, generation: str) -> str:
+    return f".{name}.{generation}.new"
+
+
 def _publish(folder: str, name: str, content: bytes, generation: str) -> None:
     """Show the whole private file or none, and never replace one."""
-    staged = f".{name}.{generation}.new"
+    staged = staged_name(name, generation)
     with lifetime._directory(_ROOT, folder) as parent:
         fd = os.open(
             staged,

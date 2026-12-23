@@ -25,7 +25,7 @@ sequenceDiagram
   participant D as Docker
   participant F as Dedicated storage
   O->>C: plan
-  C-->>O: new generation, the store is created the first time
+  C-->>O: new generation, the durable folders are created the first time
   O->>O: install the units of this generation, reload systemd
   O->>O: write the session record and the Prowlarr key record
   O->>C: start (generation)
@@ -74,9 +74,9 @@ sequenceDiagram
   E->>E: prepare the client {t ≤ 5 s}, commit the launch intent
   E->>D: start the exact client once {t ≤ 20 s}
   alt [client running, network and lifetime confirmed]
-    E->>E: open control.sock and search.sock
-    C->>S: poll the unit state and both sockets {t ≤ 60 s}
-    S-->>C: active, sockets present
+    E->>E: listen on control.sock and search.sock after its first supervision
+    C->>S: poll the unit state and both listening sockets {t ≤ 60 s}
+    S-->>C: active, both sockets listening
     Note over C: Report ready. The owner starts the staging server last.
   else [timeout, refusal or unknown result]
     E->>D: stop the exact client
@@ -115,8 +115,10 @@ sequenceDiagram
   C->>S: confirm no job and unit inactive {t ≤ 60 s}
   C->>L: stop Prowlarr, client, gateway (1000)
   L-->>C: state of each recorded id
-  alt [unit active, or an id running, missing or unconfirmed]
+  alt [unit active, or an id running or unconfirmed]
     C-->>O: refuse, delete nothing
+  else [an id missing without the confirmation of the owner]
+    C-->>O: refuse, delete nothing, list every id of the session
   else [all stopped]
     C->>C: record each id as stopped
     Note over C: Continues in "Remove and archive"
@@ -166,7 +168,8 @@ sequenceDiagram
 
   | Recorded state of an id | Docker says | Result |
   |---|---|---|
-  | stopped | absent | refuse: something else removed it, the owner confirms the exact id |
+  | not removed yet | absent | refuse and list the ids. Once the owner confirms them all, write "missing", then go on |
+  | missing | present again | refuse |
   | removing | present and stopped | remove again |
   | removing | absent | the id is gone after a durable intent: write "removed" |
   | removing or removed | present and running | refuse |

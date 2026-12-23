@@ -109,12 +109,12 @@ def test_close_with_archive_retry(issued: tuple[str, bytes], daemon: Daemon) -> 
     archive = Mock(side_effect=[Refusal("archive_failed"), raw])
 
     def close() -> None:
-        store.close_tracked_session(
+        store.close_generation(
             token,
             IDENTITY,
             stopped_server_record=lambda _: raw,
             withdraw_engine=lambda _: True,
-            archive_empty_session=archive,
+            archive=archive,
         )
 
     with pytest.raises(Refusal, match="archive_failed"):
@@ -134,12 +134,12 @@ def test_withdrawal_required(issued: tuple[str, bytes], daemon: Daemon) -> None:
     token, raw = issued
     archive = Mock()
     with pytest.raises(Refusal, match="engine_unconfirmed"):
-        store.close_tracked_session(
+        store.close_generation(
             token,
             IDENTITY,
             stopped_server_record=lambda _: raw,
             withdraw_engine=lambda _: False,
-            archive_empty_session=archive,
+            archive=archive,
         )
     archive.assert_not_called()
     assert not daemon.events
@@ -206,13 +206,13 @@ def test_partial_install_requires_exact_owner_confirmation_and_resumes(
     archive = Mock(side_effect=[Refusal("archive_failed"), None])
 
     def close(expected: dict[str, str] | None) -> None:
-        store.close_tracked_session(
+        store.close_generation(
             token,
             IDENTITY,
             stopped_server_record=lambda _: None,
             withdraw_engine=lambda _: True,
-            confirmed_partial=expected,
-            archive_empty_session=archive,
+            confirmed=expected,
+            archive=archive,
         )
 
     for wrong in (
@@ -229,9 +229,10 @@ def test_partial_install_requires_exact_owner_confirmation_and_resumes(
     evidence = archive.call_args.args[1]
     archive.side_effect = None
     archive.return_value = evidence
-    with pytest.raises(Refusal, match="tracking_changed"):
+    with pytest.raises(Refusal, match="confirmation_mismatch"):
         close({"gluetun": IDS.gateway})
-    close(confirmed)
+    # The list is remembered: the same plain command finishes the close.
+    close(None)
     assert daemon.events == [
         action + key for action in ("stop", "rm") for key in ORDER[1:]
     ]
@@ -246,12 +247,12 @@ def test_restarted_id_after_interrupted_removal_is_not_stopped_again(
     archive = Mock()
 
     def close() -> None:
-        store.close_tracked_session(
+        store.close_generation(
             token,
             IDENTITY,
             stopped_server_record=lambda _: raw,
             withdraw_engine=lambda _: True,
-            archive_empty_session=archive,
+            archive=archive,
         )
 
     with monkeypatch.context() as patch:
@@ -275,13 +276,13 @@ def test_other_installation_refused_before_any_callback(
     token, _ = issued
     boundary = Mock()
     with pytest.raises(Refusal, match="installation_mismatch"):
-        store.close_tracked_session(
+        store.close_generation(
             token,
             "b" * 16,
             stopped_server_record=boundary,
             withdraw_engine=boundary,
-            archive_empty_session=boundary,
-            confirmed_partial=IDS.by_role(),
+            archive=boundary,
+            confirmed=IDS.by_role(),
         )
     boundary.assert_not_called()
     assert not daemon.events

@@ -23,9 +23,36 @@ _DIRECTORY = "var/lib/popcorntv/retrieval-sessions"
 _LOCK = "session.lock"
 
 
-_STEP = re.compile(r"(?:closing|removing|removed)-[0-9a-f]{64}|stopped")
+_STEP = re.compile(
+    r"(?:closing|removing|removed|missing)-[0-9a-f]{64}|stopped"
+    r"|confirmed(?:-[0-9a-f]{64}){1,3}"
+)
+_ROLES = ("gluetun", "client", "prowlarr")
 _PHASE = re.compile(r"installing|installed-[0-9a-f]{64}")
 Inspect = Callable[[str], Literal["stopped", "absent", "running", "unknown"]]
+
+
+class ConfirmationNeeded(Refusal):
+    """The owner must check these exact containers, then name them to continue."""
+
+    def __init__(self, reason: str, containers: dict[str, str]) -> None:
+        super().__init__(reason)
+        self.containers = containers
+
+
+def _digest(raw: bytes) -> str:
+    return "closing-" + hashlib.sha256(raw).hexdigest()
+
+
+def _partial(identity: str, containers: dict[str, str]) -> bytes:
+    return json.dumps(
+        {
+            "kind": "partial-install-v1",
+            "installation": identity,
+            "containers": containers,
+        },
+        sort_keys=True,
+    ).encode("ascii")
 
 
 def _record(raw: bytes) -> TrackedIds:
@@ -109,7 +136,9 @@ class SessionStore:
         self._closing = closing
         self._steps = steps
         self._installation = installation
+        self._names: dict[str, str] = {}
         self._ids: tuple[str, ...] = ()
+        self._may_miss = False
         self._tracking_attempted = False
         self._confirmed = False
         self._attempted = installation is not None
@@ -126,6 +155,11 @@ class SessionStore:
     def issued(self) -> bool:
         """True as soon as an issued marker may exist, even when its write is uncertain."""
         return self._attempted
+
+    @property
+    def containers(self) -> dict[str, str]:
+        """The exact containers bound to this close, by role."""
+        return dict(self._names)
 
     def installing(self) -> None:
         """Call before the first container: from here, an empty Docker list proves less."""
@@ -153,61 +187,78 @@ class SessionStore:
     ) -> TrackedIds:
         """Bind the tracked record before revocation, including retries from an archive.
 
-        The start may stop between the record and its marker. The owner then confirms the ids.
+        The start may stop between the record and its marker. The owner then confirms the ids,
+        once. Naming them also accepts a container that something else has removed.
         """
         self._reset_close()
         record = _record(raw)
+        names = record.by_role()
         if self._phase == "installing":
-            if confirmed != record.by_role():
-                raise Refusal("session_confirmation_mismatch")
-        elif self._phase != "installed-" + hashlib.sha256(raw).hexdigest():
+            known = _digest(raw) in self._steps
+        elif self._phase == "installed-" + hashlib.sha256(raw).hexdigest():
+            known = True
+        else:
             raise Refusal("session_tracking_changed")
-        elif confirmed is not None:
-            raise Refusal("session_tracking_exists")
-        self._bind(raw, (record.prowlarr, record.client, record.gateway))
+        if confirmed != names and not (known and confirmed is None):
+            raise ConfirmationNeeded("session_confirmation_mismatch", names)
+        self._bind(raw, names, confirmed is not None)
         return record
 
-    def begin_partial_close(self, identity: str, confirmed: dict[str, str]) -> bytes:
-        """Only for a proven interrupted install. A retry supplies the same full list."""
+    def remembered(self, identity: str) -> dict[str, str] | None:
+        """The list that the owner confirmed for the partial close already begun, if any."""
+        for step in self._steps:
+            if step.startswith("confirmed-"):
+                names = dict(zip(_ROLES, step.split("-")[1:], strict=False))
+                if _digest(_partial(identity, names)) in self._steps:
+                    return names
+        return None
+
+    def begin_partial_close(
+        self, identity: str, confirmed: dict[str, str] | None
+    ) -> bytes:
+        """Only for a proven interrupted install. A retry finds the confirmed list again."""
         self._reset_close()
         self.require_installation(identity)
         if self._phase != "installing":
             raise Refusal("session_tracking_missing")
-        roles = ("gluetun", "client", "prowlarr")
-        if not confirmed or set(confirmed) != set(roles[: len(confirmed)]):
+        remembered = self.remembered(identity)
+        names = remembered or installation_inventory(identity)
+        if set(names) != set(_ROLES[: len(names)]):
             raise Refusal("session_partial_invalid")
-        actual = installation_inventory(identity)
-        if not self._steps and actual != confirmed:
-            raise Refusal("session_confirmation_mismatch")
-        raw = json.dumps(
-            {
-                "kind": "partial-install-v1",
-                "installation": identity,
-                "containers": confirmed,
-            },
-            sort_keys=True,
-        ).encode("ascii")
-        self._bind(
-            raw, tuple(confirmed[role] for role in reversed(roles) if role in confirmed)
-        )
+        if confirmed != names and not (confirmed is None and remembered):
+            reason = "required" if confirmed is None else "mismatch"
+            raise ConfirmationNeeded("session_confirmation_" + reason, names)
+        raw = _partial(identity, names)
+        self._ensure("-".join(["confirmed", *(names[r] for r in _ROLES if r in names)]))
+        self._bind(raw, names, confirmed is not None)
         return raw
+
+    def _steps_of(self, *kinds: str) -> set[str]:
+        return {step for step in self._steps if step.partition("-")[0] in kinds}
 
     def _reset_close(self) -> None:
         if not self._closing or self._parent is None:
             raise Refusal("session_transition_invalid")
-        self._confirmed = False
+        self._confirmed = self._may_miss = False
         self._tracking_attempted = True
         self._ids = ()
 
-    def _bind(self, raw: bytes, ids: tuple[str, ...]) -> None:
-        digest = "closing-" + hashlib.sha256(raw).hexdigest()
+    def _bind(self, raw: bytes, names: dict[str, str], may_miss: bool) -> None:
+        ids = tuple(names[role] for role in reversed(_ROLES) if role in names)
+        digest = _digest(raw)
         sequence = [digest, "stopped"]
         for identifier in ids:
             sequence.extend([f"removing-{identifier}", f"removed-{identifier}"])
-        if self._steps != set(sequence[: len(self._steps)]):
+        done = self._steps - self._steps_of("missing", "confirmed")
+        missing = {f"missing-{identifier}" for identifier in ids}
+        if (
+            done != set(sequence[: len(done)])
+            or not self._steps_of("missing") <= missing
+            or (self._steps_of("missing") and not done)
+        ):
             raise Refusal("session_tracking_changed")
         self._ensure(digest)
-        self._ids = ids
+        self._names, self._ids, self._may_miss = names, ids, may_miss
 
     def stop_and_remove(self, containers: SessionContainers) -> None:
         """Never mask a restarted container after durable stop confirmation."""
@@ -220,19 +271,28 @@ class SessionStore:
         self.remove_stopped(containers.inspect, containers.remove)
 
     def remove_stopped(self, inspect: Inspect, remove: Callable[[str], None]) -> None:
-        """After unit shutdown, prove all remaining IDs stopped before removing any."""
+        """After unit shutdown, prove all remaining IDs stopped before removing any.
+
+        A container that something else removed needs the owner's confirmation, kept durably.
+        """
         if not self._ids or self._parent is None:
             raise Refusal("session_transition_invalid")
         self._confirmed = False
+        missing: list[str] = []
         for identifier in self._ids:
             state = inspect(identifier)
-            if f"removed-{identifier}" in self._steps:
+            if {f"removed-{identifier}", f"missing-{identifier}"} & self._steps:
                 if state != "absent":
                     raise Refusal("session_container_returned")
-            elif state != "stopped" and not (
-                state == "absent" and f"removing-{identifier}" in self._steps
-            ):
+            elif state == "absent":
+                if f"removing-{identifier}" not in self._steps:
+                    missing.append(identifier)
+            elif state != "stopped":
                 raise Refusal("session_stop_unconfirmed")
+        if missing and not self._may_miss:
+            raise ConfirmationNeeded("session_container_missing", self._names)
+        for identifier in missing:
+            self._ensure(f"missing-{identifier}")
         self._ensure("stopped")
         for identifier in self._ids:
             self._remove_one(identifier, inspect, remove)
@@ -248,7 +308,9 @@ class SessionStore:
         if done in self._steps:
             return
         state = inspect(identifier)
-        if state == "stopped":
+        if state == "absent" and f"missing-{identifier}" in self._steps:
+            self._ensure(intent)
+        elif state == "stopped":
             self._ensure(intent)
             remove(identifier)
             state = inspect(identifier)
@@ -265,7 +327,7 @@ class SessionStore:
         """Only the archived bytes of the exact tracked installation complete removal."""
         if not self._confirmed:
             raise Refusal("session_removal_unconfirmed")
-        if "closing-" + hashlib.sha256(archived_record).hexdigest() not in self._steps:
+        if _digest(archived_record) not in self._steps:
             raise Refusal("session_archive_mismatch")
         self._mark_closed()
 
@@ -277,7 +339,7 @@ class SessionStore:
         if self._parent is None or not self._closing:
             raise Refusal("session_transition_invalid")
         if (
-            self._steps
+            self._steps - self._steps_of("confirmed")
             or self._tracking_attempted
             or self._phase not in ("", "installing")
             or inventory(self._generation) != ()
@@ -317,20 +379,26 @@ class SessionStore:
             raise Refusal("session_commit_uncertain") from None
 
 
+def _create_folder(relative: str, mode: int) -> None:
+    above, _separator, name = relative.rpartition("/")
+    with lifetime._directory(_ROOT, above) as folder:
+        if not lifetime._exists(folder, name):
+            os.mkdir(name, mode, dir_fd=folder)
+            os.fsync(folder)
+
+
 def create_store() -> None:
-    """Create the empty durable store once. An existing one is only checked, never repaired."""
+    """Create the empty durable folders once. Existing ones are only checked, never repaired."""
     if os.geteuid() != lifetime._ROOT_UID:
         raise Refusal("session_store_untrusted")
-    parent, name = _DIRECTORY.rsplit("/", 1)
+    records = lifetime._RECORD_DIRECTORY
     try:
-        for relative in (parent, _DIRECTORY):
-            path = _ROOT / relative
-            above = relative.rsplit("/", 1)[0]
-            with lifetime._directory(_ROOT, above) as folder:
-                if not lifetime._exists(folder, path.name):
-                    mode = 0o700 if path.name == name else 0o755
-                    os.mkdir(path.name, mode, dir_fd=folder)
-                    os.fsync(folder)
+        for relative in (records.rpartition("/")[0], records):
+            _create_folder(relative, 0o755)
+        with lifetime._directory(_ROOT, records):
+            pass
+        _create_folder(_DIRECTORY.rpartition("/")[0], 0o755)
+        _create_folder(_DIRECTORY, 0o700)
         with lifetime._directory(_ROOT, _DIRECTORY) as store:
             # A lost lock next to a history is a damage, not a first use.
             if not lifetime._exists(store, _LOCK) and not os.listdir(store):
@@ -384,35 +452,49 @@ def session_lock(generation: str, *, closing: bool) -> Iterator[SessionStore]:
             store._parent = None
 
 
-def close_tracked_session(
+def close_generation(
     generation: str,
     identity: str,
     *,
     stopped_server_record: Callable[[str], bytes | None],
     withdraw_engine: Callable[[str], bool],
-    archive_empty_session: Callable[[str, bytes], bytes],
-    confirmed_partial: dict[str, str] | None = None,
+    archive: Callable[[str, bytes | None], bytes],
+    confirmed: dict[str, str] | None = None,
 ) -> None:
     """Keep the global lock through withdrawal, exact removal and verified archival.
 
-    The first callback proves staging is down and reads this generation's current
-    or archived tracking record. None requires independent proof of a failed
-    installation before tracked.json, never just a missing file. The last callback
-    archives the supplied evidence and must refuse any film or ambiguous state.
+    The first callback proves staging is down and reads this generation's current or archived
+    tracking record. None never means "no container" by itself: Docker must show none, or the
+    owner confirms the exact list. The last callback archives the supplied evidence and must
+    refuse any film or ambiguous state.
     """
+
+    def inventory(_generation: str) -> tuple[str, ...]:
+        return tuple(installation_inventory(identity).values())
+
+    def withdraw() -> None:
+        if withdraw_engine(generation) is not True:
+            raise Refusal("session_engine_unconfirmed")
+
     with session_lock(generation, closing=True) as session:
         session.require_installation(identity)
         raw = stopped_server_record(generation)
+        if (
+            raw is None
+            and confirmed is None
+            and session.remembered(identity) is None
+            and not inventory(generation)
+        ):
+            # Refuse a lost record before anything moves.
+            session.require_empty(inventory)
+            withdraw()
+            archive(generation, None)
+            session.finish_empty_close(inventory)
+            return
         if raw is None:
-            if not confirmed_partial:
-                raise Refusal("session_confirmation_required")
-            confirmed = dict(confirmed_partial)
-            containers = SessionContainers(identity, confirmed)
             raw = session.begin_partial_close(identity, confirmed)
         else:
-            record = session.begin_close(raw, confirmed_partial)
-            containers = SessionContainers(identity, record.by_role())
-        if withdraw_engine(generation) is not True:
-            raise Refusal("session_engine_unconfirmed")
-        session.stop_and_remove(containers)
-        session.finish_close(archive_empty_session(generation, raw))
+            session.begin_close(raw, confirmed)
+        withdraw()
+        session.stop_and_remove(SessionContainers(identity, session.containers))
+        session.finish_close(archive(generation, raw))

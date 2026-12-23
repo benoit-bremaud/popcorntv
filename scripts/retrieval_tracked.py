@@ -321,26 +321,6 @@ class InstallPlan:
     cgroup_path: str
 
 
-def read_plan(path: Path) -> InstallPlan:
-    value = json.loads(path.read_text())
-    keys = {
-        "clientImageId",
-        "qualificationDigest",
-        "prowlarrImageId",
-        "cgroupParent",
-        "cgroupPath",
-    }
-    if not isinstance(value, dict) or set(value) != keys:
-        raise Refusal("install_plan_invalid")
-    return InstallPlan(
-        value["clientImageId"],
-        value["qualificationDigest"],
-        value["prowlarrImageId"],
-        value["cgroupParent"],
-        value["cgroupPath"],
-    )
-
-
 def _owned(identity: str, run: Run) -> dict[str, dict[str, object]]:
     containers = runtime.inspect_owned(identity, reader=run)
     prefix = runtime.PROJECT_PREFIX + identity + "-"
@@ -482,32 +462,17 @@ def stop(root: Path, identity: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Emergency stop only. Installing and starting belong to `retrieval_session.py`."""
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("install", "start", "stop"))
+    parser.add_argument("operation", choices=("stop",))
     parser.add_argument("--storage", required=True, type=Path)
-    parser.add_argument("--plan", type=Path)
-    parser.add_argument("--confirm", default="")
     args = parser.parse_args(argv)
     root = args.storage / "retrieval"
     try:
         identity = str(runtime.installation_manifest(root)["identity"])
-        if args.operation == "install":
-            if args.plan is None:
-                raise Refusal("install_plan_required")
-            confirm = str(args.confirm)
-            install(
-                root,
-                identity,
-                read_plan(args.plan),
-                lambda plan: plan.installation_id == confirm,
-            )
-        elif args.operation == "start":
-            with runtime.locked(root):
-                start(root, identity)
-        else:
-            with runtime.locked(root):
-                stop(root, identity)
+        with runtime.locked(root):
+            stop(root, identity)
     except Refusal as error:
         LOGGER.error("retrieval.refused reason=%s", error)
         return 1

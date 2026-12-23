@@ -677,7 +677,7 @@ refuses registration and control.
 ## Native runtime mounts
 
 Option A (#509, accepted 2026-12-22) separates installation from runtime. The owner
-prepares the tracked installation and journal before changing the layout. During runtime
+uses the session command, which installs the containers and the journal before it changes the layout. During runtime
 the dedicated volume remains writable at the filesystem level but its host mount is
 read-only. A filesystem-wide read-only remount would also disable the journal.
 
@@ -724,17 +724,15 @@ fixes the order.
 - **Prowlarr state**: create `<storage>/retrieval/prowlarr` as uid 1000, mode `0700`, before the
   installation. Prowlarr has no host port; the engine reaches it through the client on
   `127.0.0.1` (ADR-0049).
-- **Install** (first time only): write a plan file, then run
-  `mise x -- just retrieval-tracked-install <storage> <plan.json> <installation id>`. The plan holds
-  `clientImageId`, `qualificationDigest`, `prowlarrImageId`, `cgroupParent` and `cgroupPath`.
-  The confirmation must equal the installation id. The gateway starts alone; client and Prowlarr
-  are created stopped on `container:<gateway id>`; the three ids go to `tracked.json` (`0600`).
-- **Start**: `mise x -- just retrieval-tracked-start <storage>` starts the recorded gateway, waits
-  for it to be healthy, starts Prowlarr, then compares the network namespace of every running
-  dependent (`/proc/<pid>/ns/net`) with the gateway's. The gateway's is read from inside it, because
-  Linux hides that link of a root process. The client stays stopped: only the writer launch starts it.
-- **Stop**: `mise x -- just retrieval-tracked-stop <storage>` stops Prowlarr, the client, then the
-  gateway.
+- **Download folder**: create `<storage>/retrieval/transfer` and `<storage>/retrieval/transfer/downloads`
+  as uid 1000, mode `0700`, before the first session.
+- **Install and start**: only the session command does it. Containers made outside a session cannot be
+  closed by it. The gateway starts alone; client and Prowlarr are created stopped on
+  `container:<gateway id>`; the three ids go to `tracked.json` (`0600`). Prowlarr then starts, and the
+  network namespace of every running dependent is compared with the gateway's. The gateway's is read from
+  inside it, because Linux hides that link of a root process. The engine alone starts the client.
+- **Emergency stop**: `mise x -- just retrieval-tracked-stop <storage>` stops Prowlarr, the client, then
+  the gateway. The session must still be closed.
 - **Refusals**: `gateway_replaced_rebuild_required` when the gateway id or namespace differs;
   `dependent_running_without_gateway` when a dependent runs on a stopped gateway, since a
   restarted gateway would leave it without network. Any failure after a mutation stops all three.
@@ -746,10 +744,15 @@ fixes the order.
 One owner command starts and closes everything. It is not qualified on the Pi (#509), and this version
 does not close a session that holds a film.
 
-1. **Plan.** Prints a new generation, and creates `/var/lib/popcorntv/retrieval-sessions` when it is
-   missing. That folder keeps the history of every session. The very first time, the command is not
+Before the first session, check that `/usr/bin/python3 --version` gives 3.12 or later, then prepare the
+folders of the [tracked lifecycle](#pi-tracked-lifecycle-adr-0053) and
+`/etc/popcorntv/retrieval-native` (owner `root`, mode `0755`).
+
+1. **Plan.** Prints a new generation. It also creates two folders when they are missing:
+   `/var/lib/popcorntv/retrieval-sessions`, the history of every session, and
+   `/etc/popcorntv/retrieval-lifetime`, where the engine finds its session. The very first time, the command is not
    installed yet: make a generation with `python3 -c 'import uuid; print(uuid.uuid4().hex)'`, do
-   step 2 with it, then run `plan` once for the folder and ignore the generation it prints.
+   step 2 with it, then run `plan` once for the folders and ignore the generation it prints.
 
    ```bash
    sudo python3 -I -B /opt/popcorntv/scripts/retrieval_session.py plan
@@ -767,7 +770,7 @@ does not close a session that holds a film.
    sudo python3 -I -B /opt/popcorntv/scripts/retrieval_session.py start --generation <hex> --storage <path> --media-root <library path or none>
    ```
 
-5. **Close**, after the server is stopped. If it is interrupted, run it again.
+5. **Close**, after the server is stopped. If it is interrupted, run the same command again.
 
    ```bash
    sudo python3 -I -B /opt/popcorntv/scripts/retrieval_session.py close --generation <hex> --storage <path>
@@ -775,8 +778,12 @@ does not close a session that holds a film.
 
 - **Answer**: one JSON line. `refused` gives the reason. `close_required: true` means that the session
   is spent: close it, then plan a new one. With `false`, nothing changed.
-- **Doubtful containers**: when closing cannot prove what happened to one, it lists the exact ids.
-  Check them, then confirm each with `--confirm-container ROLE=ID`.
+- **Doubtful containers**: when closing cannot prove what happened to one, for example after
+  `docker container prune`, it lists the exact ids of the session. Check them, then repeat the command
+  with one `--confirm-container ROLE=ID` for **every** id in the list. The confirmation is kept: an
+  interrupted close needs it only once.
+- **Ctrl-C**: the current step stops its own containers first, which can take a minute. The answer then
+  says whether the session must be closed.
 - **Image scan**: the start scans the images with the pinned Trivy. Its database and reports stay in
   the cache folder of uid 1000.
 

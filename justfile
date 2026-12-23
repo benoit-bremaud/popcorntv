@@ -117,14 +117,6 @@ retrieval-status storage:
 retrieval-stop storage:
     uv run --frozen --group ci python scripts/local_retrieval.py stop --storage {{quote(storage)}}
 
-# Owner-run only (Pi, ADR-0053): first installation of gateway, stopped client and Prowlarr.
-retrieval-tracked-install storage plan confirm:
-    uv run --frozen --group ci python scripts/retrieval_tracked.py install --storage {{quote(storage)}} --plan {{quote(plan)}} --confirm {{quote(confirm)}}
-
-# Owner-run only: start the recorded gateway, then Prowlarr, and prove one namespace.
-retrieval-tracked-start storage:
-    uv run --frozen --group ci python scripts/retrieval_tracked.py start --storage {{quote(storage)}}
-
 # Stop Prowlarr, the client, then the gateway, by the proven exact ids.
 retrieval-tracked-stop storage:
     uv run --frozen --group ci python scripts/retrieval_tracked.py stop --storage {{quote(storage)}}

@@ -144,6 +144,34 @@ def test_a_command_that_changes_nothing_is_not_believed(tmp_path: Path) -> None:
         )
 
 
+def test_a_link_is_refused_before_root_mounts_anything(tmp_path: Path) -> None:
+    kernel = Kernel(tmp_path)
+    (tmp_path / "retrieval").mkdir()
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "retrieval/config").symlink_to(tmp_path / "elsewhere")
+    with pytest.raises(Refusal, match="^session_layout_unsafe$"):
+        layout.apply_runtime_layout(
+            tmp_path, run=kernel.run, mounted=lambda: kernel.mounts
+        )
+    assert kernel.calls == []
+
+
+def test_a_bind_that_lands_elsewhere_is_undone(tmp_path: Path) -> None:
+    kernel = Kernel(tmp_path)
+    before = list(kernel.mounts)
+
+    def swapped(args: list[str]) -> None:
+        if args[:2] == ["mount", "--bind"]:
+            args = [*args[:3], str(tmp_path / "elsewhere")]
+        kernel.run(args)
+
+    with pytest.raises(Refusal, match="^session_layout_unconfirmed$"):
+        layout.apply_runtime_layout(
+            tmp_path, run=swapped, mounted=lambda: kernel.mounts
+        )
+    assert kernel.mounts == before
+
+
 def test_a_failed_command_is_a_refusal(tmp_path: Path) -> None:
     with pytest.raises(Refusal, match="^session_layout_unconfirmed$"):
         layout._run(["umount", str(tmp_path / "missing")])

@@ -56,6 +56,14 @@ def _storage_id(root: Path, identity: str) -> str:
     return str(manifest["storage_uuid"])
 
 
+def _mounted_storage_id(root: Path, identity: str) -> str:
+    """Also prove the mount, its free space and its distance from the media library."""
+    expected = _storage_id(root, identity)
+    if runtime.storage(root.parent).uuid != expected:
+        raise Refusal("installation_filesystem_changed")
+    return expected
+
+
 def _require_nothing_installed(root: Path, identity: str) -> None:
     if (root / tracked.RECORD).exists() or (root / tracked.RECORD).is_symlink():
         raise Refusal("session_not_archived")
@@ -72,9 +80,10 @@ def preflight(request: Request) -> Request:
     info = ["docker", "info", "--format", "{{.CgroupDriver}} {{.CgroupVersion}}"]
     if runtime.command(info).strip() != "systemd 2":
         raise Refusal("session_cgroup_unsupported")
+    storage_id = _mounted_storage_id(root, identity)
     runtime.verify_network_plan(root, identity)
     runtime.qualify_images(root, identity)
-    return {"identity": identity, "storageId": _storage_id(root, identity)}
+    return {"identity": identity, "storageId": storage_id}
 
 
 def prepare(request: Request) -> Request:
@@ -85,11 +94,8 @@ def prepare(request: Request) -> Request:
 
     def qualified() -> bool:
         """Under the installation lock: same storage, right mount, still nothing installed."""
-        expected = _text(request, "storageId")
-        if _storage_id(root, identity) != expected:
+        if _mounted_storage_id(root, identity) != _text(request, "storageId"):
             raise Refusal("session_installation_mismatch")
-        if runtime.storage(root.parent).uuid != expected:
-            raise Refusal("installation_filesystem_changed")
         _require_nothing_installed(root, identity)
         return True
 

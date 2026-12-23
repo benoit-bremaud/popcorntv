@@ -22,6 +22,7 @@ _ROOT = Path("/")
 _SOCKETS = ("control.sock", "search.sock")
 _SOCKET_DIRECTORY = "run/popcorntv-retrieval"
 _ENGINE_UID = 1000
+_LISTENING = 0x10000
 READY_SECONDS = 60.0
 STOP_SECONDS = 60.0
 FIELDS = ("Id", "LoadState", "ActiveState", "Job")
@@ -68,7 +69,12 @@ def _state(systemctl: Systemctl, unit: str) -> dict[str, str]:
 
 
 def require_loaded(generation: str, *, systemctl: Systemctl = _systemctl) -> None:
-    """Prove, before a session is spent, that systemd knows the installed units as they are."""
+    """Prove, before a session is spent, that the engine's folder and units are in place."""
+    try:
+        with lifetime._directory(_ROOT, lifetime._RECORD_DIRECTORY):
+            pass
+    except (OSError, lifetime.LifetimeRefusal):
+        raise Refusal("session_plan_required") from None
     for unit in _units(generation):
         rows = systemctl(["show", "--property=Id,LoadState,NeedDaemonReload", unit])
         expected = {f"Id={unit}", "LoadState=loaded", "NeedDaemonReload=no"}
@@ -97,19 +103,26 @@ def _publish(binding: lifetime.LifetimeBinding) -> None:
         os.fsync(parent)
 
 
+def _listening() -> set[str]:
+    """A bound socket is not enough: the engine listens only after its first supervision."""
+    rows = (_ROOT / "proc/net/unix").read_text("utf-8", "surrogateescape").splitlines()
+    fields = [row.split(maxsplit=7) for row in rows[1:]]
+    return {row[7] for row in fields if len(row) == 8 and int(row[3], 16) & _LISTENING}
+
+
 def _sockets_ready() -> bool:
     for name in _SOCKETS:
         try:
             info = os.lstat(_ROOT / _SOCKET_DIRECTORY / name)
         except FileNotFoundError:
             return False
-        if (
-            not stat.S_ISSOCK(info.st_mode)
-            or info.st_uid != _ENGINE_UID
-            or stat.S_IMODE(info.st_mode) != 0o600
-        ):
+        if not stat.S_ISSOCK(info.st_mode) or info.st_uid != _ENGINE_UID:
             raise Refusal("session_socket_unsafe")
-    return True
+        # The engine binds first, then closes the mode: too open means "not ready yet".
+        if stat.S_IMODE(info.st_mode) != 0o600:
+            return False
+    expected = {f"/{_SOCKET_DIRECTORY}/{name}" for name in _SOCKETS}
+    return expected <= _listening()
 
 
 def start_engine(
@@ -193,8 +206,10 @@ def withdraw_engine(
             with contextlib.suppress(Refusal):
                 systemctl(["cancel", job])
         if state["ActiveState"] == "active" and pid not in ("0", signalled):
-            systemctl(["kill", "--kill-whom=main", "--signal=SIGTERM", native])
-            signalled = pid
+            # The engine may have just ended. Only the next reading decides.
+            with contextlib.suppress(Refusal):
+                systemctl(["kill", "--kill-whom=main", "--signal=SIGTERM", native])
+                signalled = pid
         if monotonic() >= deadline:
             return False
         sleep(0.25)

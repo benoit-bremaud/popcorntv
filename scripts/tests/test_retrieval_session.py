@@ -6,9 +6,11 @@ import json
 import os
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import uuid4
 
 import local_retrieval as runtime
 import pytest
@@ -19,6 +21,7 @@ import retrieval_session_files as files
 import retrieval_session_steps as steps
 import retrieval_session_store as store
 from retrieval_config import Refusal
+from retrieval_session_config import staged_name
 from retrieval_tracked import RECORD
 from test_retrieval_session_containers import IDENTITY, IDS, Daemon
 from test_retrieval_session_files import RATE, Installation
@@ -114,9 +117,12 @@ class Host:
 
     def close(self, *confirmed: str) -> dict[str, object]:
         values = list(confirmed) if confirmed else None
-        return command.close_session(
-            self.token, self.storage, command._confirmed(values)
-        )
+        try:
+            return command.close_session(
+                self.token, self.storage, command._confirmed(values)
+            )
+        except Refusal as error:
+            return {"refused": str(error)}
 
     def closed(self) -> bool:
         return (self.ledger / f"{self.token}.closed").exists()
@@ -183,13 +189,40 @@ def test_leftover_containers_are_listed_then_confirmed_exactly(host: Host) -> No
         "refused": "session_confirmation_required",
         "containers": IDS.by_role(),
     }
+    assert host.close() == listed
     wrong = host.close(*host.confirmation()[:2])
     assert wrong["refused"] == "session_confirmation_mismatch"
     assert len(host.daemon.names) == 3
-    host.fail = "archive"
+
+
+@pytest.mark.parametrize("again", [False, True])
+@pytest.mark.parametrize("event", ["withdraw", "stop", "rm", "layout", "archive"])
+def test_a_confirmed_close_is_finished_by_the_plain_command(
+    host: Host, event: str, again: bool
+) -> None:
+    host.issue("installing")
+    host.fail = event
     assert host.close(*host.confirmation()) == {"refused": "synthetic_interruption"}
-    assert host.close(*host.confirmation())["closed"] is True
+    assert host.close(*(host.confirmation() if again else ()))["closed"] is True
     assert (host.item.folder / files.PARTIAL).is_file()
+    assert host.daemon.names == {}
+
+
+@pytest.mark.parametrize("missing", [("prowlarr",), ("gluetun", "client", "prowlarr")])
+def test_pruned_containers_are_listed_then_confirmed(
+    host: Host, missing: tuple[str, ...]
+) -> None:
+    host.issue("installed")
+    host.daemon.active.clear()
+    for role in missing:
+        del host.daemon.names[runtime.PROJECT_PREFIX + IDENTITY + "-" + role]
+    listed = {"refused": "session_container_missing", "containers": IDS.by_role()}
+    for _attempt in range(2):
+        assert host.close() == listed
+    assert not (host.item.root / files.ARCHIVE).exists()
+    assert host.close(*host.confirmation())["closed"] is True
+    with store.session_lock(uuid4().hex, closing=False):
+        pass
 
 
 def test_a_record_without_its_marker_is_listed_then_confirmed(host: Host) -> None:
@@ -242,7 +275,7 @@ def test_a_lost_record_moves_nothing(host: Host) -> None:
     assert (host.item.root / "dispatch").is_dir()
 
 
-def test_a_record_that_appears_after_the_choice_is_refused(
+def test_a_record_that_appears_during_the_close_needs_a_confirmation(
     host: Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     host.issue("installing")
@@ -255,7 +288,9 @@ def test_a_record_that_appears_after_the_choice_is_refused(
         return answer
 
     monkeypatch.setattr(command, "_step", late)
-    assert host.close() == {"refused": "session_tracking_present"}
+    # It is read under the lock, so the owner must confirm its ids.
+    assert host.close()["refused"] == "session_confirmation_mismatch"
+    assert "withdraw" not in host.events
 
 
 def test_another_installation_is_refused(host: Host) -> None:
@@ -286,6 +321,16 @@ def test_every_server_file_that_start_accepts_can_be_closed(
     assert host.server.stat().st_size == size
     assert host.close()["closed"] is True
     assert not host.server.exists()
+
+
+def test_the_draft_of_an_interrupted_publication_is_moved_too(host: Host) -> None:
+    host.issue("installed")
+    host.configure_server({"client": {"clientId": IDS.client}})
+    draft = host.server.with_name(staged_name(host.server.name, host.token))
+    host.server.rename(draft)
+    assert host.close()["closed"] is True
+    assert not draft.exists()
+    assert (host.operator / f"{host.token}.server-draft.json").is_file()
 
 
 def test_an_oversized_server_file_blocks_the_end(host: Host) -> None:
@@ -348,26 +393,80 @@ def test_steps_run_as_the_operator_with_a_fixed_command(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[tuple[list[str], dict[str, object]]] = []
+    genuine = subprocess.Popen
 
-    def run(args: list[str], **options: object) -> SimpleNamespace:
+    def start(args: list[str], **options: object) -> subprocess.Popen[bytes]:
         calls.append((args, options))
-        return SimpleNamespace(returncode=0, stdout=b'{"record": null}')
+        program = "import sys; sys.stdin.read(); print('{\"record\": null}')"
+        return genuine(
+            [sys.executable, "-c", program],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+        )
 
     monkeypatch.setattr(command, "docker_group", lambda: 123)
-    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(subprocess, "Popen", start)
     assert command._step("closable", {"a": "b"}) == {"record": None}
     args, options = calls[0]
     assert args == ["/usr/bin/python3", "-I", "-B", str(command.STEPS), "closable"]
     assert (options["user"], options["group"]) == (1000, 1000)
     assert options["extra_groups"] == [123]
-    assert options["input"] == b'{"a": "b"}'
+    assert options["start_new_session"] is True
+    env = options["env"]
+    assert isinstance(env, dict)
+    assert env["DOCKER_HOST"] == "unix:///var/run/docker.sock"
 
-    def late(*_args: object, **_options: object) -> None:
-        raise subprocess.TimeoutExpired("step", 60)
+    def missing(*_args: object, **_options: object) -> None:
+        raise OSError("private diagnostic")
 
-    monkeypatch.setattr(subprocess, "run", late)
+    monkeypatch.setattr(subprocess, "Popen", missing)
     with pytest.raises(Refusal, match="^session_step_unconfirmed$"):
         command._step("closable", {})
+
+
+def test_a_late_step_may_stop_its_containers_before_it_ends(tmp_path: Path) -> None:
+    ready, stopped = tmp_path / "ready", tmp_path / "stopped"
+    program = """
+import sys, time
+from pathlib import Path
+try:
+    Path(sys.argv[1]).touch()
+    time.sleep(60)
+finally:
+    time.sleep(0.5)
+    Path(sys.argv[2]).touch()
+"""
+    with subprocess.Popen(
+        [sys.executable, "-c", program, str(ready), str(stopped)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    ) as process:
+        while not ready.exists():
+            time.sleep(0.01)
+        with pytest.raises(subprocess.TimeoutExpired):
+            command._exchange(process, b"", 0)
+    assert stopped.exists()
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [(OSError, "session_command_failed"), (KeyboardInterrupt, "session_interrupted")],
+)
+def test_a_broken_close_still_prints_one_line(
+    host: Host,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: Capture,
+    error: type[BaseException],
+    reason: str,
+) -> None:
+    def fail(*_args: object) -> None:
+        raise error
+
+    monkeypatch.setattr(command, "_step", fail)
+    argv = ["close", "--generation", host.token, "--storage", str(host.storage)]
+    assert _main(argv, capsys) == (1, {"refused": reason})
 
 
 Capture = pytest.CaptureFixture[str]

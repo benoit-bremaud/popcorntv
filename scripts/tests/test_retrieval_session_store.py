@@ -5,6 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Literal
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
@@ -230,9 +231,9 @@ def test_resume_at_exact_removal_intent(
     )
 
 
-@pytest.mark.parametrize("bad", ["running", "unknown", "absent"])
+@pytest.mark.parametrize("bad", ["running", "unknown"])
 def test_all_must_be_stopped_before_first_removal(
-    tracked: tuple[str, bytes], bad: Literal["running", "unknown", "absent"]
+    tracked: tuple[str, bytes], bad: Literal["running", "unknown"]
 ) -> None:
     token, raw = tracked
     removed: list[str] = []
@@ -244,6 +245,72 @@ def test_all_must_be_stopped_before_first_removal(
                 removed.append,
             )
     assert not removed
+
+
+@pytest.mark.parametrize("missing", [ORDER[:1], ORDER[2:], ORDER])
+def test_a_container_removed_by_something_else_needs_one_confirmation(
+    ledger: Path, tracked: tuple[str, bytes], missing: list[str]
+) -> None:
+    token, raw = tracked
+    gone = list(missing)
+
+    def inspect(identifier: str) -> Literal["absent", "stopped"]:
+        return "absent" if identifier in gone else "stopped"
+
+    with store.session_lock(token, closing=True) as session:
+        session.begin_close(raw)
+        with pytest.raises(store.ConfirmationNeeded) as refused:
+            session.remove_stopped(inspect, gone.append)
+    assert str(refused.value) == "session_container_missing"
+    assert refused.value.containers == IDS.by_role()
+    assert gone == missing
+    # The confirmation is durable: the interrupted close ends without a second one.
+    with (
+        pytest.raises(RuntimeError, match="interrupted"),
+        store.session_lock(token, closing=True) as session,
+        pytest.MonkeyPatch.context() as patch,
+    ):
+        session.begin_close(raw, IDS.by_role())
+        patch.setattr(
+            session, "_remove_one", Mock(side_effect=RuntimeError("interrupted"))
+        )
+        session.remove_stopped(inspect, gone.append)
+    with store.session_lock(token, closing=True) as retry:
+        retry.begin_close(raw)
+        retry.remove_stopped(inspect, gone.append)
+        retry.finish_close(raw)
+    assert sorted(gone) == sorted(ORDER)
+    assert {
+        path.name.rpartition("-")[2] for path in ledger.glob(f"{token}.missing-*")
+    } == set(missing)
+
+
+def test_a_missing_container_that_returns_is_refused(
+    tracked: tuple[str, bytes],
+) -> None:
+    token, raw = tracked
+    removed: list[str] = []
+    with store.session_lock(token, closing=True) as session:
+        session.begin_close(raw, IDS.by_role())
+        with pytest.raises(Refusal, match="removal_unconfirmed"):
+            session.remove_stopped(
+                lambda item: "absent" if item == IDS.gateway else "stopped",
+                removed.append,
+            )
+        with pytest.raises(Refusal, match="container_returned"):
+            session.remove_stopped(lambda _: "stopped", removed.append)
+
+
+def test_a_foreign_missing_marker_refuses(
+    ledger: Path, tracked: tuple[str, bytes]
+) -> None:
+    token, raw = tracked
+    (ledger / f"{token}.missing-{IDS.gateway}").touch(mode=0o600)
+    with (
+        store.session_lock(token, closing=True) as early,
+        pytest.raises(Refusal, match="tracking_changed"),
+    ):
+        early.begin_close(raw)
 
 
 def test_changed_tracking_or_out_of_order_history_refuses(
@@ -420,9 +487,13 @@ def test_a_record_without_its_marker_needs_the_owner_to_confirm_the_ids(
         session.issue("a" * 16)
         session.installing()
     wrong = dict(IDS.by_role(), client="f" * 64)
-    for _attempt in range(2):
+    for attempt in range(2):
         with store.session_lock(token, closing=True) as close:
-            for confirmed in (None, wrong):
+            with pytest.raises(Refusal, match="confirmation_mismatch"):
+                close.begin_close(raw, wrong)
+            if attempt == 0:
                 with pytest.raises(Refusal, match="confirmation_mismatch"):
-                    close.begin_close(raw, confirmed)
-            assert close.begin_close(raw, IDS.by_role()) == IDS
+                    close.begin_close(raw)
+                assert close.begin_close(raw, IDS.by_role()) == IDS
+            else:
+                assert close.begin_close(raw) == IDS

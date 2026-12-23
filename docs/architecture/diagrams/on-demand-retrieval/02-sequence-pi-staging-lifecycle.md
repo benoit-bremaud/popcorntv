@@ -10,6 +10,8 @@ stack, the native engine and the staging project on the Pi (ADR-0053); it qualif
 
 ## Install and start
 
+> The session command now runs the installation, the start and the engine steps in this order (#564).
+
 ```mermaid
 sequenceDiagram
   title sd — Install and start retrieval on the Pi (owner-run)
@@ -70,6 +72,8 @@ sequenceDiagram
 
 ## Stop
 
+> Superseded by "Stop everything before closing" in [SEQ-retrieval-session](02-sequence-retrieval-session.md) (#564).
+
 ```mermaid
 sequenceDiagram
   title sd — Stop retrieval on the Pi (owner-run)
@@ -91,6 +95,8 @@ sequenceDiagram
 ```
 
 ## Engine restart while staging runs
+
+> Superseded (#564): a stopped engine ends its session. The server part stays true.
 
 ```mermaid
 sequenceDiagram

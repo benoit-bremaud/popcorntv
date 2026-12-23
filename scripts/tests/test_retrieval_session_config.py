@@ -217,6 +217,26 @@ def test_parts_that_disagree_are_refused(records: Records, change: Change) -> No
         records.require()
 
 
+def test_the_largest_accepted_server_file_can_be_read_back(
+    records: Records, tmp_path: Path
+) -> None:
+    trackers = records.document["server"]["trackers"] = ["x"]
+    records.write()
+    longest = "net:[" + "9" * 20 + "]"
+    size = len(records.require().complete("a" * 64, "b" * 64, longest)[1])
+    trackers[0] = "x" * (1 + 64 * 1024 - size)
+    records.write()
+    template = records.require()
+    config.publish(template, "a" * 64, "b" * 64, longest)
+    assert records.server.stat().st_size == 64 * 1024
+    with lifetime._directory(config._ROOT, "etc/popcorntv") as parent:
+        assert config.server_client(parent) == "a" * 64
+    trackers[0] += "x"
+    records.write()
+    with pytest.raises(Refusal, match="^session_record_mismatch$"):
+        records.require()
+
+
 def test_an_oversized_server_file_is_refused_before_the_start(records: Records) -> None:
     records.document["server"]["trackers"] = ["x" * (64 * 1024)]
     records.write()

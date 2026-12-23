@@ -552,13 +552,14 @@ This command alone does not make a film playable on the Pi. These come first:
 | First start | Plan, install the units, write the owner records, then start. |
 | Engine stop, crash or client stop | Close, then start a new session. |
 | Reboot | Nothing restarts alone. Close, then start a new session. |
+| Ctrl-C during a start or a close | The current step stops its own containers. The answer says whether the session must be closed. |
 | Failed start | The session is spent. Close it, then use a new generation. |
 | Two starts, or a start and a close, at once | One runs, the other refuses without any change. |
 | Interruption before the engine consumes the permit | Closing revokes it. A late engine start is refused. |
 | Interruption while systemd is already starting the engine | Closing does not cancel it. It waits: the revoked permit makes the start fail before the engine runs. |
 | Failure before the issued marker | Nothing changed. The answer says that no close is needed, and the same generation can be used again. |
 | Interruption between a removal and its record | Closing again sees "removing" and an absent id: it records the absence, and releases nothing without every other proof. |
-| Container removed by something else | Refused. The owner confirms the exact id. |
+| Container removed by something else | Refused, with the exact ids of the session. The owner confirms them all once, and closing goes on. |
 | Interruption while archiving `tracked.json` | Closing again accepts the archived copy with the same digest. |
 | Saved transfer state | Archived with the old session, never loaded by the new client. |
 | Server running during the change | Refused. The server is stopped first and started last. |

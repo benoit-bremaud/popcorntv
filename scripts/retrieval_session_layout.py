@@ -67,6 +67,20 @@ def _remount(run: Mount, path: Path, access: str) -> None:
     run(["mount", "-o", f"remount,bind,{access},{FLAGS}", str(path)])
 
 
+def _bind(path: Path, run: Mount, mounted: Mounted) -> None:
+    """Bind a path onto itself, never through a link of the uid 1000 owner."""
+    if path != path.resolve():
+        raise Refusal("session_layout_unsafe")
+    before = list(mounted())
+    run(["mount", "--bind", str(path), str(path)])
+    added = [found for found in mounted() if found not in before]
+    if added != [path]:
+        # The path changed under the command: undo exactly what it did.
+        for found in added:
+            run(["umount", str(found)])
+        raise Refusal("session_layout_unconfirmed")
+
+
 def apply_runtime_layout(
     storage: Path, *, run: Mount = _run, mounted: Mounted = mount_points
 ) -> None:
@@ -74,7 +88,7 @@ def apply_runtime_layout(
     present = _submounts(storage, mounted)
     for path in _binds(storage):
         if path not in present:
-            run(["mount", "--bind", str(path), str(path)])
+            _bind(path, run, mounted)
         run(["mount", "--make-private", str(path)])
         # The parent turns read-only last, so an interruption never blocks the journal.
         _remount(run, path, "rw")

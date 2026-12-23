@@ -79,7 +79,7 @@ class Pi:
         monkeypatch.setattr(runtime, "check_layout", self.reached("check"))
         monkeypatch.setattr(tracked, "install", self.install)
         monkeypatch.setattr(tracked, "start", self.start_tracked)
-        self.uuid = STORAGE_ID
+        self.uuid = self.late_uuid = STORAGE_ID
         command.plan()
 
     def reach(self, event: str) -> None:
@@ -92,8 +92,9 @@ class Pi:
 
     def mounted(self, path: Path) -> SimpleNamespace:
         assert path == self.storage
-        self.reach("storage")
-        return SimpleNamespace(uuid=self.uuid)
+        again = "storage" in self.events
+        self.reach("mounted" if again else "storage")
+        return SimpleNamespace(uuid=self.late_uuid if again else self.uuid)
 
     def install(
         self,
@@ -148,11 +149,12 @@ def pi(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Pi:
 def test_a_start_runs_every_step_in_order(pi: Pi) -> None:
     assert pi.start() == {"generation": pi.token, "started": True}
     assert pi.events == [
+        "storage",
         "network",
         "scan",
         "loaded",
         "apply_installation_layout",
-        "storage",
+        "mounted",
         "install",
         "start",
         "apply_runtime_layout",
@@ -180,7 +182,7 @@ def test_a_second_start_is_refused_without_any_step(pi: Pi) -> None:
     assert pi.events == []
 
 
-@pytest.mark.parametrize("event", ["network", "scan", "loaded"])
+@pytest.mark.parametrize("event", ["storage", "network", "scan", "loaded"])
 def test_a_failure_before_the_marker_changes_nothing(pi: Pi, event: str) -> None:
     before = sorted(path.name for path in pi.storage.rglob("*"))
     pi.fail = event
@@ -193,7 +195,7 @@ def test_a_failure_before_the_marker_changes_nothing(pi: Pi, event: str) -> None
 
 LATE = (
     "apply_installation_layout",
-    "storage",
+    "mounted",
     "install",
     "start",
     "apply_runtime_layout",
@@ -213,7 +215,7 @@ def test_a_failure_after_the_marker_spends_the_session(
     # The close command accepts what every interrupted start leaves behind.
     created = event in LATE[3:]
     monkeypatch.setattr(command, "withdraw_engine", lambda _generation: True)
-    monkeypatch.setattr(command, "installation_inventory", lambda _identity: {})
+    monkeypatch.setattr(store, "installation_inventory", lambda _identity: {})
     pi.fail = ""
     if created:
         monkeypatch.setattr(
@@ -231,8 +233,17 @@ def _removed(
     self._confirmed = True
 
 
-def test_a_qualification_that_changes_creates_no_journal(pi: Pi) -> None:
+def test_another_storage_is_refused_before_the_session_is_spent(pi: Pi) -> None:
     pi.uuid = "00000000-0000-4000-8000-000000000001"
+    assert pi.start() == {
+        "refused": "installation_filesystem_changed",
+        "close_required": False,
+    }
+    assert pi.markers() == set()
+
+
+def test_a_qualification_that_changes_creates_no_journal(pi: Pi) -> None:
+    pi.late_uuid = "00000000-0000-4000-8000-000000000001"
     assert pi.start() == {
         "refused": "installation_filesystem_changed",
         "close_required": True,
@@ -248,6 +259,7 @@ def test_a_qualification_that_changes_creates_no_journal(pi: Pi) -> None:
         ("containers", "installation_not_empty"),
         ("tracked", "session_not_archived"),
         ("film", "session_holds_files"),
+        ("downloads", "session_downloads_missing"),
         ("cgroup", "session_cgroup_unsupported"),
         ("identity", "session_record_mismatch"),
         ("storage", "session_step_failed"),
@@ -266,6 +278,8 @@ def test_every_unmet_condition_is_refused_first(
         pi.item.record()
     elif case == "film":
         (pi.item.root / "transfer/downloads/film").touch()
+    elif case == "downloads":
+        (pi.item.root / "transfer/downloads").rmdir()
     elif case == "cgroup":
         pi.cgroup = "cgroupfs 2\n"
     elif case == "identity":
@@ -309,6 +323,24 @@ def test_an_incomplete_step_answer_stops_the_start(
     assert pi.start() == {"refused": reason, "close_required": name != "preflight"}
 
 
+@pytest.mark.parametrize("event", ["scan", "install"])
+def test_ctrl_c_still_says_whether_the_session_is_spent(
+    pi: Pi, monkeypatch: pytest.MonkeyPatch, event: str
+) -> None:
+    genuine = pi.reach
+
+    def interrupted(reached: str) -> None:
+        genuine(reached)
+        if reached == event:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(pi, "reach", interrupted)
+    assert pi.start() == {
+        "refused": "session_interrupted",
+        "close_required": event == "install",
+    }
+
+
 def test_an_unreadable_boot_id_spends_the_session(pi: Pi) -> None:
     (pi.records.tree / "proc/sys/kernel/random/boot_id").unlink()
     assert pi.start() == {"refused": "session_start_failed", "close_required": True}
@@ -349,6 +381,8 @@ def test_the_command_line_plans_then_starts(
     assert command.main(base) == 1
     argv = [*base, "--storage", str(pi.storage)]
     assert command.main([*argv, "--confirm-container", "client=1"]) == 1
+    without_media = ["start", "--generation", pi.token, "--storage", str(pi.storage)]
+    assert command.main(without_media) == 1
     assert pi.events == []
     capsys.readouterr()
     assert command.main(argv) == 0
@@ -381,14 +415,22 @@ def test_the_store_is_created_once_and_never_repaired(
     [("loaded", "no", True), ("not-found", "no", False), ("loaded", "yes", False)],
 )
 def test_units_must_be_loaded_as_installed(
-    pi: Pi, load: str, reload_needed: str, accepted: bool
+    pi: Pi,
+    monkeypatch: pytest.MonkeyPatch,
+    load: str,
+    reload_needed: str,
+    accepted: bool,
 ) -> None:
     def systemctl(args: list[str]) -> str:
         assert args[0] == "show"
         return f"Id={args[-1]}\nLoadState={load}\nNeedDaemonReload={reload_needed}\n"
 
+    monkeypatch.setattr(engine, "_ROOT", pi.records.tree)
     if accepted:
         engine.require_loaded(pi.token, systemctl=systemctl)
+        (pi.records.tree / lifetime._RECORD_DIRECTORY).rmdir()
+        with pytest.raises(Refusal, match="^session_plan_required$"):
+            engine.require_loaded(pi.token, systemctl=systemctl)
         return
     with pytest.raises(Refusal, match="^session_units_not_loaded$"):
         engine.require_loaded(pi.token, systemctl=systemctl)
