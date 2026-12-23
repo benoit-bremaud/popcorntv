@@ -9,6 +9,7 @@ import unittest
 import test_local_ci_attest as attest_fixtures
 
 SOURCE = Path(__file__).resolve().parents[1] / 'local-ci.py'
+PI_SUITE = 'scripts/tests/test_local_ci_pi_staging_fixture.py'
 
 
 # The lint steps also name this file; only the pytest run of it is the real-container journey.
@@ -26,7 +27,7 @@ class RunnerTest(unittest.TestCase):
         self.scripts = self.repo / 'scripts'
         self.scripts.mkdir()
         (self.scripts / 'tests').mkdir()
-        (self.scripts / 'tests/test_local_ci_fixture.py').write_text(
+        (self.repo / PI_SUITE).write_text(
             'import unittest\nclass Fixture(unittest.TestCase):\n def test_boundary(self): self.assertTrue(True)\n')
         self.runner = self.scripts / 'local-ci.py'
         self.runner.write_text(SOURCE.read_text())
@@ -77,11 +78,34 @@ sys.exit(1 if os.environ.get('CI_TEST_FAIL_TOOL')==name or (os.environ.get('CI_T
             self.assertNotEqual(result.returncode, 0)
         return result
 
+    def assert_pi_lint(self, commands):
+        for args in (['check'], ['format', '--check']):
+            prefix = ['uv', 'run', '--frozen', '--group', 'ci', 'ruff', *args]
+            self.assertTrue(any(c[:len(prefix)] == prefix and PI_SUITE in c for c in commands), args)
+
+    def test_fast_lints_a_staged_pi_suite(self):
+        suite = self.repo / PI_SUITE
+        suite.write_text(suite.read_text() + '# staged change\n')
+        self.fixture.git('add', PI_SUITE)
+        self.run_recipe('fast')
+        self.assert_pi_lint([json.loads(line) for line in self.log.read_text().splitlines()])
+
+    def test_failed_pi_suite_blocks_attestation(self):
+        (self.repo / PI_SUITE).write_text(
+            'import unittest\nclass Fixture(unittest.TestCase):\n def test_pi(self): self.fail("Pi fixture failed")\n')
+        self.fixture.git('add', PI_SUITE)
+        self.fixture.git('commit', '-m', 'test(ci): simulate a failed Pi check')
+        self.fixture.git('push', 'origin', 'main')
+        result = self.run_recipe('gate', good=False)
+        self.assertIn('Pi fixture failed', result.stdout)
+        self.assertEqual(self.fixture.latest(), 'failure')
+
     def test_full_gate_runs_checks_then_publishes_real_signed_note(self):
         self.run_recipe('gate')
         head = self.fixture.git('rev-parse', 'HEAD').stdout.strip()
         self.fixture.attest('verify', 'gate', head)
         commands = [json.loads(line) for line in self.log.read_text().splitlines()]
+        self.assert_pi_lint(commands)
         tests = next(c for c in commands if '--coverage' in c)
         self.assertIn('--maxWorkers=4', tests)
         self.assertIn('--allowOnly=false', tests)

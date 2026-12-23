@@ -72,6 +72,11 @@ PYTHON_SOURCES = ('scripts/local_discovery.py', 'scripts/check_python_tests.py',
                   'scripts/cache_quota_guard.py', 'scripts/tests/test_cache_quota_guard.py',
                   'scripts/tests/test_discovery.py', 'scripts/tests/test_python_completeness.py',
                   'scripts/tests/test_discovery_runtime.py')
+# test-local-ci.py already runs these unittest suites. Include them in both Ruff tiers.
+RUFF_SOURCES = PYTHON_SOURCES + tuple(
+    path.relative_to(ROOT).as_posix()
+    for path in sorted((ROOT / 'scripts/tests').glob('test_local_ci_pi_staging_*.py'))
+)
 # Everything that builds, scans, runs or tests the discovery images and their controller, including
 # the pinned toolchain and the scanner configuration, so a changed scanner cannot exempt itself.
 DISCOVERY_PATHS = ('deploy/local-discovery/', 'scripts/local_discovery.py', 'scripts/check_python_tests.py',
@@ -129,7 +134,7 @@ def fast():
     source = [f for f in files if Path(f).suffix in ('.ts', '.tsx', '.js', '.mjs', '.cjs')]
     if source:
         good = invoke(['pnpm', 'exec', 'eslint', '--', *source]) and good
-    python_source = [name for name in files if name in PYTHON_SOURCES]
+    python_source = [name for name in files if name in RUFF_SOURCES]
     if python_source:
         prefix = ['uv', 'run', '--frozen', '--group', 'ci', 'ruff']
         good = invoke([*prefix, 'format', '--check', *python_source]) and good
@@ -150,8 +155,8 @@ def check():
         ['uv', 'sync', '--locked', '--group', 'ci'],
         ['just', 'retrieval-check'],
         ['just', 'retrieval-client-check'],
-        ['uv', 'run', '--frozen', '--group', 'ci', 'ruff', 'check', *PYTHON_SOURCES],
-        ['uv', 'run', '--frozen', '--group', 'ci', 'ruff', 'format', '--check', *PYTHON_SOURCES],
+        ['uv', 'run', '--frozen', '--group', 'ci', 'ruff', 'check', *RUFF_SOURCES],
+        ['uv', 'run', '--frozen', '--group', 'ci', 'ruff', 'format', '--check', *RUFF_SOURCES],
         ['uv', 'run', '--frozen', '--group', 'ci', 'mypy', *PYTHON_SOURCES],
         ['uv', 'run', '--frozen', '--group', 'ci', 'python', 'scripts/check_python_tests.py',
          '-q', 'scripts/tests/test_discovery.py', 'scripts/tests/test_python_completeness.py',

@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import replace
@@ -221,19 +222,70 @@ def test_parts_that_disagree_are_refused(records: Records, change: Change) -> No
         records.require()
 
 
-def test_the_largest_accepted_server_file_can_be_read_back(
-    records: Records, tmp_path: Path
-) -> None:
-    trackers = records.document["server"]["trackers"] = ["x"]
+def test_the_largest_accepted_server_file_can_be_read_back(records: Records) -> None:
+    trackers = [f"https://tracker.example/{i}/" for i in range(32)]
+    records.document["server"].update(
+        ownerLimitBytes=2**30,
+        provisioningAllowanceBytes=65536,
+        allocation={
+            "device": "2049",
+            "inode": "12",
+            "blockBytes": 4096,
+            "hardBytes": 2**30,
+            "maximumPayloadBytes": 2**20,
+            "generationOverheadBytes": 131072,
+        },
+        adultProfiles=[
+            {"accountId": "owner", "profileId": "adult", "group": "household"}
+        ],
+        linkBytesPerSecond=1000000,
+        trackers=trackers,
+    )
     records.write()
     longest = "net:[" + "9" * 20 + "]"
-    full = ["c" * 64] * CLOSED_LIMIT
+    full = [f"{i:064x}" for i in range(192)]
+    assert len(full) == CLOSED_LIMIT
     size = len(records.require().complete("a" * 64, "b" * 64, longest, full)[1])
-    trackers[0] = "x" * (1 + 64 * 1024 - size)
+    # Fill from the end so tracker zero still has room for the overflow byte.
+    remaining = 65536 - size
+    for i in reversed(range(len(trackers))):
+        extra = min(remaining, 2048 - len(trackers[i]))
+        trackers[i] += "x" * extra
+        remaining -= extra
+    assert remaining == 0
+    assert len(trackers[0]) < 2048
     records.write()
     template = records.require()
     config.publish(template, "a" * 64, "b" * 64, longest, full)
-    assert records.server.stat().st_size == 64 * 1024
+    published = records.server.read_bytes()
+    assert len(published) == 65536
+    document = json.loads(published)
+    assert document["closedContainers"] == full
+    assert document["client"]["namespaceId"] == longest
+    assert document["trackers"] == trackers
+    # Pass the exact published bytes through stdin, never through command-line arguments.
+    subprocess.run(
+        [
+            "node",
+            "--import",
+            "tsx",
+            "--input-type=module",
+            "-e",
+            """
+        import { isDeepStrictEqual } from 'node:util';
+        import { readFileSync } from 'node:fs';
+        import { parseRetrievalConfig } from './src/retrieval/server-config.ts';
+        const raw = readFileSync(0, 'utf8');
+        if (!isDeepStrictEqual(parseRetrievalConfig(raw), JSON.parse(raw))) {
+          throw new Error('Published configuration changed during parsing');
+        }
+        """,
+        ],
+        cwd=Path(__file__).resolve().parents[2] / "apps/server",
+        input=published,
+        check=True,
+        timeout=30,
+    )
     with lifetime._directory(config._ROOT, "etc/popcorntv") as parent:
         assert config.server_client(parent) == "a" * 64
     trackers[0] += "x"
@@ -296,6 +348,7 @@ def test_an_existing_configuration_is_never_replaced(
         ("short", GATEWAY, NAMESPACE),
         (CLIENT, CLIENT, NAMESPACE),
         (CLIENT, GATEWAY, "net:[0]"),
+        (CLIENT, GATEWAY, "net:[" + "9" * 21 + "]"),
         (CLIENT, GATEWAY, None),
     ],
 )
