@@ -393,13 +393,12 @@ def held_lock() -> tuple[int, ...]:
     return tuple(_held)
 
 
+@lifetime.exact_modes()
 def create_store() -> None:
     """Create the empty durable folders once. Existing ones are only checked, never repaired."""
     if os.geteuid() != lifetime._ROOT_UID:
         raise Refusal("session_store_untrusted")
     records = lifetime._RECORD_DIRECTORY
-    # The operator's own mask must not close these folders to the engine.
-    mask = os.umask(0)
     try:
         for relative in (records.rpartition("/")[0], records):
             _create_folder(relative, 0o755)
@@ -417,8 +416,6 @@ def create_store() -> None:
                 raise Refusal("session_history_uncertain")
     except (OSError, lifetime.LifetimeRefusal):
         raise Refusal("session_store_unavailable") from None
-    finally:
-        os.umask(mask)
 
 
 @contextmanager

@@ -347,6 +347,16 @@ def _root_required() -> None:
         raise LifetimeRefusal("lifetime_root_required")
 
 
+@contextmanager
+def exact_modes() -> Iterator[None]:
+    """The umask of the owner's shell must not decide who can enter a new folder."""
+    mask = os.umask(0)
+    try:
+        yield
+    finally:
+        os.umask(mask)
+
+
 def issue_permit(permit: EnginePermit, *, _root: Path = Path("/")) -> None:
     """Allow one engine start. The generation is issued once: nothing here is ever replaced."""
     _root_required()
@@ -363,12 +373,11 @@ def issue_permit(permit: EnginePermit, *, _root: Path = Path("/")) -> None:
             if scope != permit.boot_id:
                 raise LifetimeRefusal("lifetime_boot_changed")
             try:
-                os.mkdir(name, mode=0o755, dir_fd=run)
+                # Root owns the folder and it holds no secret: the engine only reads it.
+                with exact_modes():
+                    os.mkdir(name, mode=0o755, dir_fd=run)
             except FileExistsError:
                 raise LifetimeRefusal("lifetime_admission_exists") from None
-            # The umask of the owner's shell must not decide who can read the permit.
-            # Root owns the folder and it holds no secret: only reading is open to the engine.
-            os.chmod(name, 0o755, dir_fd=run)  # fmt: skip  # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions
             with _directory(_root, _latch(permit.generation)) as latch:
                 _create(latch, _ADMIT, content)
             os.fsync(run)
