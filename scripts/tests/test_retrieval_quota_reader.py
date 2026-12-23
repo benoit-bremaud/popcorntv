@@ -87,7 +87,9 @@ def test_production_exchange_is_stopped_at_the_deadline(
     wire = Kernel(h, monkeypatch)
     timeouts: list[float] = []
 
-    def bounded(args: list[str], data: bytes, limit: int, *, seconds: float) -> bytes:
+    def bounded(
+        args: list[str], data: bytes, limit: int, *, seconds: float = 12
+    ) -> bytes:
         timeouts.append(seconds)
         return wire.exchange(args, data, limit)
 
