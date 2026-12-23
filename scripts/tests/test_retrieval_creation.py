@@ -18,7 +18,7 @@ from retrieval_creation import (
     ClientCreationPlan,
     GuardedClientCreator,
 )
-from retrieval_view import GuardedClientProfile
+from retrieval_view import CLIENT_SECCOMP, GuardedClientProfile
 from test_retrieval_launch import Fixture as LaunchFixture
 
 
@@ -89,6 +89,9 @@ class Fixture(LaunchFixture):
                 args[args.index("--network") + 1] == "container:" + self.view.gateway_id
             )
             assert args[args.index("--pull") + 1] == "never"
+            assert [
+                args[i + 1] for i, value in enumerate(args) if value == "--security-opt"
+            ] == ["no-new-privileges:true", "seccomp=" + str(CLIENT_SECCOMP)]
             mounts = [args[i + 1] for i, value in enumerate(args) if value == "--mount"]
             assert len(mounts) == 3
             assert (

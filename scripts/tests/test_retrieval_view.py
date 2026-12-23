@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import secrets
@@ -17,11 +18,13 @@ from retrieval_config import Refusal, write_private
 from retrieval_dispatch import DispatchBinding
 from retrieval_mounts import verify_payload_mounts
 from retrieval_view import (
+    CLIENT_SECCOMP,
     GuardedClientProfile,
     RegistrationViewInspector,
     RegistrationViewObservation,
     WritableViewInspector,
     WritableViewObservation,
+    validate_guarded_client,
 )
 
 RUNTIME_BINDS = ("dispatch", "config", "prowlarr", "resolv.conf", "application")
@@ -74,13 +77,17 @@ def guarded_fixture(h: Fixture, *, writable: bool = True) -> GuardedClientProfil
     assert isinstance(labels, dict)
     labels.update(
         {
-            "io.popcorntv.retrieval.quota-guard.version": "1",
+            "io.popcorntv.retrieval.quota-guard.version": "2",
             "io.popcorntv.retrieval.view-helper.version": "1",
         }
     )
     h.client.update(
         Image=profile.image_id, Path="/usr/local/bin/client-quota-guard", Args=[]
     )
+    h.client_host["SecurityOpt"] = [
+        "no-new-privileges:true",
+        "seccomp=" + json.dumps(json.loads(CLIENT_SECCOMP.read_text())),
+    ]
     status = h.proc / "101/status"
     status.write_text(status.read_text() + "Seccomp:\t2\nSeccomp_filters:\t2\n")
     fields = list(h.view_info)
@@ -984,3 +991,65 @@ def test_legacy_inspection_keeps_the_flat_mount_and_refuses_the_layered_one(
     h.runtime_layout()
     with pytest.raises(Refusal, match="^storage_submounts_forbidden$"):
         h.observe()
+
+
+@pytest.mark.parametrize(
+    "security",
+    [
+        None,
+        ["no-new-privileges:true"],
+        ["no-new-privileges:true", "seccomp=unconfined"],
+        ["no-new-privileges:true", "seccomp={}"],
+        ["no-new-privileges:true", "apparmor=unconfined"],
+        ["PROFILE", "PROFILE"],
+        ["no-new-privileges:true", "PROFILE", "apparmor=unconfined"],
+        ["no-new-privileges:true", "WIDENED"],
+        ["no-new-privileges:true", 7],
+    ],
+)
+def test_guarded_client_requires_the_exact_reviewed_seccomp_profile(
+    tmp_path: Path, security: list[object] | None
+) -> None:
+    h = Fixture(tmp_path)
+    profile = guarded_fixture(h)
+    validate_guarded_client(h.client, profile)
+    text = CLIENT_SECCOMP.read_text()
+    widened = json.loads(text)
+    widened["syscalls"].append({"names": ["mount"], "action": "SCMP_ACT_ALLOW"})
+    known = {"PROFILE": "seccomp=" + text, "WIDENED": "seccomp=" + json.dumps(widened)}
+    h.client_host["SecurityOpt"] = (
+        None
+        if security is None
+        else [
+            known.get(item, item) if isinstance(item, str) else item
+            for item in security
+        ]
+    )
+    with pytest.raises(Refusal, match="view_guard_container_unqualified"):
+        validate_guarded_client(h.client, profile)
+
+
+def test_guarded_client_refuses_an_image_whose_guard_predates_the_profile(
+    tmp_path: Path,
+) -> None:
+    h = Fixture(tmp_path)
+    profile = guarded_fixture(h)
+    labels = h.client_config["Labels"]
+    assert isinstance(labels, dict)
+    labels["io.popcorntv.retrieval.quota-guard.version"] = "1"
+    with pytest.raises(Refusal, match="view_guard_container_unqualified"):
+        validate_guarded_client(h.client, profile)
+
+
+def test_client_profile_is_docker_default_plus_the_two_helper_calls() -> None:
+    """The digest is moby/profiles/seccomp v0.2.4 default.json (Docker 29.9.1), canonicalised."""
+    profile = json.loads(CLIENT_SECCOMP.read_text())
+    assert profile["syscalls"].pop() == {
+        "names": ["mount_setattr", "open_tree"],
+        "action": "SCMP_ACT_ALLOW",
+    }
+    canonical = json.dumps(profile, sort_keys=True, separators=(",", ":"))
+    assert (
+        hashlib.sha256(canonical.encode()).hexdigest()
+        == "20ef2b6bfd980e7dd56a971d9ec0d71bc0f2d1184415f2d968a19bbcff9ee2b2"
+    )

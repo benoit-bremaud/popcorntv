@@ -37,7 +37,7 @@ COPY --from=guard-build --chmod=0555 /out/client-view-promote /usr/local/bin/cli
 COPY --from=guard-build --chmod=0555 /out/client-quota-read /usr/local/bin/client-quota-read
 COPY --from=guard-build --chmod=0555 /out/client-quota-readonly /usr/local/bin/client-quota-readonly
 COPY --chmod=0444 scripts/retrieval-upload.sh /usr/local/libexec/retrieval-upload.sh
-LABEL io.popcorntv.retrieval.quota-guard.version="1" \
+LABEL io.popcorntv.retrieval.quota-guard.version="2" \
     io.popcorntv.retrieval.view-helper.version="1" \
     io.popcorntv.retrieval.quota-reader.version="1" \
     io.popcorntv.retrieval.readonly-quota-reader.version="1"

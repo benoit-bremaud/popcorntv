@@ -213,6 +213,7 @@ client, adding a static fixed-init guard. It stacks a supplemental seccomp filte
 threads before exec of `/init`; root, extra arguments, unsupported architectures, missing
 no-new-privileges or existing seccomp and any installation failure refuse startup. Project-tag
 mutation, quota control and io_uring calls are denied. Existing container filters remain in force.
+`open_tree` and `mount_setattr` are denied too: see [Client seccomp profile](#client-seccomp-profile).
 This does not set or qualify a project quota, enable a writable mount or start a transfer.
 
 `mise x -- just retrieval-client-check` uses the pinned Go builder for formatting, vet and pure
@@ -242,6 +243,22 @@ foreground-exit confirmation and independently observed writable view. Activatio
 actual qualified authority/private IPC, guarded writer integration and operator approval.
 Every payload-capable process must be guarded; guarding client startup alone is insufficient.
 See the [transition sequence](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-writable-mount-primitive.md).
+
+## Client seccomp profile
+
+`docker exec --privileged` keeps the seccomp filter chosen when the container was created. Docker's
+default filter therefore refused the view helper's `mount_setattr` (#570,
+[ADR-0054](../../docs/architecture/decisions/0054-open-two-mount-calls-to-the-view-helper.md)).
+
+- `client-seccomp.json` is Docker's default profile (`moby/profiles/seccomp` v0.2.4, Docker 29.9.1,
+  Apache-2.0) plus one rule that allows `open_tree` and `mount_setattr`.
+- The client still cannot use them: it has no capability, and the image guard denies both calls.
+  This needs guard version 2, candidate `5.3.0-guard.6`. An older guard label is refused.
+- Creation passes this file. Every later check requires exactly this profile and
+  `no-new-privileges`.
+- When Docker changes its default profile, compare it and update the file and its test digest.
+- `mise x -- just retrieval-client-build`, then `mise x -- just retrieval-contract`, proves it on a
+  real AMD64 container with a scratch folder. The Pi check is in #509.
 
 ## Inactive server and private-exec guards
 
