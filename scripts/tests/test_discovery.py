@@ -7,6 +7,7 @@ import ipaddress
 import json
 import logging
 import os
+import re
 import socket
 import stat
 import subprocess
@@ -1149,6 +1150,27 @@ def test_every_start_uses_the_exact_image_identity_that_passed_scan(
     identity = "sha256:" + letter * 64
     assert deployed == [identity, identity]
     assert any("IMAGE=" + identity in call for call in calls)
+
+
+def test_prowlarr_build_pins_match_the_discovery_controller() -> None:
+    folder = discovery.ROOT / "deploy/local-discovery"
+    dockerfile = (folder / "prowlarr.Dockerfile").read_text()
+    bake = (folder / "docker-bake.hcl").read_text()
+
+    bases = re.findall(r"(?im)^\s*FROM\s+(\S+)", dockerfile)
+    assert len(bases) == 1
+    assert bases[0].partition("@")[2] == discovery.PROWLARR_BASE
+    labels = re.findall(
+        r'(?m)^\s*LABEL\s+org\.opencontainers\.image\.base\.digest="([^"]+)"',
+        dockerfile,
+    )
+    assert labels == [discovery.PROWLARR_BASE]
+
+    # Another target may carry a similar tag, so only inspect the Prowlarr block.
+    targets = re.findall(r'(?m)^target\s+"prowlarr"\s*\{([^}]*)\}', bake)
+    assert len(targets) == 1
+    tags = re.findall(r'(?m)^\s*tags\s*=\s*\[\s*"([^"]+)"\s*\]', targets[0])
+    assert tags == [discovery.PROWLARR_TAG]
 
 
 def test_only_the_prowlarr_scan_uses_the_discovery_exception(
