@@ -22,6 +22,7 @@ from retrieval_config import (
 )
 from retrieval_dispatch import operator_database
 from retrieval_view import (
+    CLIENT_SECCOMP,
     GuardedClientProfile,
     _json,
     _read,
@@ -260,6 +261,8 @@ class GuardedClientCreator:
             "ALL",
             "--security-opt",
             "no-new-privileges:true",
+            "--security-opt",
+            "seccomp=" + str(CLIENT_SECCOMP),
             "--cgroupns",
             "private",
             "--cgroup-parent",

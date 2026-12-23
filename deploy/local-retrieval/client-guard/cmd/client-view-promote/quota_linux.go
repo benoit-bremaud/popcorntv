@@ -23,9 +23,39 @@ type quotaKernel interface {
 	projectQuota(int, uint32) (quotaValues, error)
 }
 type quotaValues struct {
-	blockHard, blockSoft, space, inodeHard, inodeSoft, inodes, blockTime, inodeTime uint64
-	valid                                                                           uint32
+	hardBytes, softBytes, usedBytes, hardInodes, softInodes, usedInodes uint64
 }
+
+// struct fs_disk_quota of <linux/dqblk_xfs.h>, block counts in 512-byte units. ext4 answers it too.
+type diskQuota struct {
+	version, flags                                             int8
+	fieldMask                                                  uint16
+	id                                                         uint32
+	blockHard, blockSoft, inodeHard, inodeSoft, blocks, inodes uint64
+	inodeTimer, blockTimer                                     int32
+	inodeWarnings, blockWarnings                               uint16
+	inodeTimerHigh, blockTimerHigh, realtimeTimerHigh, _       int8
+	realtimeHard, realtimeSoft, realtimeBlocks                 uint64
+	realtimeTimer                                              int32
+	realtimeWarnings                                           uint16
+	_                                                          int16
+	_                                                          [8]byte
+}
+
+// values accepts only the answer for this project quota and converts block counts to bytes.
+func (quota diskQuota) values(project uint32) (quotaValues, error) {
+	const version, projectQuota, unit = 1, 2, 512
+	const maximum = uint64(1<<63 - 1)
+	if quota.version != version || quota.flags != projectQuota || quota.id != project {
+		return quotaValues{}, errors.New("quota_helper_answer_invalid")
+	}
+	if quota.blockHard > maximum/unit || quota.blockSoft > maximum/unit || quota.blocks > maximum/unit ||
+		quota.inodeHard > maximum || quota.inodeSoft > maximum || quota.inodes > maximum {
+		return quotaValues{}, errors.New("quota_helper_quantity_invalid")
+	}
+	return quotaValues{quota.blockHard * unit, quota.blockSoft * unit, quota.blocks * unit, quota.inodeHard, quota.inodeSoft, quota.inodes}, nil
+}
+
 type quotaReading struct {
 	Device         string `json:"device"`
 	HardBytes      string `json:"hardBytes"`
@@ -44,24 +74,22 @@ type quotaReceipt struct {
 }
 
 func (linuxKernel) projectQuota(fd int, project uint32) (quotaValues, error) {
-	var value quotaValues
-	if unsafe.Sizeof(value) != 72 || unsafe.Offsetof(value.valid) != 64 {
-		return value, errors.New("quota_helper_abi_invalid")
+	var quota diskQuota
+	if unsafe.Sizeof(quota) != 112 || unsafe.Offsetof(quota.blocks) != 40 {
+		return quotaValues{}, errors.New("quota_helper_abi_invalid")
 	}
-	// Linux quotactl_fd(fd, QCMD(Q_GETQUOTA, PRJQUOTA), project, &dqblk).
+	// Linux quotactl_fd(fd, QCMD(Q_XGETQUOTA, PRJQUOTA), project, &quota). Q_GETQUOTA is refused
+	// with EROFS on a readonly view, which is the view before promotion (#571).
 	// No path, quota command or pointer comes from the caller.
-	status, _, errno := unix.Syscall6(unix.SYS_QUOTACTL_FD, uintptr(fd), uintptr(0x80000702), uintptr(project), uintptr(unsafe.Pointer(&value)), 0, 0)
-	runtime.KeepAlive(&value)
+	status, _, errno := unix.Syscall6(unix.SYS_QUOTACTL_FD, uintptr(fd), uintptr(0x580302), uintptr(project), uintptr(unsafe.Pointer(&quota)), 0, 0)
+	runtime.KeepAlive(&quota)
 	if errno != 0 {
-		return value, errno
+		return quotaValues{}, errno
 	}
 	if status != 0 {
-		return value, errors.New("quota_helper_get_unconfirmed")
+		return quotaValues{}, errors.New("quota_helper_get_unconfirmed")
 	}
-	if value.valid&15 != 15 {
-		return value, errors.New("quota_helper_fields_missing")
-	}
-	return value, nil
+	return quota.values(project)
 }
 
 func readQuota(args []string, uid, euid int, arch string, raw []byte, system quotaKernel) ([]byte, error) {
@@ -111,10 +139,6 @@ func readQuotaForView(args []string, uid, euid int, arch string, raw []byte, sys
 	if err != nil {
 		return nil, errors.New("quota_helper_get_failed")
 	}
-	const maximum = uint64(1<<63 - 1)
-	if value.valid&15 != 15 || value.blockHard > maximum/1024 || value.blockSoft > maximum/1024 || value.space > maximum || value.inodeHard > maximum || value.inodeSoft > maximum || value.inodes > maximum {
-		return nil, errors.New("quota_helper_quantity_invalid")
-	}
 	after, err := system.observe(fd)
 	if err != nil {
 		return nil, errors.New("quota_helper_observation_failed")
@@ -127,5 +151,5 @@ func readQuotaForView(args []string, uid, euid int, arch string, raw []byte, sys
 		return nil, errors.New("quota_helper_identity_or_expiry_changed")
 	}
 	text := func(value uint64) string { return strconv.FormatUint(value, 10) }
-	return json.Marshal(quotaReceipt{true, quotaReading{expected.Device, text(value.blockHard * 1024), text(value.inodeHard), true, expected.ProjectID, text(value.blockSoft * 1024), text(value.inodeSoft), text(value.space), text(value.inodes)}, expected})
+	return json.Marshal(quotaReceipt{true, quotaReading{expected.Device, text(value.hardBytes), text(value.hardInodes), true, expected.ProjectID, text(value.softBytes), text(value.softInodes), text(value.usedBytes), text(value.usedInodes)}, expected})
 }

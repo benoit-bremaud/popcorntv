@@ -59,7 +59,9 @@ the November 2026 measurements on the earlier branches, not repeated on this hea
 - **Effective policy (TC-09/10):** extra volume, tmpfs size/options/path, logging, entrypoint,
   command and restart drift on both services refuse before authentication or egress. Equivalent
   tmpfs units and reordered options are accepted; duplicate option keys are refused. The
-  `retrieval-contract` suite checks real Docker inspect semantics without starting a container.
+  `retrieval-contract` suite checks real Docker inspect semantics on never-started containers, and
+  the seccomp profile on one disposable guarded container without network, then the real quota and
+  view helpers in one disposable privileged container without network, on a loop-mounted ext4 image.
 - **Storage identity (TC-01/06/08/10):** the filesystem UUID persists across loop-device
   reassignment; a changed or missing UUID, or another manifest version, is refused. There is no
   migration path.

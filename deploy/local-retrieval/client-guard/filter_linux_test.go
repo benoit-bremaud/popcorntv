@@ -61,7 +61,7 @@ func TestQuotaFilter(t *testing.T) {
 				t.Fatal(err)
 			}
 			// Independently specified syscall ABI values and exact kernel result words.
-			for _, number := range []uint32{abi.quotactl, 425, 426, 427, 443, 469} {
+			for _, number := range []uint32{abi.quotactl, 425, 426, 427, 443, 469, 428, 442} {
 				if got := evaluate(t, filter, abi.arch, number, 0); got != 0x00050001 {
 					t.Errorf("syscall %d: got %x, want EPERM", number, got)
 				}
@@ -79,7 +79,7 @@ func TestQuotaFilter(t *testing.T) {
 					t.Errorf("unrelated ioctl %x: got %x, want supplemental ALLOW", request, got)
 				}
 			}
-			for _, number := range []uint32{abi.read, abi.write, 424, 428, 442, 444, 468, 470} {
+			for _, number := range []uint32{abi.read, abi.write, 424, 429, 441, 444, 468, 470} {
 				if got := evaluate(t, filter, abi.arch, number, 0x401c5820); got != 0x7fff0000 {
 					t.Errorf("normal syscall %d: got %x", number, got)
 				}

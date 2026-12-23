@@ -22,7 +22,7 @@ type fakeQuotaKernel struct {
 func quotaFixture() *fakeQuotaKernel {
 	system := fixture()
 	system.before = system.after
-	return &fakeQuotaKernel{fakeKernel: system, value: quotaValues{blockHard: 4, blockSoft: 4, space: 2049, inodeHard: 100, inodeSoft: 100, inodes: 3, valid: 15}}
+	return &fakeQuotaKernel{fakeKernel: system, value: quotaValues{hardBytes: 4096, softBytes: 4096, usedBytes: 2560, hardInodes: 100, softInodes: 100, usedInodes: 3}}
 }
 func (s *fakeQuotaKernel) projectQuota(fd int, project uint32) (quotaValues, error) {
 	if fd != 11 || project != 42 {
@@ -45,7 +45,7 @@ func TestReadonlyQuotaExactReceiptWithoutPromotion(t *testing.T) {
 		t.Fatal(err)
 	}
 	var result quotaReceipt
-	if json.Unmarshal(raw, &result) != nil || !result.InspectionOnly || !result.Reading.InspectionOnly || result.Reading.HardBytes != "4096" || result.Reading.UsedBytes != "2049" || result.Request.RequestID != "11111111-1111-4111-8111-111111111111" {
+	if json.Unmarshal(raw, &result) != nil || !result.InspectionOnly || !result.Reading.InspectionOnly || result.Reading.HardBytes != "4096" || result.Reading.UsedBytes != "2560" || result.Request.RequestID != "11111111-1111-4111-8111-111111111111" {
 		t.Fatalf("invalid receipt: %s", raw)
 	}
 	if !reflect.DeepEqual(system.calls, []string{"nnp", "open", "before", "get-quota", "after", "close"}) {
@@ -67,7 +67,7 @@ func TestQuotaRoleCannotUsePromotionPacketAndReverse(t *testing.T) {
 	}
 }
 func TestQuotaReadPreflightAndFailureNeverPromote(t *testing.T) {
-	for _, kind := range []string{"args", "uid", "arch", "clock", "nnp", "open", "before", "get", "after", "project", "readonly", "overflow", "fields", "drift", "late"} {
+	for _, kind := range []string{"args", "uid", "arch", "clock", "nnp", "open", "before", "get", "after", "project", "readonly", "drift", "late"} {
 		t.Run(kind, func(t *testing.T) {
 			system := quotaFixture()
 			var args []string
@@ -90,10 +90,6 @@ func TestQuotaReadPreflightAndFailureNeverPromote(t *testing.T) {
 				system.before.project = 43
 			case "readonly":
 				system.before.mounts = mounts
-			case "overflow":
-				system.value.blockHard = 1 << 63
-			case "fields":
-				system.value.valid = 0
 			case "drift":
 				system.change = func() { system.after.inode++ }
 			case "late":
@@ -159,5 +155,37 @@ func TestQuotaReadonlyPhaseAndLifetimeMustRemainUnchanged(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestDiskQuotaConvertsBlocksAndRefusesForeignOrHugeAnswers(t *testing.T) {
+	valid := func() diskQuota {
+		return diskQuota{version: 1, flags: 2, id: 42, blockHard: 8, blockSoft: 6, blocks: 5, inodeHard: 100, inodeSoft: 90, inodes: 3}
+	}
+	got, err := valid().values(42)
+	if want := (quotaValues{4096, 3072, 2560, 100, 90, 3}); err != nil || got != want {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	largest := valid()
+	largest.blockHard = (1<<63 - 1) / 512
+	if got, err = largest.values(42); err != nil || got.hardBytes != 1<<63-512 {
+		t.Fatalf("largest limit: got %+v, %v", got, err)
+	}
+	for name, change := range map[string]func(*diskQuota){
+		"version":    func(q *diskQuota) { q.version = 0 },
+		"user quota": func(q *diskQuota) { q.flags = 1 },
+		"project":    func(q *diskQuota) { q.id = 43 },
+		"hard":       func(q *diskQuota) { q.blockHard = 1 << 54 },
+		"soft":       func(q *diskQuota) { q.blockSoft = 1 << 54 },
+		"used":       func(q *diskQuota) { q.blocks = 1 << 54 },
+		"inode hard": func(q *diskQuota) { q.inodeHard = 1 << 63 },
+		"inode soft": func(q *diskQuota) { q.inodeSoft = 1 << 63 },
+		"inodes":     func(q *diskQuota) { q.inodes = 1 << 63 },
+	} {
+		quota := valid()
+		change(&quota)
+		if got, err := quota.values(42); err == nil || got != (quotaValues{}) {
+			t.Errorf("%s accepted: %+v", name, got)
+		}
 	}
 }

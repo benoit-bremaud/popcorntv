@@ -25,6 +25,9 @@ from retrieval_dispatch import DispatchBinding
 from retrieval_mounts import verify_payload_mounts
 
 MAX_OBSERVATION = 1024 * 1024
+# Docker's default profile plus the three calls of the fixed view and quota helpers. `docker
+# exec` keeps this filter even with --privileged; the image guard denies them to the client.
+CLIENT_SECCOMP = runtime.ROOT / "deploy/local-retrieval/client-seccomp.json"
 
 
 @dataclass(frozen=True, repr=False)
@@ -295,6 +298,25 @@ def validate_view_container(
     return _Process(identifier, pid, started, uid, gid)
 
 
+def _client_security(raw: object) -> bool:
+    """Accept only no-new-privileges and the exact reviewed profile, as Docker stores it."""
+    if (
+        not isinstance(raw, list)
+        or len(raw) != 2
+        or "no-new-privileges:true" not in raw
+    ):
+        return False
+    profiles = [
+        item.removeprefix("seccomp=")
+        for item in raw
+        if isinstance(item, str) and item.startswith("seccomp=")
+    ]
+    try:
+        return len(profiles) == 1 and _json(profiles[0]) == _json(_read(CLIENT_SECCOMP))
+    except Refusal:
+        return False
+
+
 def validate_guarded_client(raw: object, profile: GuardedClientProfile) -> None:
     """Check immutable guarded startup metadata; this is not live guard qualification."""
     profile.fingerprint()
@@ -310,8 +332,9 @@ def validate_guarded_client(raw: object, profile: GuardedClientProfile) -> None:
         or value.get("Path") != "/usr/local/bin/client-quota-guard"
         or value.get("Args") != []
         or health.get("Test") != ["CMD", "/usr/local/bin/client-health-guard"]
-        or labels.get("io.popcorntv.retrieval.quota-guard.version") != "1"
+        or labels.get("io.popcorntv.retrieval.quota-guard.version") != "2"
         or labels.get("io.popcorntv.retrieval.view-helper.version") != "1"
+        or not _client_security(_record(value.get("HostConfig")).get("SecurityOpt"))
     ):
         raise Refusal("view_guard_container_unqualified")
 
