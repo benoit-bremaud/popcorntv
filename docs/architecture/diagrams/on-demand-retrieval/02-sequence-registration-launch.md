@@ -36,7 +36,7 @@ sequenceDiagram
     W->>D: recheck process after asynchronous work
     W->>J: commit running with immutable PID/start ticks
     W->>W: recheck observation and handshake age after commit
-    W-->>O: running observation; no source/cache grant
+    W-->>O: running observation, no source or cache grant
   else [unknown command outcome, cancellation or failed qualification]
     W->>J: retain/commit fencing with original launch certainty
     W->>D: best-effort exact-ID withdrawal when permitted
