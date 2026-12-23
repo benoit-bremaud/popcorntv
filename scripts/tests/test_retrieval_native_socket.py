@@ -564,7 +564,7 @@ def test_initial_supervision_failure_removes_only_its_new_socket(
 
 @pytest.mark.parametrize(
     ("version", "operation"),
-    [(6, "observe_source"), (7, "read"), (0, "read"), (8, "read")],
+    [(6, "observe_source"), (7, "read"), (0, "read"), (9, "read")],
 )
 def test_retired_search_and_unknown_versions_are_refused_on_the_control_socket(
     tmp_path: Path, version: int, operation: str

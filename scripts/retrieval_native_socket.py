@@ -23,6 +23,7 @@ import local_retrieval as runtime
 from retrieval_config import Refusal
 from retrieval_control import NativeTransferController
 from retrieval_dispatch import DispatchBinding, _decode_binding, operator_database
+from retrieval_film import FilmFileController
 from retrieval_native_preparation import NativePreparationBridge
 from retrieval_native_registration import NativeRegistrationBridge
 from retrieval_readonly_runtime import ReadonlyRuntimeInspector
@@ -117,6 +118,7 @@ class NativeControlService:
         inventory: Callable[[dict[str, object], str], int] | None = None,
         registration: NativeRegistrationBridge | None = None,
         preparation: NativePreparationBridge | None = None,
+        films: FilmFileController | None = None,
         readonly_runtime: ReadonlyRuntimeInspector | None = None,
     ) -> None:
         self._now = now
@@ -138,6 +140,11 @@ class NativeControlService:
             or preparation.source_inspector is not controller.source_inspector
         ):
             raise Refusal("native_preparation_unqualified")
+        if films is not None and (
+            not isinstance(films, FilmFileController)
+            or films.installation_root != controller.installation_root
+        ):
+            raise Refusal("native_films_unqualified")
         if readonly_runtime is not None and (
             not isinstance(readonly_runtime, ReadonlyRuntimeInspector)
             or readonly_runtime.installation_root != controller.installation_root
@@ -148,6 +155,7 @@ class NativeControlService:
         self._inventory = inventory
         self._readonly_runtime = readonly_runtime
         self._preparation = preparation
+        self._films = films
         self._registration = registration
         credential.validate(self._now())
         self._controller, self._credential, self._pid = (
@@ -302,7 +310,7 @@ class NativeControlService:
             keys.add("destination")
         if (
             type(version) is not int
-            or version not in (1, 2, 3, 4, 5)
+            or version not in (1, 2, 3, 4, 5, 8)
             or set(value) != keys
             or _encode(value) != raw
             or (version != 2 and len(raw) > 16 * 1024)
@@ -350,9 +358,12 @@ class NativeControlService:
                 if version == 5
                 else ("relocate", "promote")
                 if version == 3
+                else ("create_payload",)
+                if version == 8
                 else ("read", "start", "stop", "set_rate")
             )
             or (version == 3 and self._preparation is None)
+            or (version == 8 and self._films is None)
             or (
                 operation == "set_rate"
                 and (type(rate) is not int or not 1 <= rate <= 2147483647)
@@ -520,6 +531,23 @@ class NativeControlService:
                         "generationId": destination.generation_id,
                         "observedAtMs": observed,
                         "operation": value["operation"],
+                    },
+                }
+            elif value["version"] == 8:
+                # A failure keeps the client: the server asks again for the same generation.
+                if self._films is None:
+                    raise Refusal("native_films_unavailable")
+                destination, stamp = self._films.create(value)
+                result = {
+                    "kind": "payload",
+                    "requestId": request,
+                    "version": 8,
+                    "snapshot": {
+                        "device": str(destination.device),
+                        "directoryInode": str(destination.directory_inode),
+                        "generationId": destination.generation_id,
+                        "inode": str(destination.inode),
+                        "observedAtMs": stamp,
                     },
                 }
             else:

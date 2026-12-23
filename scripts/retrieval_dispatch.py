@@ -438,6 +438,9 @@ def initialize_dispatch_journal(
                     "CREATE TABLE promotions (client TEXT PRIMARY KEY, binding TEXT NOT NULL CHECK(length(binding)<=4096), destination TEXT NOT NULL CHECK(length(destination)<=1024), policy TEXT NOT NULL CHECK(length(policy)<=8192), origin TEXT NOT NULL CHECK(length(origin)<=8192), grant TEXT NOT NULL CHECK(length(grant)<=2048), state TEXT NOT NULL CHECK(state IN ('started','complete')))"
                 )
                 db.execute(
+                    "CREATE TABLE films (attempt TEXT PRIMARY KEY, binding TEXT NOT NULL CHECK(length(binding)<=4096), generation TEXT NOT NULL UNIQUE CHECK(length(generation)=36), destination TEXT CHECK(length(destination)<=1024))"
+                )
+                db.execute(
                     "CREATE UNIQUE INDEX one_pending_dispatch ON dispatches(slot) WHERE state='started'"
                 )
                 db.execute(
