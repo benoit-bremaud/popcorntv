@@ -1,7 +1,7 @@
-# ADR-0054 — Open two mount calls to the view helper, not to the client
+# ADR-0054 — Open three calls to the fixed helpers, not to the client
 
-The client container gets Docker's default seccomp profile plus `open_tree` and `mount_setattr`,
-and the image guard denies both calls to the client itself.
+The client container gets Docker's default seccomp profile plus `open_tree`, `mount_setattr` and
+`quotactl_fd`, and the image guard denies the three calls to the client itself.
 
 - Status: accepted by the owner 2026-12-23. Not qualified on the Pi (#509).
 - Date: 2026-12-23.
@@ -14,6 +14,8 @@ and the image guard denies both calls to the client itself.
 - Such an exec keeps the seccomp filter of the container. With Docker's default filter the call was
   refused (measured on the PC, Docker 29.9.1), so no film could have been written.
 - The film file helper of #566 also needs `open_tree`.
+- The quota helpers run the same way and call `quotactl_fd`, which the default filter refuses too. The
+  review found it after the decision; it is the same cause and gets the same treatment.
 
 ## Options (MCDA, scores 0–5, totals /500)
 

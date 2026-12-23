@@ -118,7 +118,7 @@ through the Penpot RPC from a signed-in browser page (the plugin has no session 
   (`docs/design/design-system/tokens/`, ADR-0050) and its contrast table, in the gate; `--write`
   regenerates the table.
 - `mise x -- just retrieval-check` (component suite, in the gate) · `retrieval-contract` (Docker
-  inspect semantics). Owner-run only, with the real VPN file: `retrieval-build`, `retrieval-init
+  inspect semantics and client seccomp profile, after `retrieval-client-build`). Owner-run only, with the real VPN file: `retrieval-build`, `retrieval-init
   /abs/storage /abs/wireguard.conf MAXIMUM_RATE` (bytes/s), `retrieval-start | retrieval-status | retrieval-stop /abs/storage`,
   `retrieval-fault-f01 | retrieval-fault-f02` (`deploy/local-retrieval/README.md`).
 - `mise x -- just discovery-build /abs/sixlabors.lic` then `mise x -- just discovery-init |

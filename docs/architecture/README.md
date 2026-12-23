@@ -85,7 +85,7 @@ docs/architecture/
 | [0051](decisions/0051-custom-player-controls-with-an-in-player-track-panel.md) | Custom player controls with an in-player track panel and a next-episode offer | proposed |
 | [0052](decisions/0052-adopt-the-flat-spatial-gallery-art-direction.md) | Adopt the flat "spatial gallery" art direction (supersedes ADR-0042) | accepted |
 | [0053](decisions/0053-pi-retrieval-topology.md) | Pi retrieval topology and ARM64 builds | accepted, Pi qualification pending |
-| [0054](decisions/0054-open-two-mount-calls-to-the-view-helper.md) | Two mount calls opened to the view helper only | accepted, Pi qualification pending |
+| [0054](decisions/0054-open-three-calls-to-the-fixed-helpers.md) | Three calls opened to the fixed helpers only | accepted, Pi qualification pending |
 
 ## Specifications and QA
 

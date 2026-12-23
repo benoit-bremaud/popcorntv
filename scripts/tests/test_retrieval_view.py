@@ -1041,11 +1041,11 @@ def test_guarded_client_refuses_an_image_whose_guard_predates_the_profile(
         validate_guarded_client(h.client, profile)
 
 
-def test_client_profile_is_docker_default_plus_the_two_helper_calls() -> None:
+def test_client_profile_is_docker_default_plus_the_three_helper_calls() -> None:
     """The digest is moby/profiles/seccomp v0.2.4 default.json (Docker 29.9.1), canonicalised."""
     profile = json.loads(CLIENT_SECCOMP.read_text())
     assert profile["syscalls"].pop() == {
-        "names": ["mount_setattr", "open_tree"],
+        "names": ["mount_setattr", "open_tree", "quotactl_fd"],
         "action": "SCMP_ACT_ALLOW",
     }
     canonical = json.dumps(profile, sort_keys=True, separators=(",", ":"))

@@ -25,8 +25,8 @@ from retrieval_dispatch import DispatchBinding
 from retrieval_mounts import verify_payload_mounts
 
 MAX_OBSERVATION = 1024 * 1024
-# Docker's default profile plus the two mount calls of the fixed view helper. `docker exec`
-# keeps this filter even with --privileged; the image guard denies both calls to the client.
+# Docker's default profile plus the three calls of the fixed view and quota helpers. `docker
+# exec` keeps this filter even with --privileged; the image guard denies them to the client.
 CLIENT_SECCOMP = runtime.ROOT / "deploy/local-retrieval/client-seccomp.json"
 
 

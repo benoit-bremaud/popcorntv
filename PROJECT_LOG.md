@@ -4,12 +4,13 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
-## 2026-12-23 — #570 view helper refused by Docker's default filter (ADR-0054)
+## 2026-12-23 — #570 fixed helpers refused by Docker's default filter (ADR-0054)
 
 - The #566 trial showed that `docker exec --privileged` keeps the container's seccomp filter:
   promotion could not make the client's view writable. Unit tests simulated the kernel and missed it.
-- Owner decision (MCDA A 365, B 335, C 310 eliminated, D 280): Docker's default profile plus two mount
-  calls, denied to the client by the image guard. A real-container test covers it on AMD64.
+- Owner decision (MCDA A 365, B 335, C 310 eliminated, D 280): Docker's default profile plus three
+  calls, denied to the client by the image guard. The review added `quotactl_fd`, refused to the
+  quota helpers for the same reason. A probe checks the profile on a real AMD64 container.
 - #566 decision the same day (A 380, D 325, C 320 eliminated, B 285): a fixed helper in the guarded
   client creates and removes the film file. The first trial passed. The product code is not started.
 - The Pi check stays with #509.

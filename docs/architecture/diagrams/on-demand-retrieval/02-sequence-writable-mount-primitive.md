@@ -33,7 +33,7 @@ sequenceDiagram
 ```
 
 The container profile lets `mount_setattr` reach the kernel for this helper only, and the image guard
-denies it to the client ([ADR-0054](../../decisions/0054-open-two-mount-calls-to-the-view-helper.md)).
+denies it to the client ([ADR-0054](../../decisions/0054-open-three-calls-to-the-fixed-helpers.md)).
 
 The helper performs no network, quota-setting, project-tag mutation, file creation, namespace
 entry or generic exec. It cannot authorize itself; activation and runtime qualification remain

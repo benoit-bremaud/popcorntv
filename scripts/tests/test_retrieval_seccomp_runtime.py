@@ -1,7 +1,8 @@
-"""Prove on a real guarded container who may make the two view-helper calls; no client starts."""
+"""Prove on a real guarded container who may make the three helper calls; no client starts."""
 
 from __future__ import annotations
 
+import json
 import subprocess
 import time
 import uuid
@@ -9,7 +10,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from retrieval_view import CLIENT_SECCOMP
+from retrieval_view import CLIENT_SECCOMP, _client_security
 
 IMAGE = "popcorntv-retrieval-client:5.3.0-guard.6"
 # Replaces the fixed /init behind the real guard, so no download client ever runs.
@@ -20,7 +21,10 @@ def call(*args):
     return "ok" if libc.syscall(*args) >= 0 else os.strerror(ctypes.get_errno())
 fd = os.open("/data", os.O_RDONLY | os.O_DIRECTORY)
 clear_readonly = (ctypes.c_uint64 * 4)(0, 1, 0, 0)
-print("open_tree", call(428, fd, b"", 0x1000 | 1), flush=True)
+# Without the clone flag this needs no capability: only the image guard can refuse it.
+print("open_tree plain", call(428, fd, b"", 0x1000), flush=True)
+print("open_tree clone", call(428, fd, b"", 0x1000 | 1), flush=True)
+print("quotactl_fd", call(443, fd, 0x80000702, 0, ctypes.create_string_buffer(72)), flush=True)
 print("mount_setattr", call(442, fd, b"", 0x1000, clear_readonly, 32), flush=True)
 try:
     os.close(os.open("/data/written", os.O_CREAT | os.O_WRONLY, 0o600))
@@ -30,11 +34,8 @@ except OSError as error:
 if len(sys.argv) == 1 and os.getpid() == 1:
     time.sleep(60)
 """
-REFUSED = [
-    "open_tree Operation not permitted",
-    "mount_setattr Operation not permitted",
-    "write Read-only file system",
-]
+DENIED = "Operation not permitted"
+READONLY = ["mount_setattr " + DENIED, "write Read-only file system"]
 
 
 def docker(*args: str) -> str:
@@ -69,14 +70,28 @@ def container(tmp_path: Path) -> Iterator[str]:
         )
 
 
-def test_only_a_privileged_exec_may_change_the_view(container: str) -> None:
+def test_only_a_privileged_exec_may_use_the_helper_calls(container: str) -> None:
+    [inspected] = json.loads(docker("inspect", container))
+    assert _client_security(inspected["HostConfig"]["SecurityOpt"])
     deadline = time.monotonic() + 10
-    while len(lines := docker("logs", container).splitlines()) < 3:
+    while len(lines := docker("logs", container).splitlines()) < 5:
         assert time.monotonic() < deadline, lines
         time.sleep(0.1)
-    # The guarded client itself, then an ordinary unprivileged exec outside the guard.
-    assert lines == REFUSED
-    assert docker("exec", container, "/init", "once").splitlines() == REFUSED
-    assert docker(
+    # The guarded client: the plain open_tree shows that the guard itself refuses.
+    assert lines == [
+        "open_tree plain " + DENIED,
+        "open_tree clone " + DENIED,
+        "quotactl_fd " + DENIED,
+        *READONLY,
+    ]
+    # An unguarded, unprivileged exec reaches the kernel but still cannot change the view.
+    plain, clone, quota, *view = docker("exec", container, "/init", "once").splitlines()
+    assert (plain, clone) == ("open_tree plain ok", "open_tree clone " + DENIED)
+    assert quota != "quotactl_fd " + DENIED
+    assert view == READONLY
+    plain, clone, quota, *view = docker(
         "exec", "--privileged", "--user", "0:0", container, "/init", "once"
-    ).splitlines() == ["open_tree ok", "mount_setattr ok", "write ok"]
+    ).splitlines()
+    assert (plain, clone) == ("open_tree plain ok", "open_tree clone ok")
+    assert quota != "quotactl_fd " + DENIED
+    assert view == ["mount_setattr ok", "write ok"]

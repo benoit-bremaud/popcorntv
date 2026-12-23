@@ -768,7 +768,7 @@
       }
     },
     {
-      "names": ["mount_setattr", "open_tree"],
+      "names": ["mount_setattr", "open_tree", "quotactl_fd"],
       "action": "SCMP_ACT_ALLOW"
     }
   ]
