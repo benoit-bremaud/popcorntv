@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from retrieval_view import CLIENT_SECCOMP, _client_security
 
-IMAGE = "popcorntv-retrieval-client:5.3.0-guard.6"
+IMAGE = "popcorntv-retrieval-client:5.3.0-guard.7"
 # Replaces the fixed /init behind the real guard, so no download client ever runs.
 PROBE = """#!/usr/bin/python3
 import ctypes, os, sys, time
