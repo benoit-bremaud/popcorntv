@@ -467,7 +467,7 @@ Design of the owner command chosen on 2026-12-23 (option B, 335/500). The owner 
 (330/500) the same day, see [Effort finding and delivery](#effort-finding-and-delivery).
 
 **State**: delivery 1 (start and close without a film) is implemented in `retrieval_session*.py` and
-tested on this computer only. In delivery 2, S8 is implemented the same way and S9 waits. Nothing was run on the Pi (#509). The two tables of
+tested on this computer only. Delivery 2 (S8, S9) is implemented the same way (#580). Nothing was run on the Pi (#509). The two tables of
 blockers describe the code of `8046877`, before this delivery. Facts 1 to 6 no longer block a session.
 
 Sequence: [SEQ-retrieval-session](../diagrams/on-demand-retrieval/02-sequence-retrieval-session.md).
@@ -534,7 +534,10 @@ This command alone does not make a film playable on the Pi. These come first:
   entry is a refusal.
   The journal and client state are archived, never reused.
 - **S9** — The server releases the rows of a closed session only when its root-owned configuration
-  names that installation and client as closed. A missing file alone is never proof.
+  names that installation and client as closed. A missing file alone is never proof. The start command
+  adds `closedContainers`: the containers of the latest closed sessions, read from its root-owned
+  history (192 at most). The server then forgets the film and retires its download, in one transaction,
+  before it reads its film records.
 - **S10** — Root runs only an installed root-owned copy, never a checkout. Lifecycle steps run as uid
   1000. Secrets are never printed.
 - **S11** — One start or close runs at a time, for all generations. A second one refuses at once.
@@ -592,7 +595,7 @@ delivery.
 C comes in two deliveries:
 
 1. **Start and close without a film**: S1–S7, S10–S14. A failed first start can be closed and tried again.
-2. **Close a session that held a film**: S8 is implemented (#580). S9 remains.
+2. **Close a session that held a film**: S8, S9 (#580).
 
 Fact 8 stays true in A, B and C: a second film needs a new session and loses the first one. That
 fits a supervised test, not daily use. It needs its own decision before production.

@@ -63,6 +63,15 @@ describe('search credential (ADR-0049 amendment, D2)', () => {
     expect(config.searchCredential).toEqual(search);
   });
 
+  it('accepts the containers of closed sessions, and never the running client', () => {
+    const closed = (list: unknown) => ({ ...base, closedContainers: list });
+    const full = Array.from({ length: 192 }, () => 'e'.repeat(64));
+    expect(parseRetrievalConfig(JSON.stringify(closed(full))).closedContainers).toEqual(full);
+    expect(parseRetrievalConfig(JSON.stringify(base)).closedContainers).toBeUndefined();
+    for (const wrong of [[...full, 'e'.repeat(64)], ['short'], [base.client.clientId], 'all'])
+      expect(parse(closed(wrong))).toThrow(/^Invalid private retrieval configuration$/);
+  });
+
   it('refuses a configuration without a search credential', () => {
     const rest = Object.fromEntries(
       Object.entries(base).filter(([field]) => field !== 'searchCredential'),

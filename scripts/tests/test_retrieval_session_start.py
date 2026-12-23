@@ -520,6 +520,7 @@ def test_the_measured_namespace_reaches_both_published_files(
     measured = docker.namespaces["gluetun"]
     assert engine_file["inspection_binding"]["namespace_id"] == measured
     assert server_file["client"]["namespaceId"] == measured
+    assert server_file["closedContainers"] == []
     assert engine_file["network"]["gateway_id"] == IDS.gateway
 
 

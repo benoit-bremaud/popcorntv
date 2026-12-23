@@ -29,6 +29,8 @@ _STEP = re.compile(
     r"|confirmed(?:-[0-9a-f]{64}){1,3}"
 )
 _ROLES = ("gluetun", "client", "prowlarr")
+# The server file names the containers of the latest closed sessions, within its size.
+CLOSED_LIMIT = 192
 _PHASE = re.compile(r"installing|installed-[0-9a-f]{64}")
 Inspect = Callable[[str], Literal["stopped", "absent", "running", "unknown"]]
 
@@ -161,6 +163,25 @@ class SessionStore:
     def containers(self) -> dict[str, str]:
         """The exact containers bound to this close, by role."""
         return dict(self._names)
+
+    def closed_containers(self) -> list[str]:
+        """Containers proven removed by the closed sessions of this installation, latest first."""
+        if self._parent is None or self._installation is None:
+            raise Refusal("session_transition_invalid")
+        names = os.listdir(self._parent)
+        sessions = []
+        for name in names:
+            token, _, kind = name.partition(".")
+            if kind == "closed" and f"{token}.issued-{self._installation}" in names:
+                info = os.stat(name, dir_fd=self._parent, follow_symlinks=False)
+                sessions.append((info.st_mtime_ns, token))
+        found = [
+            name.partition(".removed-")[2]
+            for _closed_at, token in sorted(sessions, reverse=True)
+            for name in sorted(names)
+            if name.startswith(token + ".removed-")
+        ]
+        return found[:CLOSED_LIMIT]
 
     def installing(self) -> None:
         """Call before the first container: from here, an empty Docker list proves less."""

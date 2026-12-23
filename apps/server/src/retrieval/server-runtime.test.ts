@@ -13,10 +13,14 @@ import { startMovieRetrieval, type ServerRetrieval } from './server-runtime.js';
 // Boundaries only: the cache filesystem, the native control socket and the heavy runtime
 // composition (covered by movie-runtime.integration.test.ts). Repositories stay real.
 const boundary = vi.hoisted(() => ({
+  releaseClosedSessions: vi.fn(),
   openCacheFiles: vi.fn(),
   createNativeMovieTransports: vi.fn(),
   createMovieRuntime: vi.fn(),
   createProwlarrMetainfoReader: vi.fn(),
+}));
+vi.mock('./closed-session.js', () => ({
+  releaseClosedSessions: boundary.releaseClosedSessions,
 }));
 vi.mock('./cache-files.js', () => ({ openCacheFiles: boundary.openCacheFiles }));
 vi.mock('./native-control-transport.js', () => ({
@@ -217,6 +221,21 @@ describe('startMovieRetrieval', () => {
         start({ ...baseConfig, writerRoots: ['/srv/retrieval/transfer/downloads'] }),
       ).rejects.toThrow('Film storage must match');
       expect(boundary.openCacheFiles).not.toHaveBeenCalled();
+    });
+
+    it('forgets the films of closed sessions before the film records are read', async () => {
+      const closedContainers = ['e'.repeat(64)];
+      await start({ ...baseConfig, closedContainers });
+      expect(boundary.releaseClosedSessions).toHaveBeenCalledWith(
+        db,
+        baseConfig.client,
+        closedContainers,
+        logger,
+      );
+      const order = (mock: ReturnType<typeof vi.fn>) => mock.mock.invocationCallOrder[0];
+      expect(order(boundary.releaseClosedSessions)).toBeLessThan(
+        order(boundary.createMovieRuntime) ?? 0,
+      );
     });
 
     it('opens only the guarded film root in read-only mode', async () => {

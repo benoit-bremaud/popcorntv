@@ -210,6 +210,48 @@ def test_an_interrupted_film_removal_is_finished_by_the_same_command(
     assert (host.item.folder / "film.json").is_file()
 
 
+def test_the_next_session_names_the_closed_containers(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host.issue("installed")
+    host.close()
+    # A closed session of another installation, and one that never had a container.
+    for installation, removed in (("b" * 16, "9" * 64), (IDENTITY, "")):
+        token = uuid4().hex
+        kinds = ["issued-" + installation, "closed"]
+        if removed:
+            kinds += ["installing", "removed-" + removed]
+        for kind in kinds:
+            write_private(host.ledger / f"{token}.{kind}", "")
+    with store.session_lock(uuid4().hex, closing=False) as session:
+        with pytest.raises(Refusal, match="^session_transition_invalid$"):
+            session.closed_containers()
+        session.issue(IDENTITY)
+        assert set(session.closed_containers()) == set(IDS.by_role().values())
+        monkeypatch.setattr(store, "CLOSED_LIMIT", 2)
+        assert len(session.closed_containers()) == 2
+
+
+def test_the_latest_closed_session_is_named_first(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for age, identifier in ((300, "7"), (100, "8"), (200, "9")):
+        token = uuid4().hex
+        for kind in (
+            "issued-" + IDENTITY,
+            "installing",
+            "removed-" + identifier * 64,
+            "closed",
+        ):
+            write_private(host.ledger / f"{token}.{kind}", "")
+        closed_at = time.time() - age
+        os.utime(host.ledger / f"{token}.closed", (closed_at, closed_at))
+    monkeypatch.setattr(store, "CLOSED_LIMIT", 2)
+    with store.session_lock(uuid4().hex, closing=False) as session:
+        session.issue(IDENTITY)
+        assert session.closed_containers() == ["8" * 64, "9" * 64]
+
+
 INTERRUPTIONS = ("closable", "withdraw", "stop", "rm", "layout", "archive")
 
 

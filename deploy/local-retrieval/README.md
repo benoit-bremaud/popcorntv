@@ -741,8 +741,7 @@ fixes the order.
 
 ## Retrieval session (#564)
 
-One owner command starts and closes everything. It is not qualified on the Pi (#509). After closing a
-session that held a film, the server still refuses to start with the next one (#580).
+One owner command starts and closes everything. It is not qualified on the Pi (#509).
 
 Before the first session, check that `/usr/bin/python3 --version` gives 3.12 or later, then prepare the
 folders of the [tracked lifecycle](#pi-tracked-lifecycle-adr-0053) and
@@ -762,8 +761,8 @@ folders of the [tracked lifecycle](#pi-tracked-lifecycle-adr-0053) and
 3. **Write two records** in `/etc/popcorntv/retrieval-native/`, owner `root`, group `1000`, mode
    `0440`: `<generation>.prowlarr.json` and `<generation>.session.json`. The session record holds
    `kind` (`popcorntv-session-v1`), `prowlarrImageId`, `engine` (the engine configuration) and
-   `server` (the server configuration). Leave out the ids of the client and of the gateway and the
-   network namespace: the command adds them.
+   `server` (the server configuration). Leave out the ids of the client and of the gateway, the
+   network namespace and `closedContainers`: the command adds them.
 4. **Start.** The staging server must be stopped.
 
    ```bash

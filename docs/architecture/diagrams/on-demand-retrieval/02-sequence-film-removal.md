@@ -58,16 +58,16 @@ sequenceDiagram
 - **Interruption.** The film to delete is written in the archive before anything is deleted. The same
   command finishes the work. Another film in its place is refused.
 - **Space.** Under a project quota, the free space of this folder is the space left in the quota.
-- The server still keeps its own record of the film. It releases it only under rule S9, which is not
-  implemented yet. Until then, the server refuses to start with the next session.
+- **Server record.** The server still knows the film. The next start names the removed containers in the
+  server's root-owned configuration, and the server then forgets the films of these clients only (rule
+  S9). Without that, it refuses to start.
 
 ## Delivery order
 
-1. **Delete when a session closes**: this diagram.
-2. **Release the server's record** of a closed session (rule S9).
-3. **Delete without the owner**, 48 h after the last playback or within the hour after a dislike. It
+1. **Delete when a session closes**: this diagram, with rule S9.
+2. **Delete without the owner**, 48 h after the last playback or within the hour after a dislike. It
    needs point 1 below.
-4. **Trim** a favourite to its first third and carry it over to the next session. It needs point 2.
+3. **Trim** a favourite to its first third and carry it over to the next session. It needs point 2.
 
 ## Open points for the next deliveries
 

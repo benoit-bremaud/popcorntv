@@ -7,6 +7,7 @@ import { LibraryRepository } from '../library/repository.js';
 import { confinedPath } from '../playback/routes.js';
 import { ProfileRepository } from '../profiles/repository.js';
 import { openCacheFiles } from './cache-files.js';
+import { releaseClosedSessions } from './closed-session.js';
 import { createMovieRuntime } from './movie-runtime.js';
 import { createNativeMovieTransports } from './native-control-transport.js';
 import { createProwlarrMetainfoReader } from './prowlarr-metainfo-reader.js';
@@ -56,6 +57,7 @@ export async function startMovieRetrieval(
   const ceiling = Math.floor((settings.linkBytesPerSecond * settings.bandwidthPercent) / 100);
   if (config.writerRoots.length !== 1 || config.writerRoots[0] !== config.cacheRoot)
     throw new Error('Film storage must match the guarded downloads root');
+  releaseClosedSessions(db, config.client, config.closedContainers ?? [], logger);
   const files = openCacheFiles(
     config.cacheRoot,
     options.mediaRoot,
