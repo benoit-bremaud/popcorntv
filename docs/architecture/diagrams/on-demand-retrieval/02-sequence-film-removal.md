@@ -73,14 +73,36 @@ sequenceDiagram
 - **Trim.** The file keeps its size and its identity, and only its blocks are freed. A piece that is cut
   is never kept as complete. A check of the file that was already running must end, or be refused,
   before the trim: its late result could mark freed bytes as good.
+- **Kept bytes.** The trim keeps whole pieces and rounds up, so at least one third stays verified. With a
+  film of 10 MiB in pieces of 1 MiB, it keeps 4 MiB. Rounding down would leave the favourite's goal
+  unmet (`favouriteThirdFull`), and the scheduler would download and trim again without end.
+- **Server restart.** `beginRecovery` refuses a pending eviction today. The server must read the
+  removal record before its normal recovery. A missing or foreign record keeps the space reserved.
+  Reading the same record twice releases the space once.
 - A film that is playing is never removed. The claim is refused while a lease is active.
+
+## Delivery order
+
+1. **Delete** a film that is not a favourite. A favourite is refused, never deleted instead.
+2. **Trim** a favourite and carry it over to the next session. Both need the points 2 and 3 below.
+
+## Tests required
+
+- Stop the machine after the intent, after the client is removed, after the file is deleted and before
+  the end is recorded. Each time, running the step again finishes the same removal.
+- Restart the server before it reads the record, then read the same record twice.
+- Refuse a missing, foreign or changed file, an unknown entry, and a client that is still present.
+- Trim at a size that is not a multiple of the pieces, then schedule again: no new download.
+- A check of the file that ends after the trim changes nothing.
+- Keep favourite A, then ask for film B: A stays counted in the space, and B is not blocked.
 
 ## Open points before the code
 
 1. **Start of the step.** It must run without the owner, because the limits are 48 h and 1 h. A system
    unit bound to the end of the engine is the first candidate.
 2. **Session.** One client serves one film today (fact 8 of the specification § 11). A removed client
-   ends the session, and the next film needs a new one.
+   ends the session, and the next film needs a new one. The server also refuses a second film as soon
+   as one is recorded (`CacheRepository.reserve`), so a kept favourite would block every other film.
 3. **Kept favourites.** Rule S8 says that cached films are not carried over to a new session. The
    owner's rule says that a favourite keeps its first third, so S8 needs an exception. The new session
    adopts the file through one single-use record: old and new generation, storage and file identity,
