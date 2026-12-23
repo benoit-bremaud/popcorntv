@@ -554,6 +554,7 @@ This command alone does not make a film playable on the Pi. These come first:
 | Reboot | Nothing restarts alone. Close, then start a new session. |
 | Ctrl-C or a lost connection | The current step stops its own containers before the lock is free. The answer says whether the session must be closed. |
 | Command killed while a step runs | The step keeps the lock until it ends. Other commands answer "busy". |
+| Step still running 60 s after an interruption | It is killed. A Docker command it had started can go on for a moment with the lock free. Closing again checks every container. |
 | Failed start | The session is spent. Close it, then use a new generation. |
 | Two starts, or a start and a close, at once | One runs, the other refuses without any change. |
 | Interruption before the engine consumes the permit | Closing revokes it. A late engine start is refused. |

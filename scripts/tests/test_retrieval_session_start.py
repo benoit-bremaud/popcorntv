@@ -401,6 +401,11 @@ def test_a_strict_mask_does_not_close_the_new_folders(
     try:
         store.create_store()
         assert os.umask(0o077) == 0o077
+        (tmp_path / store._DIRECTORY).chmod(0o777)
+        with pytest.raises(Refusal, match="^session_store_unavailable$"):
+            store.create_store()
+        assert os.umask(0o077) == 0o077
+        (tmp_path / store._DIRECTORY).chmod(0o700)
     finally:
         os.umask(previous)
     records = tmp_path / lifetime._RECORD_DIRECTORY

@@ -27,6 +27,8 @@ import pwd
 import re
 import signal
 import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
 from types import FrameType
 from uuid import uuid4
 
@@ -61,7 +63,7 @@ STAGING_PROJECT = "popcorntv-pi-staging"
 STEPS = Path(__file__).with_name("retrieval_session_steps.py")
 _ANSWER_LIMIT = 64 * 1024
 _END_SECONDS = 60
-_ENDINGS = (signal.SIGHUP, signal.SIGTERM)
+_ENDINGS = (signal.SIGINT, signal.SIGHUP, signal.SIGTERM)
 
 
 def _step(
@@ -106,10 +108,20 @@ def _step(
 
 
 def _hang_up(_number: int, _frame: FrameType | None) -> None:
-    """A lost connection ends like Ctrl-C. sudo may pass the same signal on twice."""
+    """The first signal ends the command. Later ones must not cut its cleanup short."""
     for number in _ENDINGS:
         signal.signal(number, signal.SIG_IGN)
     raise KeyboardInterrupt
+
+
+@contextmanager
+def _deaf() -> Iterator[None]:
+    previous = {number: signal.signal(number, signal.SIG_IGN) for number in _ENDINGS}
+    try:
+        yield
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
 
 
 def _exchange(
@@ -119,11 +131,12 @@ def _exchange(
     try:
         raw, _errors = process.communicate(request, timeout=seconds)
     except BaseException:
-        try:
-            process.send_signal(signal.SIGINT)
-            process.wait(_END_SECONDS)
-        finally:
-            process.kill()
+        with _deaf():
+            try:
+                process.send_signal(signal.SIGINT)
+                process.wait(_END_SECONDS)
+            finally:
+                process.kill()
         raise
     return process.returncode, raw
 
@@ -353,7 +366,9 @@ def main(argv: list[str]) -> int:
     )
     args = parser.parse_args(argv)
     for number in _ENDINGS:
-        signal.signal(number, _hang_up)
+        # `nohup` ignores the hangup on purpose.
+        if number != signal.SIGHUP or signal.getsignal(number) != signal.SIG_IGN:
+            signal.signal(number, _hang_up)
     try:
         confirmed = _confirmed(args.confirmed)
         if args.operation == "plan":

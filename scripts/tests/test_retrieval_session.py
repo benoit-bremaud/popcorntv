@@ -8,7 +8,7 @@ import signal
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -489,7 +489,25 @@ sys.exit(command.main([*arguments, "--media-root", "none"]))
 """
 
 
-@pytest.mark.parametrize("number", [signal.SIGHUP, signal.SIGTERM, signal.SIGKILL])
+@pytest.fixture(autouse=True)
+def handlers() -> Iterator[None]:
+    """`main` replaces the handlers of its own process, here the test runner."""
+    previous = {number: signal.getsignal(number) for number in command._ENDINGS}
+    yield
+    for number, handler in previous.items():
+        signal.signal(number, handler)
+
+
+def test_nohup_still_protects_a_command(capsys: Capture) -> None:
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    assert _main(["close"], capsys)[0] == 1
+    assert signal.getsignal(signal.SIGHUP) == signal.SIG_IGN
+    assert signal.getsignal(signal.SIGTERM) is command._hang_up
+
+
+@pytest.mark.parametrize(
+    "number", [signal.SIGINT, signal.SIGHUP, signal.SIGTERM, signal.SIGKILL]
+)
 def test_no_other_command_runs_before_the_step_of_a_lost_one_ends(
     host: Host, number: signal.Signals
 ) -> None:
@@ -503,7 +521,7 @@ def test_no_other_command_runs_before_the_step_of_a_lost_one_ends(
         while not (base / "ready").exists():
             assert holder.poll() is None
             time.sleep(0.01)
-        # sudo and the terminal may both pass the same hangup on.
+        # The owner may press Ctrl-C again. sudo and the terminal may both pass a hangup on.
         for _attempt in range(2):
             os.killpg(holder.pid, number)
             time.sleep(0.05)

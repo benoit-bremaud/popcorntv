@@ -4,7 +4,7 @@ Run PopCornTV staging in its own Compose project on the Pi's mounted USB disk, w
 
 ## Deployment prerequisites
 
-- The Pi needs Docker Compose v2 and Python 3.11 or later. The storage guard
+- The Pi needs Docker Compose v2 and Python 3.12 or later. The storage guard
   reads the local containerd configuration with Python's `tomllib`.
 - Qualify the exact ARM64 app and Caddy artifacts before deploying. Set
   `PCTV_STAGE_IMAGE` and `PCTV_STAGE_CADDY_IMAGE` to locally loaded, approved

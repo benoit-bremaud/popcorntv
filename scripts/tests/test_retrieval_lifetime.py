@@ -700,6 +700,7 @@ def test_an_issued_permit_is_read_by_the_engine_and_never_replaced(
     mask = os.umask(0o077)
     try:
         lifetime.issue_permit(permit, _root=tmp_path)
+        assert os.umask(0o077) == 0o077
     finally:
         os.umask(mask)
     assert fixture.permit.read_text() == permit.encode()
