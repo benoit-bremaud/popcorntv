@@ -6,8 +6,9 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
 
 ## 2026-12-23 — #563 global download limits compared in bytes/s
 
+- `retrieval-init` wrote no global limit, so a new installation never passed the rate check.
 - qBittorrent 5.3.0 stores its global limits in KiB/s and reports bytes/s (measured on the pinned
-  AMD64 image). The engine compared the two as one unit.
+  AMD64 image). The engine read the reported value as KiB/s, so its check was 1024 times too strict.
 - Owner decision (MCDA 460/500): prove the unit first, write both limits at installation, compare
   in bytes/s. `retrieval-init` now takes the maximum rate, and launch refuses installed limits
   that do not match the engine ceiling.
