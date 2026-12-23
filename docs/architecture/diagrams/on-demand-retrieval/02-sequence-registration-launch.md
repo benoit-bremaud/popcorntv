@@ -53,7 +53,7 @@ sequenceDiagram
   R->>J: reject pending dispatch/relocation/promotion
   R-->>S: fresh readonly process/network evidence or refusal
   S->>L: release lock
-  Note over S,R: Periodic supervision continues; incomplete promotion refuses and withdraws.
+  Note over S,R: Periodic supervision continues, incomplete promotion refuses and withdraws.
   Note over S,J: Completed promotion switches to the existing writable/source/grant supervisor.
 ```
 
