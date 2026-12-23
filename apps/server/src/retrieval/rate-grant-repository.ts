@@ -231,7 +231,7 @@ export class RateGrantRepository {
     return grant && grant.epoch !== epoch ? grant.token : undefined;
   }
 
-  /** Release a confirmed bound after fresh paused observation; an uncertain write is never cleared here. */
+  /** Only a matching prior-epoch token and fresh paused readback can settle an interrupted write. */
   reconcilePaused(
     row: CacheGeneration,
     targetId: string,
@@ -250,10 +250,11 @@ export class RateGrantRepository {
         if (
           !epoch ||
           (previousToken === undefined
-            ? grant.epoch !== epoch
-            : grant.epoch === epoch || grant.token !== previousToken) ||
+            ? grant.epoch !== epoch || grant.state !== 'confirmed'
+            : grant.epoch === epoch ||
+              grant.token !== previousToken ||
+              !['confirmed', 'pending'].includes(grant.state)) ||
           grant.targetId !== targetId ||
-          grant.state !== 'confirmed' ||
           observation.phase !== 'paused' ||
           !this.matches(row, observation)
         )

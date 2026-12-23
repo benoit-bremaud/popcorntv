@@ -87,7 +87,14 @@ export async function createMovieRuntime(options: MovieRuntimeOptions) {
     options.metainfo,
     options.logger,
   );
-  const control = new QbittorrentControl(options.control, options.client, options.logger, now);
+  const control = new QbittorrentControl(
+    options.control,
+    options.client,
+    options.logger,
+    now,
+    undefined,
+    options.files.readonlyPayloads ? 45_000 : undefined,
+  );
   const repository = new CacheRepository(
     options.db,
     options.files,
