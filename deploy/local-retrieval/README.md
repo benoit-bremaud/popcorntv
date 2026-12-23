@@ -292,7 +292,7 @@ These targets supply packaging, not executable retrieval composition or quota qu
 `WritableViewInspector` requires that profile and separately reads the actual writable kernel
 phase. Its sibling `WritableViewObservation` cannot satisfy the existing readonly network gate.
 Both bracket the actual host proc/storage and Docker metadata observations. The candidate must
-be referenced by its exact image ID, keep its guarded entrypoint/empty command and healthcheck,
+be referenced by its exact image ID, keep its guarded entrypoint/empty command, run no periodic healthcheck,
 and retain inherited no-new-privileges, no capabilities and at least two seccomp filters.
 The qualification digest identifies trusted operator evidence; a label, digest string or filter
 count alone does not qualify its contents. No observer invokes the mount helper or grants
@@ -319,7 +319,12 @@ current runtime caller. It requires the independently qualified immutable image 
 installation/storage IDs and gateway, fresh private files, empty native journal/cache, a safe
 canonical bind path and the first candidate's UID/GID 1000 profile. It creates only one stopped
 client under the fixed installation name, with pull disabled, readonly payload, no restart,
-fixed guarded startup/healthcheck and bounded resources. The current legacy Compose is unchanged.
+fixed guarded startup, no periodic healthcheck and bounded resources. The current legacy Compose is unchanged.
+
+The image keeps its `HEALTHCHECK`, but this client is created with `--no-healthcheck` (#564). Docker
+runs each check as an extra process inside the client, every five seconds. The engine accepts one
+process and no exec there, so it would soon stop the client for good. The engine already checks the
+client every second.
 
 Only a genuine foreground CID followed by fresh exact never-started metadata, storage/permission
 and gateway process/namespace readback returns a creation receipt. No name lookup is adopted;
