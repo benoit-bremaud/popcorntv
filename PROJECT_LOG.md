@@ -4,6 +4,16 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-24 — #596 storage with a real size limit for the Pi
+
+- The storage read on the Pi cannot limit a project, so the engine would refuse every film. New images can, and
+  ADR-0048 forbids converting the old one: the owner makes a new volume.
+- `scripts/limit_retrieval_storage.py`, run once by the owner as root, puts the installation under one
+  project and sets finite limits. It keeps the larger of 15 % and 2 GiB free and never changes existing limits.
+- Checked on a disposable AMD64 volume: a write past the limit is refused, also after a new mount. Not checked:
+  the Pi itself (#509) and a restart of the machine. The size of the new volume is still to be chosen.
+- #506 was delivered by PR 598 (`7690d32`).
+
 ## 2026-12-24 — #506 Prowlarr version checked in its four places
 
 - A unit test compares the Dockerfile digest, its label and the bake tag with the two constants of the

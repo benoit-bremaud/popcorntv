@@ -31,6 +31,7 @@ def create_storage(
     blocks before formatting so the accepted ceiling is reserved on the host too.
     Failure preserves owned partial state for diagnosis, never deletes another file.
     Mounting and changing ownership of the filesystem root are separate operator actions.
+    The image can count and limit a project; `limit_retrieval_storage.py` sets the limit.
     Without an explicit size the image takes the whole accepted ceiling.
     The destination never shares a tree with the declared library (``media_root``).
     """
@@ -59,8 +60,10 @@ def create_storage(
             "-q",
             "-m",
             "0",
+            "-O",
+            "quota,project",
             "-E",
-            "nodiscard,lazy_itable_init=0,lazy_journal_init=0",
+            "quotatype=prjquota,nodiscard,lazy_itable_init=0,lazy_journal_init=0",
             str(image),
         ],
         capture_output=True,

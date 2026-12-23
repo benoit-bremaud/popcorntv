@@ -139,7 +139,8 @@ network and with a probe in place of `/init`, to check the seccomp profile. It s
 root gateway and a uid 1000 client without network, to check what uid 1000 may read of the
 gateway (#583). It then runs the real
 quota and view helpers in one disposable privileged container, without network, on a loop-mounted
-ext4 image file. It does not prove connected operation or tunnel failure.
+ext4 image file. Last, it limits a second disposable volume, writes past the limit and mounts it again
+(#596). It does not prove connected operation or tunnel failure.
 
 
 ## Prepare bounded storage
@@ -156,10 +157,14 @@ It never mounts a filesystem, modifies fstab, replaces a disk or prunes another 
 ```sh
 python3 scripts/create_retrieval_storage.py /absolute/path/to/new-storage
 # or a smaller image: … /absolute/path/to/new-storage --size-gib 20
-sudo mount -o loop,nodev,nosuid,noexec /absolute/path/to/new-storage/retrieval.ext4 /absolute/path/to/new-storage/mount
+sudo mount -o loop,prjquota,nodev,nosuid,noexec /absolute/path/to/new-storage/retrieval.ext4 /absolute/path/to/new-storage/mount
 sudo chown "$(id -u):$(id -g)" /absolute/path/to/new-storage/mount
 chmod 700 /absolute/path/to/new-storage/mount
 ```
+
+The image can count and limit a project (ADR-0048). `prjquota` turns the limits on: without it, the
+kernel ignores them. An image made before #596 cannot do this. Do not convert it: make a new one in a
+new directory. The old one is not changed.
 
 Mounting requires the operator's interactive sudo authentication. Do not put that password
 in chat or a script. The original WireGuard file is read only, validated and copied into
@@ -167,6 +172,11 @@ private installation state. The initializer never resets a foreign or partial in
 
 ```sh
 mise x -- just retrieval-init /absolute/path/to/new-storage/mount /absolute/path/to/private-wireguard.conf MAXIMUM_RATE
+```
+
+For the native engine, set the [storage limits](#set-the-storage-limits-596) now, before anything starts.
+
+```sh
 mise x -- just retrieval-start /absolute/path/to/new-storage/mount
 mise x -- just retrieval-status /absolute/path/to/new-storage/mount
 mise x -- just retrieval-stop /absolute/path/to/new-storage/mount
@@ -211,6 +221,51 @@ An existing saved transfer is refused before startup; a nonempty live queue fail
 and startup stops the owned stack. Admission, payload-size policy and transfer reconciliation
 arrive with #311 and #437 before any real acquisition is enabled.
 
+## Set the storage limits (#596)
+
+The native engine refuses every film until the kernel limits the space of the installation. Do this once,
+after the initialization and before the first start. The volume must be mounted with `prjquota`.
+
+1. Put the installation under the limit. The command changes no file content and starts nothing.
+
+   ```bash
+   sudo python3 -I -B scripts/limit_retrieval_storage.py /absolute/path/to/new-storage/mount
+   ```
+
+   It gives project `42` to the `retrieval` folder and to everything in it. New files get the project too.
+   The size limit leaves the larger of 15 % and 2 GiB of the volume free. The limit on the number of files
+   leaves 15 % free. Keep the JSON line that it prints: it holds the values that the engine configuration
+   (`project_id`, `hard_bytes`, `hard_inodes`) and the
+   [qualification record](#operator-provisioning-owner-run-as-root) need. `usedBytes` is not part of them.
+   This line is a reading, not the qualification itself.
+2. Close the top of the volume, so that nothing can be written outside the limit.
+
+   ```bash
+   sudo chown root:root /absolute/path/to/new-storage/mount
+   ```
+
+   ```bash
+   sudo chmod 755 /absolute/path/to/new-storage/mount
+   ```
+
+3. Mount the volume at each start of the machine: add this line to `/etc/fstab`. With `nofail`, the machine
+   still starts when the image is missing. Nothing else starts by itself.
+
+   ```text
+   /absolute/path/to/new-storage/retrieval.ext4 /absolute/path/to/new-storage/mount ext4 loop,prjquota,nodev,nosuid,noexec,nofail 0 2
+   ```
+
+4. After the next restart of the machine, run the command of step 1 again, before any session. It must
+   print the same limits. It never changes limits that are already set.
+
+| Refusal | Meaning |
+|---|---|
+| `storage_project_quota_not_enforced` | The volume is not mounted with `prjquota`, or the image is too old. |
+| `storage_quota_foreign_project` | A file already has another project. Nothing was limited. |
+| `storage_quota_unexpected_entry` | The installation holds a link, a pipe or another mount. |
+| `storage_quota_installation_busy` | Files appeared during the command. Stop the services, then run it again. |
+| `quota_limits_unbounded_or_oversized` | Limits set by hand are missing or too large. They are left as they are. |
+
 ## Recovery and rollback
 
 Start stops client before gateway, removes only the owned pair and recreates them together;
@@ -218,8 +273,9 @@ the client never retains an old gateway namespace. A failed post-start check att
 ordered stop and keeps private data. Another lifecycle command cannot overlap the file lock.
 API/path/subnet/permission/scan failures are categorical; never print raw daemon/app logs.
 
-Stop leaves the mounted filesystem and all data intact. There is no auto-mount or auto-start
-after reboot; remount the existing image, then run status/start. Do not rerun the provisioner
+Stop leaves the mounted filesystem and all data intact. There is no auto-start after reboot, and no
+auto-mount without the `/etc/fstab` line of the [storage limits](#set-the-storage-limits-596). Remount the
+existing image with the same options if needed, then run status/start. Do not rerun the provisioner
 against that directory. Unmount only after stopping the owned client/gateway.
 
 The [QA record](../../docs/architecture/qa/2026-11-26-issue-328-local-retrieval.md)
