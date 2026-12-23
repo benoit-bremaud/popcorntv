@@ -326,7 +326,7 @@ def test_a_missing_folder_is_uncertain(records: Records) -> None:
 def test_the_template_is_not_changed_by_its_use(records: Records) -> None:
     template = config.load_template(records.token)
     before = copy.deepcopy(template._engine)
-    assert template.complete(CLIENT, GATEWAY, NAMESPACE) == template.complete(
-        CLIENT, GATEWAY, NAMESPACE
-    )
+    first = template.complete(CLIENT, GATEWAY, NAMESPACE)
+    second = template.complete(CLIENT, GATEWAY, NAMESPACE)
+    assert second == first
     assert template._engine == before

@@ -49,12 +49,14 @@ def test_interrupted_commands_require_exact_close_and_fresh_generation(
     ledger: Path,
 ) -> None:
     token, other = uuid4().hex, uuid4().hex
-    with (
-        pytest.raises(RuntimeError, match="interrupted"),
-        store.session_lock(token, closing=False) as start,
-    ):
-        start.issue("a" * 16)
-        raise RuntimeError("interrupted")
+
+    def interrupted() -> None:
+        with store.session_lock(token, closing=False) as start:
+            start.issue("a" * 16)
+            raise RuntimeError("interrupted")
+
+    with pytest.raises(RuntimeError, match="interrupted"):
+        interrupted()
     with store.session_lock(token, closing=True):
         pass
     for generation, closing in [(token, False), (other, False), (other, True)]:
@@ -211,12 +213,13 @@ def test_resume_at_exact_removal_intent(
         if identifier == cut:
             raise RuntimeError("interrupted")
 
-    with (
-        pytest.raises(RuntimeError, match="interrupted"),
-        store.session_lock(token, closing=True) as session,
-    ):
-        session.begin_close(raw)
-        session.remove_stopped(inspect, interrupt)
+    def interrupted() -> None:
+        with store.session_lock(token, closing=True) as session:
+            session.begin_close(raw)
+            session.remove_stopped(inspect, interrupt)
+
+    with pytest.raises(RuntimeError, match="interrupted"):
+        interrupted()
     with store.session_lock(token, closing=True) as retry:
         retry.begin_close(raw)
         with pytest.raises(Refusal, match="removal_unconfirmed"):
@@ -264,17 +267,21 @@ def test_a_container_removed_by_something_else_needs_one_confirmation(
     assert str(refused.value) == "session_container_missing"
     assert refused.value.containers == IDS.by_role()
     assert gone == missing
+
+    def interrupted() -> None:
+        with (
+            store.session_lock(token, closing=True) as session,
+            pytest.MonkeyPatch.context() as patch,
+        ):
+            session.begin_close(raw, IDS.by_role())
+            patch.setattr(
+                session, "_remove_one", Mock(side_effect=RuntimeError("interrupted"))
+            )
+            session.remove_stopped(inspect, gone.append)
+
     # The confirmation is durable: the interrupted close ends without a second one.
-    with (
-        pytest.raises(RuntimeError, match="interrupted"),
-        store.session_lock(token, closing=True) as session,
-        pytest.MonkeyPatch.context() as patch,
-    ):
-        session.begin_close(raw, IDS.by_role())
-        patch.setattr(
-            session, "_remove_one", Mock(side_effect=RuntimeError("interrupted"))
-        )
-        session.remove_stopped(inspect, gone.append)
+    with pytest.raises(RuntimeError, match="interrupted"):
+        interrupted()
     with store.session_lock(token, closing=True) as retry:
         retry.begin_close(raw)
         retry.remove_stopped(inspect, gone.append)
@@ -317,12 +324,12 @@ def test_an_unclear_tracking_record_is_refused(
 
 def test_the_close_steps_cannot_be_skipped(tracked: tuple[str, bytes]) -> None:
     token, raw = tracked
-    box = Mock(identity="a" * 16)
+    box, look, remove = Mock(identity="a" * 16), Mock(), Mock()
     with store.session_lock(token, closing=True) as session:
         with pytest.raises(Refusal, match="transition_invalid"):
             session.stop_and_remove(box)
         with pytest.raises(Refusal, match="transition_invalid"):
-            session.remove_stopped(Mock(), Mock())
+            session.remove_stopped(look, remove)
         session.begin_close(raw)
         with pytest.raises(Refusal, match="tracking_missing"):
             session.begin_partial_close("a" * 16, None)
@@ -331,7 +338,7 @@ def test_the_close_steps_cannot_be_skipped(tracked: tuple[str, bytes]) -> None:
         states += ["stopped", "absent"] * 3
         answers = iter([*states, "stopped"])
         with pytest.raises(Refusal, match="removal_unconfirmed"):
-            session.remove_stopped(lambda _: next(answers), Mock())
+            session.remove_stopped(lambda _: next(answers), remove)
     box.stop.assert_not_called()
 
 
@@ -354,8 +361,9 @@ def test_changed_tracking_or_out_of_order_history_refuses(
     with store.session_lock(token, closing=True) as session:
         session.begin_close(raw)
     with store.session_lock(token, closing=True) as retry:
+        changed = raw.replace(IDS.client.encode(), b"d" * 64)
         with pytest.raises(Refusal, match="tracking_changed"):
-            retry.begin_close(raw.replace(IDS.client.encode(), b"d" * 64))
+            retry.begin_close(changed)
         with pytest.raises(Refusal, match="tracking_invalid"):
             retry.begin_close(raw + b" ")
     (ledger / f"{token}.removed-{IDS.gateway}").touch(mode=0o600)
@@ -507,8 +515,9 @@ def test_a_confirmed_installation_is_never_closed_as_empty_or_partial(
     with store.session_lock(token, closing=True) as close:
         with pytest.raises(Refusal, match="empty_unconfirmed"):
             close.finish_empty_close(lambda _: ())
+        ids = IDS.by_role()
         with pytest.raises(Refusal, match="tracking_missing"):
-            close.begin_partial_close("a" * 16, IDS.by_role())
+            close.begin_partial_close("a" * 16, ids)
 
 
 def test_a_record_without_its_marker_needs_the_owner_to_confirm_the_ids(

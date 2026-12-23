@@ -147,16 +147,18 @@ def test_withdrawal_required(issued: tuple[str, bytes], daemon: Daemon) -> None:
 
 def test_replacement_blocks_even_the_first_stop(daemon: Daemon) -> None:
     daemon.names[runtime.PROJECT_PREFIX + IDENTITY + "-gluetun"] = "f" * 64
+    session = containers.SessionContainers(IDENTITY, IDS.by_role())
     with pytest.raises(Refusal, match="container_replaced"):
-        containers.SessionContainers(IDENTITY, IDS.by_role()).stop(IDS.prowlarr)
+        session.stop(IDS.prowlarr)
     assert not daemon.events
 
 
 def test_hidden_id_is_not_absent(daemon: Daemon) -> None:
     daemon.names.clear()
     daemon.hidden.add(IDS.gateway)
+    session = containers.SessionContainers(IDENTITY, IDS.by_role())
     with pytest.raises(Refusal, match="absence_unconfirmed"):
-        containers.SessionContainers(IDENTITY, IDS.by_role()).inspect(IDS.gateway)
+        session.inspect(IDS.gateway)
 
 
 def test_running_or_untracked_id_cannot_be_removed(daemon: Daemon) -> None:
@@ -182,8 +184,9 @@ def test_unclear_ids_are_refused(ids: dict[str, str]) -> None:
 
 
 def test_an_invalid_installation_name_is_refused() -> None:
+    ids = IDS.by_role()
     with pytest.raises(Refusal, match="installation_invalid"):
-        containers.SessionContainers("../x", IDS.by_role())
+        containers.SessionContainers("../x", ids)
     with pytest.raises(Refusal, match="installation_invalid"):
         containers.installation_inventory("../x")
 
@@ -194,8 +197,9 @@ def test_a_container_that_does_not_stop_is_refused(
     monkeypatch.setattr(
         containers, "_docker", lambda a: "" if a[1] == "stop" else daemon.run(a)
     )
+    session = containers.SessionContainers(IDENTITY, IDS.by_role())
     with pytest.raises(Refusal, match="stop_unconfirmed"):
-        containers.SessionContainers(IDENTITY, IDS.by_role()).stop(IDS.client)
+        session.stop(IDS.client)
 
 
 @pytest.mark.parametrize(
@@ -333,7 +337,7 @@ def test_other_installation_refused_before_any_callback(
     issued: tuple[str, bytes], daemon: Daemon
 ) -> None:
     token, _ = issued
-    boundary = Mock()
+    boundary, ids = Mock(), IDS.by_role()
     with pytest.raises(Refusal, match="installation_mismatch"):
         store.close_generation(
             token,
@@ -341,7 +345,7 @@ def test_other_installation_refused_before_any_callback(
             stopped_server_record=boundary,
             withdraw_engine=boundary,
             archive=boundary,
-            confirmed=IDS.by_role(),
+            confirmed=ids,
         )
     boundary.assert_not_called()
     assert not daemon.events
@@ -364,6 +368,7 @@ def test_inconsistent_running_state_refuses_stop(
         return item
 
     monkeypatch.setattr(daemon, "item", inconsistent)
+    session = containers.SessionContainers(IDENTITY, IDS.by_role())
     with pytest.raises(Refusal, match="state_unknown"):
-        containers.SessionContainers(IDENTITY, IDS.by_role()).stop(IDS.gateway)
+        session.stop(IDS.gateway)
     assert not daemon.events

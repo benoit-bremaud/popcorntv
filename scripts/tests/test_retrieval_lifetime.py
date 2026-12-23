@@ -739,11 +739,12 @@ def test_permit_changes_require_root(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fixture = AdmissionFixture(tmp_path, monkeypatch)
+    permit = fixture.binding.permit()
     monkeypatch.setattr(os, "geteuid", lambda: 1000)
     with pytest.raises(lifetime.LifetimeRefusal, match="root_required"):
         fixture.revoke()
     with pytest.raises(lifetime.LifetimeRefusal, match="root_required"):
-        lifetime.issue_permit(fixture.binding.permit(), _root=tmp_path)
+        lifetime.issue_permit(permit, _root=tmp_path)
     assert fixture.permit.exists()
 
 
