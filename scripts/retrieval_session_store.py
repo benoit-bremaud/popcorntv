@@ -262,9 +262,7 @@ class SessionStore:
             raise Refusal("session_archive_mismatch")
         self._mark_closed()
 
-    def finish_empty_close(
-        self, inventory: Callable[[str], tuple[str, ...] | None]
-    ) -> None:
+    def require_empty(self, inventory: Callable[[str], tuple[str, ...] | None]) -> None:
         """Only for a start that ended before any container or tracked record existed.
 
         The operator adapter must return None on uncertainty, including missing history.
@@ -278,6 +276,12 @@ class SessionStore:
             or inventory(self._generation) != ()
         ):
             raise Refusal("session_empty_unconfirmed")
+
+    def finish_empty_close(
+        self, inventory: Callable[[str], tuple[str, ...] | None]
+    ) -> None:
+        """Prove the emptiness again, after the permit is revoked and the files archived."""
+        self.require_empty(inventory)
         self._mark_closed()
 
     def _mark_closed(self) -> None:

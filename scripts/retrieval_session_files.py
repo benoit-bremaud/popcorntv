@@ -89,6 +89,13 @@ def _require_no_film(root: Path) -> None:
             raise Refusal("session_holds_files")
 
 
+def closable_record(root: Path, generation: str) -> bytes | None:
+    """Refuse a session that holds a film before anything is changed."""
+    record = tracked_record(root, generation)
+    _require_no_film(root)
+    return record
+
+
 def tracked_record(root: Path, generation: str) -> bytes | None:
     """Return the tracked record in place, or its archived copy after an interrupted close."""
     runtime.owned_root(root)

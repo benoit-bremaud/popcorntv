@@ -16,19 +16,30 @@ from retrieval_tracked import IDENTIFIER
 State = Literal["stopped", "running", "absent"]
 
 
-def _docker(arguments: list[str]) -> str:
-    """Use only the local daemon and the existing operator's Docker membership."""
+def docker_group() -> int:
+    """Prove that root is running, and that the operator already belongs to this group."""
     try:
         account = pwd.getpwuid(1000)
         group = grp.getgrnam("docker").gr_gid
-        if (
-            os.geteuid() != 0
-            or account.pw_gid != 1000
-            or group == 0
-            or group not in os.getgrouplist(account.pw_name, 1000)
-            or arguments[0] != "docker"
-        ):
-            raise Refusal("session_operator_unavailable")
+        members = os.getgrouplist(account.pw_name, 1000)
+    except (KeyError, OSError):
+        raise Refusal("session_docker_unavailable") from None
+    if (
+        os.geteuid() != 0
+        or account.pw_gid != 1000
+        or group == 0
+        or group not in members
+    ):
+        raise Refusal("session_operator_unavailable")
+    return group
+
+
+def _docker(arguments: list[str]) -> str:
+    """Use only the local daemon and the existing operator's Docker membership."""
+    if arguments[0] != "docker":
+        raise Refusal("session_operator_unavailable")
+    group = docker_group()
+    try:
         result = subprocess.run(
             [
                 "/usr/bin/docker",
@@ -50,8 +61,14 @@ def _docker(arguments: list[str]) -> str:
         if result.returncode:
             raise Refusal("session_docker_unconfirmed")
         return result.stdout.decode("utf-8")
-    except (KeyError, OSError, UnicodeError, subprocess.TimeoutExpired):
+    except (OSError, UnicodeError, subprocess.TimeoutExpired):
         raise Refusal("session_docker_unavailable") from None
+
+
+def project_running(project: str) -> bool:
+    """Report any running, paused or restarting container of one Compose project."""
+    label = "label=com.docker.compose.project=" + project
+    return _docker(["docker", "ps", "--quiet", "--filter", label]) != ""
 
 
 def installation_inventory(identity: str) -> dict[str, str]:
