@@ -31,6 +31,7 @@ sequenceDiagram
     E->>D: run the fixed helper once {t ≤ 5 s}
     D->>H: grant: generation, folder identity, project, expiry
     H->>H: check the grant, clone the view privately, make only the clone writable
+    H->>H: give up the right to exceed the quota
     H->>F: create the folder and the empty file as uid 1000, sync both
     H-->>E: device, inode, folder inode
     E->>D: observe again: same client, view still read-only

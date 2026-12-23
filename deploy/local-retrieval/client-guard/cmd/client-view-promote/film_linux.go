@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"regexp"
 	"strconv"
@@ -129,12 +130,36 @@ func (system linuxKernel) createFilm(fd int, generation string, expected grant) 
 		return 0, 0, err
 	}
 	defer unix.Close(root)
+	if err = obeyQuota(); err != nil {
+		return 0, 0, err
+	}
 	restore, err := actAs(int(expected.UID))
 	if err != nil {
 		return 0, 0, err
 	}
 	defer restore()
 	return system.createEmptyFilm(root, generation, expected)
+}
+
+// obeyQuota drops CAP_SYS_RESOURCE from this thread: the kernel ignores hard quota limits for a
+// process that holds it. The helper needs it for nothing else, so it is never restored.
+func obeyQuota() error {
+	header := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
+	var held [2]unix.CapUserData
+	if err := unix.Capget(&header, &held[0]); err != nil {
+		return err
+	}
+	held[0].Effective &^= 1 << unix.CAP_SYS_RESOURCE
+	if err := unix.Capset(&header, &held[0]); err != nil {
+		return err
+	}
+	if err := unix.Capget(&header, &held[0]); err != nil {
+		return err
+	}
+	if held[0].Effective&(1<<unix.CAP_SYS_RESOURCE) != 0 {
+		return errors.New("film_helper_quota_bypass")
+	}
+	return nil
 }
 
 // actAs gives new files to the client's user. main locks the thread, which carries these ids.
@@ -167,6 +192,14 @@ func (system linuxKernel) createEmptyFilm(root int, generation string, expected 
 	if err != nil {
 		return 0, 0, err
 	}
+	// Look before writing: a folder with anything else in it is left as it is.
+	names, err := folder.Readdirnames(2)
+	if err != nil && err != io.EOF {
+		return 0, 0, err
+	}
+	if len(names) > 1 || (len(names) == 1 && names[0] != filmName) {
+		return 0, 0, errors.New("film_helper_file_foreign")
+	}
 	file, err := unix.Openat(directory, filmName, unix.O_RDWR|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
 	if err == unix.EEXIST {
 		file, err = unix.Openat(directory, filmName, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
@@ -179,7 +212,10 @@ func (system linuxKernel) createEmptyFilm(root int, generation string, expected 
 	if err != nil {
 		return 0, 0, err
 	}
-	names, err := folder.Readdirnames(2)
+	if _, err = folder.Seek(0, io.SeekStart); err != nil {
+		return 0, 0, err
+	}
+	names, err = folder.Readdirnames(2)
 	if err != nil || len(names) != 1 || fileStat.Nlink != 1 || fileStat.Size != 0 {
 		return 0, 0, errors.New("film_helper_file_foreign")
 	}

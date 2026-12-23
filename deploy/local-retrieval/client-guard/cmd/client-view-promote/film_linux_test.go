@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -181,6 +182,9 @@ func TestForeignObjectsAreRefusedAndKept(t *testing.T) {
 		if _, err := os.Lstat(folder); err != nil {
 			t.Fatalf("%s: folder removed", name)
 		}
+		if _, err := os.Lstat(filepath.Join(folder, filmName)); name == "extra file" && err == nil {
+			t.Fatal("a foreign folder was changed")
+		}
 	}
 	system, root, path, expected := filmRoot(t)
 	if err := os.Symlink(path, filepath.Join(path, generation)); err != nil {
@@ -188,6 +192,52 @@ func TestForeignObjectsAreRefusedAndKept(t *testing.T) {
 	}
 	if _, _, err := system.createEmptyFilm(root, generation, expected); err == nil {
 		t.Fatal("linked folder accepted")
+	}
+}
+
+func TestQuotaBypassIsDropped(t *testing.T) {
+	runtime.LockOSThread() // The thread ends with this test, and its reduced set with it.
+	if err := obeyQuota(); err != nil {
+		t.Fatal(err)
+	}
+	header := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
+	var held [2]unix.CapUserData
+	if err := unix.Capget(&header, &held[0]); err != nil || held[0].Effective&(1<<unix.CAP_SYS_RESOURCE) != 0 {
+		t.Fatal(held, err)
+	}
+}
+
+func TestNewFilesBelongToTheClientUser(t *testing.T) {
+	if os.Getuid() != 0 {
+		t.Skip("needs root, as in the image build")
+	}
+	runtime.LockOSThread()
+	path := t.TempDir()
+	for folder, mode := range map[string]os.FileMode{path: 0777, filepath.Dir(path): 0755} {
+		if err := os.Chmod(folder, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	owner := func(name string) uint32 {
+		fd, err := unix.Open(filepath.Join(path, name), unix.O_CREAT|unix.O_EXCL|unix.O_RDWR, 0600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer unix.Close(fd)
+		var stat unix.Stat_t
+		if err = unix.Fstat(fd, &stat); err != nil || stat.Uid != stat.Gid {
+			t.Fatal(stat, err)
+		}
+		return stat.Uid
+	}
+	restore, err := actAs(1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	during := owner("during")
+	restore()
+	if after := owner("after"); during != 1000 || after != 0 {
+		t.Fatal(during, after)
 	}
 }
 

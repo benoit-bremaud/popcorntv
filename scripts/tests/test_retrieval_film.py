@@ -8,15 +8,17 @@ from __future__ import annotations
 import json
 import shutil
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
+from typing import cast
 from uuid import uuid4
 
 import local_retrieval as runtime
 import pytest
 from retrieval_authority import create_native_control_service
 from retrieval_config import Refusal
-from retrieval_dispatch import operator_database
-from retrieval_film import FilmFileController
+from retrieval_dispatch import DispatchBinding, operator_database
+from retrieval_film import FilmAuthority, FilmFileController
 from retrieval_native_socket import NativeSocketCredential
 from test_retrieval_authority import AuthorityFixture
 from test_retrieval_native_socket import decode, encode, mac
@@ -144,7 +146,8 @@ def test_lost_receipt_is_recovered_by_the_same_generation(h: FilmFixture) -> Non
     inode = h.film.stat().st_ino
     h.during = lambda: None
     snapshot = h.send()["snapshot"]
-    assert isinstance(snapshot, dict) and snapshot["inode"] == str(inode)
+    assert isinstance(snapshot, dict)
+    assert snapshot["inode"] == str(inode)
     # An uncertain creation never withdraws the client.
     assert h.count("stop") == 0
 
@@ -233,7 +236,8 @@ def test_history_must_allow_a_creation(h: FilmFixture, sql: str) -> None:
     with runtime.locked(h.root), operator_database(h.root) as db:
         assert db.execute(sql).rowcount == 1
     assert h.send()["kind"] == "unavailable"
-    assert h.grants == [] and h.rows() == []
+    assert h.grants == []
+    assert h.rows() == []
 
 
 @pytest.mark.parametrize(
@@ -251,7 +255,8 @@ def test_history_must_allow_a_creation(h: FilmFixture, sql: str) -> None:
 def test_missing_qualification_creates_nothing(h: FilmFixture, change: str) -> None:
     h.change = change
     assert h.send()["kind"] == "unavailable"
-    assert h.grants == [] and h.rows() == []
+    assert h.grants == []
+    assert h.rows() == []
 
 
 @pytest.mark.parametrize("key", ["attemptId", "sourceId", "expectedBytes"])
@@ -296,10 +301,67 @@ def test_other_requests_of_this_version_are_refused(
     assert h.grants == []
 
 
+def controller(
+    h: FilmFixture, change: Callable[[FilmAuthority], object]
+) -> FilmFileController:
+    """Apply a change to the second observation only."""
+    seen: list[FilmAuthority] = []
+
+    def authority(binding: DispatchBinding) -> FilmAuthority:
+        seen.append(h.provider.film(binding))
+        return cast(FilmAuthority, change(seen[-1]) if len(seen) == 2 else seen[-1])
+
+    return FilmFileController(
+        h.root,
+        authority,
+        execute=h.helper,
+        now=lambda: h.now,
+        monotonic=lambda: h.elapsed,
+    )
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        (
+            lambda p: replace(
+                p, view=replace(p.view, payload_mount_id=p.view.payload_mount_id + 1)
+            ),
+            "film_view_changed",
+        ),
+        (
+            lambda p: replace(
+                p, view=replace(p.view, client_pid=p.view.client_pid + 1)
+            ),
+            "film_view_changed",
+        ),
+        (lambda p: replace(p, project_id=p.project_id + 1), "film_view_changed"),
+        (lambda p: replace(p, project_id=0), "film_authority_invalid"),
+        (lambda p: None, "film_authority_invalid"),
+    ],
+)
+def test_a_valid_but_different_second_view_is_refused(
+    h: FilmFixture, change: Callable[[FilmAuthority], object], reason: str
+) -> None:
+    with pytest.raises(Refusal, match=reason):
+        controller(h, change).create(h.request())
+    assert h.rows() == [(h.generation, None)]
+
+
+def test_a_slow_creation_is_refused(h: FilmFixture) -> None:
+    def slow() -> None:
+        h.elapsed += 25
+
+    h.during = slow
+    with pytest.raises(Refusal, match="film_deadline"):
+        controller(h, lambda proof: proof).create(h.request())
+    assert h.rows() == [(h.generation, None)]
+
+
 def test_controller_belongs_to_its_process(
     h: FilmFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    controller = FilmFileController(h.root, h.provider.film, execute=h.helper)
-    monkeypatch.setattr(controller, "_pid", 1)
+    owned = FilmFileController(h.root, h.provider.film, execute=h.helper)
+    monkeypatch.setattr(owned, "_pid", 1)
     with pytest.raises(Refusal, match="film_scope_unavailable"):
-        controller.create(h.request())
+        owned.create(h.request())

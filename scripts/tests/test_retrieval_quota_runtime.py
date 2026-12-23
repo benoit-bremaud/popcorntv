@@ -30,7 +30,7 @@ fcntl.ioctl(fd, 0x801C581F, attributes)
 struct.pack_into("=I", attributes, 0, struct.unpack_from("=I", attributes)[0] | 0x200)
 struct.pack_into("=I", attributes, 12, 42)
 fcntl.ioctl(fd, 0x401C5820, bytes(attributes))
-limits = struct.pack("=8QI4x", 8192, 4096, 0, 100, 90, 0, 0, 0, 5)
+limits = struct.pack("=8QI4x", 8192, 4096, 0, 4, 4, 0, 0, 0, 5)
 if libc.syscall(443, fd, ctypes.c_uint32(0x80000802), 42, limits) != 0:
     raise OSError(ctypes.get_errno(), "set quota")
 with open(payload + "/film", "wb") as film:
@@ -63,6 +63,8 @@ call("client-film-create", True, film)
 stored = os.lstat("/data/" + film + "/payload")
 folder = os.lstat("/data/" + film)
 print(json.dumps([str(folder.st_ino), str(stored.st_ino), stored.st_uid, stored.st_gid, stored.st_mode, stored.st_size]))
+# The folder and the film above used the last inodes: the hard limit must hold for the helper too.
+call("client-film-create", True, "33333333-3333-4333-8333-333333333333")
 call("client-quota-readonly", True)
 call("client-view-promote", False)
 call("client-quota-read", True)
@@ -113,7 +115,7 @@ def test_helpers_read_the_quota_before_and_after_a_real_promotion(
             timeout=30,
         )
     assert result.returncode == 0, result.stderr
-    created, repeated, stored, before, promoted, after, refused, late = map(
+    created, repeated, stored, full, before, promoted, after, refused, late = map(
         json.loads, result.stdout.splitlines()
     )
     assert created[1] == repeated[1] == 0, (created, repeated)
@@ -121,6 +123,8 @@ def test_helpers_read_the_quota_before_and_after_a_real_promotion(
         receipt = json.loads(answer[2])
         assert [receipt["directoryInode"], receipt["inode"]] == stored[:2]
     assert stored[2:] == [1000, 1000, 0o100600, 0]
+    assert full[1] != 0, full
+    assert full[2] == ""
     assert before[1] == 0, before
     reading = json.loads(before[2])["reading"]
     assert int(reading["usedBytes"]) >= 1024 * 1024
@@ -130,9 +134,12 @@ def test_helpers_read_the_quota_before_and_after_a_real_promotion(
         "hardBytes": "8388608",
         "softBytes": "4194304",
     }
-    assert (reading["hardInodes"], reading["softInodes"]) == ("100", "90")
-    assert promoted[1] == 0 and json.loads(promoted[2])["writable"] is True, promoted
-    assert after[1] == 0 and json.loads(after[2])["reading"] == reading, after
+    assert (reading["hardInodes"], reading["softInodes"]) == ("4", "4")
+    assert promoted[1] == 0, promoted
+    assert json.loads(promoted[2])["writable"] is True
+    assert after[1] == 0, after
+    assert json.loads(after[2])["reading"] == reading
     # The readonly and creation roles refuse the promoted view.
-    assert refused[1] != 0 and refused[2] == "", refused
-    assert late[1] != 0 and late[2] == "", late
+    for answer in (refused, late):
+        assert answer[1] != 0, answer
+        assert answer[2] == ""

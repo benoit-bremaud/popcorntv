@@ -245,7 +245,8 @@ quota qualification. Unsupported kernels, denied capabilities and uncertain effe
 The inactive `MountPromotionController` composes the helper with a durable promotion intent,
 foreground-exit confirmation and independently observed writable view. Activation still needs
 actual qualified authority/private IPC, guarded writer integration and operator approval.
-Every payload-capable process must be guarded; guarding client startup alone is insufficient.
+Every payload-capable process must be guarded; guarding client startup alone is insufficient. The one
+exception is the short [film creation](#film-file-creation) helper, with the limits listed there.
 See the [transition sequence](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-writable-mount-primitive.md).
 
 ## Client seccomp profile
@@ -543,7 +544,12 @@ private writable clone that disappears with the helper. The request holds a gene
 through the host view. A repeated request returns the same empty file or refuses.
 [Sequence](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-film-file-creation.md).
 
-The journal has a new `films` table. A journal made by an older engine lacks it, and creation is refused.
+The journal has a new `films` table. A journal made by an older engine lacks it, and creation is refused: initialize a new journal.
+
+The helper is the only process that writes in the payload tree without the guard (#566). Its limits: a
+fixed binary, started by the engine under the lifecycle lock, for at most five seconds. It writes one
+empty file through a clone that no other process can reach. It drops `CAP_SYS_RESOURCE` first, so the
+hard quota also applies to it.
 
 `retrieval-contract` runs the helper on a disposable AMD64 ext4 image. ARM64 and the Pi are not
 measured. Nothing deletes a film yet.
@@ -593,7 +599,7 @@ same private runtime directory, each with its own frame credential.
   - source: the fixed guard binary must be in the exact client image, inside the configured
     network profile, from a fresh observation;
   - rate: both client download limits must be set and at most the configured maximum.
-- **Gating**: registration, promotion and control all require every fact, so an unqualified
+- **Gating**: registration, film creation, promotion and control all require every fact, so an unqualified
   host refuses them all.
 
 ### Operator provisioning (owner-run, as root)
