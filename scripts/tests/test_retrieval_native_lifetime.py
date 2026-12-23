@@ -1,6 +1,7 @@
 """Measure synthetic kernel and manager state without invoking host services."""
 
 import os
+import shutil
 from pathlib import Path
 from uuid import uuid4
 
@@ -44,11 +45,15 @@ from test_retrieval_lifetime import AdmissionFixture
         "moved",
         "late",
         "late-mode",
+        "namespace",
+        "unrecorded",
     ],
 )
 def test_observe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
     f = AdmissionFixture(tmp_path, monkeypatch)
     f.consume()
+    # Real Linux hides process 1 from the engine, so the measurement must not need it.
+    shutil.rmtree(tmp_path / "proc/1")
     monkeypatch.setattr(observer, "_ROOT", tmp_path)
     package = build_lifetime_service_package(f.token)
     native = package["native_unit"]
@@ -125,6 +130,11 @@ def test_observe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> 
         helper.chmod(0o644)
     elif case == "permit":
         marker.write_text("{}")
+    elif case == "namespace":
+        (tmp_path / "proc/self/ns/mnt").unlink()
+        (tmp_path / "proc/self/ns/mnt").symlink_to("mnt:[99]")
+    elif case == "unrecorded":
+        (f.latch / "host-namespaces").unlink()
     elif case == "owner":
         f.record.write_text("{}")
     elif case == "moved":

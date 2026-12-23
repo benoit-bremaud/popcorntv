@@ -173,7 +173,7 @@ def test_a_short_record_write_is_never_published(
         return write(fd, data[:4] if b"inode" in data else data)
 
     monkeypatch.setattr(os, "write", short)
-    with pytest.raises(Refusal, match="^session_record_uncertain$"):
+    with pytest.raises(Refusal, match="^session_engine_unconfirmed$"):
         systemd.start()
     assert not systemd.record.exists()
 

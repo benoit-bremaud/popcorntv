@@ -630,6 +630,7 @@ def test_revocation_reports_a_start_or_a_lost_permit(
     assert fixture.revoke() == "spent"
     (fixture.latch / "spent.json").unlink()
     assert fixture.revoke() == "absent"
+    (fixture.latch / "host-namespaces").unlink()
     fixture.latch.rmdir()
     assert fixture.revoke() == "absent"
 
@@ -743,3 +744,42 @@ def test_admission_cli_returns_categorical_result(
     assert json.loads(capsys.readouterr().out) == {
         "refused": "lifetime_admission_spent"
     }
+
+
+def test_admission_records_the_namespaces_the_engine_cannot_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = AdmissionFixture(tmp_path, monkeypatch)
+    fixture.consume()
+    record = fixture.latch / "host-namespaces"
+    assert record.read_text() == "mnt:[42]\ncgroup:[42]\n"
+    assert record.stat().st_mode & 0o777 == 0o644
+
+
+def test_a_refused_admission_records_no_namespace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = AdmissionFixture(tmp_path, monkeypatch)
+    target = tmp_path / "proc/1/ns/mnt"
+    target.unlink()
+    target.symlink_to("mnt:[99]")
+    with pytest.raises(lifetime.LifetimeRefusal, match="namespace_invalid"):
+        fixture.consume()
+    assert not (fixture.latch / "host-namespaces").exists()
+
+
+@pytest.mark.skipif(os.getuid() == 0, reason="root reads every namespace")
+def test_the_real_kernel_hides_process_one_but_accepts_the_record() -> None:
+    """The fake tree of the other tests is readable everywhere; the real one is not."""
+    device = Path("/sys/fs/cgroup").stat().st_dev
+    with pytest.raises(PermissionError):
+        lifetime._kernel_scope(Path("/"), device, "/other.slice")
+    own = lifetime._namespaces(Path("/proc/self"))
+    assert (
+        lifetime._kernel_scope(Path("/"), device, "/other.slice", host=own)
+        == Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    )
+    with pytest.raises(lifetime.LifetimeRefusal, match="namespace_invalid"):
+        lifetime._kernel_scope(
+            Path("/"), device, "/other.slice", host="mnt:[1]\ncgroup:[1]\n"
+        )

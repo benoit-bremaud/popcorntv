@@ -80,19 +80,7 @@ def _publish(binding: lifetime.LifetimeBinding) -> None:
     name = binding.generation + ".json"
     staged = "." + name + ".new"
     with lifetime._directory(_ROOT, lifetime._RECORD_DIRECTORY) as parent:
-        fd = os.open(
-            staged,
-            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
-            0o644,
-            dir_fd=parent,
-        )
-        try:
-            os.fchmod(fd, 0o644)
-            if os.write(fd, content) != len(content):
-                raise Refusal("session_record_uncertain")
-            os.fsync(fd)
-        finally:
-            os.close(fd)
+        lifetime._create(parent, staged, content)
         if lifetime._exists(parent, name):
             raise Refusal("session_record_exists")
         os.rename(staged, name, src_dir_fd=parent, dst_dir_fd=parent)

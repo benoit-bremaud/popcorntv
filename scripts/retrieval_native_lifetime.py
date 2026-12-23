@@ -94,7 +94,10 @@ def _scope(
             )
             != owner.permit()
             or stat.S_IMODE(marker.st_mode) != 0o644
-            or lifetime._kernel_scope(_ROOT, device, path) != owner.boot_id
+            or lifetime._kernel_scope(
+                _ROOT, device, path, host=lifetime._read(latch, lifetime._HOST)
+            )
+            != owner.boot_id
             or (info.st_dev, info.st_ino) != (device, int(owner.inode))
             or str(device) != owner.device
             or lifetime._read(writer, "cgroup.type", device=device) != "domain\n"

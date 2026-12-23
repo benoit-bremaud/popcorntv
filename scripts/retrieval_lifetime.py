@@ -21,6 +21,9 @@ _RECORD_DIRECTORY = "etc/popcorntv/retrieval-lifetime"
 _CGROUP_DIRECTORY = "sys/fs/cgroup"
 # One file, renamed once: the start or the closing wins, never both.
 _ADMIT, _SPENT, _REVOKED = "admit.json", "spent.json", "revoked.json"
+# Linux hides the namespaces of process 1 from uid 1000, so the root helper records them.
+_HOST = "host-namespaces"
+_NAMESPACES = ("mnt", "cgroup")
 
 
 class LifetimeRefusal(RuntimeError):
@@ -186,13 +189,19 @@ def _decode[Record: (LifetimeBinding, EnginePermit)](
         raise LifetimeRefusal("lifetime_record_invalid") from None
 
 
-def _kernel_scope(root: Path, device: int, target: str) -> str:
+def _namespaces(process: Path) -> str:
+    return "".join(os.readlink(process / "ns" / name) + "\n" for name in _NAMESPACES)
+
+
+def _kernel_scope(
+    root: Path, device: int, target: str, *, host: str | None = None
+) -> str:
+    """Require the host namespaces: read by root itself, or given from its own record."""
     proc = root / "proc"
-    for namespace in ("mnt", "cgroup"):
-        if os.readlink(proc / "self/ns" / namespace) != os.readlink(
-            proc / "1/ns" / namespace
-        ):
-            raise LifetimeRefusal("lifetime_namespace_invalid")
+    if _namespaces(proc / "self") != (
+        _namespaces(proc / "1") if host is None else host
+    ):
+        raise LifetimeRefusal("lifetime_namespace_invalid")
     with (proc / "self/mountinfo").open("rb") as stream:
         raw = stream.read(1024 * 1024 + 1)
     if len(raw) > 1024 * 1024:
@@ -304,6 +313,24 @@ def _exists(parent: int, name: str) -> bool:
         return False
 
 
+def _create(parent: int, name: str, content: bytes) -> None:
+    """Create one public root file, never replacing another."""
+    fd = os.open(
+        name,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+        0o644,
+        dir_fd=parent,
+    )
+    try:
+        os.fchmod(fd, 0o644)
+        if os.write(fd, content) != len(content):
+            raise LifetimeRefusal("lifetime_write_uncertain")
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.fsync(parent)
+
+
 def _refuse_used(latch: int) -> None:
     for name, code in ((_SPENT, "spent"), (_REVOKED, "revoked")):
         if _exists(latch, name):
@@ -342,20 +369,7 @@ def issue_permit(permit: EnginePermit, *, _root: Path = Path("/")) -> None:
             # The umask of the owner's shell must not decide who can read the permit.
             os.chmod(name, 0o755, dir_fd=run)
             with _directory(_root, _latch(permit.generation)) as latch:
-                fd = os.open(
-                    _ADMIT,
-                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
-                    0o644,
-                    dir_fd=latch,
-                )
-                try:
-                    os.fchmod(fd, 0o644)
-                    if os.write(fd, content) != len(content):
-                        raise LifetimeRefusal("lifetime_write_uncertain")
-                    os.fsync(fd)
-                finally:
-                    os.close(fd)
-                os.fsync(latch)
+                _create(latch, _ADMIT, content)
             os.fsync(run)
     except OSError:
         raise LifetimeRefusal("lifetime_kernel_or_record_unavailable") from None
@@ -393,6 +407,7 @@ def consume_admission(token: str, *, _root: Path = Path("/")) -> dict[str, objec
                 raise LifetimeRefusal("lifetime_admission_mismatch")
             if _kernel_scope(_root, device, path) != permit.boot_id:
                 raise LifetimeRefusal("lifetime_boot_changed")
+            _create(latch, _HOST, _namespaces(_root / "proc/1").encode("ascii"))
         return {
             "generation": token,
             "admission_consumed": True,
