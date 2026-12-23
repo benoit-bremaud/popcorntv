@@ -17,6 +17,15 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
   client creates and removes the film file. The first trial passed. The product code is not started.
 - The Pi check stays with #509.
 
+## 2026-12-23 — #573 glibc CVE-2026-146838 accepted until 2027-02-07
+
+- The scan of the application image started to report it and blocked the gate of #572. Debian 13 has
+  no fix and marks it as minor.
+- The overflow needs the CP1255 character set of the `yi_US` locale. The image has only `C`, `C.utf8`
+  and `POSIX`.
+- Owner decision (MCDA A 425, B in #572 400, C wait 320, D other glibc 285): accept this CVE for
+  `libc6` and `libc-bin` only, in its own PR. Re-check with #116.
+
 ## 2026-12-23 — #563 global download limits compared in bytes/s
 
 - `retrieval-init` wrote no global limit, so a new installation never passed the rate check.
