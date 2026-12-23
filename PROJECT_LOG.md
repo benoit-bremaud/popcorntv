@@ -4,6 +4,13 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-23 — #571 quota readable before promotion
+
+- The kernel refuses `Q_GETQUOTA` on a read-only view, so the quota read before promotion always
+  failed. The helpers now use `Q_XGETQUOTA`, which works on both views (measured on ext4, AMD64).
+- A real-container test runs the shipped helpers on a disposable quota disk: quota, promotion, quota.
+- ARM64 and the Pi stay with #509. XFS is not measured.
+
 ## 2026-12-23 — #570 fixed helpers refused by Docker's default filter (ADR-0054)
 
 - The #566 trial showed that `docker exec --privileged` keeps the container's seccomp filter:
@@ -12,7 +19,7 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
   `open_tree` and `mount_setattr`, denied to the client by the image guard.
 - The review found that the quota helpers are refused for the same reason. `quotactl_fd` was added the
   same way and approved by the owner. A probe checks the profile on a real AMD64 container.
-- Still open: the quota read also fails on a read-only view (#571), so promotion does not work yet.
+- The quota read also failed on a read-only view: fixed in #571.
 - #566 decision the same day (A 380, D 325, C 320 eliminated, B 285): a fixed helper in the guarded
   client creates and removes the film file. The first trial passed. The product code is not started.
 - The Pi check stays with #509.

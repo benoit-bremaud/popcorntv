@@ -255,7 +255,7 @@ default filter therefore refused the calls of the fixed view and quota helpers (
 - `client-seccomp.json` is Docker's default profile (`moby/profiles/seccomp` v0.2.4, Docker 29.9.1,
   Apache-2.0) plus one rule that allows `open_tree`, `mount_setattr` and `quotactl_fd`.
 - The client still cannot use them: it has no capability, and the image guard denies the three
-  calls. This needs guard version 2, candidate `5.3.0-guard.6`. An older guard label is refused.
+  calls. This needs guard version 2, candidate `5.3.0-guard.6` or later. An older guard label is refused.
 - Creation passes this file. Every later check requires exactly this profile and
   `no-new-privileges`.
 - When Docker changes its default profile, compare it and update the file and its test digest.
@@ -466,7 +466,7 @@ Candidate `5.3.0-guard.4` adds `/usr/local/bin/client-quota-read`, a separately 
 readonly role sharing the existing promotion helper's bounded mount/descriptor identity parser.
 The readonly role accepts no argv/path/command. It opens `/data` readonly, requires the exact
 writable mount, namespaces, owner, inherited project and descriptor identity, performs only
-`Q_GETQUOTA` through `quotactl_fd`, rechecks identity/expiry and returns inspection-only values.
+`Q_XGETQUOTA` through `quotactl_fd`, rechecks identity/expiry and returns inspection-only values.
 It exposes no quota/project setter or mount transition. The promotion and quota request shapes
 are distinct; neither role accepts the other's request.
 
@@ -511,6 +511,11 @@ requires the actual readonly payload topology. The existing `client-quota-read` 
 writable topology. Neither request accepts a phase, path or quota command; the binary build role
 selects the phase. Both retain bounded canonical nonce-bound requests, identity/expiry bracketing
 and inspection-only receipts. The default runtime pins remain unchanged.
+
+Since candidate `5.3.0-guard.7`, both roles use `Q_XGETQUOTA`: the kernel refuses `Q_GETQUOTA` on a
+readonly view (#571). Used bytes are rounded up to 512. `retrieval-contract` runs the real quota and
+view helpers on a disposable ext4 image with project quotas, in a privileged container without network.
+XFS and ARM64 are not measured.
 
 `ClientQuotaReader(readonly=True)` requires the actual typed readonly view and matching immutable
 guard profile. `ReadonlyPreparationInspector` composes it with the tracked readonly runtime and
