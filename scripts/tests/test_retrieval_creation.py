@@ -18,7 +18,11 @@ from retrieval_creation import (
     ClientCreationPlan,
     GuardedClientCreator,
 )
-from retrieval_view import CLIENT_SECCOMP, GuardedClientProfile
+from retrieval_view import (
+    CLIENT_SECCOMP,
+    GuardedClientProfile,
+    gateway_namespace_command,
+)
 from test_retrieval_launch import Fixture as LaunchFixture
 
 
@@ -39,6 +43,7 @@ class Fixture(LaunchFixture):
         self.create_allowed = True
         self.create_failure = ""
         self.gateway_reads = 0
+        self.gateway_namespace = self.view.binding.namespace_id
         self.deny_after_gateway = False
         self.creation_calls: list[list[str]] = []
         self.after_create: Callable[[], None] = lambda: None
@@ -119,6 +124,9 @@ class Fixture(LaunchFixture):
             if self.create_failure == "invalid-receipt":
                 return b"unknown created object\n"
             return (self.client + "\n").encode()
+        if args[:2] == ["docker", "exec"]:
+            assert args == gateway_namespace_command(self.view.gateway_id)
+            return (self.gateway_namespace + "\n").encode()
         assert args[:2] == ["docker", "inspect"]
         if args[2:] == [self.view.gateway_id]:
             self.gateway_reads += 1
@@ -226,6 +234,7 @@ def test_unqualified_fresh_installation_refuses_before_create(
         "environment",
         "permission",
         "gateway",
+        "gateway-restart",
         "deadline",
     ],
 )
@@ -256,9 +265,10 @@ def test_post_create_drift_retains_stopped_object_without_authority(
         elif kind == "permission":
             h.create_allowed = False
         elif kind == "gateway":
-            path = h.view.proc / "201/ns/net"
-            path.unlink()
-            path.symlink_to("net:[9999]")
+            h.gateway_namespace = "net:[9999]"
+        elif kind == "gateway-restart":
+            stat = h.view.proc / "201/stat"
+            stat.write_text(stat.read_text().replace(" 42", " 43"))
         else:
             h.elapsed = 30
 
@@ -294,6 +304,17 @@ def test_permission_withdrawn_during_final_gateway_read_never_returns_receipt(
     assert h.creates() == 1
     assert h.state() is None
     assert h.count("start") == 0
+
+
+@pytest.mark.parametrize("answer", ["", "mnt:[7]", "net:[7]\nnet:[8]"])
+def test_unclear_gateway_namespace_refuses_before_create(
+    tmp_path: Path, answer: str
+) -> None:
+    h = Fixture(tmp_path)
+    h.gateway_namespace = answer
+    with pytest.raises(Refusal, match="creation_gateway_unqualified"):
+        h.creator.create(h.plan)
+    assert not h.present
 
 
 @pytest.mark.parametrize("name", ["bad,path", "bad path", "bad$path", "bad:path"])

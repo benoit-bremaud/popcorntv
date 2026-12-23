@@ -93,7 +93,9 @@ tmpfs size units and option order do not count as drift. Entrypoints are explici
 Compose and image commands are cleared. `retrieval-contract` creates, inspects and removes
 one never-started container per pinned image, with `--network=none`, no pull and only
 private disposable dummy inputs. It also starts one disposable guarded client container, without
-network and with a probe in place of `/init`, to check the seccomp profile. It then runs the real
+network and with a probe in place of `/init`, to check the seccomp profile. It starts a disposable
+root gateway and a uid 1000 client without network, to check what uid 1000 may read of the
+gateway (#583). It then runs the real
 quota and view helpers in one disposable privileged container, without network, on a loop-mounted
 ext4 image file. It does not prove connected operation or tunnel failure.
 
@@ -728,8 +730,9 @@ fixes the order.
   The confirmation must equal the installation id. The gateway starts alone; client and Prowlarr
   are created stopped on `container:<gateway id>`; the three ids go to `tracked.json` (`0600`).
 - **Start**: `mise x -- just retrieval-tracked-start <storage>` starts the recorded gateway, waits
-  for it to be healthy, starts Prowlarr, then compares the `/proc/<pid>/ns/net` of every running
-  dependent with the gateway's. The client stays stopped: only the writer launch starts it.
+  for it to be healthy, starts Prowlarr, then compares the network namespace of every running
+  dependent (`/proc/<pid>/ns/net`) with the gateway's. The gateway's is read from inside it, because
+  Linux hides that link of a root process. The client stays stopped: only the writer launch starts it.
 - **Stop**: `mise x -- just retrieval-tracked-stop <storage>` stops Prowlarr, the client, then the
   gateway.
 - **Refusals**: `gateway_replaced_rebuild_required` when the gateway id or namespace differs;

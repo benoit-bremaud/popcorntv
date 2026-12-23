@@ -15,6 +15,16 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
   before the engine starts. Fake `/proc` trees had hidden this defect, like in #583.
 - One film per session remains. Closing a session that held a film comes next. The Pi is not qualified (#509).
 
+## 2026-12-23 — #583 gateway namespace read without root rights
+
+- The engine runs as uid 1000 and could not read the network namespace of the VPN gateway, which runs
+  as root. It would have refused all work on the Pi. Unit tests used a fake `/proc` and missed it.
+- The namespace is now read from inside the gateway: by the fixed network helper at each network
+  check, and by one fixed command when the client is created and when the services start.
+- The view check keeps the exact container, process, cgroup and start time of the gateway. The engine
+  gets no extra right.
+- Proved with two real offline containers on AMD64. The Pi stays with #509.
+
 ## 2026-12-23 — #566 film files created by the engine
 
 - The server can no longer write retrieval files. It reserves the space, and the engine creates the

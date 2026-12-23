@@ -34,7 +34,11 @@ from retrieval_readonly_runtime import (
 from retrieval_registration import _fresh
 from retrieval_relocation import RelocationDestination
 from retrieval_source_pin import SourcePinInspector, SourcePinObservation
-from retrieval_view import GuardedClientProfile, WritableViewInspector
+from retrieval_view import (
+    GuardedClientProfile,
+    WritableViewInspector,
+    WritableViewObservation,
+)
 from retrieval_writer import WriterIncarnation, WriterLifecycle
 
 
@@ -217,10 +221,14 @@ class WritableRuntimeInspector:
         return value[1], row[3]
 
     def _quota(
-        self, binding: DispatchBinding, project: int, source: SourcePinObservation
+        self,
+        binding: DispatchBinding,
+        project: int,
+        source: SourcePinObservation,
+        view: WritableViewObservation | None = None,
     ) -> ProjectQuotaReading:
         root = self._root / "transfer/downloads"
-        reading = self._quota_reader.read_locked(binding, project)
+        reading = self._quota_reader.read_locked(binding, project, expected_view=view)
         return _checked_quota(
             reading,
             self._filesystem(root),
@@ -274,7 +282,8 @@ class WritableRuntimeInspector:
             ):
                 raise Refusal("runtime_view_changed")
             self._budget(deadline)
-            current_quota = self._quota(binding, project, source)
+            # The same view again: a gateway restarted after the network check is refused.
+            current_quota = self._quota(binding, project, source, view)
             if (
                 quota.device,
                 quota.project_id,

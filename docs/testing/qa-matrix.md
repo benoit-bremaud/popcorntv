@@ -720,3 +720,11 @@ The runs on the Pi wait for the owner's qualification (#509).
 | E564-06 | A container that is missing without a recorded removal is refused until the owner confirms its exact id | Real run on the Pi |
 | E564-07 | A session that holds a film or an unknown file is not closed | Delivery 2 |
 | E564-08 | Subtle: an owner record that already gives an observed id, or whose two parts disagree, is refused before anything changes | Real engine configuration decoder, synthetic values |
+
+## Gateway namespace — #583, 2026-12-23
+
+| Case | Evidence | Remaining boundary |
+|---|---|---|
+| E583-01 | Real root gateway and uid 1000 client, both offline: the uid 1000 caller measures both | AMD64 only, not run on the Pi (#509) |
+| E583-02 | A gateway in another namespace is refused at creation, at start and at each network check | The answer of the helper is simulated |
+| E583-03 | Subtle: the gateway restarts during a check: its process, start time and namespace change, and the check is refused | The restart during a full check is simulated |

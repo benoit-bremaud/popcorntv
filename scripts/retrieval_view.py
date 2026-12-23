@@ -125,10 +125,16 @@ def _read(path: Path) -> str:
     return raw.decode("utf-8", errors="strict")
 
 
-def process_membership(
-    base: Path, pid: int, identifier: str, namespace: str
-) -> tuple[int, str]:
-    """Bind the host PID to its container and expected network namespace."""
+def gateway_namespace_command(gateway_id: str) -> list[str]:
+    """Read the gateway's network namespace from inside it.
+
+    The gateway runs as root, so Linux hides its `/proc/<pid>/ns` links from the uid 1000 caller.
+    """
+    return ["docker", "exec", gateway_id, "/usr/bin/readlink", "/proc/self/ns/net"]
+
+
+def process_start(base: Path, pid: int, identifier: str) -> int:
+    """Bind the host PID to its container and return its start time. Works for any owner."""
     cgroup = _read(base / "cgroup").splitlines()
     if (
         len(cgroup) != 1
@@ -145,6 +151,14 @@ def process_membership(
     fields = process_stat.rsplit(") ", 1)[1].split()
     if len(fields) < 20 or re.fullmatch(r"[1-9][0-9]*", fields[19]) is None:
         raise Refusal("view_process_membership")
+    return int(fields[19])
+
+
+def process_membership(
+    base: Path, pid: int, identifier: str, namespace: str
+) -> tuple[int, str]:
+    """Bind a uid 1000 process to its container and expected network namespace."""
+    ticks = process_start(base, pid, identifier)
     net, mnt = ((base / "ns" / kind).readlink().as_posix() for kind in ("net", "mnt"))
     if (
         net != namespace
@@ -152,7 +166,7 @@ def process_membership(
         or re.fullmatch(r"mnt:\[[1-9][0-9]*\]", mnt) is None
     ):
         raise Refusal("view_namespace_changed")
-    return int(fields[19]), mnt
+    return ticks, mnt
 
 
 def validate_view_container(
@@ -504,9 +518,15 @@ class _ViewInspector:
         client: bool,
         writable: bool = False,
     ) -> tuple[int, str, int, str]:
+        """Measure one process. The network observation proves the gateway's own namespace."""
         base = self._proc / str(process.pid)
-        ticks, mnt = process_membership(
-            base, process.pid, process.identifier, binding.namespace_id
+        ticks, mnt = (
+            process_membership(
+                base, process.pid, process.identifier, binding.namespace_id
+            )
+            if client
+            # Its start time and mounts still show any change, without its namespace links.
+            else (process_start(base, process.pid, process.identifier), "")
         )
         if client:
             status: dict[str, str] = {}

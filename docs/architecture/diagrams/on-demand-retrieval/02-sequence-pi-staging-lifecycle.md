@@ -44,7 +44,9 @@ sequenceDiagram
   else [recorded ids match]
     L->>D: docker start exact gateway id, wait healthy
     L->>D: docker start exact Prowlarr id (the client stays stopped)
-    L->>L: compare /proc ns/net of Prowlarr and a running client with the gateway
+    L->>D: exec the fixed namespace read inside the gateway
+    D-->>L: gateway network namespace
+    L->>L: compare it with /proc ns/net of Prowlarr and of a running client
     alt [any namespace differs]
       L->>D: stop Prowlarr, client, gateway
       L-->>O: gateway_replaced_rebuild_required
@@ -115,6 +117,8 @@ sequenceDiagram
   engine restart shown here: a stopped engine ends its session, which must be closed.
 - A Gluetun restart keeps its container id but replaces its namespace, and running dependents
   silently lose their network; the lifecycle therefore compares namespaces, not ids.
+- The gateway runs as root, so Linux hides its `/proc/<pid>/ns` links from the uid 1000 caller. Its
+  namespace is read from inside it; uid 1000 containers are read from the host (#583).
 - A replaced gateway namespace means an ordered rebuild of client and Prowlarr and new
   configs (ADR-0035 consequences); the guarded client creator refuses once the journal has
   history, so the rebuild stays owner-run.
