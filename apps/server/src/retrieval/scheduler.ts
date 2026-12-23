@@ -64,6 +64,7 @@ export interface SchedulerEngine {
   renew?(controls: readonly SchedulerControl[], signal: AbortSignal): Promise<boolean>;
   inspect(
     signal: AbortSignal,
+    stopping?: boolean,
   ): Promise<{ readonly complete: true; readonly jobs: readonly SchedulerObservation[] }>;
   apply(
     controls: readonly SchedulerControl[],
@@ -234,8 +235,11 @@ export class RetrievalScheduler {
     initial: SchedulerSettings = DEFAULT_SCHEDULER_SETTINGS,
     private readonly now: () => number = Date.now,
     private readonly timeoutMs = 10_000,
+    private readonly cycleTimeoutMs = timeoutMs,
   ) {
     this.configuration = settings(initial);
+    if (!Number.isSafeInteger(cycleTimeoutMs) || cycleTimeoutMs < 1 || cycleTimeoutMs > 60_000)
+      throw new RangeError('Invalid scheduler cycle timeout');
     if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000)
       throw new RangeError('Invalid scheduler control timeout');
   }
@@ -466,7 +470,7 @@ export class RetrievalScheduler {
     if (this.active) return 'busy';
     const signal = stopping
       ? AbortSignal.timeout(this.timeoutMs)
-      : AbortSignal.any([this.abort.signal, AbortSignal.timeout(this.timeoutMs)]);
+      : AbortSignal.any([this.abort.signal, AbortSignal.timeout(this.cycleTimeoutMs)]);
     const operation = this.cycle(signal, stopping).finally(() => {
       this.active = undefined;
     });
@@ -483,7 +487,7 @@ export class RetrievalScheduler {
   }
 
   private async cycle(signal: AbortSignal, stopping: boolean): Promise<TickState> {
-    const inventory = await this.engine.inspect(signal);
+    const inventory = await this.engine.inspect(signal, stopping);
     signal.throwIfAborted();
     this.track(inventory);
     // Re-plan after every acknowledged reduction: arrivals, settings and progress can change.

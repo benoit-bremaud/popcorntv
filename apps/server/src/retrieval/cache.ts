@@ -1,4 +1,5 @@
 import type { FastifyBaseLogger } from 'fastify';
+import type { CacheFileIdentity } from './cache-files.js';
 import type { CacheReservation } from './cache-policy.js';
 import type {
   CacheEvictionClaim,
@@ -20,8 +21,12 @@ export interface CacheTransfer {
   readonly sourceId: string;
 }
 
-/** Trusted adapter for existing transfers; both operations must honor cancellation. */
+/** Trusted adapter for existing transfers; all operations must honor cancellation. */
 export interface CacheTransport {
+  createPayload?(
+    generation: CacheGeneration,
+    signal: AbortSignal,
+  ): Promise<Pick<CacheFileIdentity, 'device' | 'inode' | 'directoryInode'> | undefined>;
   observe(transfer: CacheTransfer, signal: AbortSignal): Promise<CacheObservation | undefined>;
   retire(
     transfer: CacheTransfer &
@@ -128,7 +133,10 @@ export class RetrievalCache {
    * adapter call fails counts as failed once that call has settled; an adapter that ignores
    * its deadline ends the recovery as unavailable and keeps the slot.
    */
-  recover(signal?: AbortSignal): Promise<CacheRecovery> {
+  recover(
+    signal?: AbortSignal,
+    prepare?: (row: CacheGeneration, signal: AbortSignal) => Promise<void>,
+  ): Promise<CacheRecovery> {
     return this.run<Exclude<CacheRecovery, Unavailable>>(
       async (bounded) => {
         if (!this.repository.isCurrent(this.epoch)) return { state: 'stale_epoch' };
@@ -140,7 +148,10 @@ export class RetrievalCache {
         // One row at a time on purpose: each reconciliation owns the adapter slot.
         for (const row of this.repository.list()) {
           bounded.throwIfAborted();
-          const outcome = await this.recoverRow(row, bounded); // NOSONAR
+          const outcome =
+            this.repository.readonlyPayloads && prepare
+              ? await this.recoverNative(row, bounded, prepare) // NOSONAR
+              : await this.recoverRow(row, bounded); // NOSONAR
           if (outcome === 'reconciled') count += 1;
           else if (outcome === 'failed') failed ??= row.id;
         }
@@ -154,11 +165,26 @@ export class RetrievalCache {
     );
   }
 
-  /** Skips a row reconciled in this epoch, releases an unprovisioned one, hashes the rest in full. */
+  private async recoverNative(
+    row: CacheGeneration,
+    signal: AbortSignal,
+    prepare: (row: CacheGeneration, signal: AbortSignal) => Promise<void>,
+  ): Promise<'reconciled' | 'failed'> {
+    if (!row.cacheObject && !(await this.provision(row, signal))) return 'failed';
+    const current = this.repository.requalify(this.epoch, row.id);
+    if (!current) return 'failed';
+    await prepare(current, signal);
+    signal.throwIfAborted();
+    return (await this.reconcileOrFail(current, signal)) ? 'reconciled' : 'failed';
+  }
+
+  /** A lost engine reply can leave an empty file. Replay the same reservation before releasing anything. */
   private async recoverRow(
     row: CacheGeneration,
     signal: AbortSignal,
   ): Promise<'reconciled' | 'released' | 'failed'> {
+    if (!row.cacheObject && this.repository.readonlyPayloads)
+      return (await this.provision(row, signal)) ? 'reconciled' : 'failed';
     if (row.reconciledEpoch === this.epoch) return 'reconciled';
     if (!row.cacheObject)
       return this.repository.release(this.epoch, row.id) ? 'released' : 'failed';
@@ -189,7 +215,7 @@ export class RetrievalCache {
           continue;
         }
         if (result.state !== 'reserved' && result.state !== 'already_reserved') return result;
-        return this.settle(result.generation, snapshot.reservedBytes);
+        return this.settle(result.generation, snapshot.reservedBytes, bounded);
       }
       return { state: 'eviction_budget_exhausted' };
     }, signal);
@@ -336,16 +362,31 @@ export class RetrievalCache {
     return observed;
   }
 
-  /** Turns a held reservation into an admission once it covers the request and is provisioned. */
-  private settle(
+  private async provision(row: CacheGeneration, signal: AbortSignal): Promise<boolean> {
+    if (!this.repository.readonlyPayloads) return this.repository.provision(this.epoch, row.id);
+    const create = this.transport.createPayload;
+    if (!create || !this.repository.beginCreate(this.epoch, row.id)) return false;
+    signal.throwIfAborted();
+    const receipt = await this.adapter(
+      (bounded) => create(Object.freeze({ ...row }), bounded),
+      signal,
+    );
+    signal.throwIfAborted();
+    return receipt !== undefined && this.repository.completeCreate(this.epoch, row.id, receipt);
+  }
+
+  private async settle(
     generation: CacheGeneration,
     reservedBytes: number,
-  ): Exclude<CacheAdmission, Unavailable> {
+    signal: AbortSignal,
+  ): Promise<Exclude<CacheAdmission, Unavailable>> {
     if (generation.reservedBytes < reservedBytes) return { state: 'reservation_growth_required' };
-    if (!generation.cacheObject && !this.repository.provision(this.epoch, generation.id))
+    if (!generation.cacheObject && !(await this.provision(generation, signal)))
       return { state: 'provisioning_refused' };
+    signal.throwIfAborted();
     const current = this.repository.list().find((row) => row.id === generation.id);
-    if (current?.reconciledEpoch !== this.epoch) return { state: 'reconciliation_required' };
+    if (!current?.cacheObject || current.reconciledEpoch !== this.epoch)
+      return { state: 'reconciliation_required' };
     return { state: 'admitted', generation: current };
   }
 

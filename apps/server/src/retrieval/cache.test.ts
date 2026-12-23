@@ -654,3 +654,75 @@ describe('retrieval cache coordination', () => {
     expect(h.observe).toHaveBeenCalledOnce();
   });
 });
+
+describe('guarded client creation', () => {
+  function guarded() {
+    const h = fixture();
+    const files = openCacheFiles(h.root, null, 65_536, undefined, { readonlyPayloads: true });
+    const repository = new CacheRepository(h.db, files, () => 3_000_000);
+    const createPayload = vi.fn<NonNullable<CacheTransport['createPayload']>>();
+    const coordinator = () => {
+      const cache = new RetrievalCache(
+        repository,
+        { createPayload, observe: h.observe, retire: h.retire },
+        h.logger,
+      );
+      cleanup.unshift(async () => {
+        await cache.stop();
+      });
+      return cache;
+    };
+    cleanup.unshift(async () => {
+      files.close();
+    });
+    return { ...h, repository, createPayload, coordinator };
+  }
+
+  it('replays the original booking after a lost reply and verifies the local birth times', async () => {
+    const h = guarded();
+    const request = h.accepted();
+    const first = h.coordinator();
+    h.createPayload.mockImplementationOnce(async (row) => {
+      expect(h.db.$client.inTransaction).toBe(false);
+      const { device, inode, directoryInode } = h.files.create(row.id);
+      h.createPayload.mockResolvedValue({ device, inode, directoryInode });
+      return undefined;
+    });
+    expect(await first.admit(request)).toEqual({ state: 'provisioning_refused' });
+    const [pending] = h.repository.list();
+    expect(pending?.cacheObject).toBeNull();
+    expect(pending?.reservedBytes).toBe(request.reservedBytes);
+    await first.stop();
+    const restarted = h.coordinator();
+    expect(await restarted.recover()).toEqual({ state: 'reconciled', count: 1 });
+    const result = await restarted.admit(request);
+    expect(result).toMatchObject({
+      state: 'admitted',
+      generation: {
+        id: pending?.id,
+        cacheObject: { birthtimeNs: expect.any(String), directoryBirthtimeNs: expect.any(String) },
+      },
+    });
+    expect(h.createPayload.mock.calls.map(([row]) => [row.attemptId, row.id])).toEqual([
+      [request.attemptId, pending?.id],
+      [request.attemptId, pending?.id],
+    ]);
+    expect(h.observe).not.toHaveBeenCalled();
+  });
+
+  it('does not bind a late receipt after cancellation', async () => {
+    const h = guarded();
+    const signal = new AbortController();
+    const cache = h.coordinator();
+    h.createPayload.mockImplementation(async (row) => {
+      const identity = h.files.create(row.id);
+      signal.abort();
+      return identity;
+    });
+    expect(await cache.admit(h.accepted(), 'prefetch', signal.signal)).toEqual({
+      state: 'unavailable',
+    });
+    await cache.stop();
+    expect(h.repository.list()).toMatchObject([{ cacheObject: null }]);
+  });
+});

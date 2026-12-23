@@ -144,6 +144,35 @@ function fixture(maxConcurrent = 3, renew?: SchedulerEngine['renew']) {
 }
 
 describe('retrieval scheduling control', () => {
+  it('allows a slow creation cycle without extending shutdown', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), ms);
+      return controller.signal;
+    });
+    const h = fixture();
+    const scheduler = new RetrievalScheduler(
+      { inspect: h.inspect, apply: h.apply },
+      () => ({ adult: true, group: 'household' }),
+      h.logger,
+      undefined,
+      undefined,
+      10_000,
+      45_000,
+    );
+    h.inspect.mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30_000));
+      return { complete: true as const, jobs: [] };
+    });
+    const pending = scheduler.tick();
+    await vi.advanceTimersByTimeAsync(30_001);
+    expect(await pending).toBe('applied');
+    h.inspect.mockImplementationOnce(() => new Promise(() => undefined));
+    const stopping = scheduler.stop();
+    await vi.advanceTimersByTimeAsync(10_001);
+    expect(await stopping).toBe(false);
+  });
   it('expires a late browser POST after a lost DELETE, pausing retrieval while retaining bytes', async () => {
     const h = fixture();
     const actor = h.principal('a');

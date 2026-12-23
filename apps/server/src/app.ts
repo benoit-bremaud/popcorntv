@@ -362,6 +362,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         app.log,
         retrieval.settings,
         retrieval.now,
+        undefined,
+        // A guarded create can take 30 seconds. Shutdown retains its shorter deadline.
+        options.retrievalConfig ? 45_000 : undefined,
       )
     : null;
   registerRetrievalSchedulerRoutes(app, {

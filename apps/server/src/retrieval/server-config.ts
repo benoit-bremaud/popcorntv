@@ -37,8 +37,7 @@ const schema = z.strictObject({
     namespaceId: z.string().regex(/^net:\[[1-9]\d{0,19}\]$/),
   }),
   cacheRoot: path,
-  quarantineRoot: path,
-  writerRoots: z.array(path).min(1).max(32),
+  writerRoots: z.array(path).min(1).max(1),
   ownerLimitBytes: positive,
   provisioningAllowanceBytes: positive,
   allocation: z.strictObject({
@@ -79,6 +78,7 @@ export function parseRetrievalConfig(raw: string): RetrievalServerConfig {
     if (
       new Set(value.adultProfiles.map((p) => p.accountId + ':' + p.profileId)).size !==
         value.adultProfiles.length ||
+      value.writerRoots[0] !== value.cacheRoot ||
       value.linkBytesPerSecond < 2 ||
       value.searchCredential.name === value.credential.name ||
       value.searchCredential.key === value.credential.key
