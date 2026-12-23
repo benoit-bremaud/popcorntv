@@ -93,7 +93,9 @@ tmpfs size units and option order do not count as drift. Entrypoints are explici
 Compose and image commands are cleared. `retrieval-contract` creates, inspects and removes
 one never-started container per pinned image, with `--network=none`, no pull and only
 private disposable dummy inputs. It also starts one disposable guarded client container, without
-network and with a probe in place of `/init`, to check the seccomp profile. It does not prove connected operation or tunnel failure.
+network and with a probe in place of `/init`, to check the seccomp profile. It then runs the real
+quota and view helpers in one disposable privileged container, without network, on a loop-mounted
+ext4 image file. It does not prove connected operation or tunnel failure.
 
 
 ## Prepare bounded storage
@@ -256,12 +258,14 @@ default filter therefore refused the calls of the fixed view and quota helpers (
   Apache-2.0) plus one rule that allows `open_tree`, `mount_setattr` and `quotactl_fd`.
 - The client still cannot use them: it has no capability, and the image guard denies the three
   calls. This needs guard version 2, candidate `5.3.0-guard.6` or later. An older guard label is refused.
+  Promotion needs `5.3.0-guard.7`: the labels do not tell it apart, and guard.6 fails closed at the
+  quota read (#571).
 - Creation passes this file. Every later check requires exactly this profile and
   `no-new-privileges`.
 - When Docker changes its default profile, compare it and update the file and its test digest.
 - `mise x -- just retrieval-client-build`, then `mise x -- just retrieval-contract`, checks it on a
-  real AMD64 container. A probe makes the same calls on a scratch folder. The helpers themselves and
-  the Pi are checked in #509.
+  real AMD64 container. A probe makes the same calls on a scratch folder, then the same recipe runs the real
+  quota and view helpers on AMD64 (#571). ARM64 and the Pi are checked in #509.
 
 ## Inactive server and private-exec guards
 
@@ -466,7 +470,7 @@ Candidate `5.3.0-guard.4` adds `/usr/local/bin/client-quota-read`, a separately 
 readonly role sharing the existing promotion helper's bounded mount/descriptor identity parser.
 The readonly role accepts no argv/path/command. It opens `/data` readonly, requires the exact
 writable mount, namespaces, owner, inherited project and descriptor identity, performs only
-`Q_XGETQUOTA` through `quotactl_fd`, rechecks identity/expiry and returns inspection-only values.
+one fixed quota GET through `quotactl_fd` (`Q_XGETQUOTA` since guard.7), rechecks identity/expiry and returns inspection-only values.
 It exposes no quota/project setter or mount transition. The promotion and quota request shapes
 are distinct; neither role accepts the other's request.
 
@@ -480,8 +484,8 @@ shell command or browser-facing privileged endpoint.
 
 The runtime inspector now uses this adapter by default; the ordinary standalone host inspection
 remains unchanged. The candidate includes a new quota-reader label; active runtime image pins,
-entrypoints and deployments are unchanged. No image was built or helper executed. The new
-immutable artifact, privileged role, physical/all-writer enforcement and external lifetime still
+entrypoints and deployments are unchanged. The helpers run on AMD64 in `retrieval-contract` only.
+The immutable artifact, privileged role, physical/all-writer enforcement and external lifetime still
 require independent qualification before activation. GET results remain inspection-only.
 
 

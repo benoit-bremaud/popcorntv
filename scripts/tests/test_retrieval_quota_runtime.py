@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import uuid
 from pathlib import Path
 
 from test_retrieval_seccomp_runtime import IMAGE
@@ -11,10 +12,15 @@ from test_retrieval_seccomp_runtime import IMAGE
 # Builds the exact payload topology in the private mount namespace of a privileged container,
 # then replays: quota before promotion, promotion, quota after promotion.
 JOURNEY = r"""
-import ctypes, fcntl, json, os, struct, subprocess, time, uuid
+import ctypes, fcntl, json, os, stat, struct, subprocess, time, uuid
 libc = ctypes.CDLL(None, use_errno=True)
 def mount(*args): subprocess.run(["mount", *args], check=True)
 os.makedirs("/srv/disk"); os.makedirs("/data", exist_ok=True)
+# /dev is a snapshot: create the node when the kernel has to allocate a new loop device.
+with open("/dev/loop-control", "rb") as control:
+    number = fcntl.ioctl(control, 0x4C82)
+if not os.path.exists(f"/dev/loop{number}"):
+    os.mknod(f"/dev/loop{number}", 0o600 | stat.S_IFBLK, os.makedev(7, number))
 mount("-o", "loop,prjquota", "/quota.img", "/srv/disk")
 payload = "/srv/disk/retrieval/transfer/downloads"
 os.makedirs(payload)
@@ -77,31 +83,33 @@ def test_helpers_read_the_quota_before_and_after_a_real_promotion(
         timeout=30,
     )
     journey.write_text(JOURNEY)
-    result = subprocess.run(
-        [
-            "docker",
-            "run",
-            "--rm",
-            "--privileged",
-            "--pull",
-            "never",
-            "--network",
-            "none",
-        ]
-        + ["--user", "0:0", "--entrypoint", "python3"]
-        + ["--mount", f"type=bind,source={image},target=/quota.img"]
-        + ["--mount", f"type=bind,source={journey},target=/journey.py,readonly"]
-        + [IMAGE, "/journey.py"],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=60,
-    )
+    name = "pctv-quota-" + uuid.uuid4().hex
+    try:
+        result = subprocess.run(
+            ["docker", "run", "--rm", "--name", name, "--privileged", "--pull", "never"]
+            + ["--network", "none", "--user", "0:0", "--entrypoint", "python3"]
+            + ["--mount", f"type=bind,source={image},target=/quota.img"]
+            + ["--mount", f"type=bind,source={journey},target=/journey.py,readonly"]
+            + [IMAGE, "/journey.py"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+    finally:
+        # A timeout kills only the Docker client, never the container.
+        subprocess.run(
+            ["docker", "rm", "--force", name],
+            check=False,
+            capture_output=True,
+            timeout=30,
+        )
     assert result.returncode == 0, result.stderr
     before, promoted, after, refused = map(json.loads, result.stdout.splitlines())
     assert before[1] == 0, before
     reading = json.loads(before[2])["reading"]
     assert int(reading["usedBytes"]) >= 1024 * 1024
+    assert reading["usedInodes"] == "2"  # the folder and the film
     assert {key: reading[key] for key in ("hardBytes", "softBytes")} == {
         "hardBytes": "8388608",
         "softBytes": "4194304",
