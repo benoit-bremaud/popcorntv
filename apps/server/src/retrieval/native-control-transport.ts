@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { basename, isAbsolute, resolve } from 'node:path';
 import type { CacheTransport } from './cache.js';
+import type { CacheFileIdentity } from './cache-files.js';
 import type { CacheGeneration } from './cache-repository.js';
 import { observeQbittorrentTransfer } from './qbittorrent-control.js';
 import { hasControlChar } from '../library/path-guard.js';
@@ -47,13 +48,23 @@ interface PreparationRequest {
 }
 
 /** Response kind of each protocol version, version 1 first. */
-const REPLY_KINDS = ['snapshot', 'registration', 'preparation', 'inventory', 'retirement'];
+const REPLY_KINDS = [
+  'snapshot',
+  'registration',
+  'preparation',
+  'inventory',
+  'retirement',
+  undefined, // Retired protocol.
+  undefined, // Dedicated search socket.
+  'payload',
+];
 
 function protocolVersion(
   operation: string,
   registration: RegistrationRequest | undefined,
   preparation: PreparationRequest | undefined,
 ): number {
+  if (operation === 'create_payload') return 8;
   if (operation === 'read_retirement') return 5;
   if (operation === 'inventory') return 4;
   if (registration) return 2;
@@ -144,6 +155,10 @@ export function createNativeControlTransport(
 
 /** One serialized authenticated channel for registration and already-owned transfer control. */
 export function createNativeMovieTransports(options: NativeControlTransportOptions): {
+  readonly createPayload: (
+    generation: CacheGeneration,
+    signal: AbortSignal,
+  ) => Promise<Pick<CacheFileIdentity, 'device' | 'directoryInode' | 'inode'> | undefined>;
   readonly retire: CacheTransport['retire'];
   readonly inventory: (
     bindings: readonly QbittorrentBinding[],
@@ -296,7 +311,7 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
         path,
         frame: sealNativeRequest(key, body),
         signal,
-        timeoutMs,
+        timeoutMs: operation === 'create_payload' ? Math.min(timeoutMs, 30_000) : timeoutMs,
         maxResponse: MAX_RESPONSE,
         ...(registration?.permit ? { permit: registration.permit } : {}),
       });
@@ -456,17 +471,66 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
       );
     },
   };
-  function captureDestination(identity: NonNullable<CacheGeneration['cacheObject']>) {
+  function generationBinding(row: CacheGeneration) {
+    return capture({
+      attemptId: row.attemptId,
+      backend: row.backend,
+      expectedBytes: row.expectedBytes,
+      generationId: row.id,
+      layoutFingerprint: row.layoutFingerprint,
+      sourceId: row.sourceId,
+      upstreamReference: row.upstreamReference,
+    });
+  }
+
+  function captureDestination(identity: {
+    device: unknown;
+    directoryInode: unknown;
+    inode: unknown;
+  }) {
+    const { device, directoryInode, inode } = identity;
+    if (
+      typeof device !== 'string' ||
+      typeof directoryInode !== 'string' ||
+      typeof inode !== 'string'
+    )
+      throw new RangeError('Invalid native preparation identity');
     const destination = Object.freeze({
-      device: identity.device,
-      directoryInode: identity.directoryInode,
-      inode: identity.inode,
+      device,
+      directoryInode,
+      inode,
     });
     for (const value of Object.values(destination)) {
       if (!/^[1-9]\d{0,19}$/.test(value) || BigInt(value) >= 2n ** 64n)
         throw new RangeError('Invalid native preparation identity');
     }
     return destination;
+  }
+
+  /** An uncertain result may leave an empty file. Retry only with the same reservation. */
+  async function createPayload(row: CacheGeneration, signal: AbortSignal) {
+    if (row.cacheObject !== null) throw new RangeError('Native payload already bound');
+    const binding = generationBinding(row);
+    const started = now();
+    const raw = await request(binding, 'create_payload', null, signal);
+    if (raw === undefined) return undefined;
+    const stamp = now();
+    if (
+      !record(raw) ||
+      !exact(raw, ['device', 'directoryInode', 'generationId', 'inode', 'observedAtMs']) ||
+      raw.generationId !== binding.generationId ||
+      typeof raw.observedAtMs !== 'number' ||
+      !Number.isSafeInteger(raw.observedAtMs) ||
+      raw.observedAtMs < started ||
+      raw.observedAtMs > stamp ||
+      stamp - raw.observedAtMs > 5000
+    )
+      throw new Error('Private native payload unconfirmed');
+    return captureDestination({
+      device: raw.device,
+      directoryInode: raw.directoryInode,
+      inode: raw.inode,
+    });
   }
 
   // This read cannot stop or delete a client. Only the cache coordinator owns file release.
@@ -505,15 +569,7 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
   ): Promise<boolean> {
     if (active || preparing) throw new Error('Private native preparation busy');
     registrationBinding(plan);
-    const binding = capture({
-      attemptId: row.attemptId,
-      backend: row.backend,
-      expectedBytes: row.expectedBytes,
-      generationId: row.id,
-      layoutFingerprint: row.layoutFingerprint,
-      sourceId: row.sourceId,
-      upstreamReference: row.upstreamReference,
-    });
+    const binding = generationBinding(row);
     if (
       plan.state !== 'accepted' ||
       !row.cacheObject ||
@@ -589,5 +645,5 @@ export function createNativeMovieTransports(options: NativeControlTransportOptio
       stamp - result.observedAtMs <= 5000
     );
   }
-  return { control, register, relocate, inventory, retire };
+  return { control, register, createPayload, relocate, inventory, retire };
 }

@@ -16,6 +16,7 @@ from retrieval_registration import _uuid
 from retrieval_relocation import RelocationDestination
 from retrieval_source_pin import (
     FILE,
+    LEDGER_WAIT,
     SourcePinInspector,
     SourcePinObservation,
     _directory,
@@ -85,7 +86,7 @@ class NativeRateGrantInspector:
                     sqlite3.connect(
                         path.as_uri() + "?mode=ro",
                         uri=True,
-                        timeout=0,
+                        timeout=LEDGER_WAIT,
                         isolation_level=None,
                     )
                 ) as db:
@@ -137,10 +138,12 @@ class NativeRateGrantInspector:
                             raise Refusal("rate_grant_invalid")
                         total += maximum
                         if row[0] == destination.generation_id:
-                            if row[1] != target[0] or row[2] != epoch:
+                            if row[1] != target[0]:
                                 raise Refusal("rate_grant_binding_changed")
+                            # After a server restart, the earlier grant only bounds what already
+                            # runs, until its own expiry. It never permits a start or a new rate.
                             if stamp < expiry:
-                                selected = maximum, wanted
+                                selected = maximum, wanted if row[2] == epoch else 0
                     if total > self._maximum:
                         raise Refusal("rate_grant_budget")
                 current = os.stat(path.name, dir_fd=parent, follow_symlinks=False)

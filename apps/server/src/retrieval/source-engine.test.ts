@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -7,6 +7,7 @@ import { openDatabase } from '../db/index.js';
 import {
   movieSourceSearches,
   retrievalCachePins,
+  retrievalCacheRuntime,
   retrievalCacheWriters,
   retrievalRegistrations,
   retrievalRateGrants,
@@ -54,7 +55,7 @@ afterEach(async () => {
   for (const close of cleanup.splice(0)) await close();
 });
 
-function fixture() {
+function fixture(loseCreation: false | 'directory' | 'receipt' = false) {
   const folder = mkdtempSync(join(tmpdir(), 'popcorntv-source-engine-'));
   const root = join(folder, 'cache');
   const quarantine = join(folder, 'quarantine');
@@ -191,36 +192,67 @@ function fixture() {
     logger,
     () => now,
   );
-  const repository = new CacheRepository(db, files, () => now);
-  const cache = new RetrievalCache(
-    repository,
-    {
-      async observe(binding, bounded) {
-        const row = repository.list().find((candidate) => candidate.id === binding.generationId);
-        if (!row) return undefined;
-        const result = await control.observe(
-          {
-            ...binding,
-            expectedBytes: row.expectedBytes,
-            layoutFingerprint: row.layoutFingerprint,
-          },
-          bounded,
-        );
-        return result.state === 'confirmed'
-          ? {
-              ...binding,
-              vpnReady: result.observation.vpnReady,
-              layout: result.observation.layout,
-              completedPieces: result.observation.completedPieces,
+  const view = loseCreation
+    ? openCacheFiles(root, null, 65_536, undefined, { readonlyPayloads: true })
+    : files;
+  const repository = new CacheRepository(db, view, () => now);
+  let receipt: ReturnType<typeof files.create> | undefined;
+  const makeCache = () =>
+    new RetrievalCache(
+      repository,
+      {
+        async createPayload(row) {
+          if (loseCreation === 'directory') {
+            const folder = join(root, row.id);
+            if (!events.includes('created')) {
+              mkdirSync(folder, { mode: 0o700 });
+              events.push('created');
+              return undefined;
             }
-          : undefined;
+            writeFileSync(join(folder, 'payload'), '', { flag: 'wx', mode: 0o600 });
+            const { dev, ino } = statSync(join(folder, 'payload'), { bigint: true });
+            events.push('replayed');
+            return {
+              device: String(dev),
+              inode: String(ino),
+              directoryInode: String(statSync(folder, { bigint: true }).ino),
+            };
+          }
+          if (receipt) {
+            events.push('replayed');
+            return receipt;
+          }
+          receipt = files.create(row.id);
+          events.push('created');
+          return undefined;
+        },
+        async observe(binding, bounded) {
+          const row = repository.list().find((candidate) => candidate.id === binding.generationId);
+          if (!row) return undefined;
+          const result = await control.observe(
+            {
+              ...binding,
+              expectedBytes: row.expectedBytes,
+              layoutFingerprint: row.layoutFingerprint,
+            },
+            bounded,
+          );
+          return result.state === 'confirmed'
+            ? {
+                ...binding,
+                vpnReady: result.observation.vpnReady,
+                layout: result.observation.layout,
+                completedPieces: result.observation.completedPieces,
+              }
+            : undefined;
+        },
+        async retire() {
+          return undefined;
+        },
       },
-      async retire() {
-        return undefined;
-      },
-    },
-    logger,
-  );
+      logger,
+    );
+  const cache = makeCache();
   const relocate = vi.fn<MovieRetrievalEngineOptions['relocate']>(async (plan, row) => {
     expect(plan.state).toBe('accepted');
     expect(db.select().from(retrievalCachePins).all()).toMatchObject([{ generationId: row.id }]);
@@ -247,6 +279,7 @@ function fixture() {
     await sources.drain();
     await control.drain();
     await cache.stop();
+    if (view !== files) view.close();
     files.close();
     db.$client.close();
     rmSync(folder, { recursive: true, force: true });
@@ -275,6 +308,7 @@ function fixture() {
     post,
     events,
     command,
+    makeCache,
     make: (overrides: Partial<MovieRetrievalEngineOptions> = {}) =>
       new MovieRetrievalEngine({ ...options, ...overrides }),
     hints: (values: number[]) => {
@@ -285,6 +319,89 @@ function fixture() {
     },
   };
 }
+
+it('refuses unknown files before opening an empty native ledger', () => {
+  const h = fixture('receipt');
+  writeFileSync(join(h.root, 'unknown'), '');
+  expect(() => h.repository.beginRecovery()).toThrow();
+  expect(h.events).toEqual([]);
+});
+
+it('does not retry creation during shutdown or after a capacity change', async () => {
+  const h = fixture('receipt');
+  const engine = h.make();
+  await expect(engine.apply([h.command], signal())).rejects.toThrow('Physical cache');
+  await expect(engine.inspect(signal(), true)).rejects.toThrow('shutdown');
+  await expect(h.make({ physicalReservation: () => 262145 }).recover()).rejects.toThrow('identity');
+  expect(h.events).toEqual(['registered', 'created']);
+});
+
+it.each([true, false])(
+  'revalidates a bound film before native reads after restart (confirmed %s)',
+  async (confirmed) => {
+    const h = fixture('receipt');
+    const engine = h.make();
+    await expect(engine.apply([h.command], signal())).rejects.toThrow('Physical cache');
+    if (!confirmed) h.relocate.mockResolvedValueOnce(false);
+    if (confirmed) await engine.recover();
+    else await expect(engine.recover()).rejects.toThrow();
+    const previous = h.repository.list()[0]!;
+    expect(previous.cacheObject).toBeTruthy();
+    const observe = vi.fn(async () => undefined);
+    const cache = new RetrievalCache(
+      h.repository,
+      {
+        observe,
+        async retire() {
+          return undefined;
+        },
+      },
+      h.logger,
+    );
+    const restarted = h.make({ cache });
+    const recovered = h.repository.list()[0]!;
+    expect(recovered.reconciledEpoch).toBe(h.db.select().from(retrievalCacheRuntime).get()?.epoch);
+    expect(recovered.reconciledEpoch).not.toBe(previous.reconciledEpoch);
+    expect(recovered.verifiedRanges).toEqual([]);
+    h.relocate.mockImplementationOnce(async () => {
+      const current = h.repository.list()[0]!;
+      expect(current.reconciledEpoch).toBe(h.db.select().from(retrievalCacheRuntime).get()?.epoch);
+      expect(current.reconciledEpoch).not.toBe(previous.reconciledEpoch);
+      expect(current.verifiedRanges).toEqual([]);
+      expect(h.db.select().from(retrievalCacheWriters).all()).toHaveLength(1);
+      expect(observe).not.toHaveBeenCalled();
+      return true;
+    });
+    await expect(restarted.recover()).rejects.toThrow('recovery unconfirmed');
+    expect(observe).toHaveBeenCalledOnce();
+    expect(h.events.filter((event) => event !== 'relocated')).toEqual([
+      'registered',
+      'created',
+      'replayed',
+    ]);
+    await cache.stop();
+  },
+);
+
+it.each(['directory', 'receipt'] as const)(
+  'replays creation after interruption at %s and relocates once',
+  async (stage) => {
+    const h = fixture(stage);
+    const engine = h.make();
+    await expect(engine.apply([h.command], signal())).rejects.toThrow(
+      'Physical cache admission unavailable',
+    );
+    const pending = h.repository.list()[0];
+    expect(pending?.cacheObject).toBeNull();
+    expect(h.events).toEqual(['registered', 'created']);
+    if (stage === 'directory') await engine.recover();
+    await engine.inspect(signal());
+    expect(h.events).toEqual(['registered', 'created', 'replayed', 'relocated']);
+    expect(h.repository.list()[0]?.id).toBe(pending?.id);
+    await engine.apply([h.command], signal());
+    expect(h.events).toEqual(['registered', 'created', 'replayed', 'relocated', 'rate', 'start']);
+  },
+);
 
 it('joins actual registration, cache and rate-before-start, trusting only hashed payload bytes', async () => {
   const h = fixture();
@@ -607,6 +724,32 @@ it('never falls back to another source after uncertain native registration', asy
   expect(h.metadata).toHaveBeenCalledTimes(1);
   expect(h.db.select().from(retrievalRegistrations).all()).toHaveLength(1);
 });
+
+it.each(['confirmed', 'pending'] as const)(
+  'stops an active transfer on restart with a %s grant',
+  async (state) => {
+    const h = fixture('receipt');
+    const grants = new RateGrantRepository(
+      h.db,
+      () => true,
+      100,
+      () => 1_000_000,
+    );
+    const engine = h.make({ grants });
+    await expect(engine.apply([h.command], signal())).rejects.toThrow('Physical cache');
+    await engine.apply([h.command], signal());
+    h.db.update(retrievalRateGrants).set({ state }).run();
+    const prior = h.db.select().from(retrievalRateGrants).get();
+    expect(prior?.state).toBe(state);
+    const cache = h.makeCache();
+    const restarted = h.make({ grants, cache });
+    h.events.length = 0;
+    await restarted.recover();
+    expect(h.events).toEqual(['stop', 'relocated']);
+    expect(h.db.select().from(retrievalRateGrants).all()).toEqual([]);
+    await cache.stop();
+  },
+);
 
 it('publishes, confirms and renews finite grants only for the current authorized source', async () => {
   const h = fixture();

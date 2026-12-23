@@ -30,7 +30,7 @@ fcntl.ioctl(fd, 0x801C581F, attributes)
 struct.pack_into("=I", attributes, 0, struct.unpack_from("=I", attributes)[0] | 0x200)
 struct.pack_into("=I", attributes, 12, 42)
 fcntl.ioctl(fd, 0x401C5820, bytes(attributes))
-limits = struct.pack("=8QI4x", 8192, 4096, 0, 100, 90, 0, 0, 0, 5)
+limits = struct.pack("=8QI4x", 8192, 4096, 0, 4, 4, 0, 0, 0, 5)
 if libc.syscall(443, fd, ctypes.c_uint32(0x80000802), 42, limits) != 0:
     raise OSError(ctypes.get_errno(), "set quota")
 with open(payload + "/film", "wb") as film:
@@ -46,20 +46,30 @@ subprocess.run(["umount", "/srv/disk"], check=True)
 bind(None, b"/", REMOUNT | BIND | RDONLY)
 status = os.stat("/data")
 [mount_id] = [int(l.split()[0]) for l in open("/proc/self/mountinfo") if l.split()[4] == "/data"]
-def call(helper, request):
+def call(helper, request, generation=None):
     now = int(time.time() * 1000)
     grant = dict(device=str(status.st_dev), inode=str(status.st_ino), issuedAtMs=now,
         mountId=mount_id, mountNamespace=os.readlink("/proc/self/ns/mnt"),
         networkNamespace=os.readlink("/proc/self/ns/net"), projectId=42,
         uid=1000, validUntilMs=now + 5000, version=1)
     if request: grant["requestId"] = str(uuid.uuid4())
+    if generation: grant = dict(generationId=generation, grant=grant)
     raw = json.dumps(grant, sort_keys=True, separators=(",", ":")).encode()
     done = subprocess.run(["/usr/local/bin/" + helper], input=raw, capture_output=True)
     print(json.dumps([helper, done.returncode, done.stdout.decode(), done.stderr.decode()]))
+film = "22222222-2222-4222-8222-222222222222"
+call("client-film-create", True, film)
+call("client-film-create", True, film)
+stored = os.lstat("/data/" + film + "/payload")
+folder = os.lstat("/data/" + film)
+print(json.dumps([str(folder.st_ino), str(stored.st_ino), stored.st_uid, stored.st_gid, stored.st_mode, stored.st_size]))
+# The folder and the film above used the last inodes: the hard limit must hold for the helper too.
+call("client-film-create", True, "33333333-3333-4333-8333-333333333333")
 call("client-quota-readonly", True)
 call("client-view-promote", False)
 call("client-quota-read", True)
 call("client-quota-readonly", True)
+call("client-film-create", True, film)
 """
 
 
@@ -105,20 +115,31 @@ def test_helpers_read_the_quota_before_and_after_a_real_promotion(
             timeout=30,
         )
     assert result.returncode == 0, result.stderr
-    before, promoted, after, refused = map(json.loads, result.stdout.splitlines())
+    created, repeated, stored, full, before, promoted, after, refused, late = map(
+        json.loads, result.stdout.splitlines()
+    )
+    assert created[1] == repeated[1] == 0, (created, repeated)
+    for answer in (created, repeated):
+        receipt = json.loads(answer[2])
+        assert stored[:2] == [receipt["directoryInode"], receipt["inode"]]
+    assert stored[2:] == [1000, 1000, 0o100600, 0]
+    assert full[1] != 0, full
+    assert full[2] == ""
     assert before[1] == 0, before
     reading = json.loads(before[2])["reading"]
     assert int(reading["usedBytes"]) >= 1024 * 1024
-    assert reading["usedInodes"] == "2"  # the folder and the film
+    # The payload folder and its test file, then the created folder and film.
+    assert reading["usedInodes"] == "4"
     assert {key: reading[key] for key in ("hardBytes", "softBytes")} == {
         "hardBytes": "8388608",
         "softBytes": "4194304",
     }
-    assert (reading["hardInodes"], reading["softInodes"]) == ("100", "90")
+    assert (reading["hardInodes"], reading["softInodes"]) == ("4", "4")
     assert promoted[1] == 0, promoted
     assert json.loads(promoted[2])["writable"] is True
     assert after[1] == 0, after
     assert json.loads(after[2])["reading"] == reading
-    # The readonly role refuses the promoted view.
-    assert refused[1] != 0, refused
-    assert refused[2] == ""
+    # The readonly and creation roles refuse the promoted view.
+    for answer in (refused, late):
+        assert answer[1] != 0, answer
+        assert answer[2] == ""

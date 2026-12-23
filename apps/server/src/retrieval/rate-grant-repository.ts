@@ -218,11 +218,25 @@ export class RateGrantRepository {
     );
   }
 
-  /** Release a confirmed bound after fresh paused observation; an uncertain write is never cleared here. */
+  /** A previous epoch permits only a stop. Its reservation stays charged until paused readback. */
+  previousGrant(row: CacheGeneration, targetId: string): string | undefined {
+    const epoch = this.owned(row, targetId);
+    const grant = this.db
+      .select()
+      .from(retrievalRateGrants)
+      .where(eq(retrievalRateGrants.generationId, row.id))
+      .get();
+    if (!epoch || (grant && grant.targetId !== targetId))
+      throw new Error('Recovery grant identity changed');
+    return grant && grant.epoch !== epoch ? grant.token : undefined;
+  }
+
+  /** Only a matching prior-epoch token and fresh paused readback can settle an interrupted write. */
   reconcilePaused(
     row: CacheGeneration,
     targetId: string,
     observation: QbittorrentObservation,
+    previousToken?: string,
   ): boolean {
     return this.db.transaction(
       () => {
@@ -231,13 +245,16 @@ export class RateGrantRepository {
           .from(retrievalRateGrants)
           .where(eq(retrievalRateGrants.generationId, row.id))
           .get();
-        if (!grant) return true;
+        if (!grant) return previousToken === undefined;
         const epoch = this.owned(row, targetId);
         if (
           !epoch ||
-          grant.epoch !== epoch ||
+          (previousToken === undefined
+            ? grant.epoch !== epoch || grant.state !== 'confirmed'
+            : grant.epoch === epoch ||
+              grant.token !== previousToken ||
+              !['confirmed', 'pending'].includes(grant.state)) ||
           grant.targetId !== targetId ||
-          grant.state !== 'confirmed' ||
           observation.phase !== 'paused' ||
           !this.matches(row, observation)
         )

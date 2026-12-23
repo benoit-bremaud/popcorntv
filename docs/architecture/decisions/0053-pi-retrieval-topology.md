@@ -105,7 +105,12 @@ Sensitivity: F2 overtakes only when simplicity reaches about 50.
 - The server container runs `1000:1000` with read-only binds of `/run/popcorntv-retrieval` and of
   `retrieval-server.json` alone; mounting `/etc/popcorntv` as a directory is refused.
 - An engine restart leaves the running server on a stale mount: it refuses until restarted.
-- Amendment 2026-12-22 (#509, option A): require a read-only host parent and
+- Amendment 2026-12-22 (#509, option A), superseded for the self-binds and the server writes by the next one: require a read-only host parent and
   [five writable self-binds](../../../deploy/local-retrieval/README.md#native-runtime-mounts).
   The server can write cache and quarantine. Its downloads view is read-only. Every
   writable alias of downloads requires a guarded process. Pi qualification remains open.
+- Amendment 2026-12-23 (#566, option A): the server no longer writes retrieval files, so the
+  `application` self-bind and its writable server bind are removed. Four self-binds remain. The
+  engine creates each empty film file in `transfer/downloads` through a fixed helper of the guarded
+  client ([sequence](../diagrams/on-demand-retrieval/02-sequence-film-file-creation.md)).
+  Deleting a film on the Pi stays refused until the owner decides how it is done.

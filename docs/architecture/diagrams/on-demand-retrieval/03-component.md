@@ -101,6 +101,7 @@ flowchart LR
 - Roles are fixed at build time; none accepts a caller-selected executable, shell source or role.
 - Server/media descendants inherit the startup filter. Fresh health/private execs install it independently.
 - The finite root mount-transition helper is separate, never a payload writer and not an authority provider.
+- The film creation helper is another separate root role. It creates one empty file and never promotes the view.
 - Source search and torrent bodies do not use these roles: they go through `client-prowlarr-guard` and the search relay (see the engine view below).
 - Actual native image/profile validation, physical quota and runtime inheritance qualification remain pending owner qualification on the Pi.
 

@@ -191,3 +191,80 @@ it('refuses a new generation at the inventory limit before creating anything', (
   expect(readdirSync(h.cache)).toHaveLength(4096);
   expect(readdirSync(h.cache)).not.toContain(h.id);
 });
+
+function readonlyFixture() {
+  const h = fixture();
+  const files = openCacheFiles(h.cache, h.media, 65536, undefined, { readonlyPayloads: true });
+  adapters.push(files);
+  return { ...h, writer: h.files, files };
+}
+
+it('opens and reads a writer-owned cache without provisioning or mutating it', async () => {
+  const h = readonlyFixture();
+  expect(h.files.readonlyPayloads).toBe(true);
+  expect(h.writer.readonlyPayloads).toBe(false);
+  expect(() => h.files.create(h.id)).toThrow('Read-only');
+  expect(readdirSync(h.cache)).toEqual([]);
+  expect(() =>
+    openCacheFiles(
+      h.cache,
+      h.media,
+      65536,
+      { quarantineRoot: h.folder, writerRoots: [h.cache] },
+      { readonlyPayloads: true },
+    ),
+  ).toThrow('local quarantine');
+
+  const expected = h.writer.create(h.id);
+  const { device, directoryInode, inode } = expected;
+  expect(h.files.verifyCreated(h.id, { device, directoryInode, inode })).toEqual(expected);
+  expect(() => h.files.removePayload(h.id, expected)).toThrow('Read-only');
+  expect(h.files.canCancelEviction(h.id, expected)).toBe(false);
+  writeFileSync(h.path, 'film');
+  expect(() => h.files.verifyCreated(h.id, expected)).toThrow('not empty');
+  await h.files.read(h.id, expected, async (file) => {
+    const bytes = Buffer.alloc(4);
+    await file.read(bytes, 0, bytes.length, 0);
+    expect(bytes.toString()).toBe('film');
+  });
+});
+
+it('requires the complete creation identity and a sole single-link payload', () => {
+  const h = readonlyFixture();
+  const expected = h.writer.create(h.id);
+  for (const key of ['device', 'directoryInode', 'inode']) {
+    expect(() => h.files.verifyCreated(h.id, { ...expected, [key]: '-1' })).toThrow(
+      'identity changed',
+    );
+  }
+  linkSync(h.path, join(h.folder, 'linked'));
+  expect(() => h.files.verifyCreated(h.id, expected)).toThrow('Unsafe cache object');
+  writeFileSync(join(h.cache, h.id, 'unknown'), '');
+  expect(() => h.files.verifyCreated(h.id, expected)).toThrow('Unexpected');
+});
+
+it('rejects unexpected, unbound, incomplete and missing generations in read-only scans', () => {
+  const h = readonlyFixture();
+  const object = { id: h.id, cacheObject: h.writer.create(h.id) };
+  writeFileSync(h.path, 'film');
+  expect(() => h.files.sample([])).toThrow('Unexpected');
+  expect(() => h.files.sample([{ id: h.id, cacheObject: null }])).toThrow('Unexpected');
+  expect(h.files.sample([object]).allocated.get(h.id)).toBeGreaterThan(0);
+  expect(() => h.files.sample([{ ...object, evicting: true }])).toThrow('quarantine');
+  rmSync(h.path);
+  expect(() => h.files.sample([object])).toThrow('Unexpected');
+  rmSync(join(h.cache, h.id), { recursive: true });
+  expect(() => h.files.sample([object])).toThrow('missing');
+});
+
+it('charges a pending empty creation globally without adopting it after a lost reply', () => {
+  const h = readonlyFixture();
+  const pending = { id: h.id, cacheObject: null, creating: true };
+  expect(h.files.sample([pending]).allocated.get(h.id)).toBe(0);
+  h.writer.create(h.id);
+  const sample = h.files.sample([pending]);
+  expect(sample.space.cacheBytes).toBe(h.writer.sample([]).space.cacheBytes);
+  expect(sample.allocated.get(h.id)).toBe(0);
+  writeFileSync(h.path, 'unexpected');
+  expect(() => h.files.sample([pending])).toThrow('not empty');
+});

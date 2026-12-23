@@ -17,14 +17,9 @@ services:
         target: /etc/popcorntv/retrieval-server.json
         read_only: true
         bind: { create_host_path: false }
-      # Keep cache and quarantine on one mount for atomic eviction.
-      - type: bind
-        source: ${PCTV_RETRIEVAL_APPLICATION:?use start.sh}
-        target: ${PCTV_RETRIEVAL_APPLICATION:?use start.sh}
-        bind: { create_host_path: false }
       - type: bind
         source: ${PCTV_RETRIEVAL_WRITER:?use start.sh}
         target: ${PCTV_RETRIEVAL_WRITER:?use start.sh}
-        # Only the native client writes downloads. The server checks directory identity.
+        # The engine creates the film files and only the native client fills them (#566). The server checks directory identity.
         read_only: true
         bind: { create_host_path: false }

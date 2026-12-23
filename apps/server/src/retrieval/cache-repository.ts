@@ -11,7 +11,7 @@ import {
   retrievalCacheWriters as writers,
   retrievalCacheEviction as eviction,
 } from '../db/schema.js';
-import type { CacheFiles, CacheSample } from './cache-files.js';
+import type { CacheFileIdentity, CacheFiles, CacheSample } from './cache-files.js';
 import { decideCacheReservation, DEFAULT_CACHE_LIMIT_BYTES } from './cache-policy.js';
 import type { CacheDecision, CacheEntry, CacheKind, CacheReservation } from './cache-policy.js';
 import {
@@ -133,6 +133,14 @@ export class CacheRepository {
   beginRecovery(): string {
     return this.db.transaction(
       () => {
+        if (this.readonlyPayloads) {
+          const rows = this.list();
+          if (!rows.length) this.files.sample([]);
+          const film = rows[0];
+          if (rows.length > 1 || (film?.cacheObject && (this.eviction() || !this.accepted(film))))
+            throw new Error('Cannot recover native film identity');
+          if (film?.cacheObject) this.assertIdentity(film);
+        }
         const epoch = randomUUID();
         this.db
           .insert(runtime)
@@ -142,7 +150,12 @@ export class CacheRepository {
         this.db
           .update(generations)
           .set({
-            reconciledEpoch: null,
+            // Publish the new epoch and the matching file binding in one transaction.
+            reconciledEpoch: this.readonlyPayloads
+              ? sql<
+                  string | null
+                >`case when ${generations.cacheObject} is not null then ${epoch} else null end`
+              : null,
             verifiedRanges: [],
             coverageRevision: sql`${generations.coverageRevision} + 1`,
           })
@@ -181,6 +194,7 @@ export class CacheRepository {
             ? { state: 'already_reserved', generation: existing }
             : { state: 'identity_conflict' };
         }
+        if (this.readonlyPayloads && rows.length) return { state: 'identity_conflict' };
         if (rows.some((row) => row.reconciledEpoch !== epoch))
           return { state: 'reconciliation_required' };
         // A promise that provision() must refuse would never get bytes, nor ever be released.
@@ -252,11 +266,91 @@ export class CacheRepository {
     );
   }
 
+  get readonlyPayloads(): boolean {
+    return this.files.readonlyPayloads;
+  }
+
+  private canProvision(epoch: string, row: CacheGeneration | undefined): row is CacheGeneration {
+    if (!this.current(epoch) || this.eviction() || !row || !this.accepted(row) || row.cacheObject)
+      return false;
+    // The deployment-qualified allowance covers shared-root metadata growth.
+    const allowance = this.files.provisioningAllowanceBytes;
+    natural(allowance);
+    return (
+      row.reservedBytes >= allowance &&
+      this.hasHeadroom(row, allowance, this.readonlyPayloads ? row.id : undefined)
+    );
+  }
+
+  private hasHeadroom(row: CacheGeneration, bytes: number, creatingId?: string): boolean {
+    return (
+      this.decide(
+        this.list(),
+        {
+          entryId: row.id,
+          bytes,
+          kind: 'prefetch',
+          priority: row.priority,
+        },
+        this.time(),
+        creatingId,
+      ).state === 'reserve'
+    );
+  }
+
   /**
-   * Exclusive durable creation. False grants no write permission and may retain a bound
-   * object after a failed post-check; interrupted orphans are never adopted by name.
+   * Throws unless the bound file is still the exact one. No free space is asked for: the bytes are
+   * already reserved, and an existing writer must stay stoppable. The film may also start again,
+   * because the engine checks its own quota before every start.
    */
-  provision(epoch: string, id: string): boolean {
+  private assertIdentity(row: CacheGeneration): void {
+    this.files.sample([row]);
+  }
+
+  /** Native pins require a current epoch. Restore identity only, never previous byte permissions. */
+  requalify(epoch: string, id: string): CacheGeneration | undefined {
+    return this.db.transaction(
+      () => {
+        const row = this.get(id);
+        if (
+          !this.readonlyPayloads ||
+          !this.current(epoch) ||
+          this.eviction() ||
+          !row?.cacheObject ||
+          !this.accepted(row)
+        )
+          return undefined;
+        this.assertIdentity(row);
+        this.db
+          .update(generations)
+          .set({
+            reconciledEpoch: epoch,
+            verifiedRanges: [],
+            coverageRevision: row.coverageRevision + 1,
+          })
+          .where(eq(generations.id, id))
+          .run();
+        return this.get(id);
+      },
+      { behavior: 'immediate' },
+    );
+  }
+
+  /** The reservation itself is the durable attempt/generation key, including after a lost reply. */
+  beginCreate(epoch: string, id: string): boolean {
+    if (!this.readonlyPayloads) return false;
+    return this.db.transaction(() => this.canProvision(epoch, this.get(id)), {
+      behavior: 'immediate',
+    });
+  }
+
+  /** Recheck a writer receipt through the server mount before binding the empty file. */
+  completeCreate(
+    epoch: string,
+    id: string,
+    identity: Pick<CacheFileIdentity, 'device' | 'directoryInode' | 'inode'>,
+  ): boolean {
+    if (!this.readonlyPayloads) return false;
     return this.db.transaction(
       () => {
         const row = this.get(id);
@@ -264,49 +358,60 @@ export class CacheRepository {
           !this.current(epoch) ||
           this.eviction() ||
           !row ||
-          !this.accepted(row) ||
-          row.cacheObject
+          row.cacheObject ||
+          !this.accepted(row)
         )
           return false;
-        const allowance = this.files.provisioningAllowanceBytes;
-        natural(allowance);
-        if (row.reservedBytes < allowance) return false;
-        // The deployment-qualified allowance covers shared-root metadata growth.
-        // This is a separate headroom check, not an inference from filesystem block size.
-        if (
-          this.decide(this.list(), {
-            entryId: id,
-            bytes: allowance,
-            kind: 'prefetch',
-            priority: row.priority,
-          }).state !== 'reserve'
-        )
-          return false;
-        const cacheObject = this.files.create(id);
-        this.db
-          .update(generations)
-          .set({ cacheObject, coverageRevision: row.coverageRevision + 1 })
-          .where(eq(generations.id, id))
-          .run();
-        if (
-          this.decide(this.list(), {
-            entryId: id,
-            bytes: 0,
-            kind: 'prefetch',
-            priority: row.priority,
-          }).state !== 'reserve'
-        ) {
-          this.db
-            .update(generations)
-            .set({ reconciledEpoch: null, verifiedRanges: [] })
-            .where(eq(generations.id, id))
-            .run();
+        let cacheObject: CacheFileIdentity;
+        try {
+          cacheObject = this.files.verifyCreated(id, identity);
+        } catch {
+          // log: n/a — a file that does not match is refused; the caller reports the failed creation.
           return false;
         }
-        return true;
+        return this.bindCreated(epoch, row, cacheObject);
       },
       { behavior: 'immediate' },
     );
+  }
+
+  /** Exclusive local creation. Interrupted orphans are never adopted by name. */
+  provision(epoch: string, id: string): boolean {
+    if (this.readonlyPayloads) return false;
+    return this.db.transaction(
+      () => {
+        const row = this.get(id);
+        if (!this.canProvision(epoch, row)) return false;
+        return this.bindCreated(epoch, row, this.files.create(id));
+      },
+      { behavior: 'immediate' },
+    );
+  }
+
+  private bindCreated(
+    epoch: string,
+    row: CacheGeneration,
+    cacheObject: CacheFileIdentity,
+  ): boolean {
+    this.db
+      .update(generations)
+      .set({ cacheObject, coverageRevision: row.coverageRevision + 1 })
+      .where(eq(generations.id, row.id))
+      .run();
+    let ready = false;
+    try {
+      ready = this.hasHeadroom(row, 0);
+    } catch (error) {
+      // A writer may have committed the file already. Keep its verified identity and block pins.
+      if (!this.readonlyPayloads) throw error;
+    }
+    if (!ready || this.readonlyPayloads)
+      this.db
+        .update(generations)
+        .set({ reconciledEpoch: ready ? epoch : null, verifiedRanges: [] })
+        .where(eq(generations.id, row.id))
+        .run();
+    return ready;
   }
 
   /**
@@ -385,6 +490,7 @@ export class CacheRepository {
    * delete, so recovery can release it instead of blocking every later admission.
    */
   release(epoch: string, id: string): boolean {
+    if (this.readonlyPayloads) return false;
     return this.db.transaction(
       () => {
         const row = this.get(id);
@@ -508,6 +614,7 @@ export class CacheRepository {
     id: string,
     demand: CacheReservation,
   ): CacheEvictionClaim | undefined {
+    if (this.readonlyPayloads) return undefined;
     return this.db.transaction(
       () => {
         if (!this.current(epoch) || this.eviction()) return undefined;
@@ -531,6 +638,7 @@ export class CacheRepository {
 
   /** Recovers the durable claim after restart; finishing still requires fresh terminal proof. */
   resumeEviction(epoch: string): CacheEvictionClaim | undefined {
+    if (this.readonlyPayloads) return undefined;
     return this.db.transaction(
       () => {
         if (!this.current(epoch)) return undefined;
@@ -544,6 +652,7 @@ export class CacheRepository {
 
   /** Only an unmoved owned directory can cancel; its transfer evidence must be renewed. */
   cancelEviction(epoch: string, token: string): boolean {
+    if (this.readonlyPayloads) return false;
     return this.db.transaction(
       () => {
         const pending = this.eviction();
@@ -573,6 +682,7 @@ export class CacheRepository {
     token: string,
     proof: CacheEvictionProof,
   ): 'evicted' | 'unconfirmed' | 'stale_epoch' {
+    if (this.readonlyPayloads) return 'unconfirmed';
     try {
       const result = this.db.transaction(
         () => {
@@ -665,10 +775,15 @@ export class CacheRepository {
     rows: readonly CacheGeneration[],
     demand: CacheReservation,
     now = this.time(),
+    creatingId?: string,
   ): CacheDecision {
     const pending = this.eviction();
     const sample: CacheSample = this.files.sample(
-      rows.map((row) => ({ ...row, evicting: pending?.generationId === row.id })),
+      rows.map((row) => ({
+        ...row,
+        creating: row.id === creatingId,
+        evicting: pending?.generationId === row.id,
+      })),
     );
     const readers = this.db.select().from(pins).all();
     let remaining = 0n;

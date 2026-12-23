@@ -36,6 +36,8 @@ export interface CacheFileIdentity {
 export interface CacheObject {
   readonly id: string;
   readonly cacheObject: CacheFileIdentity | null;
+  /** A lost writer response may leave this generation empty and unbound. */
+  readonly creating?: boolean;
   readonly evicting?: boolean;
 }
 
@@ -61,6 +63,12 @@ export interface CacheFiles {
     readonly inode: string;
     readonly blockBytes: number;
   };
+  readonly readonlyPayloads: boolean;
+  /** Check a writer receipt against the sole empty payload at this generation. */
+  verifyCreated(
+    id: string,
+    expected: Pick<CacheFileIdentity, 'device' | 'directoryInode' | 'inode'>,
+  ): CacheFileIdentity;
   create(id: string): CacheFileIdentity;
   sample(objects: readonly CacheObject[]): CacheSample;
   canCancelEviction(id: string, expected: CacheFileIdentity): boolean;
@@ -213,7 +221,10 @@ export function openCacheFiles(
   mediaRoot: string | null,
   provisioningAllowanceBytes: number,
   evictionRoots?: CacheEvictionRoots,
+  { readonlyPayloads = false }: { readonly readonlyPayloads?: boolean } = {},
 ): CacheFiles {
+  if (readonlyPayloads && evictionRoots)
+    throw new Error('Read-only cache cannot use local quarantine');
   if (!Number.isSafeInteger(provisioningAllowanceBytes) || provisioningAllowanceBytes < 1)
     throw new Error('A qualified cache provisioning allowance is required');
   if (process.platform !== 'linux' || cacheRoot === '/')
@@ -279,7 +290,7 @@ export function openCacheFiles(
   /** Allocated bytes of one generation directory; records owned ones in `allocated`. */
   const sampleGeneration = (
     name: string,
-    known: ReadonlyMap<string, CacheFileIdentity | null>,
+    known: ReadonlyMap<string, CacheObject>,
     allocated: Map<string, number>,
   ): bigint => {
     const parent = directory(name);
@@ -287,13 +298,19 @@ export function openCacheFiles(
       const directoryBytes = fstatSync(parent, { bigint: true }).blocks * 512n;
       const children = readdirSync(`/proc/self/fd/${parent}`);
       if (children.some((child) => child !== 'payload')) throw new Error('Unknown cache content');
+      const object = known.get(name);
+      // Only an outstanding creation may have stopped between mkdir and opening the payload.
+      if (readonlyPayloads && !object?.creating && (!object?.cacheObject || !children.length))
+        throw new Error('Unexpected cache generation');
       if (children.length === 0) return directoryBytes;
       const fd = openSync(`/proc/self/fd/${parent}/payload`, READ);
       try {
         const stat = fstatSync(fd, { bigint: true });
         const actual = identity(stat, device, fstatSync(parent, { bigint: true }));
         const bytes = directoryBytes + stat.blocks * 512n;
-        const expected = known.get(name);
+        if (readonlyPayloads && object?.creating && stat.size !== 0n)
+          throw new Error('Created payload is not empty');
+        const expected = object?.cacheObject;
         if (expected) {
           matches(actual, expected);
           allocated.set(name, safeNumber(bytes));
@@ -358,6 +375,32 @@ export function openCacheFiles(
 
   return {
     provisioningAllowanceBytes,
+    readonlyPayloads,
+    verifyCreated(id, expected) {
+      const parent = directory(id);
+      try {
+        const children = readdirSync(`/proc/self/fd/${parent}`);
+        if (children.length !== 1 || children[0] !== 'payload')
+          throw new Error('Unexpected cache generation');
+        const fd = openSync(`/proc/self/fd/${parent}/payload`, READ);
+        try {
+          const stat = fstatSync(fd, { bigint: true });
+          const actual = identity(stat, device, fstatSync(parent, { bigint: true }));
+          if (
+            actual.device !== expected.device ||
+            actual.directoryInode !== expected.directoryInode ||
+            actual.inode !== expected.inode
+          )
+            throw new Error('Cache identity changed');
+          if (stat.size !== 0n) throw new Error('Created payload is not empty');
+          return actual;
+        } finally {
+          closeSync(fd);
+        }
+      } finally {
+        closeSync(parent);
+      }
+    },
     allocationRoot() {
       available();
       const info = fstatSync(root, { bigint: true });
@@ -370,6 +413,7 @@ export function openCacheFiles(
     },
     create(id) {
       available();
+      if (readonlyPayloads) throw new Error('Read-only cache');
       checkId(id);
       // Refuse before any mutation: an over-limit directory would make every later sample throw.
       if (readdirSync(`/proc/self/fd/${root}`).length >= MAX_GENERATIONS)
@@ -397,7 +441,7 @@ export function openCacheFiles(
     },
     sample(objects) {
       available();
-      const known = new Map(objects.map((object) => [object.id, object.cacheObject]));
+      const known = new Map(objects.map((object) => [object.id, object]));
       if (known.size !== objects.length) throw new Error('Duplicate cache identity');
       objects.forEach((object) => checkId(object.id));
       const names = readdirSync(`/proc/self/fd/${root}`);
@@ -426,7 +470,7 @@ export function openCacheFiles(
     canCancelEviction(id, expected) {
       available();
       checkId(id);
-      if (!exists(id)) return false;
+      if (readonlyPayloads || !exists(id)) return false;
       const pending = slot();
       try {
         if (readdirSync(`/proc/self/fd/${pending}`).length) return false;
@@ -452,6 +496,7 @@ export function openCacheFiles(
     },
     removePayload(id, expected) {
       available();
+      if (readonlyPayloads) throw new Error('Read-only cache');
       checkId(id);
       if (reading.get(id)) throw new Error('Cache reader is active');
       if (quarantine === undefined) throw new Error('Cache quarantine is not configured');

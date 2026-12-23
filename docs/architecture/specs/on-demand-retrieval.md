@@ -323,6 +323,12 @@ adapter retains its slot until its promise settles, so repeated requests cannot 
 detached work. Late completion checks cancellation before reconciliation or unlink. Shutdown
 returns false when work has not drained; its owned file handles must then remain open.
 
+When the engine creates the files (#566), recovery differs
+([sequence](../diagrams/on-demand-retrieval/02-sequence-film-recovery.md)). The new epoch takes back
+the one recorded film in the same transaction, without any verified byte. A reservation without a
+recorded file is asked again, never released. A transfer started before the restart is stopped, and
+its paused state is read back, before anything else.
+
 This composes existing boundaries without registering an application runtime. The guarded
 physical boundary, actual transfer adapter, startup configuration and playback/scheduler
 integration still require their respective qualification and wiring. The fixture tests run
@@ -330,6 +336,9 @@ against real SQLite/files with a fake transfer adapter in `pnpm test`. `touch` r
 opening and its priority, and a favourite flag that protects the generation from whole eviction.
 
 ### Effective eviction (#311)
+
+> On the Pi the server has no writable retrieval bind since #566, so it cannot do the deletion
+> described here. Eviction stays refused there until the owner decides how a film is deleted.
 
 A single durable eviction intent serializes destructive work. Claiming it recomputes the pressure
 policy inside the SQLite write transaction, then blocks new pins, growth and protection changes

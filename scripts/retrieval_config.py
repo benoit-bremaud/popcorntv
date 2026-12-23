@@ -208,8 +208,7 @@ def guarded_downloads(root: Path) -> Path:
 
 # Runtime-only self-binds. No entry may contain or sit below transfer/downloads.
 RUNTIME_WRITABLE_ROOTS = frozenset(
-    f"/retrieval/{name}"
-    for name in ("dispatch", "config", "prowlarr", "resolv.conf", "application")
+    f"/retrieval/{name}" for name in ("dispatch", "config", "prowlarr", "resolv.conf")
 )
 
 

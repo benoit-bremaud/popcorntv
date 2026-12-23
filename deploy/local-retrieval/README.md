@@ -245,7 +245,8 @@ quota qualification. Unsupported kernels, denied capabilities and uncertain effe
 The inactive `MountPromotionController` composes the helper with a durable promotion intent,
 foreground-exit confirmation and independently observed writable view. Activation still needs
 actual qualified authority/private IPC, guarded writer integration and operator approval.
-Every payload-capable process must be guarded; guarding client startup alone is insufficient.
+Every payload-capable process must be guarded; guarding client startup alone is insufficient. The one
+exception is the short [film creation](#film-file-creation) helper, with the limits listed there.
 See the [transition sequence](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-writable-mount-primitive.md).
 
 ## Client seccomp profile
@@ -433,6 +434,13 @@ writer barrier, credentials, policy and current rate grant must remain qualified
 the channel unavailable and attempts exact owned-client fencing. Later ticks retry withdrawal
 only; restored policy cannot automatically re-enable the channel or replay a transfer command.
 
+After a server restart, a grant of the previous epoch only bounds what already runs, until its own
+expiry. It allows reading and stopping the exact transfer, never a start or a new rate. The server must
+take the generation back in the same transaction as its new epoch: a check that starts between the two
+withdraws the client. When a check only finds that the ledger changed while it was reading, it runs once
+more in full, and withdraws the client if that fails too. A changed ledger refuses a read request
+without a withdrawal. The engine waits at most 0.25 s for a locked application database.
+
 Graceful socket close requires local drain and attempts owned-writer fencing. Operator runtime
 composition must check `withdrawal_confirmed is True`; false remains unconfirmed and the cache
 barrier stays retained. Positive writer fencing is still not transfer/provider retirement proof.
@@ -533,6 +541,29 @@ this new image, privileged helper role or the actual Pi installation. Startup au
 construction, external process lifetime and application activation remain pending.
 
 
+## Film file creation
+
+Candidate `5.3.0-guard.8` adds `/usr/local/bin/client-film-create` (#566). The engine runs it once per
+`create_payload` request (protocol version 8 on `control.sock`), while the client view is still
+read-only. It creates the folder of one generation and its empty `payload` file as uid 1000, through a
+private writable clone that disappears with the helper. The request holds a generation, never a path.
+`retrieval_film.py` commits one generation per attempt in the native journal, then reads the file back
+through the host view. A repeated request returns the same empty file or refuses.
+[Sequence](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-film-file-creation.md).
+
+The journal has a new `films` table. A journal made by an older engine lacks it, and creation is refused. The journal
+is never extended in place, so prepare a new installation.
+
+The helper is the only process that writes in the payload tree without the guard (#566). Its limits: a
+fixed binary, started by the engine under the lifecycle lock, for at most five seconds. It writes one
+empty file through a clone that no other process can reach. It drops `CAP_SYS_RESOURCE` first, so the
+hard quota also applies to it.
+
+`retrieval-contract` runs the helper on a disposable AMD64 ext4 image, full quota included. It is outside
+the gate: run it before each push that changes `client-guard`, and give the result in the pull request. ARM64 and the Pi are not
+measured. Nothing deletes a film yet.
+
+
 ## Inactive native authority and service composition
 
 `NativeAuthorityProvider` composes actual readonly/preparation/writable process, view, network,
@@ -577,7 +608,7 @@ same private runtime directory, each with its own frame credential.
   - source: the fixed guard binary must be in the exact client image, inside the configured
     network profile, from a fresh observation;
   - rate: both client download limits must be set and at most the configured maximum.
-- **Gating**: registration, promotion and control all require every fact, so an unqualified
+- **Gating**: registration, film creation, promotion and control all require every fact, so an unqualified
   host refuses them all.
 
 ### Operator provisioning (owner-run, as root)
@@ -622,8 +653,7 @@ These stay False on a real host until an owner decision or qualification. The en
 refuses registration and control.
 
 - **All writers**: the client must be present and guarded even during its read-only phase.
-  A read-only server bind and separate cache and quarantine directories do not by themselves
-  grant write access to downloads. A writable mount of the entire volume, any parent of
+  A read-only server bind does not by itself grant write access to downloads. A writable mount of the entire volume, any parent of
   downloads or any subtree still requires a guarded process. An unreadable snapshot refuses
   qualification. A writable host volume root blocks admission. Mount visibility
   alone does not establish the absence of inherited writable file descriptors.
@@ -645,7 +675,7 @@ the dedicated volume remains writable at the filesystem level but its host mount
 read-only. A filesystem-wide read-only remount would also disable the journal.
 
 The native reader checks the complete findmnt tree before and after each observation.
-Exactly five writable self-binds are permitted under `<storage>/retrieval`:
+Exactly four writable self-binds are permitted under `<storage>/retrieval`:
 
 | Relative path | Purpose |
 | --- | --- |
@@ -653,7 +683,6 @@ Exactly five writable self-binds are permitted under `<storage>/retrieval`:
 | `config` | Client state |
 | `prowlarr` | Indexer state |
 | `resolv.conf` | Gateway resolver file |
-| `application` | Only `cache` and `quarantine`, sharing one mount for atomic rename |
 
 Each bind must retain its original filesystem root, device, UUID, type and
 `nosuid,nodev,noexec` flags. No additional children or nested mounts are allowed.
@@ -663,7 +692,7 @@ writer bind. Never grant a process an exception just because it shares the host 
 
 With the installation's existing `MEDIA_ROOT` setting, run the following as its owner
 in the host mount namespace. The check reads the layout and manifest without starting any
-service. It requires the five self-binds above and rejects writable aliases of downloads.
+service. It requires the four self-binds above and rejects writable aliases of downloads.
 A pass covers this namespace only. It does not qualify the quota or other processes.
 
 ```sh
@@ -671,7 +700,7 @@ MEDIA_ROOT=<library path or none> python3 -B scripts/local_retrieval.py check-la
 ```
 
 No mount is created by the reader. Qualify on disposable
-storage first, including journal recovery, quarantine moves, guard promotion, quota
+storage first, including journal recovery, film creation, guard promotion, quota
 inspection and withdrawal. A failed observation blocks admission. Do not change the
 Pi layout while a service holds the previous mount or writable file descriptors.
 

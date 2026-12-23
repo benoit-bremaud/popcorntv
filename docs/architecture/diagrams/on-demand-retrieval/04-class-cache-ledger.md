@@ -9,7 +9,7 @@ title: cd — Retrieval cache ledger (design)
 classDiagram
   class RetrievalCache {
     -epoch string
-    +recover(signal) CacheRecovery
+    +recover(signal, prepare) CacheRecovery
     +admit(request, kind, signal) CacheAdmission
     +grow(id, target, kind, signal) CacheGrowth
     +refresh(id, signal) CacheRefresh
@@ -20,6 +20,7 @@ classDiagram
   }
   class CacheTransport {
     <<interface>>
+    +createPayload(generation, signal) CreatedPayload
     +observe(transfer, signal) CacheObservation
     +retire(transfer, signal) CacheEvictionProof
   }
@@ -30,6 +31,9 @@ classDiagram
     +reserve(epoch, request, kind) CacheReservationResult
     +grow(epoch, id, target) CacheDecision
     +provision(epoch, id) boolean
+    +beginCreate(epoch, id) boolean
+    +completeCreate(epoch, id, identity) boolean
+    +requalify(epoch, id) CacheGeneration
     +reconcile(epoch, observation, signal)
     +release(epoch, id) boolean
     +pin(epoch, id)
@@ -43,7 +47,9 @@ classDiagram
   class CacheFiles {
     <<interface>>
     +provisioningAllowanceBytes number
+    +readonlyPayloads boolean
     +create(id) CacheFileIdentity
+    +verifyCreated(id, identity) CacheFileIdentity
     +sample(objects) CacheSample
     +canCancelEviction(id, identity) boolean
     +removePayload(id, identity) number
@@ -89,6 +95,8 @@ classDiagram
 ```
 
 CachePin, CacheRuntime and CacheEvictionIntent denote database records, not additional service
-classes. `cancelEviction` has no production caller yet (#521). The
+classes. With `readonlyPayloads` (the Pi, #566) the engine creates the file: `createPayload`,
+`beginCreate`, `completeCreate` and `requalify` replace `create` and `provision`, and every eviction
+method refuses. `cancelEviction` has no production caller yet (#521). The
 generation's logical length and physical reservation are independent. Ownership observations
 and coverage metadata do not authorize a later playback read.

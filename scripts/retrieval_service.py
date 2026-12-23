@@ -38,6 +38,7 @@ ENGINE_FILES = (
     "scripts/retrieval_control.py",
     "scripts/retrieval_dispatch.py",
     "scripts/retrieval_enforcement.py",
+    "scripts/retrieval_film.py",
     "scripts/retrieval_lifetime.py",
     "scripts/retrieval_metainfo.py",
     "scripts/retrieval_mounts.py",

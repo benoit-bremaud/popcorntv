@@ -6,7 +6,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openDatabase } from '../db/index.js';
 import type { AppDatabase } from '../db/index.js';
-import { preparationTargets } from '../db/schema.js';
+import { preparationTargets, retrievalRateGrants } from '../db/schema.js';
 import { SourceSearchRepository } from '../discover/source-search-repository.js';
 import { openCacheFiles } from './cache-files.js';
 import type { CacheFiles } from './cache-files.js';
@@ -46,6 +46,7 @@ const REFERENCE = createHash('sha1').update(INFO).digest('hex');
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
@@ -217,7 +218,19 @@ function environment() {
       },
     ]);
   };
-  return { db, files, client, native, logger, localStatus, options, start, target, offerSource };
+  return {
+    db,
+    files,
+    cacheRoot,
+    client,
+    native,
+    logger,
+    localStatus,
+    options,
+    start,
+    target,
+    offerSource,
+  };
 }
 
 function control(targetId: string, overrides: Partial<SchedulerControl> = {}): SchedulerControl {
@@ -429,6 +442,96 @@ describe('retrieval journey through the real domain', () => {
 });
 
 describe('restart recovery of retained generations', () => {
+  async function lostStartReply({ confirmPause = true, stopDelayMs = 0 }) {
+    const env = environment();
+    const files = openCacheFiles(env.cacheRoot, null, 65_536, undefined, {
+      readonlyPayloads: true,
+    });
+    cleanups.push(() => files.close());
+    env.native.delivered = PIECE;
+    env.offerSource();
+    const targetId = env.target();
+    const events: string[] = [];
+    const createPayload = vi.fn<NonNullable<MovieRuntimeOptions['createPayload']>>(async (row) =>
+      env.files.create(row.id),
+    );
+    const options: Partial<MovieRuntimeOptions> = {
+      files,
+      createPayload,
+      control: {
+        async post(command, signal) {
+          await env.options.control.post(command, signal);
+          if (command.path.endsWith('/start')) throw new Error('Lost start reply');
+          if (command.path.endsWith('/stop')) {
+            events.push('stop');
+            if (stopDelayMs) await new Promise((resolve) => setTimeout(resolve, stopDelayMs));
+            env.native.readable = confirmPause;
+          }
+        },
+        async read(binding, signal) {
+          const snapshot = await env.options.control.read(binding, signal);
+          if (events.at(-1) === 'stop' && snapshot && !env.native.running) events.push('paused');
+          return snapshot;
+        },
+      },
+      async relocate(plan, row, signal) {
+        events.push('relocate');
+        return env.options.relocate(plan, row, signal);
+      },
+    };
+    const first = await env.start(options);
+    await expect(
+      first.engine.apply([control(targetId)], new AbortController().signal),
+    ).rejects.toThrow('Owned transfer control unconfirmed');
+    const original = first.playback.repository.list()[0]!;
+    expect(original.cacheObject).not.toBeNull();
+    expect(env.db.select().from(retrievalRateGrants).get()).toMatchObject({
+      generationId: original.id,
+      state: 'pending',
+    });
+    expect(await first.stop()).toBe(false);
+    expect(env.native.running).toBe(true);
+
+    return { env, options, original, events, createPayload };
+  }
+
+  it('allows a slow stop after a lost start reply before revalidating the read-only payload', async () => {
+    const { env, options, original, events, createPayload } = await lostStartReply({
+      stopDelayMs: 12_000,
+    });
+    vi.useFakeTimers();
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), ms);
+      return controller.signal;
+    });
+    const recovery = env.start(options);
+    await vi.advanceTimersByTimeAsync(10_001);
+    expect(events).toEqual(['relocate', 'stop']);
+    await vi.advanceTimersByTimeAsync(2_000);
+    const restarted = await recovery;
+    expect(events).toEqual(['relocate', 'stop', 'paused', 'relocate']);
+    expect(env.native.running).toBe(false);
+    expect(env.db.select().from(retrievalRateGrants).all()).toEqual([]);
+    expect(restarted.playback.repository.list()).toMatchObject([
+      {
+        id: original.id,
+        cacheObject: original.cacheObject,
+        verifiedRanges: [{ start: 0, end: PIECE }],
+      },
+    ]);
+    expect(env.native.registered).toBe(1);
+    expect(createPayload).toHaveBeenCalledOnce();
+  });
+
+  it('retains the pending grant and blocks relocation without a paused readback', async () => {
+    const { env, options, events } = await lostStartReply({ confirmPause: false });
+    const pending = env.db.select().from(retrievalRateGrants).get();
+    await expect(env.start(options)).rejects.toThrow('Movie cache recovery unconfirmed');
+    expect(events).toEqual(['relocate', 'stop']);
+    expect(env.db.select().from(retrievalRateGrants).get()).toEqual(pending);
+  });
+
   async function retained() {
     const env = environment();
     env.native.delivered = PAYLOAD.length;

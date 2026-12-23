@@ -21,6 +21,7 @@ from retrieval_client import (
 from retrieval_config import Refusal, private_file
 from retrieval_control import NativeControlAuthority, NativeTransferController
 from retrieval_dispatch import DispatchBinding, _decode_binding, operator_database
+from retrieval_film import FilmAuthority, FilmFileController
 from retrieval_native_preparation import NativePreparationBridge
 from retrieval_native_registration import NativeRegistrationBridge
 from retrieval_native_socket import (
@@ -30,7 +31,10 @@ from retrieval_native_socket import (
 )
 from retrieval_promotion import MountPromotionController, PromotionAuthority
 from retrieval_rate_grant import NativeRateGrantInspector
-from retrieval_readonly_runtime import ReadonlyRuntimeInspector
+from retrieval_readonly_runtime import (
+    ReadonlyRuntimeInspector,
+    ReadonlyRuntimeObservation,
+)
 from retrieval_registration import (
     KnownRegistrationJob,
     RegistrationAuthority,
@@ -354,9 +358,9 @@ class NativeAuthorityProvider:
             finally:
                 session.close()
 
-    def registration(self, binding: DispatchBinding) -> RegistrationAuthority:
-        """Concrete readonly process/network plus independent source/rate/lifetime qualification."""
-        started = self._clock()
+    def _registered(
+        self, binding: DispatchBinding, started: float
+    ) -> tuple[ReadonlyRuntimeObservation, NativeEnforcementObservation]:
         measured = self._readonly.observe_preparation_locked(binding.client_id)
         self._budget(started)
         view = measured.network.view
@@ -375,6 +379,28 @@ class NativeAuthorityProvider:
         proof = self._qualify(
             binding, None, measured.writer, view.device, view.inode, started
         )
+        return measured, proof
+
+    def film(self, binding: DispatchBinding) -> FilmAuthority:
+        """The same read-only qualification as a registration, plus the enforced quota."""
+        started = self._clock()
+        measured, proof = self._registered(binding, started)
+        view = measured.network.view
+        if (
+            not isinstance(view, RegistrationViewObservation)
+            or proof.physical_quota_qualified is not True
+        ):
+            raise Refusal("native_film_unqualified")
+        self._budget(started)
+        observed = min(measured.observed_at_ms, proof.observed_at_ms)
+        _fresh(observed, self._now())
+        return FilmAuthority(view, proof.project_id, observed)
+
+    def registration(self, binding: DispatchBinding) -> RegistrationAuthority:
+        """Concrete readonly process/network plus independent source/rate/lifetime qualification."""
+        started = self._clock()
+        measured, proof = self._registered(binding, started)
+        view = measured.network.view
         others = self._other_jobs(binding, started)
         credentials = bool(self.password())
         self._budget(started)
@@ -490,6 +516,7 @@ def create_native_control_service(
     *,
     execute: Executor = bounded_exchange,
     promotion_execute: Executor = bounded_exchange,
+    film_execute: Executor = bounded_exchange,
     now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
     monotonic: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
@@ -560,5 +587,8 @@ def create_native_control_service(
             root, source.application_database, stopped, now=now, monotonic=monotonic
         ),
         preparation=NativePreparationBridge(source, relocation, promotion),
+        films=FilmFileController(
+            root, provider.film, execute=film_execute, now=now, monotonic=monotonic
+        ),
         now=now,
     )

@@ -364,12 +364,12 @@ def test_library_symlinked_into_the_mount_is_refused(tmp_path: Path) -> None:
         reject_media_root(mount, str(alias))
 
 
-RUNTIME_NAMES = ("dispatch", "config", "prowlarr", "resolv.conf", "application")
+RUNTIME_NAMES = ("dispatch", "config", "prowlarr", "resolv.conf")
 
 
 @pytest.fixture
 def layered_mount(mount_record: dict[str, object]) -> dict[str, object]:
-    """A read-only parent volume with exactly the five writable self-binds."""
+    """A read-only parent volume with exactly the four writable self-binds."""
     mount_record.update(options="ro,nodev,nosuid,noexec", **{"maj:min": "8:1"})
     mount_record["children"] = [
         {
@@ -403,7 +403,7 @@ def _children(record: dict[str, object]) -> list[dict[str, object]]:
     return children
 
 
-def test_runtime_layout_accepts_a_read_only_parent_with_the_five_self_binds(
+def test_runtime_layout_accepts_a_read_only_parent_with_the_four_self_binds(
     layered_mount: dict[str, object],
 ) -> None:
     storage = _layered(layered_mount)

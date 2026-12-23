@@ -22,6 +22,8 @@ from retrieval_view import _json
 DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK
 FILE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 MAX_DATABASE_BYTES = 2 * 1024**3
+# A server that opens or closes its database locks it for a moment.
+LEDGER_WAIT = 0.25
 
 
 class _Timestamp(ctypes.Structure):
@@ -184,7 +186,7 @@ class SourcePinInspector:
             sqlite3.connect(
                 self._database.as_uri() + "?mode=ro",
                 uri=True,
-                timeout=0,
+                timeout=LEDGER_WAIT,
                 isolation_level=None,
             )
         ) as db:

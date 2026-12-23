@@ -1,0 +1,53 @@
+{
+  "description": "Native film creation v8 contract frames, for pytest (scripts/tests/test_retrieval_film.py) and Vitest (apps/server/src/retrieval). Synthetic key. The engine service recomputes every frame in test_retrieval_film.py, so a drift fails the suite.",
+  "keyHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "nowMs": 1800000000000,
+  "credentialName": "retrieval-film-test",
+  "credentialExpiresAtMs": 1800003600000,
+  "requests": [
+    {
+      "operation": "create_payload",
+      "request": {
+        "binding": {
+          "attemptId": "11111111-1111-4111-8111-111111111111",
+          "backend": "qbittorrent",
+          "expectedBytes": 4294967296,
+          "generationId": "22222222-2222-4222-8222-222222222222",
+          "layoutFingerprint": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "sourceId": "contract-source",
+          "upstreamReference": "cccccccccccccccccccccccccccccccccccccccc"
+        },
+        "client": {
+          "clientId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "installationId": "aaaaaaaaaaaaaaaa",
+          "namespaceId": "net:[4026532000]",
+          "storageId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+        },
+        "issuedAtMs": 1800000000000,
+        "operation": "create_payload",
+        "rate": null,
+        "requestId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa81",
+        "validUntilMs": 1800000005000,
+        "version": 8
+      },
+      "body": "{\"binding\":{\"attemptId\":\"11111111-1111-4111-8111-111111111111\",\"backend\":\"qbittorrent\",\"expectedBytes\":4294967296,\"generationId\":\"22222222-2222-4222-8222-222222222222\",\"layoutFingerprint\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"sourceId\":\"contract-source\",\"upstreamReference\":\"cccccccccccccccccccccccccccccccccccccccc\"},\"client\":{\"clientId\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"installationId\":\"aaaaaaaaaaaaaaaa\",\"namespaceId\":\"net:[4026532000]\",\"storageId\":\"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee\"},\"issuedAtMs\":1800000000000,\"operation\":\"create_payload\",\"rate\":null,\"requestId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa81\",\"validUntilMs\":1800000005000,\"version\":8}",
+      "macHex": "116377803eb1cb25ad50934c0a6d2b30616365e4e6c2bdf84dabb9a8bf8072b8"
+    }
+  ],
+  "responses": [
+    {
+      "name": "payload",
+      "answers": "create_payload",
+      "requestId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa81",
+      "body": "{\"kind\":\"payload\",\"requestId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa81\",\"snapshot\":{\"device\":\"66309\",\"directoryInode\":\"12\",\"generationId\":\"22222222-2222-4222-8222-222222222222\",\"inode\":\"18446744073709551615\",\"observedAtMs\":1800000000000},\"version\":8}",
+      "macHex": "b6f9b2003ec32ed83ec688aac90b8505da679063b17ac4d3b1e2d8db92fb6230"
+    },
+    {
+      "name": "unavailable",
+      "answers": "create_payload",
+      "requestId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa81",
+      "body": "{\"kind\":\"unavailable\",\"requestId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa81\",\"version\":8}",
+      "macHex": "416c890a407d7e97144683a1a6bab82aba45b4ec6611a1fe6584987c16a6e1e3"
+    }
+  ]
+}

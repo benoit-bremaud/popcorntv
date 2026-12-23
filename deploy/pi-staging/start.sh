@@ -96,10 +96,8 @@ case "${PCTV_STAGE_RETRIEVAL:-0}" in
         -f "$stage_dir/compose.yml" up -d --wait
     ;;
 1)
-    paths=$(python3 -I "$stage_dir/check-retrieval.py" "$stage_dir" "${PCTV_RETRIEVAL_GENERATION:-}") || exit 1
-    PCTV_RETRIEVAL_APPLICATION=$(printf '%s\n' "$paths" | sed -n 1p)
-    PCTV_RETRIEVAL_WRITER=$(printf '%s\n' "$paths" | sed -n 2p)
-    export PCTV_RETRIEVAL_APPLICATION PCTV_RETRIEVAL_WRITER
+    PCTV_RETRIEVAL_WRITER=$(python3 -I "$stage_dir/check-retrieval.py" "$stage_dir" "${PCTV_RETRIEVAL_GENERATION:-}") || exit 1
+    export PCTV_RETRIEVAL_WRITER
     exec docker --host unix:///var/run/docker.sock compose \
         --project-name popcorntv-pi-staging --env-file /dev/null \
         -f "$stage_dir/compose.yml" -f "$stage_dir/compose.retrieval.yml" up -d --wait

@@ -157,6 +157,7 @@ class GuardedClientCreator:
                 "controls",
                 "promotions",
                 "provider_retirements",
+                "films",
             ):
                 if db.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone() is not None:
                     raise Refusal("creation_history_not_empty")

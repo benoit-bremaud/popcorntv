@@ -240,6 +240,8 @@ distinguish `guard: supplemental-seccomp` from `guard: none` and retain
 - Existing threads must receive the restriction before any writer is allowed to proceed.
   Future children retain it. Every eventual real writer must be covered; a delegated,
   unfiltered process is outside this prototype's proof and blocks activation.
+  Amendment 2026-12-23 (#566): the engine's film creation helper is the one exception. Its
+  [limits](../../../deploy/local-retrieval/README.md#film-file-creation) include the hard quota.
 - This supplemental filter is not a complete sandbox or a replacement for the container
   baseline. io_uring denial and other restrictions may affect the real transport; its
   compatibility and actual container startup integration remain unqualified.

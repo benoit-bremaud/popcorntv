@@ -18,13 +18,16 @@ export interface MovieRetrievalEngineOptions {
   readonly sources: Pick<MovieSourcePreparation, 'prepare'>;
   readonly registrations: Pick<RegistrationRepository, 'find' | 'findTarget'>;
   readonly targets: Pick<MovieRetrievalTargetRepository, 'movieId'>;
-  readonly repository: Pick<CacheRepository, 'list'>;
+  readonly repository: Pick<CacheRepository, 'list' | 'readonlyPayloads'>;
   readonly cache: Pick<
     RetrievalCache,
-    'admit' | 'refresh' | 'isCurrent' | 'pin' | 'unpin' | 'touch' | 'retainWriter'
+    'admit' | 'recover' | 'refresh' | 'isCurrent' | 'pin' | 'unpin' | 'touch' | 'retainWriter'
   >;
   readonly control: Pick<QbittorrentControl, 'observe' | 'apply' | 'waitForIdle'>;
-  readonly grants?: Pick<RateGrantRepository, 'publish' | 'settle' | 'renew' | 'reconcilePaused'>;
+  readonly grants?: Pick<
+    RateGrantRepository,
+    'publish' | 'settle' | 'renew' | 'reconcilePaused' | 'previousGrant'
+  >;
   /** Excludes unknown/uncertain writers and jobs against independent private durable history. */
   readonly inventory: (
     bindings: readonly QbittorrentBinding[],
@@ -68,9 +71,58 @@ export class MovieRetrievalEngine implements SchedulerEngine {
     this.client = Object.freeze({ ...options.client });
   }
 
-  inspect(signal: AbortSignal): ReturnType<SchedulerEngine['inspect']> {
+  private preparedId?: string;
+
+  /** The native journal decides whether a transition is safe to resume after restart. */
+  recover(): Promise<void> {
+    return this.serial(() => this.recoverCache());
+  }
+
+  private async recoverCache(signal?: AbortSignal): Promise<void> {
+    const { repository, cache } = this.options;
+    const rows = repository.list();
+    if (repository.readonlyPayloads) {
+      if (rows.length > 1) throw new Error('Multiple film reservations');
+      for (const row of rows) this.binding(row, true);
+    }
+    const result = await cache.recover(signal, async (row, bounded) => {
+      const plan = this.options.registrations.find(row.attemptId);
+      if (!plan) throw new Error('Recovered generation changed');
+      const deadline = AbortSignal.any([bounded, AbortSignal.timeout(45_000)]);
+      await this.stopPrevious(row, plan.targetId, deadline);
+      await this.relocate(plan, row, deadline);
+    });
+    if (result.state !== 'reconciled') throw new Error('Movie cache recovery unconfirmed');
+    this.preparedId = rows[0]?.id;
+  }
+
+  private async stopPrevious(
+    row: CacheGeneration,
+    targetId: string,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const { grants, control } = this.options;
+    if (!grants) return;
+    const token = grants.previousGrant(row, targetId);
+    if (token === undefined) return;
+    await this.pinned(row, async () => {
+      const result = await control.apply(
+        this.binding(row),
+        { running: false, downloadLimitBytesPerSecond: 0 },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (
+        result.state !== 'confirmed' ||
+        !grants.reconcilePaused(row, targetId, result.observation, token)
+      )
+        throw new Error('Previous transfer pause unconfirmed');
+    });
+  }
+
+  inspect(signal: AbortSignal, stopping = false): ReturnType<SchedulerEngine['inspect']> {
     return this.serial(async () => {
-      await this.inventory(signal);
+      await this.inventory(signal, stopping);
       const jobs: SchedulerObservation[] = [];
       for (const row of this.options.repository.list()) {
         const binding = this.binding(row);
@@ -88,7 +140,7 @@ export class MovieRetrievalEngine implements SchedulerEngine {
         // One at a time on purpose: the private control channel serves a single operation.
         jobs.push(await this.pinned(row, observe)); // NOSONAR
       }
-      await this.inventory(signal);
+      await this.inventory(signal, stopping);
       return { complete: true as const, jobs };
     });
   }
@@ -253,6 +305,17 @@ export class MovieRetrievalEngine implements SchedulerEngine {
     signal.throwIfAborted();
     if (admitted.state !== 'admitted') throw new Error('Physical cache admission unavailable');
     const row = admitted.generation;
+    await this.relocate(plan, row, signal);
+    this.preparedId = row.id;
+    return row;
+  }
+
+  private async relocate(
+    plan: RegistrationPlan,
+    row: CacheGeneration,
+    signal: AbortSignal,
+  ): Promise<void> {
+    signal.throwIfAborted();
     this.binding(row);
     await this.pinned(row, async () => {
       if (!(await this.options.relocate(Object.freeze({ ...plan }), row, signal)))
@@ -260,7 +323,6 @@ export class MovieRetrievalEngine implements SchedulerEngine {
       signal.throwIfAborted();
       this.binding(row);
     });
-    return row;
   }
 
   private requiredBytes(plan: RegistrationPlan): number {
@@ -270,7 +332,7 @@ export class MovieRetrievalEngine implements SchedulerEngine {
     return reservedBytes;
   }
 
-  private binding(row: CacheGeneration): QbittorrentBinding {
+  private binding(row: CacheGeneration, recovering = false): QbittorrentBinding {
     const plan = this.options.registrations.find(row.attemptId);
     const current = this.options.repository.list().find((candidate) => candidate.id === row.id);
     if (
@@ -281,8 +343,8 @@ export class MovieRetrievalEngine implements SchedulerEngine {
       ) ||
       plan.state !== 'accepted' ||
       plan.dispatchedAtMs === null ||
-      !current?.cacheObject ||
-      !row.cacheObject ||
+      !current ||
+      (!recovering && (!current.cacheObject || !row.cacheObject)) ||
       current.attemptId !== row.attemptId ||
       !(
         ['device', 'inode', 'birthtimeNs', 'directoryInode', 'directoryBirthtimeNs'] as const
@@ -357,8 +419,15 @@ export class MovieRetrievalEngine implements SchedulerEngine {
     };
   }
 
-  private async inventory(signal: AbortSignal): Promise<void> {
+  private async inventory(signal: AbortSignal, stopping = false): Promise<void> {
     signal.throwIfAborted();
+    if (
+      this.options.repository.readonlyPayloads &&
+      this.options.repository.list().some((row) => !row.cacheObject || row.id !== this.preparedId)
+    ) {
+      if (stopping) throw new Error('Cannot prepare a film during shutdown');
+      await this.recoverCache(signal);
+    }
     const rows = this.options.repository.list();
     if (rows.length > 512 || !this.options.cache.isCurrent())
       throw new Error('Owned inventory unavailable');
