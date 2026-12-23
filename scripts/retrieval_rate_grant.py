@@ -16,6 +16,7 @@ from retrieval_registration import _uuid
 from retrieval_relocation import RelocationDestination
 from retrieval_source_pin import (
     FILE,
+    LEDGER_WAIT,
     SourcePinInspector,
     SourcePinObservation,
     _directory,
@@ -85,7 +86,7 @@ class NativeRateGrantInspector:
                     sqlite3.connect(
                         path.as_uri() + "?mode=ro",
                         uri=True,
-                        timeout=0,
+                        timeout=LEDGER_WAIT,
                         isolation_level=None,
                     )
                 ) as db:

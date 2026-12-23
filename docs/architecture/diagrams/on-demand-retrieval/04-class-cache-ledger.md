@@ -20,7 +20,7 @@ classDiagram
   }
   class CacheTransport {
     <<interface>>
-    +createPayload(generation, signal) CacheFileIdentity
+    +createPayload(generation, signal) CreatedPayload
     +observe(transfer, signal) CacheObservation
     +retire(transfer, signal) CacheEvictionProof
   }

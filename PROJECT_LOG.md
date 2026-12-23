@@ -10,6 +10,8 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
   empty file through a fixed helper of the guarded client. A lost answer is asked again.
 - After a server restart, the running transfer can only be read and stopped. The new epoch takes the
   film back in one commit, because the engine checks every second and would otherwise stop the client.
+- The review found that a restart in the middle of such a check also stopped the client for good. The
+  engine now looks once more in full before it decides, and waits 0.25 s for a locked database.
 - Deleting a film on the Pi stays refused until the owner decides how. The Pi is not qualified (#509).
 
 ## 2026-12-23 — #562 live quota read through the client view

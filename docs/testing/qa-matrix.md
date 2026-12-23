@@ -689,3 +689,16 @@ real VPN file or tunnel is owner-run.
 
 Accessibility, responsive layout and browser navigation are not applicable to these
 infrastructure-only rows.
+
+## Film files on the Pi — #566, 2026-12-23
+
+These rows come from local tests only. The runs on the Pi wait for the owner's qualification (#509).
+
+| Case | Evidence | Remaining boundary |
+|---|---|---|
+| E566-01 | The real server transport and the engine create, measure and promote one same file | Docker, client and Pi are simulated |
+| E566-02 | A lost answer, asked again, returns the same empty file | Not run on the Pi |
+| E566-03 | Server restarted during a transfer: the client stays, the transfer can only be read and stopped | Not run on the Pi |
+| E566-04 | Subtle: restart in the middle of a check. The engine looks once more, and stops the client if that fails too | The length of a check on the Pi is not measured |
+| E566-05 | Subtle: server away until the rate grant expires during a transfer: the engine stops the client | A new session is needed (#564) |
+| E566-06 | Deleting a film is refused on the Pi | Waits for the owner's decision |

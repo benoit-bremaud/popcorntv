@@ -18,6 +18,9 @@ sequenceDiagram
   loop [every second while the engine runs]
     E->>L: check the film, its epoch and its rate grant
     E->>C: check the transfer
+    opt [only the ledger changed during the check]
+      E->>L: check everything once more
+    end
     break [a check fails]
       E->>C: stop the client for good, close the channel
     end
@@ -50,4 +53,6 @@ sequenceDiagram
   allows a start or a new rate.
 - If the server stays away until the grant expires while the film runs, the engine stops the client.
   Recovery then fails, and a new session is needed (#564).
+- The new epoch may be written in the middle of a check. The engine then checks everything once more, and
+  stops the client only if that check fails too.
 - An uncertain relocation or promotion is refused, never repeated.

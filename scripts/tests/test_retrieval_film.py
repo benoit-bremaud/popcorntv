@@ -12,6 +12,7 @@ import sqlite3
 import struct
 import subprocess
 import tempfile
+import threading
 import time
 from collections.abc import Callable
 from contextlib import closing
@@ -135,7 +136,7 @@ class FilmFixture(AuthorityFixture):
                 (epoch if taken_back else None,),
             )
             db.execute(
-                "INSERT INTO retrieval_rate_grants(generation_id,target_id,epoch,token,issued_at_ms,expires_at_ms,maximum_rate,wanted_rate,state) VALUES (?,?,?,?,?,?,1,1,'confirmed')",
+                "INSERT OR REPLACE INTO retrieval_rate_grants(generation_id,target_id,epoch,token,issued_at_ms,expires_at_ms,maximum_rate,wanted_rate,state) VALUES (?,?,?,?,?,?,1,1,'confirmed')",
                 (
                     self.generation,
                     target,
@@ -548,6 +549,118 @@ def test_the_watchdog_waits_for_the_stop_only_when_the_film_is_taken_back(
             assert h.count("stop") == 1
         finally:
             endpoint.server_close()
+
+
+@pytest.fixture
+def running(created: FilmFixture) -> FilmFixture:
+    """A promoted film whose transfer runs under the grant of an earlier server epoch."""
+    assert [created.step("relocate"), created.step("promote")] == ["preparation"] * 2
+    created.restart()
+    created.info[0]["state"] = "downloading"
+    assert created.film_service.supervise()
+    return created
+
+
+def on_ledger_read(
+    h: FilmFixture, monkeypatch: pytest.MonkeyPatch, act: Callable[[int], None]
+) -> list[int]:
+    """Call `act` before each opening of the application database by the engine."""
+    connect, reads, busy = sqlite3.connect, [0], [False]
+
+    def opened(name: str, **options: object) -> sqlite3.Connection:
+        if h.app_database.name in str(name) and not busy[0]:
+            reads[0] += 1
+            busy[0] = True
+            try:
+                act(reads[0])
+            finally:
+                busy[0] = False
+        return connect(name, **options)  # type: ignore[call-overload,no-any-return]
+
+    monkeypatch.setattr(sqlite3, "connect", opened)
+    return reads
+
+
+def test_a_restart_inside_a_check_keeps_the_client(
+    running: FilmFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    h, at = running, [0]
+    reads = on_ledger_read(
+        h, monkeypatch, lambda read: h.restart() if read == at[0] else None
+    )
+    assert h.film_service.supervise()
+    total, repeated = reads[0], 0
+    assert total > 10
+    # One look reads the ledger about 200 times: a step of 17 spreads the moments over the
+    # whole look without falling at the same point of its repeated reads.
+    for at[0] in range(1, total + 1, 17):
+        reads[0] = 0
+        assert h.film_service.supervise(), at[0]
+        repeated += reads[0] > total
+    # Without the second look, these restarts would have stopped the client for good.
+    assert repeated > 0
+    assert h.count("stop") == 0
+
+
+@pytest.mark.parametrize("kind", ["not taken back", "changes again"])
+def test_a_second_failed_look_stops_the_client(
+    running: FilmFixture, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    h = running
+
+    def act(read: int) -> None:
+        if kind == "changes again":
+            h.restart()
+        elif read == 4:
+            h.restart(taken_back=False)
+
+    on_ledger_read(h, monkeypatch, act)
+    assert not h.film_service.supervise()
+    assert h.count("stop") == 1
+
+
+def test_a_short_database_lock_keeps_the_client(running: FilmFixture) -> None:
+    h = running
+    with closing(
+        sqlite3.connect(h.app_database, isolation_level=None, check_same_thread=False)
+    ) as server:
+        server.execute("PRAGMA locking_mode=EXCLUSIVE")
+        server.execute("BEGIN EXCLUSIVE")
+        opened = threading.Timer(0.1, server.close)
+        opened.start()
+        try:
+            assert h.film_service.supervise()
+        finally:
+            opened.join()
+    assert h.count("stop") == 0
+
+
+@pytest.mark.parametrize(
+    ("operation", "code", "stops"),
+    [
+        ("read", "runtime_observation_changed", 0),
+        ("read", "runtime_quota_changed", 1),
+        ("stop", "runtime_observation_changed", 1),
+    ],
+)
+def test_only_a_read_leaves_a_changed_ledger_to_the_next_check(
+    running: FilmFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    operation: str,
+    code: str,
+    stops: int,
+) -> None:
+    def refuse(*_: object) -> bytes:
+        raise Refusal(code)
+
+    controller = running.film_service._controller
+    monkeypatch.setattr(controller, "observe", refuse)
+    monkeypatch.setattr(controller, "apply", refuse)
+    value = running.request() | {"operation": operation, "version": 1}
+    raw = encode(value)
+    answer = running.film_service.exchange(raw, mac(raw))
+    assert decode(answer, str(value["requestId"]), 1)["kind"] == "unavailable"
+    assert running.count("stop") == stops
 
 
 # Shared contract frames, like native-search-v7.json: the server suite can replay the same file.

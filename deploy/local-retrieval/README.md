@@ -436,8 +436,10 @@ only; restored policy cannot automatically re-enable the channel or replay a tra
 
 After a server restart, a grant of the previous epoch only bounds what already runs, until its own
 expiry. It allows reading and stopping the exact transfer, never a start or a new rate. The server must
-take the generation back in the same transaction as its new epoch: between the two, every check refuses
-and the next one-second check withdraws the client.
+take the generation back in the same transaction as its new epoch: a check that starts between the two
+withdraws the client. When a check only finds that the ledger changed while it was reading, it runs once
+more in full, and withdraws the client if that fails too. A changed ledger refuses a read request
+without a withdrawal. The engine waits at most 0.25 s for a locked application database.
 
 Graceful socket close requires local drain and attempts owned-writer fencing. Operator runtime
 composition must check `withdrawal_confirmed is True`; false remains unconfirmed and the cache
