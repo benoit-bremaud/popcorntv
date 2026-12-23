@@ -454,7 +454,8 @@ wish (#310, #314 A) is dropped.
 
 ## 11. Retrieval session (#564)
 
-Proposed design of the owner command chosen on 2026-12-23 (option B, 335/500). Not implemented.
+Design of the owner command chosen on 2026-12-23 (option B, 335/500). The owner then chose delivery C
+(330/500) the same day, see [Effort finding and delivery](#effort-finding-and-delivery). Not implemented.
 Facts below were read in the code of `8046877`; nothing was run on the Pi.
 Sequence: [SEQ-retrieval-session](../diagrams/on-demand-retrieval/02-sequence-retrieval-session.md).
 
@@ -542,7 +543,10 @@ the owner in that case. Scores are estimates.
 | **Total /500** | 295 | 315 | **330** | 235 |
 
 Sensitivity: with restart at 40 and the others scaled down, A 321, B 261, C 323, D 301. C still
-leads, but A is then almost equal. Fallback: B.
+leads, but A is then almost equal.
+
+**Decision (owner, 2026-12-23): C.** Fallback: B, by leaving the close command out of the first
+delivery.
 
 C comes in two deliveries:
 
