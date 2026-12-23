@@ -119,7 +119,7 @@ through the Penpot RPC from a signed-in browser page (the plugin has no session 
   regenerates the table.
 - `mise x -- just retrieval-check` (component suite, in the gate) · `retrieval-contract` (Docker
   inspect semantics, client seccomp profile, gateway namespace read by uid 1000, real quota and view helpers
-  in a disposable privileged container, after `retrieval-build` and `retrieval-client-build`). Owner-run only, with the real VPN file: `retrieval-build`, `retrieval-init
+  in a disposable privileged container, with the pinned gateway image restored and after `retrieval-client-build`). Owner-run only, with the real VPN file: `retrieval-build`, `retrieval-init
   /abs/storage /abs/wireguard.conf MAXIMUM_RATE` (bytes/s), `retrieval-start | retrieval-status | retrieval-stop /abs/storage`,
   `retrieval-fault-f01 | retrieval-fault-f02` (`deploy/local-retrieval/README.md`).
 - `mise x -- just discovery-build /abs/sixlabors.lic` then `mise x -- just discovery-init |

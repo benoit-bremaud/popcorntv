@@ -13,6 +13,26 @@ import pytest
 from retrieval_config import Refusal, write_private
 
 
+@pytest.fixture(scope="module", autouse=True)
+def pinned_gateway_image() -> None:
+    """Say how to get the lost image back, instead of a bare Docker error (#585)."""
+    compose = runtime.ROOT / "deploy/local-retrieval/compose.json"
+    image = json.loads(compose.read_text())["services"]["gluetun"]["image"]
+    found = subprocess.run(
+        ["docker", "image", "inspect", "--format", "{{.Id}}", image],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    if found.stdout.strip() != image:
+        pytest.fail(
+            f"Pinned gateway image {image} is missing: see 'Keep and restore the "
+            "gateway image' in deploy/local-retrieval/README.md",
+            pytrace=False,
+        )
+
+
 @pytest.mark.parametrize("role", ["gluetun", "client"])
 def test_never_started_container_preserves_declared_filesystem_and_execution_policy(
     tmp_path: Path, role: str

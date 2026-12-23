@@ -14,7 +14,11 @@ import retrieval_view as view
 from retrieval_config import Refusal
 from retrieval_view import gateway_namespace_command, process_membership, process_start
 
-GATEWAY_IMAGE = "popcorntv-gluetun:v3.41.3-pctv.4"
+COMPOSE_FILE = (
+    Path(view.__file__).parents[1] / "deploy" / "local-retrieval" / "compose.json"
+)
+# The exact image that a start uses: a rebuild can move the tag to another one.
+GATEWAY_IMAGE = json.loads(COMPOSE_FILE.read_text())["services"]["gluetun"]["image"]
 CLIENT_IMAGE = "popcorntv-retrieval-client:5.3.0-guard.8"
 HELPER = Path(view.__file__).with_name("retrieval-network-read.sh")
 TOOLS = ("wg", "iptables", "ip6tables", "iptables-save", "ip6tables-save", "ip")
