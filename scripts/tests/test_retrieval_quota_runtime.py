@@ -115,7 +115,10 @@ def test_helpers_read_the_quota_before_and_after_a_real_promotion(
         "softBytes": "4194304",
     }
     assert (reading["hardInodes"], reading["softInodes"]) == ("100", "90")
-    assert promoted[1] == 0 and json.loads(promoted[2])["writable"] is True, promoted
-    assert after[1] == 0 and json.loads(after[2])["reading"] == reading, after
+    assert promoted[1] == 0, promoted
+    assert json.loads(promoted[2])["writable"] is True
+    assert after[1] == 0, after
+    assert json.loads(after[2])["reading"] == reading
     # The readonly role refuses the promoted view.
-    assert refused[1] != 0 and refused[2] == "", refused
+    assert refused[1] != 0, refused
+    assert refused[2] == ""
