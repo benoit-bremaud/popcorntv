@@ -54,11 +54,14 @@ export async function startMovieRetrieval(
     maxConcurrent: 1,
   };
   const ceiling = Math.floor((settings.linkBytesPerSecond * settings.bandwidthPercent) / 100);
+  if (config.writerRoots.length !== 1 || config.writerRoots[0] !== config.cacheRoot)
+    throw new Error('Film storage must match the guarded downloads root');
   const files = openCacheFiles(
     config.cacheRoot,
     options.mediaRoot,
     config.provisioningAllowanceBytes,
-    config,
+    undefined,
+    { readonlyPayloads: true },
   );
   let movie: Awaited<ReturnType<typeof createMovieRuntime>> | undefined;
   try {

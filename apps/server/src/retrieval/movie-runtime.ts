@@ -36,6 +36,7 @@ export interface MovieRuntimeOptions {
   readonly register: StoppedRegistrationTransport;
   readonly control: QbittorrentControlTransport;
   readonly metainfo: SelectedMetainfoReader;
+  readonly createPayload?: NonNullable<CacheTransport['createPayload']>;
   readonly retire: CacheTransport['retire'];
   readonly inventory: MovieRetrievalEngineOptions['inventory'];
   readonly relocate: MovieRetrievalEngineOptions['relocate'];
@@ -129,12 +130,12 @@ export async function createMovieRuntime(options: MovieRuntimeOptions) {
             }
           : undefined;
       },
+      ...(options.createPayload ? { createPayload: options.createPayload } : {}),
       retire: options.retire,
     },
     options.logger,
+    options.files.readonlyPayloads ? 30_000 : undefined,
   );
-  if ((await cache.recover()).state !== 'reconciled')
-    throw new Error('Movie cache recovery unconfirmed');
   const movies = new CompletedMovieInspector({
     cache,
     repository,
@@ -183,6 +184,7 @@ export async function createMovieRuntime(options: MovieRuntimeOptions) {
     // Keep fetching the remaining pieces even when early captions allow playback.
     startupBytes: (binding) => Promise.resolve(binding.expectedBytes),
   });
+  await engine.recover();
   return {
     engine,
     playback: { cache, repository, files: options.files, inspect: movies.inspect.bind(movies) },

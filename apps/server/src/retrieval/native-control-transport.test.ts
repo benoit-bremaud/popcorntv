@@ -579,10 +579,8 @@ async function checkStartup(socketPath: string, identity: QbittorrentClientIdent
   let app: Awaited<ReturnType<typeof buildApp>> | undefined;
   try {
     const cacheRoot = join(root, 'cache'),
-      quarantineRoot = join(root, 'quarantine'),
       mediaRoot = join(root, 'library');
-    for (const dir of [cacheRoot, quarantineRoot, join(quarantineRoot, 'pending'), mediaRoot])
-      await mkdir(dir, { mode: 0o700 });
+    for (const dir of [cacheRoot, mediaRoot]) await mkdir(dir, { mode: 0o700 });
     const files = openCacheFiles(cacheRoot, mediaRoot, 65536);
     const allocation = files.allocationRoot();
     files.close();
@@ -613,7 +611,6 @@ async function checkStartup(socketPath: string, identity: QbittorrentClientIdent
         searchCredential: { name: 'search-test', key: 'e'.repeat(64), expiresAtMs: time + 60000 },
         client: identity,
         cacheRoot,
-        quarantineRoot,
         writerRoots: [cacheRoot],
         ownerLimitBytes: 1024 ** 3,
         provisioningAllowanceBytes: 65536,

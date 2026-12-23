@@ -50,7 +50,6 @@ const baseConfig: ServerRetrieval = {
     namespaceId: 'net:[4026531840]',
   },
   cacheRoot: '/srv/retrieval/cache',
-  quarantineRoot: '/srv/retrieval/quarantine',
   writerRoots: ['/srv/retrieval/cache'],
   ownerLimitBytes: 1024 ** 3,
   provisioningAllowanceBytes: 65536,
@@ -213,13 +212,21 @@ describe('startMovieRetrieval', () => {
       expect(call.credential.key).toHaveLength(32);
     });
 
-    it('opens the cache with the media root, allowance and eviction roots', async () => {
+    it('rejects a separate cache root before opening either directory', async () => {
+      await expect(
+        start({ ...baseConfig, writerRoots: ['/srv/retrieval/transfer/downloads'] }),
+      ).rejects.toThrow('Film storage must match');
+      expect(boundary.openCacheFiles).not.toHaveBeenCalled();
+    });
+
+    it('opens only the guarded film root in read-only mode', async () => {
       await start();
       expect(boundary.openCacheFiles).toHaveBeenCalledWith(
         baseConfig.cacheRoot,
         root,
         baseConfig.provisioningAllowanceBytes,
-        baseConfig,
+        undefined,
+        { readonlyPayloads: true },
       );
     });
 

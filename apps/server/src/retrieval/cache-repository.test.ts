@@ -1007,3 +1007,64 @@ describe('durable writer ownership', () => {
     expect(h.db.select().from(writers).all()).toHaveLength(1);
   });
 });
+
+describe('writer-owned creation', () => {
+  function readonlyView(h: ReturnType<typeof setup>) {
+    const files = openCacheFiles(h.root, null, h.real.provisioningAllowanceBytes, undefined, {
+      readonlyPayloads: true,
+    });
+    filesOpened.push(files);
+    return files;
+  }
+
+  it('replays a lost receipt after recovery and binds only the observed empty file', () => {
+    const h = setup();
+    const row = h.reserve();
+    const files = readonlyView(h);
+    const repo = new CacheRepository(h.db, files, h.now);
+    expect(repo.provision(h.epoch, row.id)).toBe(false);
+    expect(h.repo.beginCreate(h.epoch, row.id)).toBe(false);
+    expect(repo.beginCreate(h.epoch, row.id)).toBe(true);
+    const identity = h.real.create(row.id);
+    const other = new CacheRepository(connection(h.path), files, h.now);
+    const epoch = other.beginRecovery();
+    expect(other.release(epoch, row.id)).toBe(false);
+    expect(repo.completeCreate(h.epoch, row.id, identity)).toBe(false);
+    expect(other.beginCreate(epoch, row.id)).toBe(true);
+    expect(other.completeCreate(epoch, row.id, { ...identity, inode: '0' })).toBe(false);
+    expect(other.list()[0]?.cacheObject).toBeNull();
+    const { device, directoryInode, inode } = identity;
+    expect(other.completeCreate(epoch, row.id, { device, directoryInode, inode })).toBe(true);
+    expect(other.list()[0]?.cacheObject).toEqual(identity);
+    expect(other.pin(epoch, row.id)).toBeDefined();
+    expect(other.completeCreate(epoch, row.id, identity)).toBe(false);
+  });
+
+  it('checks headroom before dispatch and preserves the binding if resampling fails', () => {
+    const h = setup();
+    const row = h.reserve();
+    const files = readonlyView(h);
+    const limited = new CacheRepository(h.db, files, h.now, row.reservedBytes);
+    expect(limited.beginCreate(h.epoch, row.id)).toBe(false);
+    const repo = new CacheRepository(h.db, files, h.now);
+    expect(repo.beginCreate(h.epoch, row.id)).toBe(true);
+    const identity = h.real.create(row.id);
+    vi.spyOn(files, 'sample').mockImplementationOnce(() => {
+      throw new Error('Sample unavailable');
+    });
+    expect(repo.completeCreate(h.epoch, row.id, identity)).toBe(false);
+    expect(repo.list()[0]).toMatchObject({ cacheObject: identity, reconciledEpoch: null });
+    expect(repo.pin(h.epoch, row.id)).toBeUndefined();
+  });
+
+  it('cannot start or settle local eviction through a read-only mount', () => {
+    const h = evictionFixture();
+    const repo = new CacheRepository(h.db, readonlyView(h), h.now, h.ceiling);
+    expect(repo.claimEviction(h.epoch, h.row.id, h.demand)).toBeUndefined();
+    const { token } = h.claim();
+    expect(repo.resumeEviction(h.epoch)).toBeUndefined();
+    expect(repo.cancelEviction(h.epoch, token)).toBe(false);
+    expect(repo.finishEviction(h.epoch, token, h.proof)).toBe('unconfirmed');
+    expect(h.limited.resumeEviction(h.epoch)?.token).toBe(token);
+  });
+});
