@@ -367,7 +367,8 @@ def issue_permit(permit: EnginePermit, *, _root: Path = Path("/")) -> None:
             except FileExistsError:
                 raise LifetimeRefusal("lifetime_admission_exists") from None
             # The umask of the owner's shell must not decide who can read the permit.
-            os.chmod(name, 0o755, dir_fd=run)
+            # Root owns the folder and it holds no secret: only reading is open to the engine.
+            os.chmod(name, 0o755, dir_fd=run)  # fmt: skip  # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions
             with _directory(_root, _latch(permit.generation)) as latch:
                 _create(latch, _ADMIT, content)
             os.fsync(run)
@@ -431,7 +432,9 @@ def revoke_admission(
     try:
         with _directory(_root, relative) as latch:
             try:
-                if _exists(latch, _ADMIT):
+                # Look for a used permit first: a start may rename the fresh one at any moment.
+                used = _exists(latch, _SPENT) or _exists(latch, _REVOKED)
+                if used and _exists(latch, _ADMIT):
                     _refuse_used(latch)
                 os.rename(_ADMIT, _REVOKED, src_dir_fd=latch, dst_dir_fd=latch)
             except FileNotFoundError:

@@ -635,6 +635,25 @@ def test_revocation_reports_a_start_or_a_lost_permit(
     assert fixture.revoke() == "absent"
 
 
+@pytest.mark.parametrize("checks", [1, 2])
+def test_a_start_between_two_checks_of_a_revocation_is_reported_as_spent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, checks: int
+) -> None:
+    fixture = AdmissionFixture(tmp_path, monkeypatch)
+    genuine = lifetime._exists
+    calls: list[str] = []
+
+    def exists(parent: int, name: str) -> bool:
+        found = genuine(parent, name)
+        calls.append(name)
+        if len(calls) == checks:
+            (fixture.latch / lifetime._ADMIT).rename(fixture.latch / lifetime._SPENT)
+        return found
+
+    monkeypatch.setattr(lifetime, "_exists", exists)
+    assert fixture.revoke() == "spent"
+
+
 @pytest.mark.parametrize("_round", range(20))
 def test_start_and_revocation_have_one_winner(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _round: int
