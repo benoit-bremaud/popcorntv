@@ -4,6 +4,12 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-24 — #506 Prowlarr version checked in its four places
+
+- A unit test compares the Dockerfile digest, its label and the bake tag with the two constants of the
+  controller. A mismatch no longer waits for the start of the services.
+- #449 was delivered by PR 597 (`14798d9`).
+
 ## 2026-12-24 — #449 Pi build date test independent of midnight
 
 - The test now sets the UTC date itself, on two days around a new year. It no longer reads the host clock,
