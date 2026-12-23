@@ -127,7 +127,8 @@ mise x -- just retrieval-stop /absolute/path/to/new-storage/mount
 `MAXIMUM_RATE` is the global download ceiling in bytes/s, from 1024 to 2147483647. Use the same
 value as `maximum_rate` in the engine configuration. The initializer writes it as both the normal
 and the alternative limit, rounded down to a whole KiB/s. An installation created without these
-limits cannot be launched by the engine: create a new one instead of editing the settings file.
+limits, or with another ceiling, cannot be launched by the engine: initialize a new installation on
+new storage instead of editing the settings file.
 
 Export `MEDIA_ROOT` (absolute host path of the library) in the shell that runs the provisioner
 and these commands: provisioning, initialization, start and status refuse a mount equal to,

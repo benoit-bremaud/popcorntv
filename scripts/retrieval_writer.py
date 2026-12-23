@@ -681,7 +681,7 @@ class WriterLifecycle:
             raise Refusal("writer_start_unqualified")
         self._authorize(anchor)
 
-    def _launch_files(self, anchor: WriterAnchor) -> None:
+    def _launch_files(self, anchor: WriterAnchor, maximum_rate: int) -> None:
         runtime.verify_runtime_files(self._root, self._permit(anchor.client_id))
         runtime.empty_persisted_queue(self._root)
         password = private_file(self._root / "password")
@@ -692,20 +692,13 @@ class WriterLifecycle:
             r'(?m)^WebUI\\Password_PBKDF2="@ByteArray\(([A-Za-z0-9+/=]+):[A-Za-z0-9+/=]+\)"$',
             settings,
         )
-        limit = re.search(
-            r"(?m)^Session\\GlobalDLSpeedLimit=([1-9][0-9]{0,6})$", settings
-        )
-        if (
-            re.fullmatch(r"[0-9a-f]{64}", password) is None
-            or match is None
-            or limit is None
-        ):
+        if re.fullmatch(r"[0-9a-f]{64}", password) is None or match is None:
             raise Refusal("writer_initial_settings_invalid")
         try:
             salt = base64.b64decode(match[1], validate=True)
         except ValueError:
             raise Refusal("writer_initial_settings_invalid") from None
-        expected = client_settings(password, salt, int(limit[1]) * 1024)
+        expected = client_settings(password, salt, maximum_rate)
         if not hmac.compare_digest(settings.encode(), expected.encode()):
             raise Refusal("writer_initial_settings_changed")
 
@@ -781,13 +774,15 @@ class WriterLifecycle:
         self,
         client: str,
         *,
+        maximum_rate: int,
         permit_start: Callable[[WriterAnchor], bool],
         observe_network: Callable[[WriterAnchor], RegistrationNetworkObservation],
     ) -> WriterRunningObservation:
         """Start once under trusted local gates; the network callback must use locked observers.
 
         Running evidence is not source/cache authority. Replay/recovery is observation-only
-        after genuine foreground settlement; uncertain launch remains blocked.
+        after genuine foreground settlement; uncertain launch remains blocked. The installed
+        global limits must be exactly those written for the engine's bytes/s ceiling.
         """
         with self._scope(client) as (db, manifest):
             anchor, state = self._load(db, manifest, client)
@@ -823,7 +818,7 @@ class WriterLifecycle:
                     self._inspect(anchor, deadline, "created")
                     if not self._events(fd, anchor):
                         raise Refusal("writer_parent_not_empty")
-                    self._launch_files(anchor)
+                    self._launch_files(anchor, maximum_rate)
                     self._start_permitted(anchor, permit_start)
                     db.execute("BEGIN IMMEDIATE")
                     if (
@@ -839,7 +834,7 @@ class WriterLifecycle:
                     raise Refusal("writer_history_conflict")
                 try:
                     if state == "prepared":
-                        self._launch_files(anchor)
+                        self._launch_files(anchor, maximum_rate)
                         self._inspect(anchor, deadline, "created")
                         if not self._events(fd, anchor):
                             raise Refusal("writer_parent_not_empty")

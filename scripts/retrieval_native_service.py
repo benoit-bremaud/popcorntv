@@ -117,7 +117,7 @@ class NativeRuntimeConfiguration:
             or not 0 < self.hard_bytes <= self.owner_limit_bytes
             or self.hard_bytes % 1024 != 0
             or not self.minimum_inodes <= self.hard_inodes <= 2**63 - 1
-            or not 1 <= self.maximum_rate <= 2147483647
+            or not 1024 <= self.maximum_rate <= 2147483647
         ):
             raise Refusal("native_runtime_configuration")
         self.inspection_binding.validate()
