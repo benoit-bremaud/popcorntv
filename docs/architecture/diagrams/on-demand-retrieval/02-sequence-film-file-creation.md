@@ -19,8 +19,8 @@ sequenceDiagram
   participant D as Docker
   participant H as Fixed film helper (in the guarded client)
   participant F as Film folder
-  V->>V: reserve the space, store the request id, commit
-  V->>E: create_payload (binding, generation, request id)
+  V->>V: reserve the space for the generation, commit
+  V->>E: create_payload (binding with its generation)
   E->>E: authenticate, check the time window, take the installation lock
   E->>J: require the completed registration, no promotion, no retirement
   E->>D: observe the client: exact id, settled launch, read-only view
@@ -43,7 +43,7 @@ sequenceDiagram
       Note over V,E: Pin and relocation follow
     else [refusal, timeout or disagreement]
       E-->>V: unavailable, the intent stays
-      Note over V: The reservation stays. The same request can be sent again.
+      Note over V: The reservation stays. The server can ask again for the same generation.
     end
   end
 ```
@@ -54,6 +54,7 @@ sequenceDiagram
 - The folder has mode 0700 and the file 0600, both owned by uid 1000, with one link and size 0.
 - The writable clone is never attached to a folder, so the client keeps a read-only view. The clone
   disappears with the helper.
+- The generation is the durable key of the operation. Each attempt is signed with a new request id.
 - A repeated request returns the same identity only if the file is still empty and unchanged. Once
   the identity is in the journal, the file must match it. A foreign or non-empty file is refused.
 - An interruption after the folder or the file is created leaves the intent. The next request
