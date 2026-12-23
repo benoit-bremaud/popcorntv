@@ -366,6 +366,7 @@ export class CacheRepository {
         try {
           cacheObject = this.files.verifyCreated(id, identity);
         } catch {
+          // log: n/a — a file that does not match is refused; the caller reports the failed creation.
           return false;
         }
         return this.bindCreated(epoch, row, cacheObject);
