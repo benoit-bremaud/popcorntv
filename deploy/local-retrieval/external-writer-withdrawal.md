@@ -86,23 +86,26 @@ No code in this role creates, updates or repairs records.
 
 ## Single-use native admission
 
-An owner-provisioned `/run/retrieval-native-GENERATION/admit.json` must contain the identical
-canonical ownership record. Its directories/file meet the same root-ownership and no-alias rules.
-The admission operation checks the current kernel mount, namespaces and boot, creates a fixed
-`consumed` directory exclusively, synchronizes its parent and rechecks the owner records and
-kernel identity. Exactly one concurrent caller may succeed. An existing file, directory, symlink
-or FIFO at `consumed` always refuses; nothing is repaired or removed.
+`issue_permit` writes `/run/retrieval-native-GENERATION/admit.json` once. The permit names the
+generation, installation, storage, client and boot. It does not name the writer group, which can
+start only after the engine. Its directories and file meet the same root-ownership and no-alias rules.
 
-The original permit remains as owner intent. A failed synchronization or readback after marker
-creation leaves admission spent. There is no rearm/reset operation, automatic credential renewal,
-client start, cgroup mutation or privileged arbitrary-command execution. A successful response
-contains `admission_consumed: true`, `runtime_authorized: false` and
-`cache_retirement_authorized: false`.
+The same file is renamed once, so exactly one of these two wins:
 
-This permits only initial native-supervisor startup. It does not require the future dependent
-writer slice to exist, adopt a live client or prove an empty writer tree. Those checks remain in
-the separate qualified client lifecycle after native startup. Requiring the dependent slice in
-an earlier native admission check would prevent that startup ordering.
+- The engine start (`consume_admission`) checks the permit, the kernel mount, the namespaces and the
+  boot, renames the file to `spent.json`, synchronizes the directory, then checks everything again.
+- The closing (`revoke_admission`) renames it to `revoked.json`, whatever it contains. It answers
+  `revoked`, `spent` or `absent`. `absent` is normal after a reboot, but does not prove that the
+  engine is stopped: the closing must also check the unit.
+
+An existing `spent.json` or `revoked.json` always refuses, whatever its type. A failure after the
+rename leaves the permit spent. There is no rearm or reset, automatic credential renewal, client
+start, cgroup mutation or privileged arbitrary-command execution. A successful start answer contains
+`admission_consumed: true`, `runtime_authorized: false` and `cache_retirement_authorized: false`.
+
+This permits only initial native-supervisor startup. It does not adopt a live client or prove an
+empty writer tree. Those checks remain in the separate qualified client lifecycle after native
+startup.
 
 ## Kernel withdrawal operation
 

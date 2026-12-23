@@ -70,8 +70,8 @@ def _scope(
         lifetime._directory(_ROOT, lifetime._CGROUP_DIRECTORY) as tree,
         lifetime._directory(_ROOT, lifetime._CGROUP_DIRECTORY + path) as writer,
     ):
-        marker = os.stat("consumed", dir_fd=latch, follow_symlinks=False)
-        lifetime._owned(marker, directory=True)
+        with lifetime._file(latch, lifetime._SPENT) as spent:
+            marker = os.fstat(spent)
         device = os.fstat(tree).st_dev
         info = os.fstat(writer)
         with (_ROOT / "proc/self/cgroup").open("rb") as stream:
@@ -79,9 +79,11 @@ def _scope(
         if (
             own != f"0::/system.slice/retrieval-native-{token}.service\n".encode()
             or lifetime._record(records, token) != owner
-            or lifetime._decode_record(lifetime._read(latch, "admit.json"), token)
-            != owner
-            or stat.S_IMODE(marker.st_mode) != 0o700
+            or lifetime._decode(
+                lifetime._read(latch, lifetime._SPENT), token, lifetime.EnginePermit
+            )
+            != owner.permit()
+            or stat.S_IMODE(marker.st_mode) != 0o644
             or lifetime._kernel_scope(_ROOT, device, path) != owner.boot_id
             or (info.st_dev, info.st_ino) != (device, int(owner.inode))
             or str(device) != owner.device

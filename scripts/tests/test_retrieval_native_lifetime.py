@@ -107,10 +107,10 @@ def test_observe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> 
         (proc / "stat").write_text("101 (client) S " + "0 " * 18 + "457 0\n")
     elif case == "wrong-scope":
         (proc / "cgroup").write_text("0::/other\n")
-    marker = f.latch / "consumed"
+    marker = f.latch / "spent.json"
     helper = tmp_path / package["files"][0]["path"]
     if case == "marker":
-        marker.chmod(0o755)
+        marker.chmod(0o600)
     elif case == "empty":
         f.events(False)
     elif case == "frozen":
@@ -124,7 +124,7 @@ def test_observe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> 
     elif case == "mode":
         helper.chmod(0o644)
     elif case == "permit":
-        f.permit.write_text("{}")
+        marker.write_text("{}")
     elif case == "owner":
         f.record.write_text("{}")
     elif case == "moved":

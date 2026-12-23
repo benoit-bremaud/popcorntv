@@ -12,12 +12,15 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Literal
 from uuid import UUID
 
 _ROOT_UID = 0
 _LIMIT = 8192
 _RECORD_DIRECTORY = "etc/popcorntv/retrieval-lifetime"
 _CGROUP_DIRECTORY = "sys/fs/cgroup"
+# One file, renamed once: the start or the closing wins, never both.
+_ADMIT, _SPENT, _REVOKED = "admit.json", "spent.json", "revoked.json"
 
 
 class LifetimeRefusal(RuntimeError):
@@ -47,25 +50,55 @@ class LifetimeBinding:
     kind: str = "popcorntv-writer-withdrawal-v1"
 
     def encode(self) -> str:
-        generation_path(self.generation)
-        if (
-            self.kind != "popcorntv-writer-withdrawal-v1"
-            or re.fullmatch(r"[0-9a-f]{16}", self.installation_id) is None
-            or re.fullmatch(r"[0-9a-f]{64}", self.client_id) is None
-            or any(
-                re.fullmatch(r"[1-9][0-9]{0,19}", value) is None or int(value) >= 2**64
-                for value in (self.device, self.inode)
-            )
+        if any(
+            re.fullmatch(r"[1-9][0-9]{0,19}", value) is None or int(value) >= 2**64
+            for value in (self.device, self.inode)
         ):
             raise LifetimeRefusal("lifetime_record_invalid")
-        for value in (self.storage_id, self.boot_id):
-            try:
-                parsed = UUID(value)
-                if str(parsed) != value or not parsed.int:
-                    raise ValueError
-            except ValueError:
-                raise LifetimeRefusal("lifetime_record_invalid") from None
-        return json.dumps(asdict(self), sort_keys=True, separators=(",", ":")) + "\n"
+        return _encode(self, "popcorntv-writer-withdrawal-v1")
+
+    def permit(self) -> EnginePermit:
+        """The start permit of the same session, known before the writer group exists."""
+        return EnginePermit(
+            self.generation,
+            self.installation_id,
+            self.storage_id,
+            self.client_id,
+            self.boot_id,
+        )
+
+
+@dataclass(frozen=True)
+class EnginePermit:
+    """One engine start in one boot. The writer group is not named: it starts later."""
+
+    generation: str
+    installation_id: str
+    storage_id: str
+    client_id: str
+    boot_id: str
+    kind: str = "popcorntv-engine-permit-v1"
+
+    def encode(self) -> str:
+        return _encode(self, "popcorntv-engine-permit-v1")
+
+
+def _encode(value: LifetimeBinding | EnginePermit, kind: str) -> str:
+    generation_path(value.generation)
+    if (
+        value.kind != kind
+        or re.fullmatch(r"[0-9a-f]{16}", value.installation_id) is None
+        or re.fullmatch(r"[0-9a-f]{64}", value.client_id) is None
+    ):
+        raise LifetimeRefusal("lifetime_record_invalid")
+    for item in (value.storage_id, value.boot_id):
+        try:
+            parsed = UUID(item)
+            if str(parsed) != item or not parsed.int:
+                raise ValueError
+        except ValueError:
+            raise LifetimeRefusal("lifetime_record_invalid") from None
+    return json.dumps(asdict(value), sort_keys=True, separators=(",", ":")) + "\n"
 
 
 def _owned(
@@ -131,20 +164,21 @@ def _read(parent: int, name: str, *, device: int | None = None) -> str:
 
 
 def _record(parent: int, token: str) -> LifetimeBinding:
-    return _decode_record(_read(parent, token + ".json"), token)
+    return _decode(_read(parent, token + ".json"), token, LifetimeBinding)
 
 
-def _decode_record(raw: str, token: str) -> LifetimeBinding:
+def _decode[Record: (LifetimeBinding, EnginePermit)](
+    raw: str, token: str, record: type[Record]
+) -> Record:
     try:
         value = json.loads(raw)
-        fields = set(LifetimeBinding.__dataclass_fields__)
         if (
             not isinstance(value, dict)
-            or set(value) != fields
+            or set(value) != set(record.__dataclass_fields__)
             or any(not isinstance(item, str) for item in value.values())
         ):
             raise ValueError
-        binding = LifetimeBinding(**value)
+        binding = record(**value)
         if binding.encode() != raw or binding.generation != token:
             raise ValueError
         return binding
@@ -217,8 +251,7 @@ def withdraw(
     Private filesystem/clock arguments support synthetic tests only; the CLI exposes none.
     The root-owned installed bundle and generation record must be independently provisioned.
     """
-    if os.getuid() != 0 or os.geteuid() != 0:
-        raise LifetimeRefusal("lifetime_root_required")
+    _root_required()
     path = generation_path(token)
     try:
         with _directory(_root, _RECORD_DIRECTORY) as records:
@@ -263,41 +296,102 @@ def withdraw(
         raise LifetimeRefusal("lifetime_kernel_or_record_unavailable") from None
 
 
-def consume_admission(token: str, *, _root: Path = Path("/")) -> dict[str, object]:
-    """Spend one root-provisioned native start permit; uncertainty never restores admission.
+def _exists(parent: int, name: str) -> bool:
+    try:
+        os.stat(name, dir_fd=parent, follow_symlinks=False)
+        return True
+    except FileNotFoundError:
+        return False
 
-    This permits only the native service's initial start check, not client start or acquisition.
-    Writer-parent creation/empty-tree checks belong to the separate qualified client lifecycle:
-    requiring that dependent slice here would deadlock native-service bootstrap ordering.
-    Private filesystem substitution exists solely for synthetic tests. No rearm operation exists.
-    """
+
+def _refuse_used(latch: int) -> None:
+    for name, code in ((_SPENT, "spent"), (_REVOKED, "revoked")):
+        if _exists(latch, name):
+            raise LifetimeRefusal("lifetime_admission_" + code)
+
+
+def _latch(token: str) -> str:
+    generation_path(token)
+    return "run/retrieval-native-" + token
+
+
+def _root_required() -> None:
     if os.getuid() != 0 or os.geteuid() != 0:
         raise LifetimeRefusal("lifetime_root_required")
+
+
+def issue_permit(permit: EnginePermit, *, _root: Path = Path("/")) -> None:
+    """Allow one engine start. The generation is issued once: nothing here is ever replaced."""
+    _root_required()
+    content = permit.encode().encode("ascii")
+    name = _latch(permit.generation).removeprefix("run/")
+    try:
+        with (
+            _directory(_root, "run") as run,
+            _directory(_root, _CGROUP_DIRECTORY) as tree,
+        ):
+            scope = _kernel_scope(
+                _root, os.fstat(tree).st_dev, generation_path(permit.generation)
+            )
+            if scope != permit.boot_id:
+                raise LifetimeRefusal("lifetime_boot_changed")
+            try:
+                os.mkdir(name, mode=0o755, dir_fd=run)
+            except FileExistsError:
+                raise LifetimeRefusal("lifetime_admission_exists") from None
+            # The umask of the owner's shell must not decide who can read the permit.
+            os.chmod(name, 0o755, dir_fd=run)
+            with _directory(_root, _latch(permit.generation)) as latch:
+                fd = os.open(
+                    _ADMIT,
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                    0o644,
+                    dir_fd=latch,
+                )
+                try:
+                    os.fchmod(fd, 0o644)
+                    if os.write(fd, content) != len(content):
+                        raise LifetimeRefusal("lifetime_write_uncertain")
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+                os.fsync(latch)
+            os.fsync(run)
+    except OSError:
+        raise LifetimeRefusal("lifetime_kernel_or_record_unavailable") from None
+
+
+def consume_admission(token: str, *, _root: Path = Path("/")) -> dict[str, object]:
+    """Spend the start permit by renaming it; uncertainty never restores admission.
+
+    `revoke_admission` renames the same file, so only one of the two can win.
+    This permits only the native service's initial start check, not client start or acquisition.
+    The writer group does not exist yet: it can start only after this service.
+    Private filesystem substitution exists solely for synthetic tests. No rearm operation exists.
+    """
+    _root_required()
     path = generation_path(token)
     try:
         with (
-            _directory(_root, _RECORD_DIRECTORY) as records,
-            _directory(_root, "run/retrieval-native-" + token) as latch,
+            _directory(_root, _latch(token)) as latch,
             _directory(_root, _CGROUP_DIRECTORY) as tree,
         ):
-            binding = _record(records, token)
-            if _decode_record(_read(latch, "admit.json"), token) != binding:
-                raise LifetimeRefusal("lifetime_admission_mismatch")
-            device = os.fstat(tree).st_dev
-            if _kernel_scope(_root, device, path) != binding.boot_id:
-                raise LifetimeRefusal("lifetime_boot_changed")
+            _refuse_used(latch)
             try:
-                os.mkdir("consumed", mode=0o700, dir_fd=latch)
-            except FileExistsError:
-                raise LifetimeRefusal("lifetime_admission_spent") from None
-            # Never undo the exclusive marker, including fsync/readback/namespace failures.
+                permit = _decode(_read(latch, _ADMIT), token, EnginePermit)
+                device = os.fstat(tree).st_dev
+                if _kernel_scope(_root, device, path) != permit.boot_id:
+                    raise LifetimeRefusal("lifetime_boot_changed")
+                os.rename(_ADMIT, _SPENT, src_dir_fd=latch, dst_dir_fd=latch)
+            except FileNotFoundError:
+                # Another start or a closing renamed it first.
+                _refuse_used(latch)
+                raise
+            # Never undo the rename, including fsync/readback/namespace failures.
             os.fsync(latch)
-            if (
-                _record(records, token) != binding
-                or _decode_record(_read(latch, "admit.json"), token) != binding
-            ):
+            if _decode(_read(latch, _SPENT), token, EnginePermit) != permit:
                 raise LifetimeRefusal("lifetime_admission_mismatch")
-            if _kernel_scope(_root, device, path) != binding.boot_id:
+            if _kernel_scope(_root, device, path) != permit.boot_id:
                 raise LifetimeRefusal("lifetime_boot_changed")
         return {
             "generation": token,
@@ -306,6 +400,35 @@ def consume_admission(token: str, *, _root: Path = Path("/")) -> dict[str, objec
             "cache_retirement_authorized": False,
         }
     except (OSError, ValueError, UnicodeError, IndexError):
+        raise LifetimeRefusal("lifetime_kernel_or_record_unavailable") from None
+
+
+def revoke_admission(
+    token: str, *, _root: Path = Path("/")
+) -> Literal["revoked", "spent", "absent"]:
+    """Prevent a start that has not happened yet, whatever the permit contains.
+
+    `spent` means that the engine may have started. `absent` is normal after a reboot, but proves
+    nothing about the engine: the caller must also prove that its unit is inactive, without a job.
+    """
+    _root_required()
+    relative = _latch(token)
+    try:
+        with _directory(_root, relative) as latch:
+            try:
+                if _exists(latch, _ADMIT):
+                    _refuse_used(latch)
+                os.rename(_ADMIT, _REVOKED, src_dir_fd=latch, dst_dir_fd=latch)
+            except FileNotFoundError:
+                if _exists(latch, _SPENT):
+                    return "spent"
+                if not _exists(latch, _REVOKED):
+                    return "absent"
+            os.fsync(latch)
+            return "revoked"
+    except FileNotFoundError:
+        return "absent"
+    except OSError:
         raise LifetimeRefusal("lifetime_kernel_or_record_unavailable") from None
 
 
