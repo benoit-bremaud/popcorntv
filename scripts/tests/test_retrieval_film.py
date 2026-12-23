@@ -6,8 +6,11 @@ Only the kernel, Docker and independent qualification facts are synthetic.
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import sqlite3
 from collections.abc import Callable
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 from typing import cast
@@ -20,6 +23,8 @@ from retrieval_config import Refusal
 from retrieval_dispatch import DispatchBinding, operator_database
 from retrieval_film import FilmAuthority, FilmFileController
 from retrieval_native_socket import NativeSocketCredential
+from retrieval_relocation import RelocationDestination
+from retrieval_source_pin import descriptor_birth_ns
 from test_retrieval_authority import AuthorityFixture
 from test_retrieval_native_socket import decode, encode, mac
 
@@ -39,6 +44,7 @@ class FilmFixture(AuthorityFixture):
             NativeSocketCredential("film-test", bytes(range(32)), self.now + 60000),
             execute=self.http,
             film_execute=self.helper,
+            promotion_execute=self.mount,
             now=lambda: self.now,
             monotonic=lambda: self.elapsed,
             sleep=self.sleep,
@@ -69,6 +75,64 @@ class FilmFixture(AuthorityFixture):
         return json.dumps(
             self.alter(receipt), sort_keys=True, separators=(",", ":")
         ).encode("ascii")
+
+    def mount(self, args: list[str], data: bytes, limit: int) -> bytes:
+        self.promotions.append(data)
+        return self.promote(args, data, limit)
+
+    def http(self, args: list[str], data: bytes, limit: int) -> bytes:
+        if b"/torrents/setLocation" not in data:
+            return super().http(args, data, limit)
+        self.http_calls.append("setLocation")
+        self.locate(self.generation)
+        return b"HTTP/1.1 200 OK\r\n\r\nOk."
+
+    def locate(self, folder: str) -> None:
+        """Where the synthetic client says that its stopped transfer is."""
+        self.properties["save_path"] = self.info[0]["save_path"] = "/data/" + folder
+        self.info[0]["content_path"] = "/data/" + folder + "/payload"
+
+    def bind(self, snapshot: dict[str, object]) -> None:
+        """Record the created file as the server does, before any preparation request."""
+        self.destination = RelocationDestination(
+            str(snapshot["generationId"]),
+            int(str(snapshot["device"])),
+            int(str(snapshot["inode"])),
+            int(str(snapshot["directoryInode"])),
+        )
+        births = []
+        for path in (self.film, self.film.parent):
+            fd = os.open(path, os.O_RDONLY)
+            births.append(str(descriptor_birth_ns(fd)))
+            os.close(fd)
+        identity = {
+            "device": snapshot["device"],
+            "inode": snapshot["inode"],
+            "birthtimeNs": births[0],
+            "directoryInode": snapshot["directoryInode"],
+            "directoryBirthtimeNs": births[1],
+        }
+        with closing(sqlite3.connect(self.app_database)) as db, db:
+            db.execute(
+                "UPDATE retrieval_cache_generations SET cache_object=?",
+                (json.dumps(identity),),
+            )
+
+    def step(self, operation: str) -> str:
+        value = self.request() | {
+            "operation": operation,
+            "version": 3,
+            "destination": {
+                "device": str(self.destination.device),
+                "directoryInode": str(self.destination.directory_inode),
+                "inode": str(self.destination.inode),
+            },
+        }
+        raw = encode(value)
+        result = decode(
+            self.film_service.exchange(raw, mac(raw)), str(value["requestId"]), 3
+        )
+        return str(result["kind"])
 
     def request(self) -> dict[str, object]:
         b = self.binding
@@ -365,3 +429,50 @@ def test_controller_belongs_to_its_process(
     monkeypatch.setattr(owned, "_pid", 1)
     with pytest.raises(Refusal, match="film_scope_unavailable"):
         owned.create(h.request())
+
+
+@pytest.fixture
+def created(h: FilmFixture) -> FilmFixture:
+    """One film created and recorded, its transfer still in the registration folder."""
+    h.generation = h.destination.generation_id
+    h.locate(h.binding.attempt_id)
+    snapshot = h.send()["snapshot"]
+    assert isinstance(snapshot, dict)
+    h.bind(snapshot)
+    return h
+
+
+def test_each_step_of_a_created_film_can_be_asked_again(created: FilmFixture) -> None:
+    h, inode = created, created.film.stat().st_ino
+    # Recorded by the server: the same empty file is returned.
+    assert h.send()["kind"] == "payload"
+    asked = len(h.grants)
+    assert [h.step("relocate"), h.step("relocate")] == ["preparation"] * 2
+    # Moved: the creation is over. It is refused without running the helper.
+    assert h.send()["kind"] == "unavailable"
+    assert [h.step("promote"), h.step("promote")] == ["preparation"] * 2
+    h.film.write_bytes(b"film")
+    # Writable, with data: the server repeats both steps after a restart.
+    assert [h.step("relocate"), h.step("promote")] == ["preparation"] * 2
+    assert h.send()["kind"] == "unavailable"
+    assert len(h.grants) == asked
+    assert h.http_calls.count("setLocation") == 1
+    assert len(h.promotions) == 1
+    assert (h.film.stat().st_ino, h.film.read_bytes()) == (inode, b"film")
+    assert h.count("stop") == 0
+
+
+@pytest.mark.parametrize("table", ["relocations", "promotions"])
+@pytest.mark.parametrize("operation", ["relocate", "promote"])
+def test_uncertain_step_of_a_created_film_is_never_repeated(
+    created: FilmFixture, table: str, operation: str
+) -> None:
+    h = created
+    assert [h.step("relocate"), h.step("promote")] == ["preparation"] * 2
+    with runtime.locked(h.root), operator_database(h.root) as db:
+        db.execute(f"UPDATE {table} SET state='started'")
+    assert h.step(operation) == "unavailable"
+    assert h.http_calls.count("setLocation") == 1
+    assert len(h.promotions) == 1
+    # An uncertain preparation withdraws the client, unlike an uncertain creation.
+    assert h.count("stop") == 1
