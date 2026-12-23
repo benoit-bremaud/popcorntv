@@ -47,11 +47,14 @@ class Pair:
     def start(self) -> None:
         mount = f"type=bind,source={self.tools},target=/tools,readonly"
         self.gateway = self.run(
-            "gateway", GATEWAY_IMAGE, "--network", "none", "--mount", mount
+            *("gateway", GATEWAY_IMAGE, "--network", "none", "--mount", mount),
+            *("--read-only", "--cap-drop", "ALL", "--cap-add", "NET_ADMIN"),
+            *("--cap-add", "DAC_OVERRIDE"),
+            *("--security-opt", "no-new-privileges:true"),
         )
         self.client = self.run(
             *("client", CLIENT_IMAGE, "--network", "container:" + self.gateway),
-            *("--user", "1000:1000", "--cap-drop", "ALL"),
+            *("--user", "1000:1000", "--read-only", "--cap-drop", "ALL"),
             *("--security-opt", "no-new-privileges:true"),
         )
 
@@ -78,7 +81,7 @@ def pair(tmp_path: Path) -> Iterator[Pair]:
 
 
 def test_an_unprivileged_engine_measures_the_root_gateway(pair: Pair) -> None:
-    assert os.getuid() != 0
+    assert os.getuid() == 1000
     gateway, gateway_pid = pair.base(pair.gateway)
     client, client_pid = pair.base(pair.client)
     # The defect of #583: Linux hides this link of a root process.

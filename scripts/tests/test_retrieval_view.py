@@ -587,7 +587,17 @@ def test_raw_kernel_observations_cannot_be_substituted_by_docker_flags(
 
 
 @pytest.mark.parametrize(
-    "kind", ["pid-reuse", "restart", "mount-change", "storage-uuid", "clock", "elapsed"]
+    "kind",
+    [
+        "pid-reuse",
+        "restart",
+        "gateway-restart",
+        "gateway-pid-reuse",
+        "mount-change",
+        "storage-uuid",
+        "clock",
+        "elapsed",
+    ],
 )
 def test_collection_refuses_changes_and_expired_observations(
     tmp_path: Path, kind: str
@@ -602,6 +612,11 @@ def test_collection_refuses_changes_and_expired_observations(
             path.write_text(path.read_text().removesuffix("42") + "43")
         elif kind == "restart":
             h.client_state["StartedAt"] = "2026-12-09T02:00:00Z"
+        elif kind == "gateway-restart":
+            h.gateway_state["StartedAt"] = "2026-12-09T02:00:00Z"
+        elif kind == "gateway-pid-reuse":
+            path = h.proc / "201/stat"
+            path.write_text(path.read_text().removesuffix("42") + "43")
         elif kind == "mount-change":
             path = h.proc / "101/mountinfo"
             path.write_text(path.read_text().replace("2 1 ", "3 1 "))

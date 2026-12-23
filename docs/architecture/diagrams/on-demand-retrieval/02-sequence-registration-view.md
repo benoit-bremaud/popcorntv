@@ -17,9 +17,9 @@ sequenceDiagram
   V->>D: inspect exact client ID and discover owned gateway ID
   D-->>V: bounded client/gateway configuration and process IDs
   V->>V: validate images, ownership, private binds and privilege/device restrictions
-  V->>K: read process membership/start, namespaces, mounts and view directory identity
+  V->>K: read client namespaces, both processes and start times, mounts and view directory identity
   K-->>V: bounded kernel observations
-  V->>V: require private read-only mapping; reject aliases/submounts
+  V->>V: require private read-only mapping, reject aliases/submounts
   V->>D: inspect the same immutable IDs again
   D-->>V: current process generations and configuration
   V->>K: repeat kernel and storage observations
@@ -32,6 +32,9 @@ sequenceDiagram
   Note over P,V: No payload file, credential, VPN input or API session opened
   Note over P: Other policy proofs and qualified writer fencing remain required
 ```
+
+The gateway runs as root, so its namespace links are hidden from this observer. The network
+observation proves its network namespace. A view alone never proves it (#583).
 
 The legacy writable `/data` profile refuses. The observer creates no mounts, executes no
 container command and supplies no complete authority grant. It cannot fence an older writer

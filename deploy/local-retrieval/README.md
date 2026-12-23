@@ -93,7 +93,9 @@ tmpfs size units and option order do not count as drift. Entrypoints are explici
 Compose and image commands are cleared. `retrieval-contract` creates, inspects and removes
 one never-started container per pinned image, with `--network=none`, no pull and only
 private disposable dummy inputs. It also starts one disposable guarded client container, without
-network and with a probe in place of `/init`, to check the seccomp profile. It then runs the real
+network and with a probe in place of `/init`, to check the seccomp profile. It starts a disposable
+root gateway and a uid 1000 client without network, to check what uid 1000 may read of the
+gateway (#583). It then runs the real
 quota and view helpers in one disposable privileged container, without network, on a loop-mounted
 ext4 image file. It does not prove connected operation or tunnel failure.
 

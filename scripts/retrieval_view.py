@@ -525,6 +525,7 @@ class _ViewInspector:
                 base, process.pid, process.identifier, binding.namespace_id
             )
             if client
+            # Its start time and mounts still show any change, without its namespace links.
             else (process_start(base, process.pid, process.identifier), "")
         )
         if client:
