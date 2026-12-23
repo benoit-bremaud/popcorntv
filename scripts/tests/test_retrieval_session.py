@@ -22,7 +22,9 @@ import retrieval_session_containers as containers
 import retrieval_session_files as files
 import retrieval_session_steps as steps
 import retrieval_session_store as store
-from retrieval_config import Refusal
+from retrieval_config import Refusal, write_private
+from retrieval_dispatch import operator_database
+from retrieval_relocation import RelocationDestination
 from retrieval_session_config import staged_name
 from retrieval_tracked import RECORD
 from test_retrieval_session_containers import IDENTITY, IDS, Daemon
@@ -85,13 +87,15 @@ class Host:
         assert storage == self.storage
         self.reach("layout")
 
-    def step(self, name: str, request: dict[str, object]) -> dict[str, object]:
+    def step(
+        self, name: str, request: dict[str, object], *, seconds: int = 60
+    ) -> dict[str, object]:
         """The real step process, without the change of user."""
         result = subprocess.run(
             [sys.executable, "-I", "-B", str(command.STEPS), name],
             input=json.dumps(request).encode(),
             stdout=subprocess.PIPE,
-            timeout=30,
+            timeout=min(30, seconds),
             check=False,
         )
         answer = command._step_answer(result.returncode, result.stdout)
@@ -117,14 +121,33 @@ class Host:
         self.server.write_text(text)
         self.server.chmod(0o440)
 
-    def close(self, *confirmed: str) -> dict[str, object]:
+    def close(self, *confirmed: str, film: str | None = None) -> dict[str, object]:
         values = list(confirmed) if confirmed else None
         try:
             return command.close_session(
-                self.token, self.storage, command._confirmed(values)
+                self.token, self.storage, command._confirmed(values), film
             )
         except Refusal as error:
             return {"refused": str(error)}
+
+    def film(self) -> str:
+        """One film, recorded as the engine does."""
+        generation = str(uuid4())
+        folder = self.item.root / "transfer/downloads" / generation
+        folder.mkdir(mode=0o700)
+        write_private(folder / "payload", "video")
+        destination = RelocationDestination(
+            generation,
+            folder.stat().st_dev,
+            (folder / "payload").stat().st_ino,
+            folder.stat().st_ino,
+        )
+        with operator_database(self.item.root) as db:
+            db.execute(
+                "INSERT INTO films VALUES ('attempt','binding',?,?)",
+                (generation, destination.encode()),
+            )
+        return generation
 
     def closed(self) -> bool:
         return (self.ledger / f"{self.token}.closed").exists()
@@ -151,6 +174,40 @@ def test_a_complete_session_is_closed_and_the_next_one_may_start(host: Host) -> 
     # Containers are only touched once the engine is withdrawn.
     assert host.events.index("withdraw") < host.events.index("stop")
     files.prepare(host.item.root, RATE, lambda: True)
+
+
+def test_a_film_is_named_by_the_owner_before_anything_changes(host: Host) -> None:
+    host.issue("installed")
+    film = host.film()
+    listed = {
+        "refused": "session_film_confirmation_required",
+        "film": {"generation": film, "bytes": 5},
+    }
+    assert host.close() == listed
+    assert host.close(film=str(uuid4())) == listed
+    assert set(host.events) == {"closable"}
+    assert len(host.daemon.names) == 3
+    closed = host.close(film=film)
+    assert closed.pop("availableBytes") != 0
+    assert closed == {"generation": host.token, "closed": True}
+    assert host.events.index("rm") < host.events.index("remove_film")
+    assert not list((host.item.root / "transfer/downloads").iterdir())
+    files.prepare(host.item.root, RATE, lambda: True)
+
+
+@pytest.mark.parametrize(
+    "event", ["withdraw", "stop", "rm", "layout", "remove_film", "archive"]
+)
+def test_an_interrupted_film_removal_is_finished_by_the_same_command(
+    host: Host, event: str
+) -> None:
+    host.issue("installed")
+    film = host.film()
+    host.fail = event
+    assert host.close(film=film) == {"refused": "synthetic_interruption"}
+    assert not host.closed()
+    assert host.close(film=film)["closed"] is True
+    assert (host.item.folder / "film.json").is_file()
 
 
 INTERRUPTIONS = ("closable", "withdraw", "stop", "rm", "layout", "archive")
@@ -613,6 +670,8 @@ def test_unclear_arguments_are_refused(
     refused = {"refused": "session_arguments_invalid"}
     assert _main([*base, host.token, *extra], capsys) == (1, refused)
     assert _main([*base, "../x"], capsys) == (1, refused)
+    start = ["start", *base[1:], host.token, "--media-root", "/m", "--delete-film", "x"]
+    assert _main(start, capsys) == (1, refused)
     assert host.events == []
 
 
@@ -637,9 +696,15 @@ def test_the_steps_read_and_archive_one_storage(tmp_path: Path, send: Send) -> N
     item = Installation(tmp_path)
     files.prepare(item.root, RATE, lambda: True)
     base = {"storage": str(tmp_path), "generation": item.token}
-    assert send("closable", base) == (0, {"identity": IDENTITY, "record": None})
+    assert send("closable", base) == (
+        0,
+        {"identity": IDENTITY, "record": None, "film": None},
+    )
     raw = item.record().decode()
-    assert send("closable", base) == (0, {"identity": IDENTITY, "record": raw})
+    assert send("closable", base) == (
+        0,
+        {"identity": IDENTITY, "record": raw, "film": None},
+    )
     request = {**base, "record": raw, "partial": False}
     assert send("archive", request) == (0, {"record": raw})
     assert send("archive", request) == (0, {"record": raw})

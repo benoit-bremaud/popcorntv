@@ -741,8 +741,8 @@ fixes the order.
 
 ## Retrieval session (#564)
 
-One owner command starts and closes everything. It is not qualified on the Pi (#509), and this version
-does not close a session that holds a film.
+One owner command starts and closes everything. It is not qualified on the Pi (#509). After closing a
+session that held a film, the server still refuses to start with the next one (#580).
 
 Before the first session, check that `/usr/bin/python3 --version` gives 3.12 or later, then prepare the
 folders of the [tracked lifecycle](#pi-tracked-lifecycle-adr-0053) and
@@ -778,6 +778,12 @@ folders of the [tracked lifecycle](#pi-tracked-lifecycle-adr-0053) and
 
 - **Answer**: one JSON line. `refused` gives the reason. `close_required: true` means that the session
   is spent: close it, then plan a new one. With `false`, nothing changed.
+- **Film** (`session_film_confirmation_required`): the session holds a film, and nothing has changed. The
+  answer gives its `generation` and its size in bytes. The command cannot know whether it is a
+  favourite: check it in PopCornTV first. Then repeat the command with `--delete-film <film generation>`,
+  also after an interruption. The film is deleted for good. `availableBytes` gives the space left.
+- **Unknown file** (`session_holds_files`, `session_film_unknown`, `session_film_changed`): closing deletes
+  nothing. Look at `retrieval/transfer/downloads` and `retrieval/downloads` before you do anything.
 - **Doubtful containers**: when closing cannot prove what happened to one, for example after
   `docker container prune`, it lists the exact ids of the session. Check them, then repeat the command
   with one `--confirm-container ROLE=ID` for **every** id in the list. Closing keeps the

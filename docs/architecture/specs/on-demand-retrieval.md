@@ -467,7 +467,7 @@ Design of the owner command chosen on 2026-12-23 (option B, 335/500). The owner 
 (330/500) the same day, see [Effort finding and delivery](#effort-finding-and-delivery).
 
 **State**: delivery 1 (start and close without a film) is implemented in `retrieval_session*.py` and
-tested on this computer only. Delivery 2 waits. Nothing was run on the Pi (#509). The two tables of
+tested on this computer only. In delivery 2, S8 is implemented the same way and S9 waits. Nothing was run on the Pi (#509). The two tables of
 blockers describe the code of `8046877`, before this delivery. Facts 1 to 6 no longer block a session.
 
 Sequence: [SEQ-retrieval-session](../diagrams/on-demand-retrieval/02-sequence-retrieval-session.md).
@@ -528,8 +528,10 @@ This command alone does not make a film playable on the Pi. These come first:
   before and after it happens. A container that is missing without a recorded removal is a refusal,
   never a proof. A partial installation without `tracked.json` needs the
   owner to confirm the exact ids the command lists.
-- **S8** — Cached films are not carried over. Closing first writes a durable list of exact files, then
-  deletes only those, with the owner's explicit consent. An unknown entry is a refusal.
+- **S8** — Cached films are not carried over. Closing lists the exact film, and changes nothing until the
+  owner names it with `--delete-film`. It writes the film to delete in the archive, then deletes only
+  that one ([SEQ-film-removal](../diagrams/on-demand-retrieval/02-sequence-film-removal.md)). An unknown
+  entry is a refusal.
   The journal and client state are archived, never reused.
 - **S9** — The server releases the rows of a closed session only when its root-owned configuration
   names that installation and client as closed. A missing file alone is never proof.
@@ -590,7 +592,7 @@ delivery.
 C comes in two deliveries:
 
 1. **Start and close without a film**: S1–S7, S10–S14. A failed first start can be closed and tried again.
-2. **Close a session that held a film**: S8, S9.
+2. **Close a session that held a film**: S8 is implemented (#580). S9 remains.
 
 Fact 8 stays true in A, B and C: a second film needs a new session and loses the first one. That
 fits a supervised test, not daily use. It needs its own decision before production.

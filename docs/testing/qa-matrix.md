@@ -718,7 +718,10 @@ The runs on the Pi wait for the owner's qualification (#509).
 | E564-04 | Two commands at once: one runs, the other changes nothing | Real lock files, one computer |
 | E564-05 | Subtle: a queued start is cancelled, a running start ends on the revoked permit | Real disposable user units, not system units |
 | E564-06 | Subtle: one or all containers pruned after a reboot: closing lists the ids, accepts them once confirmed, and a new session can start | Synthetic Docker answers, real run on the Pi |
-| E564-07 | A session that holds a film or an unknown file is not closed | Delivery 2 |
+| E564-07 | A session that holds an unknown file is not closed | Real files, one computer |
+| E580-01 | A session that holds a film changes nothing until the owner names this exact film. It is then deleted, and a new session can be prepared | Real files, synthetic Docker answers, real run on the Pi |
+| E580-02 | Subtle: a removal cut before or after each step is finished by the same command | Real files, one computer |
+| E580-03 | Subtle: a replaced file or folder, a second film, an extra file, a link or a damaged journal is refused and nothing is deleted | Real files, one computer |
 | E564-08 | Subtle: an owner record that already gives an observed id, or whose two parts disagree, is refused before anything changes | Real engine configuration decoder, synthetic values |
 | E564-09 | Subtle: an engine that has bound its sockets but does not listen yet is not reported ready | Real kernel socket table, synthetic engine |
 | E564-10 | Subtle: Ctrl-C, a lost connection or a killed command during a step: no other command gets the lock before the step has ended | Real processes and lock, no Docker, no `sudo` |

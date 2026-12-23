@@ -18,6 +18,7 @@ from collections.abc import Callable
 
 import local_retrieval as runtime
 import retrieval_session_files as files
+import retrieval_session_film as films
 import retrieval_tracked as tracked
 from retrieval_config import Refusal
 from retrieval_lifetime import LifetimeRefusal
@@ -43,9 +44,12 @@ def _answer(record: bytes | None) -> str | None:
 
 def closable(request: Request) -> Request:
     root = _root(request)
+    record = files.tracked_record(root, _text(request, "generation"))
+    film = films.held_film(root)
     return {
         "identity": runtime.installation_manifest(root)["identity"],
-        "record": _answer(files.closable_record(root, _text(request, "generation"))),
+        "record": _answer(record),
+        "film": film and {"generation": film.generation, "bytes": film.size},
     }
 
 
@@ -135,6 +139,14 @@ def layout(request: Request) -> Request:
     return {}
 
 
+def remove_film(request: Request) -> Request:
+    return {
+        "availableBytes": films.remove_film(
+            _root(request), _text(request, "generation"), _text(request, "film")
+        )
+    }
+
+
 def archive(request: Request) -> Request:
     record, partial = request["record"], request["partial"]
     if not (record is None or isinstance(record, str)) or type(partial) is not bool:
@@ -155,6 +167,7 @@ STEPS: dict[str, Callable[[Request], Request]] = {
     "start": start,
     "layout": layout,
     "closable": closable,
+    "remove_film": remove_film,
     "archive": archive,
 }
 

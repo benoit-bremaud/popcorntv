@@ -2,8 +2,8 @@
 
 Run as the storage owner, never as root, while the installation layout is applied. A session
 starts from an empty journal and initial client settings. Closing moves both to
-`archive/<generation>` and never reuses them. `tracked.json` moves last. This version closes only
-a session without films: any payload file is a refusal, and nothing is ever deleted.
+`archive/<generation>` and never reuses them. `tracked.json` moves last. Any payload file is a
+refusal here: `retrieval_session_film.py` deletes the film first, and nothing else is deleted.
 """
 
 from __future__ import annotations
@@ -94,7 +94,7 @@ def _require_no_film(root: Path) -> None:
 
 
 def closable_record(root: Path, generation: str) -> bytes | None:
-    """Refuse a session that holds a film before anything is changed."""
+    """Before a start: refuse any file left by an earlier session."""
     record = tracked_record(root, generation)
     _require_no_film(root)
     return record

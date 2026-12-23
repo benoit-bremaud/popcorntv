@@ -71,6 +71,7 @@ ENGINE_FILES = (
     "scripts/retrieval_session_containers.py",
     "scripts/retrieval_session_engine.py",
     "scripts/retrieval_session_files.py",
+    "scripts/retrieval_session_film.py",
     "scripts/retrieval_session_layout.py",
     "scripts/retrieval_session_steps.py",
     "scripts/retrieval_session_store.py",

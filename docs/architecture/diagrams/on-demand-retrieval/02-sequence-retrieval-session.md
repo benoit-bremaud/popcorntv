@@ -148,9 +148,9 @@ sequenceDiagram
     end
   end
   C->>F: apply the installation layout
-  opt [the session held a film, planned]
-    C->>F: write the exact list of files to delete
-    C->>F: delete only those, by path, device and inode
+  opt [the owner named the film of the session]
+    C->>F: write the film to delete, then delete only that one (1000)
+    Note over C,F: Detail in SEQ-film-removal
   end
   C->>C: rename the server config if it names this client
   C->>F: archive the journal and the client state under the generation
@@ -178,7 +178,7 @@ sequenceDiagram
 - "Removing" and an absent id prove the absence after a durable intent, not who removed the container.
   Nothing is released on that alone: the intent must name this generation and this exact id, and every
   other stop and removal proof of the session must be present.
-- This version refuses to close a session that holds a film or any unknown file.
+- A session that holds a film closes only once the owner names this film. An unknown file is a refusal.
 - A start job that systemd already runs is not cancelled: its unit would go on without its job.
   Closing waits for the refused permit to end it.
 - The server configuration is retired only when it names the exact client of this session.
