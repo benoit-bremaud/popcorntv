@@ -338,7 +338,8 @@ opening and its priority, and a favourite flag that protects the generation from
 ### Effective eviction (#311)
 
 > On the Pi the server has no writable retrieval bind since #566, so it cannot do the deletion
-> described here. Eviction stays refused there until the owner decides how a film is deleted.
+> described here. The server never evicts there: the close command deletes the
+> film that the owner names ([SEQ-film-removal](../diagrams/on-demand-retrieval/02-sequence-film-removal.md)).
 
 A single durable eviction intent serializes destructive work. Claiming it recomputes the pressure
 policy inside the SQLite write transaction, then blocks new pins, growth and protection changes
@@ -467,7 +468,7 @@ Design of the owner command chosen on 2026-12-23 (option B, 335/500). The owner 
 (330/500) the same day, see [Effort finding and delivery](#effort-finding-and-delivery).
 
 **State**: delivery 1 (start and close without a film) is implemented in `retrieval_session*.py` and
-tested on this computer only. Delivery 2 waits. Nothing was run on the Pi (#509). The two tables of
+tested on this computer only. Delivery 2 (S8, S9) is implemented the same way (#580). Nothing was run on the Pi (#509). The two tables of
 blockers describe the code of `8046877`, before this delivery. Facts 1 to 6 no longer block a session.
 
 Sequence: [SEQ-retrieval-session](../diagrams/on-demand-retrieval/02-sequence-retrieval-session.md).
@@ -528,11 +529,17 @@ This command alone does not make a film playable on the Pi. These come first:
   before and after it happens. A container that is missing without a recorded removal is a refusal,
   never a proof. A partial installation without `tracked.json` needs the
   owner to confirm the exact ids the command lists.
-- **S8** — Cached films are not carried over. Closing first writes a durable list of exact files, then
-  deletes only those, with the owner's explicit consent. An unknown entry is a refusal.
+- **S8** — Cached films are not carried over. Closing lists the exact film, and changes nothing until the
+  owner names it with `--delete-film`. It writes the film to delete in the archive, then deletes only
+  that one ([SEQ-film-removal](../diagrams/on-demand-retrieval/02-sequence-film-removal.md)). An unknown
+  entry is a refusal.
   The journal and client state are archived, never reused.
 - **S9** — The server releases the rows of a closed session only when its root-owned configuration
-  names that installation and client as closed. A missing file alone is never proof.
+  names their client as closed. A missing file alone is never proof. The start command adds
+  `closedContainers`: the containers of the closed sessions, read from its root-owned history. It includes
+  earlier installations, because a new one keeps the same server database. The list keeps the latest 192
+  ids, so at least 64 sessions, ordered by closing time. The server then forgets the film and retires its download, in one transaction,
+  before it reads its film records.
 - **S10** — Root runs only an installed root-owned copy, never a checkout. Lifecycle steps run as uid
   1000. Secrets are never printed.
 - **S11** — One start or close runs at a time, for all generations. A second one refuses at once.
@@ -590,7 +597,7 @@ delivery.
 C comes in two deliveries:
 
 1. **Start and close without a film**: S1–S7, S10–S14. A failed first start can be closed and tried again.
-2. **Close a session that held a film**: S8, S9.
+2. **Close a session that held a film**: S8, S9 (#580).
 
 Fact 8 stays true in A, B and C: a second film needs a new session and loses the first one. That
 fits a supervised test, not daily use. It needs its own decision before production.
@@ -601,8 +608,8 @@ fits a supervised test, not daily use. It needs its own decision before producti
   `retrieval_native_config.py`.
 - **Engine start**: `retrieval_native_main.py`, `retrieval_native_service.py`.
 - **Command**: `retrieval_session.py` (root), `retrieval_session_steps.py` (uid 1000),
-  `_config`, `_containers`, `_engine`, `_files`, `_layout` and `_store`.
-- **Server**: `server-config.ts` and the cache and registration repositories (delivery 2).
+  `_config`, `_containers`, `_engine`, `_film`, `_files`, `_layout` and `_store`.
+- **Server**: `server-config.ts`, `server-runtime.ts` and `closed-session.ts` (delivery 2).
 - **Accepted rule to amend**: "create once, then reuse the exact ids" (2026-12-18) in ADR-0053, the
   lifecycle sequence, the local retrieval README and `retrieval_tracked.py`. The lifecycle
   sequence also shows `systemctl stop` and an engine restart, which this design replaces.

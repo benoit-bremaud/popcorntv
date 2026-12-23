@@ -36,6 +36,8 @@ const schema = z.strictObject({
     storageId: z.uuid(),
     namespaceId: z.string().regex(/^net:\[[1-9]\d{0,19}\]$/),
   }),
+  /** Containers of closed sessions, added by the start command from its root-owned history (S9). */
+  closedContainers: z.array(digest).max(192).optional(),
   cacheRoot: path,
   writerRoots: z.array(path).min(1).max(1),
   ownerLimitBytes: positive,
@@ -79,6 +81,7 @@ export function parseRetrievalConfig(raw: string): RetrievalServerConfig {
       new Set(value.adultProfiles.map((p) => p.accountId + ':' + p.profileId)).size !==
         value.adultProfiles.length ||
       value.writerRoots[0] !== value.cacheRoot ||
+      value.closedContainers?.includes(value.client.clientId) ||
       value.linkBytesPerSecond < 2 ||
       value.searchCredential.name === value.credential.name ||
       value.searchCredential.key === value.credential.key

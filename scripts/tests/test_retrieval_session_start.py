@@ -8,6 +8,7 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import uuid4
 
 import local_retrieval as runtime
 import pytest
@@ -19,7 +20,7 @@ import retrieval_session_steps as steps
 import retrieval_session_store as store
 import retrieval_tracked as tracked
 import test_retrieval_tracked as lifecycle
-from retrieval_config import Refusal
+from retrieval_config import Refusal, write_private
 from retrieval_tracked import RECORD, InstallPlan, TrackedIds, write_record
 from test_retrieval_session_config import (
     CLIENT,
@@ -173,6 +174,15 @@ def test_a_start_runs_every_step_in_order(pi: Pi) -> None:
     assert (pi.records.operator / f"{pi.token}.json").is_file()
     assert (pi.item.root / "dispatch").is_dir()
     assert pi.media == {"none"}
+
+
+def test_a_start_names_the_containers_of_closed_sessions(pi: Pi) -> None:
+    token = uuid4().hex
+    for kind in ("issued-" + IDENTITY, "installing", "removed-" + "7" * 64, "closed"):
+        write_private(pi.records.tree / store._DIRECTORY / f"{token}.{kind}", "")
+    assert pi.start() == {"generation": pi.token, "started": True}
+    server = json.loads(pi.records.server.read_bytes())
+    assert server["closedContainers"] == ["7" * 64]
 
 
 def test_a_second_start_is_refused_without_any_step(pi: Pi) -> None:
@@ -520,6 +530,7 @@ def test_the_measured_namespace_reaches_both_published_files(
     measured = docker.namespaces["gluetun"]
     assert engine_file["inspection_binding"]["namespace_id"] == measured
     assert server_file["client"]["namespaceId"] == measured
+    assert server_file["closedContainers"] == []
     assert engine_file["network"]["gateway_id"] == IDS.gateway
 
 

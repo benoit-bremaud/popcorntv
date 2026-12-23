@@ -20,12 +20,14 @@ from native_service_fixture import configuration
 from retrieval_config import Refusal
 from retrieval_native_socket import NativeSocketCredential
 from retrieval_service import ENGINE_ROOT, build_lifetime_service_package
+from retrieval_session_store import CLOSED_LIMIT
 from test_retrieval_authority import AuthorityFixture
 
 IDENTITY = "a" * 16
 STORAGE_ID = "f3d1c3a4-6f0e-4d7e-9a53-0b1c2d3e4f50"
 CLIENT, GATEWAY, NAMESPACE = "2" * 64, "1" * 64, "net:[4026532999]"
 IMAGE = "sha256:" + "d" * 64
+CLOSED = ["5" * 64]
 
 
 class Records:
@@ -137,7 +139,7 @@ def test_the_observed_ids_complete_both_files(records: Records) -> None:
     template = records.require()
     assert template.maximum_rate == 1024
     assert template.prowlarr_image == IMAGE
-    config.publish(template, CLIENT, GATEWAY, NAMESPACE)
+    config.publish(template, CLIENT, GATEWAY, NAMESPACE, CLOSED)
     engine_file = records.operator / (records.token + ".json")
     owner = lifetime.LifetimeBinding(
         records.token, IDENTITY, STORAGE_ID, CLIENT, str(uuid4()), "1", "2"
@@ -146,8 +148,9 @@ def test_the_observed_ids_complete_both_files(records: Records) -> None:
     loaded = native._decode(engine_file.read_bytes(), owner)
     assert loaded.network.gateway_id == GATEWAY
     assert loaded.inspection_binding.namespace_id == NAMESPACE
-    client = json.loads(records.server.read_bytes())["client"]
-    assert client == {
+    server = json.loads(records.server.read_bytes())
+    assert server["closedContainers"] == CLOSED
+    assert server["client"] == {
         "installationId": IDENTITY,
         "storageId": STORAGE_ID,
         "clientId": CLIENT,
@@ -201,6 +204,7 @@ def test_a_record_that_is_not_an_object_is_refused(
         lambda d: d["server"].update(socketPath="/run/other/control.sock"),
         lambda d: d["server"].update(cacheRoot="/other"),
         lambda d: d["server"].update(writerRoots=[]),
+        lambda d: d["server"].update(closedContainers=[]),
         lambda d: d["server"]["client"].update(installationId="b" * 16),
         lambda d: d["server"]["client"].update(clientId=CLIENT),
         lambda d: d["server"]["credential"].update(key="0" * 64),
@@ -223,11 +227,12 @@ def test_the_largest_accepted_server_file_can_be_read_back(
     trackers = records.document["server"]["trackers"] = ["x"]
     records.write()
     longest = "net:[" + "9" * 20 + "]"
-    size = len(records.require().complete("a" * 64, "b" * 64, longest)[1])
+    full = ["c" * 64] * CLOSED_LIMIT
+    size = len(records.require().complete("a" * 64, "b" * 64, longest, full)[1])
     trackers[0] = "x" * (1 + 64 * 1024 - size)
     records.write()
     template = records.require()
-    config.publish(template, "a" * 64, "b" * 64, longest)
+    config.publish(template, "a" * 64, "b" * 64, longest, full)
     assert records.server.stat().st_size == 64 * 1024
     with lifetime._directory(config._ROOT, "etc/popcorntv") as parent:
         assert config.server_client(parent) == "a" * 64
@@ -281,7 +286,7 @@ def test_an_existing_configuration_is_never_replaced(
     with pytest.raises(Refusal, match="^session_configuration_exists$"):
         records.require()
     with pytest.raises(Refusal, match="^session_configuration_exists$"):
-        config.publish(template, CLIENT, GATEWAY, NAMESPACE)
+        config.publish(template, CLIENT, GATEWAY, NAMESPACE, CLOSED)
     assert path.read_text() == "mine"
 
 
@@ -299,7 +304,7 @@ def test_an_invalid_observation_writes_nothing(
 ) -> None:
     template = records.require()
     with pytest.raises(Refusal, match="^session_observation_invalid$"):
-        config.publish(template, client, gateway, namespace)
+        config.publish(template, client, gateway, namespace, CLOSED)
     assert not records.server.exists()
     assert not (records.operator / (records.token + ".json")).exists()
 
@@ -311,7 +316,7 @@ def test_a_short_or_failed_write_is_never_shown(
     genuine = os.write
     monkeypatch.setattr(os, "write", lambda fd, raw: genuine(fd, raw[:-1]))
     with pytest.raises(Refusal, match="^session_configuration_uncertain$"):
-        config.publish(template, CLIENT, GATEWAY, NAMESPACE)
+        config.publish(template, CLIENT, GATEWAY, NAMESPACE, CLOSED)
     monkeypatch.undo()
     assert not (records.operator / (records.token + ".json")).exists()
 
@@ -320,13 +325,13 @@ def test_a_missing_folder_is_uncertain(records: Records) -> None:
     template = records.require()
     records.operator.rename(records.operator.with_name("moved"))
     with pytest.raises(Refusal, match="^session_configuration_uncertain$"):
-        config.publish(template, CLIENT, GATEWAY, NAMESPACE)
+        config.publish(template, CLIENT, GATEWAY, NAMESPACE, CLOSED)
 
 
 def test_the_template_is_not_changed_by_its_use(records: Records) -> None:
     template = config.load_template(records.token)
     before = copy.deepcopy(template._engine)
-    first = template.complete(CLIENT, GATEWAY, NAMESPACE)
-    second = template.complete(CLIENT, GATEWAY, NAMESPACE)
+    first = template.complete(CLIENT, GATEWAY, NAMESPACE, CLOSED)
+    second = template.complete(CLIENT, GATEWAY, NAMESPACE, CLOSED)
     assert second == first
     assert template._engine == before

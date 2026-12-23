@@ -1,14 +1,14 @@
-"""Start or close one retrieval session on the Pi (owner-run as root; #564, S1-S7, S10-S14).
+"""Start or close one retrieval session on the Pi (owner-run as root; #564, S1-S8, S10-S14).
 
 `python3 -I -B /opt/popcorntv/scripts/retrieval_session.py plan`
 `... start --generation <hex> --storage <path> --media-root <path or none>`
-`... close --generation <hex> --storage <path>`
+`... close --generation <hex> --storage <path> [--delete-film <film>]`
 
 Root holds the session lock, the systemd units, the mounts and the durable markers. Every file of
 the storage is read and moved by a separate uid 1000 process. A start that fails after its issued
 marker spends the session: only `close` may follow. An interrupted close is finished by running
-the same command again. This version refuses a session that holds a film, and deletes
-nothing but the exact containers of the session.
+the same command again. Closing deletes only the exact containers of the session, and the film
+that the owner names (#580).
 """
 
 from __future__ import annotations
@@ -193,33 +193,51 @@ def _retire_server_file(generation: str, client: str) -> None:
         raise Refusal("session_server_file_unconfirmed") from None
 
 
+class FilmConfirmationNeeded(Refusal):
+    """The owner must name this exact film before the session can delete it."""
+
+    def __init__(self, film: dict[str, object]) -> None:
+        super().__init__("session_film_confirmation_required")
+        self.film = film
+
+
 class _Close:
     """The three callbacks of one close, bound to one storage and generation."""
 
-    def __init__(self, generation: str, storage: Path) -> None:
-        self._storage = storage
+    def __init__(self, generation: str, storage: Path, film: str | None) -> None:
+        self._storage, self._film = storage, film
+        self.available: object = None
         self._request: dict[str, object] = {
             "generation": generation,
             "storage": str(storage),
         }
         self._tracked = False
 
-    def read(self) -> tuple[str, bytes | None]:
+    def read(self) -> tuple[str, bytes | None, dict[str, object] | None]:
         answer = _step("closable", self._request)
-        identity = answer.get("identity")
-        if not isinstance(identity, str):
+        identity, film = answer.get("identity"), answer.get("film", 0)
+        if not isinstance(identity, str) or not (
+            film is None or isinstance(film, dict)
+        ):
             raise Refusal("session_step_unconfirmed")
-        return identity, _record(answer)
+        return identity, _record(answer), film
 
     def stopped_server_record(self, _generation: str) -> bytes | None:
         if project_running(STAGING_PROJECT):
             raise Refusal("session_server_running")
-        record = self.read()[1]
+        _identity, record, film = self.read()
+        if film is not None and film.get("generation") != self._film:
+            raise FilmConfirmationNeeded(film)
         self._tracked = record is not None
         return record
 
     def archive(self, generation: str, record: bytes | None) -> bytes:
         apply_installation_layout(self._storage)
+        if self._film is not None:
+            answer = _step(
+                "remove_film", {**self._request, "film": self._film}, seconds=300
+            )
+            self.available = answer.get("availableBytes")
         saved = _record(
             _step(
                 "archive",
@@ -236,11 +254,14 @@ class _Close:
 
 
 def close_session(
-    generation: str, storage: Path, confirmed: dict[str, str] | None
+    generation: str,
+    storage: Path,
+    confirmed: dict[str, str] | None,
+    film: str | None = None,
 ) -> dict[str, object]:
     """Close once, or say exactly what the owner must confirm. Safe to run again."""
+    close = _Close(generation, storage, film)
     try:
-        close = _Close(generation, storage)
         close_generation(
             generation,
             close.read()[0],
@@ -251,7 +272,10 @@ def close_session(
         )
     except ConfirmationNeeded as error:
         return {"refused": str(error), "containers": error.containers}
-    return {"generation": generation, "closed": True}
+    except FilmConfirmationNeeded as error:
+        return {"refused": str(error), "film": error.film}
+    result: dict[str, object] = {"generation": generation, "closed": True}
+    return result if film is None else {**result, "availableBytes": close.available}
 
 
 class _Start:
@@ -303,7 +327,8 @@ class _Start:
         session.installed(raw)
         namespace = self._run("start", 300).get("namespaceId")
         ids = json.loads(raw)
-        publish(template, ids["client"], ids["gateway"], namespace)
+        closed = session.closed_containers()
+        publish(template, ids["client"], ids["gateway"], namespace, closed)
         apply_runtime_layout(self._storage)
         self._run("layout", 60)
         boot = (_ROOT / "proc/sys/kernel/random/boot_id").read_text("ascii").strip()
@@ -364,6 +389,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument(
         "--confirm-container", action="append", metavar="ROLE=ID", dest="confirmed"
     )
+    parser.add_argument("--delete-film", metavar="FILM", dest="film")
     args = parser.parse_args(argv)
     for number in _ENDINGS:
         # `nohup` ignores the hangup on purpose.
@@ -377,12 +403,13 @@ def main(argv: list[str]) -> int:
             re.fullmatch(r"[0-9a-f]{32}", args.generation) is None
             or args.storage is None
             or (args.operation == "start" and (confirmed or not args.media_root))
+            or (args.film is not None and args.operation != "close")
         ):
             raise Refusal("session_arguments_invalid")
         elif args.operation == "start":
             result = start_session(args.generation, args.storage, args.media_root)
         else:
-            result = close_session(args.generation, args.storage, confirmed)
+            result = close_session(args.generation, args.storage, confirmed, args.film)
     except (Refusal, lifetime.LifetimeRefusal) as error:
         result = {"refused": str(error)}
     except (OSError, ValueError, KeyError, TypeError):

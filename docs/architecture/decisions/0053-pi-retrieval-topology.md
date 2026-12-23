@@ -114,7 +114,7 @@ Sensitivity: F2 overtakes only when simplicity reaches about 50.
   `application` self-bind and its writable server bind are removed. Four self-binds remain. The
   engine creates each empty film file in `transfer/downloads` through a fixed helper of the guarded
   client ([sequence](../diagrams/on-demand-retrieval/02-sequence-film-file-creation.md)).
-  Deleting a film on the Pi stays refused until the owner decides how it is done.
+  Deleting a film: see the last amendment.
 
 ## Amendment 2026-12-23: containers live one session
 
@@ -124,3 +124,26 @@ session: its journal and client can no longer be proven safe. The owner closes i
 one with new containers. Installation identity, VPN file, password and Prowlarr settings are kept.
 
 Decision and scores: [specification § 11](../specs/on-demand-retrieval.md#11-retrieval-session-564).
+
+## Amendment 2026-12-23: the close command deletes the film
+
+The owner first chose an isolated one-shot container (A, 405/500, before B, a permanent root service,
+340). The code then showed that a closing session has no server, engine or container left. The owner
+chose a step of the close command instead (F, 410/500), run as uid 1000 (#580).
+
+| Criterion (weight) | A — isolated container | F — step of the close command |
+|---|---|---|
+| Follows the owner's rules (30) | 4 | 4 |
+| Safety (25) | 5: no network, sees only the films | 4: exact film checked, but the step reaches the whole storage |
+| Resumes after a cut (15) | 4 | 4 |
+| Effort (15) | 3: new program and new image | 5: the mechanism exists |
+| Several films later (10) | 3 | 3 |
+| Testable on a computer (5) | 5 | 5 |
+| **Total /500** | 405 | **410** |
+
+Scores are estimates and the gap is very small. With safety at 40, A leads (424 to 408). With effort at
+30, F leads (426 to 386). Fallback: A, with a new helper and a new client image.
+
+The owner names the exact film, also when it is a favourite: the command cannot know it. Automatic
+deletion and kept favourites need their own decision. Sequence:
+[SEQ-film-removal](../diagrams/on-demand-retrieval/02-sequence-film-removal.md).

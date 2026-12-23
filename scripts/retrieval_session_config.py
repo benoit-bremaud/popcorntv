@@ -3,7 +3,8 @@
 The owner writes `/etc/popcorntv/retrieval-native/<generation>.session.json` (root:1000, 0440):
 the full engine configuration, the full server configuration and the Prowlarr image. It holds the
 qualification and the network policy. It must not hold what only the installation can show: the
-client id, the gateway id and the network namespace. This module adds exactly these.
+client id, the gateway id and the network namespace. It must not name the containers of closed
+sessions either: the root-owned history proves them (S9). This module adds exactly these.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ import retrieval_native_config as native
 from retrieval_config import Refusal
 from retrieval_native_main import load_prowlarr_key
 from retrieval_service import ENGINE_ROOT, build_lifetime_service_package
+from retrieval_session_store import CLOSED_LIMIT
 from retrieval_tracked import IMAGE_ID
 
 _ROOT = Path("/")
@@ -46,7 +48,7 @@ def _part(document: Document, name: str) -> Document:
     return value
 
 
-def _add(document: Document, name: str, value: str) -> None:
+def _add(document: Document, name: str, value: object) -> None:
     """Add one observed fact. The owner's record may not already claim it."""
     if name in document:
         raise ValueError
@@ -91,15 +93,16 @@ class SessionTemplate:
         )
         return raw.encode("ascii"), owner
 
-    def _server_file(self, client: str, namespace: str) -> bytes:
+    def _server_file(self, client: str, namespace: str, closed: list[str]) -> bytes:
         server = copy.deepcopy(self._server)
+        _add(server, "closedContainers", closed)
         named = _part(server, "client")
         _add(named, "clientId", client)
         _add(named, "namespaceId", namespace)
         return (json.dumps(server, sort_keys=True) + "\n").encode("utf-8")
 
     def complete(
-        self, client: str, gateway: str, namespace: object
+        self, client: str, gateway: str, namespace: object, closed: list[str]
     ) -> tuple[bytes, bytes]:
         """Return both files, checked by the engine's own decoder."""
         try:
@@ -107,7 +110,7 @@ class SessionTemplate:
                 raise ValueError
             raw, owner = self._engine_file(client, gateway, namespace)
             native._decode(raw, owner)
-            return raw, self._server_file(client, namespace)
+            return raw, self._server_file(client, namespace, closed)
         except (ValueError, TypeError, KeyError, Refusal):
             raise Refusal("session_observation_invalid") from None
 
@@ -136,7 +139,11 @@ class SessionTemplate:
             or config.installation_root != root
             or str(config.socket_path) != SOCKET
             or any(server.get(name) != value for name, value in expected.items())
-            or len(self._server_file(_SAMPLE[0], _SAMPLE[2])) > _SERVER_LIMIT
+            or "closedContainers" in server
+            or len(
+                self._server_file(_SAMPLE[0], _SAMPLE[2], [_SAMPLE[1]] * CLOSED_LIMIT)
+            )
+            > _SERVER_LIMIT
         ):
             raise Refusal("session_record_mismatch")
         _require_installed(self.generation, config.lifetime_package_digest)
@@ -225,10 +232,14 @@ def server_client(parent: int) -> object:
 
 
 def publish(
-    template: SessionTemplate, client: str, gateway: str, namespace: object
+    template: SessionTemplate,
+    client: str,
+    gateway: str,
+    namespace: object,
+    closed: list[str],
 ) -> None:
     """Write both configurations with the observed ids. The server file comes last."""
-    contents = template.complete(client, gateway, namespace)
+    contents = template.complete(client, gateway, namespace, closed)
     try:
         for (folder, name), content in zip(template.targets(), contents, strict=True):
             _publish(folder, name, content, template.generation)

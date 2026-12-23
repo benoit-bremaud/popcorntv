@@ -29,6 +29,8 @@ _STEP = re.compile(
     r"|confirmed(?:-[0-9a-f]{64}){1,3}"
 )
 _ROLES = ("gluetun", "client", "prowlarr")
+# The server file names the containers of the latest closed sessions, within its size.
+CLOSED_LIMIT = 192
 _PHASE = re.compile(r"installing|installed-[0-9a-f]{64}")
 Inspect = Callable[[str], Literal["stopped", "absent", "running", "unknown"]]
 
@@ -161,6 +163,29 @@ class SessionStore:
     def containers(self) -> dict[str, str]:
         """The exact containers bound to this close, by role."""
         return dict(self._names)
+
+    def closed_containers(self) -> list[str]:
+        """Containers proven removed by closed sessions, latest first.
+
+        Earlier installations count too: a new one keeps the same server database.
+        """
+        if self._parent is None:
+            raise Refusal("session_transition_invalid")
+        sessions = []
+        removed: dict[str, list[str]] = {}
+        for name in sorted(os.listdir(self._parent)):
+            token, _, kind = name.partition(".")
+            if kind.startswith("removed-"):
+                removed.setdefault(token, []).append(kind.removeprefix("removed-"))
+            elif kind == "closed":
+                info = os.stat(name, dir_fd=self._parent, follow_symlinks=False)
+                sessions.append((info.st_mtime_ns, token))
+        found = [
+            identifier
+            for _closed_at, token in sorted(sessions, reverse=True)
+            for identifier in removed.get(token, [])
+        ]
+        return found[:CLOSED_LIMIT]
 
     def installing(self) -> None:
         """Call before the first container: from here, an empty Docker list proves less."""
@@ -474,8 +499,8 @@ def close_generation(
 
     The first callback proves staging is down and reads this generation's current or archived
     tracking record. None never means "no container" by itself: Docker must show none, or the
-    owner confirms the exact list. The last callback archives the supplied evidence and must
-    refuse any film or ambiguous state.
+    owner confirms the exact list. The last callback deletes only the film that the
+    owner named, archives the supplied evidence and refuses any other file.
     """
 
     def inventory(_generation: str) -> tuple[str, ...]:
