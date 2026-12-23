@@ -6,9 +6,9 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
 
 ## 2026-12-23 — #586 first tests for cancelled, late and interrupted playback
 
-- New tests cover cancelled searches, late replies, refused starts, stalls, lost leases and stopped
-  scheduling. A review broke the product code 51 times: 47 breaks were caught, two more are now covered,
-  and the last two are duplicate guards.
+- New tests cover cancelled source selection, late replies, refused starts, stalls, lost leases and
+  stopped scheduling. A review broke the product code 52 times: 48 breaks were caught, one of them only
+  by older tests. Two more are now covered, and the last two are duplicate guards.
 - No threshold or exclusion changed. #586 stays open for the coverage report by component.
 - Owner decision for #580: a film is deleted by a one-shot isolated tool (MCDA A 405, fallback B 340).
 - #564 was delivered by PR 588 (`4c3dda5`).

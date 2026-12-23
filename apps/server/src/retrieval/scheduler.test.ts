@@ -1061,13 +1061,11 @@ describe('engine grant renewal', () => {
     );
     expect((await h.scheduler.request(actor, 'sheet', 'one')).state).toBe('unavailable');
     await h.scheduler.request(actor, 'other', 'two');
-    const limited = { running: true, downloadLimitBytesPerSecond: expect.any(Number) };
+    const limited = { running: true, downloadLimitBytesPerSecond: 350 };
     expect(h.trace).toMatchObject([
       [{ targetId: 'one', ...limited }],
       [{ targetId: 'two', ...limited }],
     ]);
-    // Zero means unlimited for the client.
-    expect(h.trace.flat().every((control) => control.downloadLimitBytesPerSecond > 0)).toBe(true);
   });
 
   it('never renews while a reduction is unconfirmed', async () => {
