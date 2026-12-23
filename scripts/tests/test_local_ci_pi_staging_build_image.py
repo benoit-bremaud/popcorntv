@@ -5,7 +5,6 @@ import json
 import os
 import subprocess
 import tempfile
-import time
 import unittest
 from pathlib import Path
 
@@ -107,7 +106,20 @@ if arguments[2:4] == ['image', 'inspect']:
         )
 
     def test_builds_the_archived_commit_with_the_app_version_on_arm64(self):
-        result = self.build()
+        # Control the build clock instead of sampling the host clock after Docker returns.
+        date = self.root / "bin/date"
+        date.write_text(
+            "#!/bin/sh\n"
+            '[ "$#" -eq 2 ] && [ "$1" = -u ] && [ "$2" = +%F ] || exit 1\n'
+            'echo "$FIXTURE_BUILD_DATE"\n'
+        )
+        date.chmod(0o755)
+        for day in ("2024-12-31", "2025-01-01"):
+            with self.subTest(day=day):
+                self.assert_archived_build(day)
+
+    def assert_archived_build(self, day):
+        result = self.build(FIXTURE_BUILD_DATE=day)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), IMAGE_ID)
         tag = f"popcorntv:git-{self.revision}-arm64"
@@ -128,7 +140,7 @@ if arguments[2:4] == ['image', 'inspect']:
                         "--build-arg",
                         f"APP_VERSION={self.version}",
                         "--build-arg",
-                        "APT_UPGRADE_DATE=" + time.strftime("%Y-%m-%d", time.gmtime()),
+                        f"APT_UPGRADE_DATE={day}",
                         "--tag",
                         tag,
                         "-",
