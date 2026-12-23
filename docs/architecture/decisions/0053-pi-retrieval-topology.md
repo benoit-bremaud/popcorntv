@@ -105,7 +105,7 @@ Sensitivity: F2 overtakes only when simplicity reaches about 50.
 - The server container runs `1000:1000` with read-only binds of `/run/popcorntv-retrieval` and of
   `retrieval-server.json` alone; mounting `/etc/popcorntv` as a directory is refused.
 - An engine restart leaves the running server on a stale mount: it refuses until restarted.
-- Amendment 2026-12-22 (#509, option A): require a read-only host parent and
+- Amendment 2026-12-22 (#509, option A), superseded for the self-binds by the next one: require a read-only host parent and
   [five writable self-binds](../../../deploy/local-retrieval/README.md#native-runtime-mounts).
   The server can write cache and quarantine. Its downloads view is read-only. Every
   writable alias of downloads requires a guarded process. Pi qualification remains open.

@@ -197,11 +197,17 @@ func TestForeignObjectsAreRefusedAndKept(t *testing.T) {
 
 func TestQuotaBypassIsDropped(t *testing.T) {
 	runtime.LockOSThread() // The thread ends with this test, and its reduced set with it.
+	header := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
+	var held [2]unix.CapUserData
+	if err := unix.Capget(&header, &held[0]); err != nil {
+		t.Fatal(err)
+	}
+	if held[0].Effective&(1<<unix.CAP_SYS_RESOURCE) == 0 {
+		t.Log("capability already absent: only retrieval-contract proves the refusal on a full quota")
+	}
 	if err := obeyQuota(); err != nil {
 		t.Fatal(err)
 	}
-	header := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
-	var held [2]unix.CapUserData
 	if err := unix.Capget(&header, &held[0]); err != nil || held[0].Effective&(1<<unix.CAP_SYS_RESOURCE) != 0 {
 		t.Fatal(held, err)
 	}

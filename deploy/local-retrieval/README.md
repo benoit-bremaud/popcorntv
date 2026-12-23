@@ -544,14 +544,16 @@ private writable clone that disappears with the helper. The request holds a gene
 through the host view. A repeated request returns the same empty file or refuses.
 [Sequence](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-film-file-creation.md).
 
-The journal has a new `films` table. A journal made by an older engine lacks it, and creation is refused: initialize a new journal.
+The journal has a new `films` table. A journal made by an older engine lacks it, and creation is refused. The journal
+is never extended in place, so prepare a new installation.
 
 The helper is the only process that writes in the payload tree without the guard (#566). Its limits: a
 fixed binary, started by the engine under the lifecycle lock, for at most five seconds. It writes one
 empty file through a clone that no other process can reach. It drops `CAP_SYS_RESOURCE` first, so the
 hard quota also applies to it.
 
-`retrieval-contract` runs the helper on a disposable AMD64 ext4 image. ARM64 and the Pi are not
+`retrieval-contract` runs the helper on a disposable AMD64 ext4 image, full quota included. It is outside
+the gate: run it before each push that changes `client-guard`, and give the result in the pull request. ARM64 and the Pi are not
 measured. Nothing deletes a film yet.
 
 

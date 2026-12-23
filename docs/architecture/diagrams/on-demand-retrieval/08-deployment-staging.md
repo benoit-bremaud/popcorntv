@@ -103,6 +103,6 @@ flowchart LR
   restarts; the running server then holds a stale mount and refuses, so the owner restarts it.
 - **Capacity**: about 3.5 GiB of container limits with retrieval; the capacity review precedes
   enabling the overlay.
-- **Fail-closed**: until the owner qualifies the Pi (#509), registration, promotion and control
-  refuse. ADR-0053 requires a read-only host parent and separate writable state mounts.
+- **Fail-closed**: until the owner qualifies the Pi (#509), registration, film creation,
+  promotion and control refuse. ADR-0053 requires a read-only host parent and separate writable state mounts.
   Only the guarded client receives a writable downloads view after promotion.

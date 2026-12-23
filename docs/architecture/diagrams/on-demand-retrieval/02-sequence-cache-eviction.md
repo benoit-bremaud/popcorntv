@@ -35,6 +35,9 @@ sequenceDiagram
   end
 ```
 
+On the Pi, the server has no writable retrieval bind since #566, so eviction stays refused there until
+the owner decides how a film is deleted.
+
 After a crash, the new epoch obtains the retained token through `resumeEviction(epoch)` and
 renews the source proof. A failed unlink durability barrier is retried even when the bound
 directory is already empty. Failure preserves the intent and byte promise. Neither a stale
