@@ -175,7 +175,7 @@ with open(os.environ["FIXTURE_LOG"], "a") as log:
     log.write("check:" + ":".join(sys.argv[1:]) + "\\n")
 if {code}:
     sys.exit({code})
-print("/srv/application\\n/srv/writer")
+print("/srv/writer")
 ''')
 
     def test_retrieval_mode_checks_then_starts_with_the_overlay(self):
@@ -189,18 +189,18 @@ print("/srv/application\\n/srv/writer")
             '-f', str(self.stage / 'compose.retrieval.yml'), 'up', '-d', '--wait',
         ])
 
-    def test_retrieval_mode_exports_the_checked_paths_to_compose(self):
+    def test_retrieval_mode_exports_the_checked_path_to_compose(self):
         self.install_checker()
         docker = self.root / 'bin/docker'
         docker.write_text(docker.read_text().replace(
             'printf \'%s\\n\' docker "$@" >> "$FIXTURE_LOG"',
-            'printf \'%s\\n\' "env:$PCTV_RETRIEVAL_APPLICATION:$PCTV_RETRIEVAL_WRITER:'
-            '${PCTV_RETRIEVAL_CACHE-unset}:${PCTV_RETRIEVAL_QUARANTINE-unset}" >> "$FIXTURE_LOG"',
+            'printf \'%s\\n\' "env:$PCTV_RETRIEVAL_WRITER:'
+            '${PCTV_RETRIEVAL_APPLICATION-unset}" >> "$FIXTURE_LOG"',
         ))
         result = self.launch(PCTV_STAGE_RETRIEVAL='1', PCTV_RETRIEVAL_GENERATION='a' * 32)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
-            self.log.read_text().splitlines()[-1], 'env:/srv/application:/srv/writer:unset:unset',
+            self.log.read_text().splitlines()[-1], 'env:/srv/writer:unset',
         )
 
     def launch_retrieval(self, config):

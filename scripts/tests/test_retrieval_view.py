@@ -27,7 +27,7 @@ from retrieval_view import (
     validate_guarded_client,
 )
 
-RUNTIME_BINDS = ("dispatch", "config", "prowlarr", "resolv.conf", "application")
+RUNTIME_BINDS = ("dispatch", "config", "prowlarr", "resolv.conf")
 
 
 def writable_inspector(
@@ -953,7 +953,7 @@ def _runtime_inspector(h: Fixture) -> RegistrationViewInspector:
     )
 
 
-def test_runtime_inspection_accepts_the_read_only_parent_with_five_self_binds(
+def test_runtime_inspection_accepts_the_read_only_parent_with_four_self_binds(
     tmp_path: Path,
 ) -> None:
     h = Fixture(tmp_path)

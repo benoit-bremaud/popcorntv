@@ -148,9 +148,10 @@ PCTV_STAGE_RETRIEVAL=1 PCTV_RETRIEVAL_GENERATION=<32 hex> sh deploy/pi-staging/s
   `popcorntv-server-retrieval-v1`;
 - `/run/popcorntv-retrieval` is uid 1000, mode `0700`, with `control.sock` and `search.sock`
   (`0600`);
-- the dedicated `retrieval/application` directory contains only `cache` and `quarantine`
-  on a single writable bind for atomic eviction. The server sees `retrieval/transfer/downloads`
-  read-only. All directories must be private and owned by uid 1000 on the configured storage UUID;
+- `cacheRoot` and the single entry of `writerRoots` are both `retrieval/transfer/downloads`, and
+  `quarantineRoot` is absent. The server sees that directory read-only and writes no retrieval
+  file: the engine creates the film files (#566). The directory must be private and owned by
+  uid 1000 on the configured storage UUID;
 - the merged Compose model adds exactly those binds, as uid 1000, and never binds
   `/etc/popcorntv` as a directory (the Prowlarr key stays out of the server, ADR-0049).
 

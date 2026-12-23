@@ -1,8 +1,8 @@
 """Read-only guard for the opt-in retrieval overlay (ADR-0053, F1). It never starts anything.
 
 `python3 -I check-retrieval.py <stage-dir> <generation>` checks the server's private config file,
-the engine sockets, the active native unit, the storage directories and the merged Compose model,
-then prints the application and read-only writer paths, one per line, for start.sh to export.
+the engine sockets, the active native unit, the storage directory and the merged Compose model,
+then prints the read-only downloads path for start.sh to export.
 """
 
 from __future__ import annotations
@@ -21,10 +21,7 @@ CONFIG = "etc/popcorntv/retrieval-server.json"
 RUN = "run/popcorntv-retrieval"
 SOCKETS = ("control.sock", "search.sock")
 SAFE_PATH = re.compile(r"/[A-Za-z0-9_./-]{1,1023}")
-ENVIRONMENT = (
-    "PCTV_RETRIEVAL_APPLICATION",
-    "PCTV_RETRIEVAL_WRITER",
-)
+ENVIRONMENT = "PCTV_RETRIEVAL_WRITER"
 _ROOT_UID = 0
 _UID = 1000
 _GID = 1000
@@ -111,71 +108,45 @@ def check_unit(generation: str, run: Run) -> None:
         raise CheckRefusal("engine_inactive")
 
 
-def storage_paths(config: dict[str, object], run: Run) -> list[str]:
-    """Expose one private eviction tree and one read-only downloads tree."""
-    writers = config.get("writerRoots")
-    client = config.get("client")
+def storage_path(config: dict[str, object], run: Run) -> str:
+    """Expose only the downloads tree, read-only. The engine creates the film files (#566)."""
+    client, path = config.get("client"), config.get("cacheRoot")
     if (
-        not isinstance(writers, list)
-        or len(writers) != 1
-        or not isinstance(client, dict)
+        not isinstance(client, dict)
+        or "quarantineRoot" in config
+        or config.get("writerRoots") != [path]
     ):
         raise CheckRefusal("storage_layout_unsupported")
-    paths = [config.get("cacheRoot"), config.get("quarantineRoot"), writers[0]]
-    if len({str(path) for path in paths}) != 3:
-        raise CheckRefusal("storage_layout_unsupported")
-    checked: list[str] = []
-    for path in paths:
-        if (
-            not isinstance(path, str)
-            or SAFE_PATH.fullmatch(path) is None
-            or os.path.normpath(path) != path
-            or path.startswith(("/etc", "/run", "/mnt/appdata/popcorntv-staging"))
-        ):
-            raise CheckRefusal("storage_path_invalid")
-        info = os.lstat(path)
-        if (
-            not stat.S_ISDIR(info.st_mode)
-            or os.path.realpath(path) != path
-            or info.st_uid != _UID
-            or stat.S_IMODE(info.st_mode) != 0o700
-        ):
-            raise CheckRefusal("storage_directory_unsafe")
-        # Never hand the server the controller's private root (WireGuard file, password).
-        if any(
-            os.path.lexists(os.path.join(path, name))
-            for name in ("installation.json", "wg0.conf", "retrieval")
-        ):
-            raise CheckRefusal("storage_directory_unsafe")
-        uuid = run(["findmnt", "--noheadings", "--output", "UUID", "--target", path])
-        if uuid.strip() != client.get("storageId"):
-            raise CheckRefusal("storage_identity_changed")
-        checked.append(path)
-    cache, quarantine, writer = map(Path, checked)
-    application = cache.parent
-    installation = application.parent
     if (
-        installation.name != "retrieval"
-        or application.name != "application"
-        or cache.name != "cache"
-        or quarantine != application / "quarantine"
-        or writer != installation / "transfer/downloads"
+        not isinstance(path, str)
+        or SAFE_PATH.fullmatch(path) is None
+        or os.path.normpath(path) != path
+        or path.startswith(("/etc", "/run", "/mnt/appdata/popcorntv-staging"))
     ):
+        raise CheckRefusal("storage_path_invalid")
+    if Path(path).parts[-3:] != ("retrieval", "transfer", "downloads"):
         raise CheckRefusal("storage_layout_unsupported")
-    # Eviction uses rename(2). Separate Docker binds would cross a mount boundary.
-    info = application.lstat()
+    info = os.lstat(path)
     if (
-        info.st_uid != _UID
+        not stat.S_ISDIR(info.st_mode)
+        or os.path.realpath(path) != path
+        or info.st_uid != _UID
         or stat.S_IMODE(info.st_mode) != 0o700
-        or not stat.S_ISDIR(info.st_mode)
-        or set(os.listdir(application)) != {"cache", "quarantine"}
-        or any(child.stat().st_dev != info.st_dev for child in (cache, quarantine))
     ):
         raise CheckRefusal("storage_directory_unsafe")
-    return [str(application), str(writer)]
+    # Never hand the server the controller's private root (WireGuard file, password).
+    if any(
+        os.path.lexists(os.path.join(path, name))
+        for name in ("installation.json", "wg0.conf", "retrieval")
+    ):
+        raise CheckRefusal("storage_directory_unsafe")
+    uuid = run(["findmnt", "--noheadings", "--output", "UUID", "--target", path])
+    if uuid.strip() != client.get("storageId"):
+        raise CheckRefusal("storage_identity_changed")
+    return path
 
 
-def check_model(stage: Path, paths: list[str], run: Run) -> None:
+def check_model(stage: Path, path: str, run: Run) -> None:
     """Refuse a merged model that widens the overlay, above all a directory bind of /etc/popcorntv."""
     raw = run(
         [
@@ -209,8 +180,7 @@ def check_model(stage: Path, paths: list[str], run: Run) -> None:
     expected = {
         "/" + RUN: True,
         "/" + CONFIG: True,
-        paths[0]: False,  # shared eviction mount
-        paths[1]: True,  # native writer root
+        path: True,  # native writer root
     }
     observed: dict[str, bool] = {}
     for volume in server.get("volumes", []):
@@ -228,18 +198,15 @@ def check_model(stage: Path, paths: list[str], run: Run) -> None:
         raise CheckRefusal("overlay_model_unexpected")
 
 
-def check(
-    stage: Path, generation: str, *, root: Path = ROOT, run: Run = _run
-) -> list[str]:
+def check(stage: Path, generation: str, *, root: Path = ROOT, run: Run = _run) -> str:
     config = read_config(root)
     check_unit(generation, run)
     check_sockets(root, config)
-    paths = storage_paths(config, run)
-    # The overlay reads these two variables; Compose inherits them for `config`.
-    for key, path in zip(ENVIRONMENT, paths, strict=True):
-        os.environ[key] = path
-    check_model(stage, paths, run)
-    return paths
+    path = storage_path(config, run)
+    # The overlay reads this variable; Compose inherits it for `config`.
+    os.environ[ENVIRONMENT] = path
+    check_model(stage, path, run)
+    return path
 
 
 def main(argv: list[str]) -> int:
@@ -247,7 +214,7 @@ def main(argv: list[str]) -> int:
         print("pi-staging.retrieval_refused:arguments_invalid", file=sys.stderr)
         return 2
     try:
-        paths = check(Path(argv[0]), argv[1])
+        path = check(Path(argv[0]), argv[1])
     except CheckRefusal as error:
         print(f"pi-staging.retrieval_refused:{error}", file=sys.stderr)
         return 1
@@ -261,7 +228,7 @@ def main(argv: list[str]) -> int:
     ):
         print("pi-staging.retrieval_refused:retrieval_unconfirmed", file=sys.stderr)
         return 1
-    print("\n".join(paths))
+    print(path)
     return 0
 
 

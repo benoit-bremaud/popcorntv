@@ -109,3 +109,8 @@ Sensitivity: F2 overtakes only when simplicity reaches about 50.
   [five writable self-binds](../../../deploy/local-retrieval/README.md#native-runtime-mounts).
   The server can write cache and quarantine. Its downloads view is read-only. Every
   writable alias of downloads requires a guarded process. Pi qualification remains open.
+- Amendment 2026-12-23 (#566, option A): the server no longer writes retrieval files, so the
+  `application` self-bind and its writable server bind are removed. Four self-binds remain. The
+  engine creates each empty film file in `transfer/downloads` through a fixed helper of the guarded
+  client ([sequence](../diagrams/on-demand-retrieval/02-sequence-film-file-creation.md)).
+  Deleting a film on the Pi stays refused until the owner decides how it is done.

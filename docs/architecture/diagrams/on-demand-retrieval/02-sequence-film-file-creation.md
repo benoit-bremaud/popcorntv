@@ -1,10 +1,10 @@
 # Sequence diagram — film file creation
 
-SEQ-film-file-creation proposes how the engine creates the empty film file that the server reserved,
+SEQ-film-file-creation shows how the engine creates the empty film file that the server reserved,
 in the only folder that the client can later write.
 
 > **Feature**: epic #306, issue #566
-> **Status**: proposed, not implemented, not qualified on the Pi
+> **Status**: engine side implemented, server side pending, not qualified on the Pi
 > **Related ADRs**: ADR-0048, ADR-0053, ADR-0054
 > **See also**: [source preparation](02-sequence-source-preparation.md),
 > [stopped relocation](02-sequence-stopped-relocation.md),

@@ -331,6 +331,9 @@ opening and its priority, and a favourite flag that protects the generation from
 
 ### Effective eviction (#311)
 
+> On the Pi the server has no writable retrieval bind since #566, so it cannot do the deletion
+> described here. Eviction stays refused there until the owner decides how a film is deleted.
+
 A single durable eviction intent serializes destructive work. Claiming it recomputes the pressure
 policy inside the SQLite write transaction, then blocks new pins, growth and protection changes
 on that generation. Every allocation waits while an eviction is unresolved. The source adapter

@@ -533,6 +533,22 @@ this new image, privileged helper role or the actual Pi installation. Startup au
 construction, external process lifetime and application activation remain pending.
 
 
+## Film file creation
+
+Candidate `5.3.0-guard.8` adds `/usr/local/bin/client-film-create` (#566). The engine runs it once per
+`create_payload` request (protocol version 8 on `control.sock`), while the client view is still
+read-only. It creates the folder of one generation and its empty `payload` file as uid 1000, through a
+private writable clone that disappears with the helper. The request holds a generation, never a path.
+`retrieval_film.py` commits one generation per attempt in the native journal, then reads the file back
+through the host view. A repeated request returns the same empty file or refuses.
+[Sequence](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-film-file-creation.md).
+
+The journal has a new `films` table. A journal made by an older engine lacks it, and creation is refused.
+
+`retrieval-contract` runs the helper on a disposable AMD64 ext4 image. ARM64 and the Pi are not
+measured. Nothing deletes a film yet.
+
+
 ## Inactive native authority and service composition
 
 `NativeAuthorityProvider` composes actual readonly/preparation/writable process, view, network,
@@ -622,8 +638,7 @@ These stay False on a real host until an owner decision or qualification. The en
 refuses registration and control.
 
 - **All writers**: the client must be present and guarded even during its read-only phase.
-  A read-only server bind and separate cache and quarantine directories do not by themselves
-  grant write access to downloads. A writable mount of the entire volume, any parent of
+  A read-only server bind does not by itself grant write access to downloads. A writable mount of the entire volume, any parent of
   downloads or any subtree still requires a guarded process. An unreadable snapshot refuses
   qualification. A writable host volume root blocks admission. Mount visibility
   alone does not establish the absence of inherited writable file descriptors.
@@ -645,7 +660,7 @@ the dedicated volume remains writable at the filesystem level but its host mount
 read-only. A filesystem-wide read-only remount would also disable the journal.
 
 The native reader checks the complete findmnt tree before and after each observation.
-Exactly five writable self-binds are permitted under `<storage>/retrieval`:
+Exactly four writable self-binds are permitted under `<storage>/retrieval`:
 
 | Relative path | Purpose |
 | --- | --- |
@@ -653,7 +668,6 @@ Exactly five writable self-binds are permitted under `<storage>/retrieval`:
 | `config` | Client state |
 | `prowlarr` | Indexer state |
 | `resolv.conf` | Gateway resolver file |
-| `application` | Only `cache` and `quarantine`, sharing one mount for atomic rename |
 
 Each bind must retain its original filesystem root, device, UUID, type and
 `nosuid,nodev,noexec` flags. No additional children or nested mounts are allowed.
@@ -663,7 +677,7 @@ writer bind. Never grant a process an exception just because it shares the host 
 
 With the installation's existing `MEDIA_ROOT` setting, run the following as its owner
 in the host mount namespace. The check reads the layout and manifest without starting any
-service. It requires the five self-binds above and rejects writable aliases of downloads.
+service. It requires the four self-binds above and rejects writable aliases of downloads.
 A pass covers this namespace only. It does not qualify the quota or other processes.
 
 ```sh
@@ -671,7 +685,7 @@ MEDIA_ROOT=<library path or none> python3 -B scripts/local_retrieval.py check-la
 ```
 
 No mount is created by the reader. Qualify on disposable
-storage first, including journal recovery, quarantine moves, guard promotion, quota
+storage first, including journal recovery, film creation, guard promotion, quota
 inspection and withdrawal. A failed observation blocks admission. Do not change the
 Pi layout while a service holds the previous mount or writable file descriptors.
 
