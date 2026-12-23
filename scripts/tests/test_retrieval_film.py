@@ -10,7 +10,9 @@ import os
 import shutil
 import sqlite3
 import struct
+import subprocess
 import tempfile
+import time
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import replace
@@ -599,3 +601,77 @@ def test_shared_contract_frames_are_those_of_the_service(
     assert service.exchange(raw, bytes.fromhex(request["macHex"])) == (
         struct.pack("!I", len(body)) + body + bytes.fromhex(response["macHex"])
     )
+
+
+# The real server transport and read-only cache view, against the real engine socket.
+SERVER = """
+import { createNativeMovieTransports } from './src/retrieval/native-control-transport.ts';
+import { openCacheFiles } from './src/retrieval/cache-files.ts';
+const { request, root, socketPath } = JSON.parse(process.argv[1]);
+const now = request.issuedAtMs;
+const key = Buffer.from(Array.from({ length: 32 }, (_, i) => i));
+const transport = createNativeMovieTransports({
+  socketPath, client: request.client, now: () => now,
+  credential: { name: 'film-test', key, expiresAtMs: now + 60000 },
+});
+const row = { ...request.binding, id: request.binding.generationId, cacheObject: null };
+const view = openCacheFiles(root, null, 65536, undefined, { readonlyPayloads: true });
+try {
+  const receipt = await transport.createPayload(row, AbortSignal.timeout(20000));
+  if (!receipt) throw Error('Creation refused');
+  console.log(JSON.stringify(view.verifyCreated(row.id, receipt)));
+} finally { view.close(); }
+"""
+
+
+@pytest.mark.parametrize("wrong_inode", [False, True])
+def test_server_and_engine_agree_on_one_film_file(
+    h: FilmFixture, wrong_inode: bool
+) -> None:
+    h.generation = h.destination.generation_id
+    h.locate(h.binding.attempt_id)
+    with tempfile.TemporaryDirectory(prefix="pctv-film-") as directory:
+        path = Path(directory) / "control.sock"
+        data = {
+            "request": h.request(),
+            "root": str(h.film.parent.parent),
+            "socketPath": str(path),
+        }
+        command = ["node", "--import", "tsx", "--input-type=module", "-e", SERVER]
+        # Closing the endpoint withdraws the client, so every step stays inside.
+        with NativeControlServer(path, h.film_service) as server:
+            with subprocess.Popen(
+                [*command, json.dumps(data)],
+                cwd=Path(__file__).resolve().parents[2] / "apps/server",
+                stdout=subprocess.PIPE,
+                text=True,
+            ) as child:
+                server.timeout, deadline = 0.1, time.monotonic() + 60
+                while child.poll() is None and time.monotonic() < deadline:
+                    server.handle_request()
+                child.kill()
+                output = child.communicate()[0]
+            assert child.returncode == 0
+            identity = json.loads(output)
+            info, folder = h.film.stat(), h.film.parent.stat()
+            assert identity["device"] == str(info.st_dev)
+            assert identity["inode"] == str(info.st_ino)
+            assert identity["directoryInode"] == str(folder.st_ino)
+            # The identity that the server measured is the one that the engine then checks.
+            with closing(sqlite3.connect(h.app_database)) as db, db:
+                db.execute(
+                    "UPDATE retrieval_cache_generations SET cache_object=?",
+                    (output.strip(),),
+                )
+            right = RelocationDestination(
+                h.generation, info.st_dev, info.st_ino, folder.st_ino
+            )
+            if wrong_inode:
+                h.destination = replace(right, inode=info.st_ino + 1)
+                assert h.step("relocate") == "unavailable"
+                assert "setLocation" not in h.http_calls
+                assert h.count("stop") == 0
+            h.destination = right
+            assert [h.step("relocate"), h.step("promote")] == ["preparation"] * 2
+            assert h.http_calls.count("setLocation") == 1
+            assert h.film.stat().st_ino == info.st_ino
