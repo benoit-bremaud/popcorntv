@@ -137,12 +137,9 @@ export class CacheRepository {
           const rows = this.list();
           if (!rows.length) this.files.sample([]);
           const film = rows[0];
-          if (
-            rows.length > 1 ||
-            (film?.cacheObject &&
-              (this.eviction() || !this.accepted(film) || !this.hasHeadroom(film, 0)))
-          )
+          if (rows.length > 1 || (film?.cacheObject && (this.eviction() || !this.accepted(film))))
             throw new Error('Cannot recover native film identity');
+          if (film?.cacheObject) this.assertIdentity(film);
         }
         const epoch = randomUUID();
         this.db
@@ -153,7 +150,7 @@ export class CacheRepository {
         this.db
           .update(generations)
           .set({
-            // The native watchdog must never see a bound film between epochs.
+            // Publish the new epoch and the matching file binding in one transaction.
             reconciledEpoch: this.readonlyPayloads
               ? sql<
                   string | null
@@ -197,6 +194,7 @@ export class CacheRepository {
             ? { state: 'already_reserved', generation: existing }
             : { state: 'identity_conflict' };
         }
+        if (this.readonlyPayloads && rows.length) return { state: 'identity_conflict' };
         if (rows.some((row) => row.reconciledEpoch !== epoch))
           return { state: 'reconciliation_required' };
         // A promise that provision() must refuse would never get bytes, nor ever be released.
@@ -300,6 +298,15 @@ export class CacheRepository {
     );
   }
 
+  /**
+   * Throws unless the bound file is still the exact one. No free space is asked for: the bytes are
+   * already reserved, and an existing writer must stay stoppable. The film may also start again,
+   * because the engine checks its own quota before every start.
+   */
+  private assertIdentity(row: CacheGeneration): void {
+    this.files.sample([row]);
+  }
+
   /** Native pins require a current epoch. Restore identity only, never previous byte permissions. */
   requalify(epoch: string, id: string): CacheGeneration | undefined {
     return this.db.transaction(
@@ -310,10 +317,10 @@ export class CacheRepository {
           !this.current(epoch) ||
           this.eviction() ||
           !row?.cacheObject ||
-          !this.accepted(row) ||
-          !this.hasHeadroom(row, 0)
+          !this.accepted(row)
         )
           return undefined;
+        this.assertIdentity(row);
         this.db
           .update(generations)
           .set({
@@ -359,6 +366,7 @@ export class CacheRepository {
         try {
           cacheObject = this.files.verifyCreated(id, identity);
         } catch {
+          // log: n/a — a file that does not match is refused; the caller reports the failed creation.
           return false;
         }
         return this.bindCreated(epoch, row, cacheObject);

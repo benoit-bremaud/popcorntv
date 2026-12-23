@@ -121,7 +121,7 @@ def test_helpers_read_the_quota_before_and_after_a_real_promotion(
     assert created[1] == repeated[1] == 0, (created, repeated)
     for answer in (created, repeated):
         receipt = json.loads(answer[2])
-        assert [receipt["directoryInode"], receipt["inode"]] == stored[:2]
+        assert stored[:2] == [receipt["directoryInode"], receipt["inode"]]
     assert stored[2:] == [1000, 1000, 0o100600, 0]
     assert full[1] != 0, full
     assert full[2] == ""

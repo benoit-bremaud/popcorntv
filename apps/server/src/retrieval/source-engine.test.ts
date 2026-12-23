@@ -744,15 +744,9 @@ it.each(['confirmed', 'pending'] as const)(
     const cache = h.makeCache();
     const restarted = h.make({ grants, cache });
     h.events.length = 0;
-    if (state === 'pending') {
-      await expect(restarted.recover()).rejects.toThrow();
-      expect(h.events).toEqual(['stop']);
-      expect(h.db.select().from(retrievalRateGrants).get()).toEqual(prior);
-    } else {
-      await restarted.recover();
-      expect(h.events).toEqual(['stop', 'relocated']);
-      expect(h.db.select().from(retrievalRateGrants).all()).toEqual([]);
-    }
+    await restarted.recover();
+    expect(h.events).toEqual(['stop', 'relocated']);
+    expect(h.db.select().from(retrievalRateGrants).all()).toEqual([]);
     await cache.stop();
   },
 );

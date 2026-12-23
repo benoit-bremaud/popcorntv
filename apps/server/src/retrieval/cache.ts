@@ -127,7 +127,7 @@ export class RetrievalCache {
 
   /**
    * Resumes a durable eviction before rehashing retained owned objects; no path is adopted.
-   * Rows already reconciled in this epoch are skipped, so a retry resumes the work; every
+   * Rows a writable cache already reconciled in this epoch are skipped, so a retry resumes; every
    * row is tried before reporting the first failure. Local hashing has no overall deadline
    * (only stop() or the caller cancel it); each adapter call keeps its own bound. A row whose
    * adapter call fails counts as failed once that call has settled; an adapter that ignores
@@ -148,10 +148,9 @@ export class RetrievalCache {
         // One row at a time on purpose: each reconciliation owns the adapter slot.
         for (const row of this.repository.list()) {
           bounded.throwIfAborted();
-          const outcome =
-            this.repository.readonlyPayloads && prepare
-              ? await this.recoverNative(row, bounded, prepare) // NOSONAR
-              : await this.recoverRow(row, bounded); // NOSONAR
+          const outcome = this.repository.readonlyPayloads
+            ? await this.recoverNative(row, bounded, prepare) // NOSONAR
+            : await this.recoverRow(row, bounded); // NOSONAR
           if (outcome === 'reconciled') count += 1;
           else if (outcome === 'failed') failed ??= row.id;
         }
@@ -168,8 +167,9 @@ export class RetrievalCache {
   private async recoverNative(
     row: CacheGeneration,
     signal: AbortSignal,
-    prepare: (row: CacheGeneration, signal: AbortSignal) => Promise<void>,
+    prepare?: (row: CacheGeneration, signal: AbortSignal) => Promise<void>,
   ): Promise<'reconciled' | 'failed'> {
+    if (!prepare) return 'failed';
     if (!row.cacheObject && !(await this.provision(row, signal))) return 'failed';
     const current = this.repository.requalify(this.epoch, row.id);
     if (!current) return 'failed';
@@ -178,13 +178,10 @@ export class RetrievalCache {
     return (await this.reconcileOrFail(current, signal)) ? 'reconciled' : 'failed';
   }
 
-  /** A lost engine reply can leave an empty file. Replay the same reservation before releasing anything. */
   private async recoverRow(
     row: CacheGeneration,
     signal: AbortSignal,
   ): Promise<'reconciled' | 'released' | 'failed'> {
-    if (!row.cacheObject && this.repository.readonlyPayloads)
-      return (await this.provision(row, signal)) ? 'reconciled' : 'failed';
     if (row.reconciledEpoch === this.epoch) return 'reconciled';
     if (!row.cacheObject)
       return this.repository.release(this.epoch, row.id) ? 'released' : 'failed';

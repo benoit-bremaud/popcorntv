@@ -355,6 +355,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         (target) => retrievalScheduler?.hasAuthorizedDemand(target) ?? false,
       )
     : options.retrieval;
+  // A guarded create can take 30 seconds. Only the scheduler stop cycle retains its 10-second budget.
+  const cycleBudgetMs = options.retrievalConfig ? 45_000 : undefined;
   retrievalScheduler = retrieval
     ? new RetrievalScheduler(
         retrieval.engine,
@@ -363,8 +365,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         retrieval.settings,
         retrieval.now,
         undefined,
-        // A guarded create can take 30 seconds. Shutdown retains its shorter deadline.
-        options.retrievalConfig ? 45_000 : undefined,
+        cycleBudgetMs,
       )
     : null;
   registerRetrievalSchedulerRoutes(app, {

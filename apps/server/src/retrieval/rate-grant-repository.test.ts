@@ -207,3 +207,23 @@ it('renews the complete stable set atomically and refuses foreign identities or 
     ),
   ).toBe(false);
 });
+
+it('settles an interrupted grant only after a fresh paused readback with its old token', () => {
+  const h = fixture();
+  const { row, control } = h.seed(1);
+  const target = control.targetId;
+  const paused = h.observation(row, 1, 'paused');
+  expect(h.grants.publish(row, control, paused)).toBe(true);
+  const grant = h.db.select().from(schema.retrievalRateGrants).get()!;
+  expect(h.grants.reconcilePaused(row, target, paused, grant.token)).toBe(false);
+  h.db.update(schema.retrievalRateGrants).set({ epoch: randomUUID() }).run();
+  expect(h.grants.reconcilePaused(row, target, paused, randomUUID())).toBe(false);
+  expect(
+    h.grants.reconcilePaused(row, target, h.observation(row, 60, 'running'), grant.token),
+  ).toBe(false);
+  h.advance(5001);
+  expect(h.grants.reconcilePaused(row, target, paused, grant.token)).toBe(false);
+  expect(h.grants.reconcilePaused(row, target, h.observation(row, 1, 'paused'), grant.token)).toBe(
+    true,
+  );
+});

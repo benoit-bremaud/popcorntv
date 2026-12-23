@@ -12,6 +12,7 @@ import sqlite3
 import struct
 import subprocess
 import tempfile
+import threading
 import time
 from collections.abc import Callable
 from contextlib import closing
@@ -135,7 +136,7 @@ class FilmFixture(AuthorityFixture):
                 (epoch if taken_back else None,),
             )
             db.execute(
-                "INSERT INTO retrieval_rate_grants(generation_id,target_id,epoch,token,issued_at_ms,expires_at_ms,maximum_rate,wanted_rate,state) VALUES (?,?,?,?,?,?,1,1,'confirmed')",
+                "INSERT OR REPLACE INTO retrieval_rate_grants(generation_id,target_id,epoch,token,issued_at_ms,expires_at_ms,maximum_rate,wanted_rate,state) VALUES (?,?,?,?,?,?,1,1,'confirmed')",
                 (
                     self.generation,
                     target,
@@ -145,6 +146,9 @@ class FilmFixture(AuthorityFixture):
                     self.now + 30_000,
                 ),
             )
+
+    def steps(self, *operations: str) -> list[str]:
+        return [self.step(operation) for operation in operations]
 
     def step(self, operation: str) -> str:
         value = self.request() | {
@@ -388,8 +392,9 @@ def test_other_requests_of_this_version_are_refused(
     h: FilmFixture, change: dict[str, object]
 ) -> None:
     raw = encode({**h.request(), **change})
+    signature = mac(raw)
     with pytest.raises(Refusal):
-        h.film_service.exchange(raw, mac(raw))
+        h.film_service.exchange(raw, signature)
     assert h.grants == []
 
 
@@ -435,8 +440,9 @@ def controller(
 def test_a_valid_but_different_second_view_is_refused(
     h: FilmFixture, change: Callable[[FilmAuthority], object], reason: str
 ) -> None:
+    film, request = controller(h, change), h.request()
     with pytest.raises(Refusal, match=reason):
-        controller(h, change).create(h.request())
+        film.create(request)
     assert h.rows() == [(h.generation, None)]
 
 
@@ -445,8 +451,9 @@ def test_a_slow_creation_is_refused(h: FilmFixture) -> None:
         h.elapsed += 25
 
     h.during = slow
+    film, request = controller(h, lambda proof: proof), h.request()
     with pytest.raises(Refusal, match="film_deadline"):
-        controller(h, lambda proof: proof).create(h.request())
+        film.create(request)
     assert h.rows() == [(h.generation, None)]
 
 
@@ -454,9 +461,10 @@ def test_controller_belongs_to_its_process(
     h: FilmFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     owned = FilmFileController(h.root, h.provider.film, execute=h.helper)
+    request = h.request()
     monkeypatch.setattr(owned, "_pid", 1)
     with pytest.raises(Refusal, match="film_scope_unavailable"):
-        owned.create(h.request())
+        owned.create(request)
 
 
 @pytest.fixture
@@ -475,13 +483,13 @@ def test_each_step_of_a_created_film_can_be_asked_again(created: FilmFixture) ->
     # Recorded by the server: the same empty file is returned.
     assert h.send()["kind"] == "payload"
     asked = len(h.grants)
-    assert [h.step("relocate"), h.step("relocate")] == ["preparation"] * 2
+    assert h.steps("relocate", "relocate") == ["preparation"] * 2
     # Moved: the creation is over. It is refused without running the helper.
     assert h.send()["kind"] == "unavailable"
-    assert [h.step("promote"), h.step("promote")] == ["preparation"] * 2
+    assert h.steps("promote", "promote") == ["preparation"] * 2
     h.film.write_bytes(b"film")
     # Writable, with data: the server repeats both steps after a restart.
-    assert [h.step("relocate"), h.step("promote")] == ["preparation"] * 2
+    assert h.steps("relocate", "promote") == ["preparation"] * 2
     assert h.send()["kind"] == "unavailable"
     assert len(h.grants) == asked
     assert h.http_calls.count("setLocation") == 1
@@ -496,7 +504,7 @@ def test_uncertain_step_of_a_created_film_is_never_repeated(
     created: FilmFixture, table: str, operation: str
 ) -> None:
     h = created
-    assert [h.step("relocate"), h.step("promote")] == ["preparation"] * 2
+    assert h.steps("relocate", "promote") == ["preparation"] * 2
     with runtime.locked(h.root), operator_database(h.root) as db:
         db.execute(f"UPDATE {table} SET state='started'")
     assert h.step(operation) == "unavailable"
@@ -510,7 +518,7 @@ def test_a_server_restart_lets_the_running_film_only_be_stopped(
     created: FilmFixture,
 ) -> None:
     h = created
-    assert [h.step("relocate"), h.step("promote")] == ["preparation"] * 2
+    assert h.steps("relocate", "promote") == ["preparation"] * 2
     h.restart()
     h.info[0]["state"] = "downloading"
     assert h.film_service.supervise() is True
@@ -528,7 +536,7 @@ def test_the_watchdog_waits_for_the_stop_only_when_the_film_is_taken_back(
     created: FilmFixture, taken_back: bool
 ) -> None:
     h, clock = created, [0.0]
-    assert [h.step("relocate"), h.step("promote")] == ["preparation"] * 2
+    assert h.steps("relocate", "promote") == ["preparation"] * 2
     with tempfile.TemporaryDirectory(prefix="pctv-film-") as directory:
         endpoint = NativeControlServer(
             Path(directory) / "control.sock", h.film_service, monotonic=lambda: clock[0]
@@ -548,6 +556,118 @@ def test_the_watchdog_waits_for_the_stop_only_when_the_film_is_taken_back(
             assert h.count("stop") == 1
         finally:
             endpoint.server_close()
+
+
+@pytest.fixture
+def running(created: FilmFixture) -> FilmFixture:
+    """A promoted film whose transfer runs under the grant of an earlier server epoch."""
+    assert created.steps("relocate", "promote") == ["preparation"] * 2
+    created.restart()
+    created.info[0]["state"] = "downloading"
+    assert created.film_service.supervise()
+    return created
+
+
+def on_ledger_read(
+    h: FilmFixture, monkeypatch: pytest.MonkeyPatch, act: Callable[[int], None]
+) -> list[int]:
+    """Call `act` before each opening of the application database by the engine."""
+    connect, reads, busy = sqlite3.connect, [0], [False]
+
+    def opened(name: str, **options: object) -> sqlite3.Connection:
+        if h.app_database.name in str(name) and not busy[0]:
+            reads[0] += 1
+            busy[0] = True
+            try:
+                act(reads[0])
+            finally:
+                busy[0] = False
+        return connect(name, **options)  # type: ignore[call-overload,no-any-return]
+
+    monkeypatch.setattr(sqlite3, "connect", opened)
+    return reads
+
+
+def test_a_restart_inside_a_check_keeps_the_client(
+    running: FilmFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    h, at = running, [0]
+    reads = on_ledger_read(
+        h, monkeypatch, lambda read: h.restart() if read == at[0] else None
+    )
+    assert h.film_service.supervise()
+    total, repeated = reads[0], 0
+    assert total > 10
+    # One look reads the ledger about 200 times: a step of 17 spreads the moments over the
+    # whole look without falling at the same point of its repeated reads.
+    for at[0] in range(1, total + 1, 17):
+        reads[0] = 0
+        assert h.film_service.supervise(), at[0]
+        repeated += reads[0] > total
+    # Without the second look, these restarts would have stopped the client for good.
+    assert repeated > 0
+    assert h.count("stop") == 0
+
+
+@pytest.mark.parametrize("kind", ["not taken back", "changes again"])
+def test_a_second_failed_look_stops_the_client(
+    running: FilmFixture, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    h = running
+
+    def act(read: int) -> None:
+        if kind == "changes again":
+            h.restart()
+        elif read == 4:
+            h.restart(taken_back=False)
+
+    on_ledger_read(h, monkeypatch, act)
+    assert not h.film_service.supervise()
+    assert h.count("stop") == 1
+
+
+def test_a_short_database_lock_keeps_the_client(running: FilmFixture) -> None:
+    h = running
+    with closing(
+        sqlite3.connect(h.app_database, isolation_level=None, check_same_thread=False)
+    ) as server:
+        server.execute("PRAGMA locking_mode=EXCLUSIVE")
+        server.execute("BEGIN EXCLUSIVE")
+        opened = threading.Timer(0.1, server.close)
+        opened.start()
+        try:
+            assert h.film_service.supervise()
+        finally:
+            opened.join()
+    assert h.count("stop") == 0
+
+
+@pytest.mark.parametrize(
+    ("operation", "code", "stops"),
+    [
+        ("read", "runtime_observation_changed", 0),
+        ("read", "runtime_quota_changed", 1),
+        ("stop", "runtime_observation_changed", 1),
+    ],
+)
+def test_only_a_read_leaves_a_changed_ledger_to_the_next_check(
+    running: FilmFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    operation: str,
+    code: str,
+    stops: int,
+) -> None:
+    def refuse(*_: object) -> bytes:
+        raise Refusal(code)
+
+    controller = running.film_service._controller
+    monkeypatch.setattr(controller, "observe", refuse)
+    monkeypatch.setattr(controller, "apply", refuse)
+    value = running.request() | {"operation": operation, "version": 1}
+    raw = encode(value)
+    answer = running.film_service.exchange(raw, mac(raw))
+    assert decode(answer, str(value["requestId"]), 1)["kind"] == "unavailable"
+    assert running.count("stop") == stops
 
 
 # Shared contract frames, like native-search-v7.json: the server suite can replay the same file.
@@ -672,6 +792,6 @@ def test_server_and_engine_agree_on_one_film_file(
                 assert "setLocation" not in h.http_calls
                 assert h.count("stop") == 0
             h.destination = right
-            assert [h.step("relocate"), h.step("promote")] == ["preparation"] * 2
+            assert h.steps("relocate", "promote") == ["preparation"] * 2
             assert h.http_calls.count("setLocation") == 1
             assert h.film.stat().st_ino == info.st_ino

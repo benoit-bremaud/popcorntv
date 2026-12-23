@@ -17,7 +17,13 @@ import local_retrieval as runtime
 from retrieval_config import Refusal
 from retrieval_dispatch import DispatchBinding, _decode_binding, operator_database
 from retrieval_registration import StoppedRegistrationController, _record, _uuid
-from retrieval_source_pin import FILE, MAX_DATABASE_BYTES, _directory, _private
+from retrieval_source_pin import (
+    FILE,
+    LEDGER_WAIT,
+    MAX_DATABASE_BYTES,
+    _directory,
+    _private,
+)
 
 SELECTOR_KEYS = {
     "attemptId",
@@ -105,7 +111,7 @@ class NativeRegistrationBridge:
                     sqlite3.connect(
                         self._database.as_uri() + "?mode=ro",
                         uri=True,
-                        timeout=0,
+                        timeout=LEDGER_WAIT,
                         isolation_level=None,
                     )
                 ) as db:

@@ -18,6 +18,9 @@ sequenceDiagram
   loop [every second while the engine runs]
     E->>L: check the film, its epoch and its rate grant
     E->>C: check the transfer
+    opt [only the ledger changed during the check]
+      E->>L: check everything once more
+    end
     break [a check fails]
       E->>C: stop the client for good, close the channel
     end
@@ -33,9 +36,9 @@ sequenceDiagram
     S->>E: read, then stop
     E->>C: stop, read back the paused state
     E-->>S: paused
-    alt [grant confirmed]
-      S->>L: delete exactly this grant
-    else [grant pending]
+    alt [paused state read again, same grant]
+      S->>L: delete exactly this grant, confirmed or pending
+    else [pause not confirmed]
       Note over S,L: the grant stays and recovery fails
     end
   end
@@ -50,4 +53,14 @@ sequenceDiagram
   allows a start or a new rate.
 - If the server stays away until the grant expires while the film runs, the engine stops the client.
   Recovery then fails, and a new session is needed (#564).
+- A grant is pending when the answer to a start was lost. The transfer may then be running, so only a fresh
+  paused state removes the grant.
+- The server asks for no free space to take the film back: it adds no byte. The engine keeps its own
+  rule: when the volume falls below its reserve, it stops the client, and a new session is needed (#564).
+- The second look covers reads only. If the epoch changes while a start, stop, rate, relocation or
+  promotion command runs, the engine stops the client, because the effect of that command is
+  uncertain. A film creation is the exception: it is asked again.
+- The stop and the first look may each take 45 seconds, because the engine checks everything first.
+- The new epoch may be written in the middle of a check. The engine then checks everything once more, and
+  stops the client only if that check fails too.
 - An uncertain relocation or promotion is refused, never repeated.

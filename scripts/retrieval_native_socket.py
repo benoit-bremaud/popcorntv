@@ -38,6 +38,15 @@ MAX_REQUEST = 3 * 1024 * 1024
 MAX_RESPONSE = 4 * 1024 * 1024
 REQUEST_DOMAIN = b"pctv-native-request-v1\n"
 RESPONSE_DOMAIN = b"pctv-native-response-v1\n"
+# Two reads of one check differ, for example because a restarting server wrote its new epoch.
+LEDGER_CHANGED = frozenset(
+    {
+        "control_snapshot_changed",
+        "rate_grant_changed",
+        "runtime_observation_changed",
+        "source_pin_snapshot_changed",
+    }
+)
 CLIENT_KEYS = {"clientId", "installationId", "namespaceId", "storageId"}
 BINDING_KEYS = {
     "attemptId",
@@ -211,6 +220,11 @@ class NativeControlService:
             return False
 
     def supervise(self) -> bool:
+        """Withdraw on a failed check, but look again once if the ledger only changed meanwhile."""
+        result = self._supervise(True)
+        return self._supervise(False) is True if result is None else result
+
+    def _supervise(self, retry: bool) -> bool | None:
         """Derive the actual readonly/writable phase from private history; never adopt a caller victim."""
         selected: str | None = None
         work: tuple[DispatchBinding, RelocationDestination] | None = None
@@ -268,7 +282,9 @@ class NativeControlService:
             UnicodeError,
             TypeError,
             KeyError,
-        ):
+        ) as error:
+            if retry and str(error) in LEDGER_CHANGED:
+                return None
             if selected is not None:
                 self._withdraw_client(selected)
             logging.getLogger("retrieval").warning(
@@ -622,8 +638,10 @@ class NativeControlService:
             UnicodeError,
             TypeError,
             KeyError,
-        ):
-            self._withdraw(binding)
+        ) as error:
+            # A read changes nothing: the next one-second check decides on the new ledger state.
+            if value["operation"] != "read" or str(error) not in LEDGER_CHANGED:
+                self._withdraw(binding)
             raise
 
 
