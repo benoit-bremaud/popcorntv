@@ -598,9 +598,12 @@ refuses registration and control.
   downloads or any subtree still requires a guarded process. An unreadable snapshot refuses
   qualification. A writable host volume root blocks admission. Mount visibility
   alone does not establish the absence of inherited writable file descriptors.
-- **Project id**: if reading limits fails with a permission error after verifying project
-  inheritance, the reader retains the measured project only for the same device and inode.
-  Physical quota remains unqualified without live limits.
+- **Project quota**: the engine uses the observed client mount to select
+  `client-quota-readonly` before promotion or `client-quota-read` on a writable view.
+  The client reader checks the view again before and after the read. A changed mount,
+  refused helper or expired observation leaves the project unverified. The engine needs
+  no host quota capability. The operator record must still match both live hard limits.
+  Measure the full five-second authority budget on the Pi before enabling retrieval.
 - **Rate unit**: qBittorrent 5.3.0 stores the global limits in KiB/s and reports `dl_limit` and
   `alt_dl_limit` in bytes/s (measured on the pinned AMD64 image, #563). The reader requires
   `1 ≤ limit ≤ maximum_rate` for both, in bytes/s. Zero, unlimited or unset reads False.

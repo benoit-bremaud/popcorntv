@@ -128,7 +128,7 @@ class NativeRuntimeConfiguration:
 
 
 Enforcement = Callable[
-    [DispatchBinding, RelocationDestination | None], NativeEnforcementObservation
+    [DispatchBinding, RelocationDestination | None, float], NativeEnforcementObservation
 ]
 
 

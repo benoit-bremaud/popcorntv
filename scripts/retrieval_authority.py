@@ -96,7 +96,7 @@ class NativeAuthorityProvider:
         preparation: ReadonlyPreparationInspector,
         writable_runtime: WritableRuntimeInspector,
         enforcement: Callable[
-            [DispatchBinding, RelocationDestination | None],
+            [DispatchBinding, RelocationDestination | None, float],
             NativeEnforcementObservation,
         ],
         maximum_rate: int,
@@ -149,9 +149,10 @@ class NativeAuthorityProvider:
         writer: WriterIncarnation,
         device: int,
         inode: int,
+        started: float,
     ) -> NativeEnforcementObservation:
         binding.validate()
-        proof = self._enforcement(binding, destination)
+        proof = self._enforcement(binding, destination, started)
         if (
             not isinstance(proof, NativeEnforcementObservation)
             or not isinstance(proof.writer, WriterIncarnation)
@@ -371,7 +372,9 @@ class NativeAuthorityProvider:
             binding.namespace_id,
         ):
             raise Refusal("native_authority_identity_changed")
-        proof = self._qualify(binding, None, measured.writer, view.device, view.inode)
+        proof = self._qualify(
+            binding, None, measured.writer, view.device, view.inode, started
+        )
         others = self._other_jobs(binding, started)
         credentials = bool(self.password())
         self._budget(started)
@@ -413,7 +416,9 @@ class NativeAuthorityProvider:
                 writable.observed_at_ms,
             )
         self._budget(started)
-        proof = self._qualify(binding, destination, writer, view.device, view.inode)
+        proof = self._qualify(
+            binding, destination, writer, view.device, view.inode, started
+        )
         if not source.pins:
             raise Refusal("native_authority_pin_unavailable")
         self.password()
@@ -445,7 +450,7 @@ class NativeAuthorityProvider:
         self._budget(started)
         view = measured.network.view
         proof = self._qualify(
-            binding, destination, measured.writer, view.device, view.inode
+            binding, destination, measured.writer, view.device, view.inode, started
         )
         others = self._other_jobs(binding, started)
         credentials = bool(self.password())

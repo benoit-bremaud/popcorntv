@@ -57,7 +57,10 @@ class SearchBracket(Protocol):
     """The enforcement reader, also bracketing each Prowlarr exchange (ADR-0049 condition 4)."""
 
     def __call__(
-        self, binding: DispatchBinding, destination: RelocationDestination | None
+        self,
+        binding: DispatchBinding,
+        destination: RelocationDestination | None,
+        started: float,
     ) -> NativeEnforcementObservation: ...
 
     def observe_network(self) -> RegistrationNetworkObservation: ...

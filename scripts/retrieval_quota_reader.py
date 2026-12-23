@@ -19,6 +19,7 @@ from retrieval_registration import _fresh, _record
 from retrieval_view import (
     GuardedClientProfile,
     RegistrationViewInspector,
+    RegistrationViewObservation,
     WritableViewInspector,
     WritableViewObservation,
     _json,
@@ -38,6 +39,7 @@ class ClientQuotaReader:
         *,
         readonly: bool = False,
         execute: Executor = bounded_exchange,
+        monotonic: Callable[[], float] = time.monotonic,
         now: Callable[[], int] = lambda: time.time_ns() // 1_000_000,
     ) -> None:
         if (
@@ -59,10 +61,26 @@ class ClientQuotaReader:
             view,
             profile,
         )
+        self._clock = monotonic
         self._execute, self._now, self._pid = execute, now, os.getpid()
 
+    def _remaining(self, deadline: float | None) -> float:
+        if deadline is None:
+            return 5.0
+        remaining = deadline - self._clock()
+        if not remaining >= 0.001:
+            raise Refusal("quota_reader_response_expired")
+        return min(remaining, 5.0)
+
     def read_locked(
-        self, binding: DispatchBinding, project: int
+        self,
+        binding: DispatchBinding,
+        project: int,
+        *,
+        deadline: float | None = None,
+        expected_view: RegistrationViewObservation
+        | WritableViewObservation
+        | None = None,
     ) -> ProjectQuotaReading:
         """Require caller-held lifecycle lock; no retries, CLI paths, setters or persistent privilege."""
         binding.validate()
@@ -88,8 +106,16 @@ class ClientQuotaReader:
         stamp = self._now()
         _fresh(stamp, stamp)
         _fresh(before.observed_at_ms, stamp)
+        if expected_view is not None:
+            _fresh(expected_view.observed_at_ms, stamp)
+            if (
+                replace(before, observed_at_ms=expected_view.observed_at_ms)
+                != expected_view
+            ):
+                raise Refusal("quota_reader_identity_changed")
         if stamp > 9007199254740991 - 5000:
             raise Refusal("quota_reader_time_invalid")
+        expires = stamp + int(self._remaining(deadline) * 1000)
         request = {
             "device": str(before.device),
             "inode": str(before.inode),
@@ -100,29 +126,35 @@ class ClientQuotaReader:
             "projectId": project,
             "requestId": str(uuid4()),
             "uid": 1000,
-            "validUntilMs": stamp + 5000,
+            "validUntilMs": expires,
             "version": 1,
         }
         encoded = json.dumps(request, sort_keys=True, separators=(",", ":")).encode(
             "ascii"
         )
         try:
-            raw = self._execute(
-                [
-                    "docker",
-                    "exec",
-                    "--privileged",
-                    "--user",
-                    "0:0",
-                    "-i",
-                    binding.client_id,
-                    "/usr/local/bin/client-quota-readonly"
-                    if self._readonly
-                    else "/usr/local/bin/client-quota-read",
-                ],
-                encoded,
-                4096,
-            )
+            arguments = [
+                "docker",
+                "exec",
+                "--privileged",
+                "--user",
+                "0:0",
+                "-i",
+                binding.client_id,
+                "/usr/local/bin/client-quota-readonly"
+                if self._readonly
+                else "/usr/local/bin/client-quota-read",
+            ]
+            seconds = min(self._remaining(deadline), (expires - self._now()) / 1000)
+            if seconds <= 0:
+                raise Refusal("quota_reader_response_expired")
+            if self._execute is bounded_exchange:
+                raw = bounded_exchange(arguments, encoded, 4096, seconds=seconds)
+            else:
+                raw = self._execute(arguments, encoded, 4096)
+            self._remaining(deadline)
+            if not stamp <= self._now() < expires:
+                raise Refusal("quota_reader_response_expired")
             if not 1 <= len(raw) <= 4096:
                 raise Refusal("quota_reader_response_budget")
             packet = _record(_json(raw.decode("utf-8")))
@@ -176,7 +208,8 @@ class ClientQuotaReader:
             ):
                 raise Refusal("quota_reader_identity_changed")
             _fresh(min(before.observed_at_ms, after.observed_at_ms, stamp), self._now())
-            if not stamp <= self._now() < stamp + 5000:
+            self._remaining(deadline)
+            if not stamp <= self._now() < expires:
                 raise Refusal("quota_reader_response_expired")
             return ProjectQuotaReading(
                 before.device,
