@@ -499,14 +499,19 @@ This command alone does not make a film playable on the Pi. These come first:
 - **S3** — The permit becomes its own type: generation, installation, storage, client and boot. The
   group device and inode stay in the ownership record, written after the slice starts. Withdrawal
   still requires the full ownership record.
+  The permit is spent or revoked by renaming the same file, so exactly one of the engine start and the
+  closing wins. A refused permit aborts the start at once.
 - **S4** — The engine alone launches the client, before it opens its sockets. It first verifies its
   own unit, the active slice and the installed files: a spent permit alone is not enough. Every
   exit after the launch intent stops the client.
 - **S5** — The command never writes the qualification record or the network policy, and never
-  derives that policy from the running gateway. It adds only the new client and namespace ids.
+  derives that policy from the running gateway. It adds only what was
+  observed after creation: the exact client and gateway container ids, and the gateway namespace id.
 - **S6** — Any failure after the issued marker spends the session. The only next step is to close it.
-- **S7** — Closing requires every recorded container to be confirmed stopped. A missing record or
-  container is a refusal, never a proof. A partial installation without `tracked.json` needs the
+- **S7** — Closing first revokes the permit, then confirms that no start is pending and that the unit is
+  inactive. It then requires every recorded container to be confirmed stopped. Each removal is recorded
+  before and after it happens. A container that is missing without a recorded removal is a refusal,
+  never a proof. A partial installation without `tracked.json` needs the
   owner to confirm the exact ids the command lists.
 - **S8** — Cached films are not carried over. Closing first writes a durable list of exact files, then
   deletes only those, with the owner's explicit consent. An unknown entry is a refusal.
@@ -515,6 +520,14 @@ This command alone does not make a film playable on the Pi. These come first:
   names that installation and client as closed. A missing file alone is never proof.
 - **S10** — Root runs only an installed root-owned copy, never a checkout. Lifecycle steps run as uid
   1000. Secrets are never printed.
+- **S11** — One start or close runs at a time, for all generations. A second one refuses at once.
+- **S12** — `tracked.json` belongs to one generation. Closing binds its digest and archives it only after
+  every container is removed. A new installation is refused until then.
+- **S13** — A stop never settles an uncertain launch and never releases cache or quota. Files are
+  deleted only after the exact containers are removed.
+- **S14** — Before the first start, a disposable check proves that uid 1000 can read the gateway network
+  namespace and the mount and cgroup namespaces of PID 1. If it cannot, the start is refused. The engine
+  gets no extra privilege.
 
 ### Cases
 
@@ -524,6 +537,11 @@ This command alone does not make a film playable on the Pi. These come first:
 | Engine stop, crash or client stop | Close, then start a new session. |
 | Reboot | Nothing restarts alone. Close, then start a new session. |
 | Failed start | The session is spent. Close it, then use a new generation. |
+| Two starts, or a start and a close, at once | One runs, the other refuses without any change. |
+| Interruption before the engine consumes the permit | Closing revokes it. A late engine start is refused. |
+| Interruption between a removal and its record | Closing again sees "removing" and an absent id: it records the removal. |
+| Container removed by something else | Refused. The owner confirms the exact id. |
+| Interruption while archiving `tracked.json` | Closing again accepts the archived copy with the same digest. |
 | Saved transfer state | Archived with the old session, never loaded by the new client. |
 | Server running during the change | Refused. The server is stopped first and started last. |
 | Engine code change | Out of scope: the installer refuses a different engine tree. Needs an upgrade path. |
@@ -550,7 +568,7 @@ delivery.
 
 C comes in two deliveries:
 
-1. **Start and close without a film**: S1–S7, S10. A failed first start can be closed and tried again.
+1. **Start and close without a film**: S1–S7, S10–S14. A failed first start can be closed and tried again.
 2. **Close a session that held a film**: S8, S9.
 
 Fact 8 stays true in A, B and C: a second film needs a new session and loses the first one. That
@@ -571,6 +589,10 @@ fits a supervised test, not daily use. It needs its own decision before producti
 
 - systemd: the slice starts only with the engine, the real stop order, and whether the withdrawal
   helper reports a failure after a clean stop. Use disposable units.
+- systemd: cancelling a pending start and the permit rename leave no engine running, whichever wins.
+- Two concurrent starts, a start against a close, and a close interrupted after each step, on disposable
+  containers and units.
+- The namespace check of S14 on the Pi (#509).
 - The space of deleted films returns to the project quota.
 
 ## Code map
