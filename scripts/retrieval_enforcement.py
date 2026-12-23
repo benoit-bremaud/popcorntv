@@ -169,15 +169,13 @@ class ProductionEnforcementReader:
         self,
         binding: DispatchBinding,
         destination: RelocationDestination | None,
-        started: float | None = None,
+        started: float,
     ) -> NativeEnforcementObservation:
         binding.validate()
         configuration = self._configuration
         scope = configuration.inspection_binding
         if any(getattr(binding, key) != getattr(scope, key) for key in _SCOPE):
             raise Refusal("native_enforcement_scope")
-        if started is None:
-            started = self._clock()
         stamp = self._now()
         writer = self._writer(binding.client_id)
         if writer.anchor.client_image != configuration.guard.image_id:
@@ -339,7 +337,6 @@ class ProductionEnforcementReader:
         self,
         binding: DispatchBinding,
         destination: RelocationDestination | None,
-        started: float | None = None,
     ) -> NetworkObservation | None:
         observers: list[Callable[[DispatchBinding], NetworkObservation]] = [
             self._readonly_network

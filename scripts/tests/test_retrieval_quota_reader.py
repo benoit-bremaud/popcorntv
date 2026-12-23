@@ -78,6 +78,35 @@ def test_quota_helper_shares_deadline_with_view_inspection(
     assert lifetimes == ([] if case == "expired-before-exec" else [250])
 
 
+def test_production_exchange_is_stopped_at_the_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import retrieval_quota_reader
+
+    h = Fixture(tmp_path)
+    wire = Kernel(h, monkeypatch)
+    timeouts: list[float] = []
+
+    def bounded(args: list[str], data: bytes, limit: int, *, seconds: float) -> bytes:
+        timeouts.append(seconds)
+        return wire.exchange(args, data, limit)
+
+    monkeypatch.setattr(retrieval_quota_reader, "bounded_exchange", bounded)
+    reader = retrieval_quota_reader.ClientQuotaReader(
+        h.root,
+        h.service,
+        h.writable,
+        h.profile,
+        execute=bounded,
+        now=lambda: h.now,
+        monotonic=lambda: 10.0,
+    )
+    with runtime.locked(h.root):
+        reading = reader.read_locked(h.binding, 101, deadline=11.5)
+    assert reading.hard_bytes == 4096
+    assert timeouts == [1.5]
+
+
 @pytest.mark.parametrize("change", ["device", "inode", "stale"])
 def test_enforcement_view_must_still_match_before_quota_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
