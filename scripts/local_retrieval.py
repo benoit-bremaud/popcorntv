@@ -59,6 +59,15 @@ STOP_ORDER = ("prowlarr", "client", "gluetun")
 PROJECT_LABEL = "com.docker.compose.project"
 CLIENT_PROFILE = "config/qBittorrent"
 WIREGUARD_FILE = "wg0.conf"
+# The only administration route that the gateway answers (#613). Without this file the image
+# opens more routes, without a login, to every container that shares its loopback address.
+GATEWAY_ROLES_FILE = "gateway-roles.toml"
+GATEWAY_ROLES = """\
+[[roles]]
+name = "version"
+routes = ["GET /v1/version"]
+auth = "none"
+"""
 LOCK_FILE = ".lock"
 MANIFEST_FILE = "installation.json"
 AMD64_PLATFORM = "linux/amd64"
@@ -177,6 +186,7 @@ def initialize(mount: Path, source: Path, maximum_rate: int) -> Path:
     (destination / CLIENT_PROFILE).mkdir(mode=0o700)
     (destination / "downloads").mkdir(mode=0o700)
     write_private(destination / WIREGUARD_FILE, adapted)
+    write_private(destination / GATEWAY_ROLES_FILE, GATEWAY_ROLES)
     write_private(destination / "resolv.conf", "nameserver 127.0.0.1\n")
     write_private(destination / "password", password)
     write_private(
@@ -289,9 +299,20 @@ def identity_storage(mount: Path) -> Storage:
     )
 
 
+def verify_gateway_roles(root: Path) -> None:
+    """Refuse an installation whose gateway would open more than the version route."""
+    try:
+        roles = private_file(root / GATEWAY_ROLES_FILE)
+    except FileNotFoundError:
+        raise Refusal("gateway_roles_missing") from None
+    if roles != GATEWAY_ROLES:
+        raise Refusal("gateway_roles_changed")
+
+
 def verify_runtime_files(root: Path, manifest: dict[str, object]) -> None:
     """Reject changed tunnel input, expired credentials and missing private files."""
     writable_directories(root)
+    verify_gateway_roles(root)
     adapted = private_file(root / WIREGUARD_FILE)
     wireguard_text(adapted)
     if hashlib.sha256(adapted.encode()).hexdigest() != manifest["wireguard_sha256"]:

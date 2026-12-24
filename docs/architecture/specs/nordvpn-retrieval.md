@@ -115,6 +115,9 @@ and the tested immutable local identity are recorded in the operator README and 
   Client uses a non-root UID, all capabilities dropped, no-new-privileges and read-only root.
 - Private WireGuard file is mounted read-only; allowlisted parsing does not execute hooks,
   rewrite the owner's original file or emit its content. Mode 0600, directory 0700.
+- The gateway administration service listens on the shared loopback address. A read-only role file opens
+  `GET /v1/version` only; the image alone lets a neighbour act on the tunnel without a login. Start refuses
+  a missing or changed file (#613).
 - IPv6 is disabled initially and tested blocked in all states. DNS uses the VPN namespace;
   neither Docker/host DNS fallback nor broad `FIREWALL_OUTBOUND_SUBNETS` is accepted.
 - Control/API traffic uses a fixed local authenticated destination. Initial design has no

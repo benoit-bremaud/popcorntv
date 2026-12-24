@@ -469,7 +469,11 @@ def installer(fixture: Fixture, monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
     monkeypatch.setattr(runtime, "locked", locked)
     monkeypatch.setattr(runtime, "compose", compose)
-    for name in ("empty_persisted_queue", "verify_network_plan"):
+    for name in (
+        "verify_runtime_files",
+        "empty_persisted_queue",
+        "verify_network_plan",
+    ):
         monkeypatch.setattr(runtime, name, lambda *_a, n=name: steps.append(n))
     monkeypatch.setattr(
         runtime,
@@ -504,6 +508,22 @@ def test_install_creates_gateway_client_and_prowlarr_then_records(
     assert plan.installation_id == IDENTITY  # type: ignore[attr-defined]
     assert [call[1] for call in fixture.docker.calls] == ["create"]
     assert fixture.stops == []
+
+
+def test_install_reads_the_private_files_before_the_gateway_starts(
+    fixture: Fixture, installer: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refused(_root: Path, manifest: dict[str, object]) -> None:
+        assert manifest["identity"] == IDENTITY
+        raise Refusal("gateway_roles_changed")
+
+    monkeypatch.setattr(runtime, "verify_runtime_files", refused)
+    creator = FakeClientCreator(fixture.docker)
+    with pytest.raises(Refusal, match="gateway_roles_changed"):
+        run_install(fixture, creator)
+    assert installer == ["lock"]
+    assert creator.plans == []
+    assert fixture.docker.calls == []
 
 
 def test_install_refuses_a_second_installation(

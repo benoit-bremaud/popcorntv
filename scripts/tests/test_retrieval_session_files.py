@@ -29,6 +29,7 @@ class Installation:
         write_private(self.root / "password", "p" * 64)
         write_private(self.root / "config/qBittorrent/qBittorrent.conf", "initial")
         write_private(self.root / runtime.LOCK_FILE, "")
+        write_private(self.root / runtime.GATEWAY_ROLES_FILE, runtime.GATEWAY_ROLES)
         write_private(
             self.root / runtime.MANIFEST_FILE,
             json.dumps(

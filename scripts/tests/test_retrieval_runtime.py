@@ -44,6 +44,7 @@ def test_never_started_container_preserves_declared_filesystem_and_execution_pol
     for name in ("config", "downloads"):
         (root / name).mkdir(mode=0o700)
     write_private(root / "wg0.conf", "fixture-only-never-used-by-a-running-process")
+    write_private(root / runtime.GATEWAY_ROLES_FILE, runtime.GATEWAY_ROLES)
     write_private(root / "resolv.conf", "nameserver 127.0.0.1\n")
     model = json.loads(json.dumps(runtime.compose_model(root, "a" * 16)))
     expected = model["services"][role]

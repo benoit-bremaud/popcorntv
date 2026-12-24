@@ -10,6 +10,7 @@ import logging
 import os
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Self
@@ -111,6 +112,54 @@ def test_changed_wireguard_refuses_without_echoing_secret(initialized: Path) -> 
     path.write_text(path.read_text().replace("1.1.1.1", "8.8.8.8"))
     with pytest.raises(Refusal, match="installation_wireguard_changed"):
         runtime.installation(initialized)
+
+
+def test_the_gateway_opens_the_version_route_only(initialized: Path) -> None:
+    path = initialized / "gateway-roles.toml"
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert tomllib.loads(path.read_text()) == {
+        "roles": [{"name": "version", "routes": ["GET /v1/version"], "auth": "none"}]
+    }
+    model = json.loads(json.dumps(runtime.compose_model(initialized, "a" * 16)))
+    [mount] = [
+        item
+        for item in model["services"]["gluetun"]["volumes"]
+        if item["target"] == "/gluetun/auth/config.toml"
+    ]
+    assert mount["source"] == str(path)
+    assert mount["read_only"] is True
+    # The image reads its roles there unless one of these variables moves or completes them.
+    assert not [
+        name
+        for name in model["services"]["gluetun"]["environment"]
+        if name.startswith("HTTP_CONTROL_SERVER_AUTH")
+    ]
+
+
+@pytest.mark.parametrize(
+    "content,reason",
+    [
+        (None, "gateway_roles_missing"),
+        ("", "gateway_roles_changed"),
+        (
+            runtime.GATEWAY_ROLES.replace(
+                '"GET /v1/version"', '"GET /v1/version", "PUT /v1/vpn/status"'
+            ),
+            "gateway_roles_changed",
+        ),
+    ],
+)
+def test_missing_or_wider_gateway_roles_refuse_a_start_but_not_a_stop(
+    initialized: Path, content: str | None, reason: str
+) -> None:
+    path = initialized / "gateway-roles.toml"
+    if content is None:
+        path.unlink()
+    else:
+        path.write_text(content)
+    with pytest.raises(Refusal, match=f"^{reason}$"):
+        runtime.installation(initialized)
+    assert "identity" in runtime.installation(initialized, require_reserve=False)
 
 
 @pytest.mark.parametrize(
@@ -297,7 +346,13 @@ def test_actual_cli_refuses_unbounded_directory_without_docker(tmp_path: Path) -
 
 
 @pytest.mark.parametrize(
-    "damaged", ["wg0.conf", "password", "config/qBittorrent/qBittorrent.conf"]
+    "damaged",
+    [
+        "wg0.conf",
+        "gateway-roles.toml",
+        "password",
+        "config/qBittorrent/qBittorrent.conf",
+    ],
 )
 def test_stop_identity_survives_damaged_runtime_config(
     initialized: Path, damaged: str
@@ -788,7 +843,13 @@ def test_authentication_cookie_contract(
 @pytest.mark.parametrize("operation", ["start", "status", "stop"])
 @pytest.mark.parametrize(
     "damaged",
-    ["wg0.conf", "password", "credential.json", "config/qBittorrent/qBittorrent.conf"],
+    [
+        "wg0.conf",
+        "gateway-roles.toml",
+        "password",
+        "credential.json",
+        "config/qBittorrent/qBittorrent.conf",
+    ],
 )
 def test_cli_stops_owned_services_despite_damaged_runtime_files(
     initialized: Path,

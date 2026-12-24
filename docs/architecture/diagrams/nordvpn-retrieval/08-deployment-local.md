@@ -21,6 +21,7 @@ flowchart LR
       end
     end
     Secret["«artifact» Private WireGuard file"]
+    Roles["«artifact» Gateway role file"]
     Config["«artifact» Private client configuration"]
     Cache["«artifact» Quota-backed retrieval filesystem"]
   end
@@ -31,6 +32,7 @@ flowchart LR
   Gateway ---|"WireGuard UDP configured endpoint port"| VPN
   VPN ---|"HTTPS :443 acceptance traffic"| Fixture
   Secret ---|"Read-only mount"| Gateway
+  Roles ---|"Read-only mount"| Gateway
   Config ---|"Private read-write mount"| Client
   Cache ---|"Bounded read-write mount"| Client
 ```

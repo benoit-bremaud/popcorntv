@@ -64,6 +64,15 @@
         },
         {
           "type": "bind",
+          "source": "${RETRIEVAL_ROOT:?}/gateway-roles.toml",
+          "target": "/gluetun/auth/config.toml",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
           "source": "${RETRIEVAL_ROOT:?}/resolv.conf",
           "target": "/etc/resolv.conf",
           "read_only": false,
