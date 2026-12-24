@@ -50,10 +50,6 @@ discovery-stop:
 retrieval-build:
     docker buildx bake -f deploy/local-retrieval/docker-bake.hcl gluetun
 
-# Native build of the ARM64 gateway image on the Pi, loaded into its Docker engine.
-retrieval-build-arm64:
-    docker buildx bake -f deploy/local-retrieval/docker-bake.hcl gluetun-arm64
-
 # Pinned Go checks, pure filter/startup tests only; no live filter or client starts.
 retrieval-client-check:
     docker buildx build --target guard-check -f deploy/local-retrieval/client.Dockerfile .

@@ -296,22 +296,34 @@ failure modes. No Pi, staging, host routing or Tailscale change belongs to this 
 
 ## ARM64 gateway image
 
-Built, scanned and pinned from the Pi itself (#483): native ARM64 builder, no emulation, no registry.
+Built and scanned natively on the Pi (#483), without emulation; never pushed to a registry.
 The controller selects the `ARM64_RETRIEVAL_IMAGES` pins on an ARM64 host and refuses an image of another platform.
 
 - **Pinned image**: `popcorntv-gluetun:v3.41.3-pctv.4-arm64`,
-  `sha256:a3dd35f92d3245222916d2b8a65b0456d2741ad3126251ab29cdabbcbcf505eb`, built on 2026-12-24 from `3f18ec2`.
+  `sha256:a3dd35f92d3245222916d2b8a65b0456d2741ad3126251ab29cdabbcbcf505eb`, built on 2026-12-24 from `3f18ec2`,
+  with the Bake output set to `type=docker` on the command line.
 - **Scan** of that exact ID on the Pi: no HIGH or CRITICAL finding.
 - **Copy on the Pi**: `/mnt/appdata/popcorntv-build/data/build-artifacts/local-retrieval/gluetun-arm64.tar`, SHA-256
-  `f83f38ad0b82884560a4695609b9915ddab715a96d8bf84cebbeb911322397f7`. If the image is missing, check the digest,
-  then `docker load -i` that file. Do not rebuild: a rebuild gives another ID.
+  `f83f38ad0b82884560a4695609b9915ddab715a96d8bf84cebbeb911322397f7`, made with `docker save`.
+- **Image missing**: check the digest of the copy, `docker load -i` that file, then check the ID with the command
+  below. It must print the pinned ID and `arm64`. Do not rebuild: a rebuild gives another ID. The pinned ID is the
+  one of Docker's containerd image store, used on the Pi; another store shows a different ID.
+
+  ```sh
+  docker image inspect --format '{{.Id}} {{.Architecture}}' popcorntv-gluetun:v3.41.3-pctv.4-arm64
+  ```
+
 - **Not proved yet**: that this image runs correctly on the Pi (#509).
 
-For a new version only, on the Pi: build, scan the exact ID, save a copy, then change the pin and this section.
+**For a new version only**, on the Pi. The build moves the tag away from the pinned image, and a Docker cleanup can
+then delete that image: keep its copy. Build, scan and save under a new file name, then change the pin and this section.
 
 ```sh
 docker buildx bake -f deploy/local-retrieval/docker-bake.hcl gluetun-arm64
 make scan-docker-image TRIVY_EXIT=1 IMAGE="$(docker image inspect --format '{{.Id}}' popcorntv-gluetun:v3.41.3-pctv.4-arm64)"
+mkdir -p data/build-artifacts/local-retrieval
+docker save -o data/build-artifacts/local-retrieval/gluetun-arm64-new.tar popcorntv-gluetun:v3.41.3-pctv.4-arm64
+sha256sum data/build-artifacts/local-retrieval/gluetun-arm64-new.tar
 ```
 
 ## Inactive native-client quota guard
@@ -823,8 +835,9 @@ closed (ADR-0053, amended on 2026-12-23). Use the [session command](#retrieval-s
 the steps below in order. The [lifecycle sequence](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-pi-staging-lifecycle.md)
 fixes the order.
 
-- **Images**: build them natively on the Pi: Prowlarr with `mise x -- just retrieval-prowlarr-build-arm64`, the
-  guarded client with `mise x -- just retrieval-client-build-arm64`. Scan each image with
+- **Images**: build Prowlarr and the guarded client natively on the Pi, which has no `just`:
+  `docker buildx bake -f deploy/local-retrieval/docker-bake.hcl prowlarr-arm64`, then the same command with
+  `client-arm64`. Scan each image with
   `make scan-docker-image IMAGE=<id>`, then record its immutable id (`docker image inspect --format '{{.Id}}' <tag>`).
   The gateway is already pinned: see [ARM64 gateway image](#arm64-gateway-image).
 - **Prowlarr state**: create `<storage>/retrieval/prowlarr` as uid 1000, mode `0700`, before the
@@ -837,7 +850,7 @@ fixes the order.
   `container:<gateway id>`; the three ids go to `tracked.json` (`0600`). Prowlarr then starts, and the
   network namespace of every running dependent is compared with the gateway's. The gateway's is read from
   inside it, because Linux hides that link of a root process. The engine alone starts the client.
-- **Emergency stop**: `mise x -- just retrieval-tracked-stop <storage>` stops Prowlarr, the client, then
+- **Emergency stop**: `python3 scripts/retrieval_tracked.py stop --storage <storage>` (no `just` on the Pi) stops Prowlarr, the client, then
   the gateway. The session must still be closed.
 - **Refusals**: `gateway_replaced_rebuild_required` when the gateway id or namespace differs;
   `dependent_running_without_gateway` when a dependent runs on a stopped gateway, since a
