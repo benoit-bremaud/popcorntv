@@ -1173,102 +1173,49 @@ def test_prowlarr_build_pins_match_the_discovery_controller() -> None:
     assert tags == [discovery.PROWLARR_TAG]
 
 
-def test_only_the_prowlarr_scan_uses_the_discovery_exception(
+def test_every_discovery_image_gets_the_common_scan(
     installation: discovery.Installation,
     controller: tuple[dict[str, FakeArr], list[list[str]]],
 ) -> None:
     _models, calls = controller
     discovery.start(installation)
-    scans = {
-        next(item for item in call if item.startswith("IMAGE=sha256:")): call
-        for call in calls
-        if call[0] == "make"
-    }
-    prowlarr = scans.pop("IMAGE=sha256:" + "a" * 64)
-    assert "scan-discovery-prowlarr" in prowlarr
-    assert "DISCOVERY_TAG=" + discovery.PROWLARR_TAG in prowlarr
-    assert set(scans) == {"IMAGE=sha256:" + letter * 64 for letter in "bc"}
-    for call in scans.values():
-        assert "scan-docker-image" in call
-        assert not any(item.startswith("DISCOVERY_TAG=") for item in call)
+    scans = [call for call in calls if call[0] == "make"]
+    assert {
+        next(item for item in call if item.startswith("IMAGE=")) for call in scans
+    } == {"IMAGE=sha256:" + letter * 64 for letter in "abc"}
+    assert all("scan-docker-image" in call for call in scans)
 
 
-def run_scan_target(
-    tmp_path: Path, *arguments: str, identity: str
-) -> tuple[int, list[str]]:
-    """Run the real make target against a stub Docker; return its exit code and Trivy calls."""
+def test_the_image_scan_accepts_only_the_common_exceptions(tmp_path: Path) -> None:
+    """Run the real make target against a stub Docker and read its Trivy arguments."""
     log = tmp_path / "docker.log"
     stub = tmp_path / "bin" / "docker"
     stub.parent.mkdir()
-    stub.write_text(
-        '#!/bin/sh\nif [ "$1" = image ]; then echo "$STUB_IDENTITY"; '
-        'else echo "$*" >> "$STUB_LOG"; fi\n'
-    )
+    stub.write_text('#!/bin/sh\necho "$*" >> "$STUB_LOG"\n')
     stub.chmod(0o755)
-    result = subprocess.run(
+    subprocess.run(
         [
             "make",
             "-C",
             str(discovery.ROOT),
-            *arguments,
+            "scan-docker-image",
+            "IMAGE=sha256:good",
             f"TRIVY_CACHE={tmp_path / 'cache'}",
+            f"TRIVY_OUT={tmp_path / 'out'}",
         ],
         env={
             **os.environ,
             "PATH": f"{stub.parent}:{os.environ['PATH']}",
-            "STUB_IDENTITY": identity,
             "STUB_LOG": str(log),
         },
         capture_output=True,
         text=True,
-        check=False,
+        check=True,
         timeout=30,
     )
-    return result.returncode, log.read_text().splitlines() if log.exists() else []
-
-
-@pytest.mark.parametrize(
-    "arguments,ignore_file",
-    [
-        (["scan-docker-image"], ".trivyignore.yaml"),
-        (
-            ["scan-discovery-prowlarr", "DISCOVERY_TAG=popcorntv-prowlarr:test"],
-            "deploy/local-discovery/.trivyignore.yaml",
-        ),
-    ],
-)
-def test_each_scan_target_selects_its_own_ignore_file(
-    tmp_path: Path, arguments: list[str], ignore_file: str
-) -> None:
-    code, scans = run_scan_target(
-        tmp_path, *arguments, "IMAGE=sha256:good", identity="sha256:good amd64"
-    )
-    assert code == 0
+    scans = log.read_text().splitlines()
     assert len(scans) == 1
-    assert f"--ignorefile {ignore_file} " in scans[0]
-
-
-@pytest.mark.parametrize(
-    "tag,identity",
-    [
-        ("", "sha256:good amd64"),
-        ("popcorntv-retrieval-prowlarr:test", "sha256:good amd64"),
-        ("popcorntv-prowlarr:test", "sha256:other amd64"),
-        ("popcorntv-prowlarr:test", "sha256:good arm64"),
-    ],
-)
-def test_the_discovery_exception_refuses_any_other_image(
-    tmp_path: Path, tag: str, identity: str
-) -> None:
-    code, scans = run_scan_target(
-        tmp_path,
-        "scan-discovery-prowlarr",
-        f"DISCOVERY_TAG={tag}",
-        "IMAGE=sha256:good",
-        identity=identity,
-    )
-    assert code != 0
-    assert scans == []
+    assert "--ignorefile .trivyignore.yaml " in scans[0]
 
 
 def test_private_acceptance_does_not_reserve_operator_admin_ports(

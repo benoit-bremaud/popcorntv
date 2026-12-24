@@ -4,6 +4,14 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-24 — #551 no security exception left for Prowlarr
+
+- The 30-day exception of 2026-12-22 is removed four weeks early: Prowlarr 3.3.0.5894 has YamlDotNet 18.1.2.
+  The common scan finds nothing on the local discovery image.
+- Its ignore file, its two Makefile targets, its branch in the controller and its tests are gone. The three
+  discovery images now use the same scan as the application.
+- #600 was delivered by PR 602 (`3f18ec2`).
+
 ## 2026-12-24 — #600 a session scans the images it really runs
 
 - The start scanned the stock qBittorrent image, which a session never runs, and not the guarded client nor

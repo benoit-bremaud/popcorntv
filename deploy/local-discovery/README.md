@@ -59,22 +59,12 @@ design, rotate by moving the stopped state directory aside and running
 `discovery-init` then `discovery-start` again. Preserve the state directory when
 stopping; do not reset another installation or delete an owner's configuration.
 
-Startup scans all three images with the existing blocking HIGH/CRITICAL policy, with one
-exception for Prowlarr (see below). Prowlarr
+Startup scans all three images with the existing blocking HIGH/CRITICAL policy. Prowlarr
 and Radarr are resolved to local immutable image IDs, checked for expected base/source
 and patch metadata, scanned by ID and started by those same IDs, avoiding mutable tag
 races. The rebuilt Caddy proxy follows the same immutable-ID rule. No automatic registry
 pull is permitted for any custom image. Rebuild through `discovery-build` before startup;
 the older unpatched local Radarr tag is not accepted as the corrected build.
-
-Temporary exception (owner decision 2026-12-22, #551): `.trivyignore.yaml` in this folder
-accepts CVE-2026-142212 (YamlDotNet 18.1.1) in six manifests of the local discovery Prowlarr
-image. From 2027-01-21 the scan fails again, so `start` refuses; an instance already running
-is only scanned at its next start. The exception never applies to the application, Pi staging
-or acquisition images. To remove it, pin a Prowlarr image with YamlDotNet 18.1.2 or newer,
-then delete the file, the `scan-discovery-prowlarr` and `check-discovery-prowlarr` targets, the
-Prowlarr branch of `scan_discovery_image`, their tests, and the mentions in `SECURITY.md`, this
-README and the topology spec.
 
 Forms authentication is required from the first listen, including private bootstrap.
 Bootstrap first runs without published ports, verifies empty configuration and
