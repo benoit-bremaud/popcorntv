@@ -16,7 +16,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     -ldflags="-s -w -X main.version=v3.41.3-popcorntv.4 -X main.commit=3d1e20c5551e9cae1f9d938dc7b7214a6987f27e" \
     -o /out/gluetun-entrypoint ./cmd/gluetun
 
-FROM alpine:3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 LABEL org.opencontainers.image.source="https://github.com/qdm12/gluetun" \
     org.opencontainers.image.revision="3d1e20c5551e9cae1f9d938dc7b7214a6987f27e" \
     org.opencontainers.image.version="v3.41.3-popcorntv.4"
