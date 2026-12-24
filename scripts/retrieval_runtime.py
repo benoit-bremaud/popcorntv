@@ -227,11 +227,11 @@ class WritableRuntimeInspector:
         source: SourcePinObservation,
         view: WritableViewObservation | None = None,
     ) -> ProjectQuotaReading:
-        root = self._root / "transfer/downloads"
         reading = self._quota_reader.read_locked(binding, project, expected_view=view)
         return _checked_quota(
             reading,
-            self._filesystem(root),
+            # Inside the project, the kernel reports the limit as the size of the volume.
+            self._filesystem(self._root.parent),
             source,
             self._owner_limit,
             self._minimum_inodes,
@@ -433,7 +433,7 @@ class ReadonlyPreparationInspector:
             self._budget(started)
             _checked_quota(
                 quota,
-                self._filesystem(self._source.installation_root / "transfer/downloads"),
+                self._filesystem(self._source.installation_root.parent),
                 source,
                 self._limit,
                 self._inodes,
@@ -471,7 +471,7 @@ class ReadonlyPreparationInspector:
                 raise Refusal("readonly_preparation_changed")
             _checked_quota(
                 current_quota,
-                self._filesystem(self._source.installation_root / "transfer/downloads"),
+                self._filesystem(self._source.installation_root.parent),
                 current_source,
                 self._limit,
                 self._inodes,

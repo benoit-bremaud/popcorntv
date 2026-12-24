@@ -64,9 +64,11 @@ def test_new_image_is_exclusive_private_and_allocated_before_format(
     def run(arguments: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         assert events == ["allocated"]
         assert arguments[:5] == ["mkfs.ext4", "-F", "-q", "-m", "0"]
-        assert arguments[5:7] == [
+        assert arguments[5:9] == [
+            "-O",
+            "quota,project",
             "-E",
-            "nodiscard,lazy_itable_init=0,lazy_journal_init=0",
+            "quotatype=prjquota,nodiscard,lazy_itable_init=0,lazy_journal_init=0",
         ]
         assert Path(arguments[-1]).name == "retrieval.ext4"
         events.append("formatted")

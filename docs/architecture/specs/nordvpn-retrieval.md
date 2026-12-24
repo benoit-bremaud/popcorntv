@@ -141,7 +141,8 @@ Use a dedicated quota-backed retrieval filesystem: at most 100 GiB (the provisio
 for the default cache ceiling of ADR-0044) and a 2 GiB free-space reserve. The provisioner creates the whole
 ceiling unless the operator passes a smaller `--size-gib`. The hard ceiling includes client
 working files; Docker log/tmp budgets are separate and bounded; client config is stored on
-the same filesystem. A normal bind directory and a Docker named volume do not prove a quota.
+the same filesystem. For the native engine, a project quota inside this filesystem also keeps the larger of
+15 % and 2 GiB free (ADR-0048, `scripts/limit_retrieval_storage.py`). A normal bind directory and a Docker named volume do not prove a quota.
 The controller verifies the actual mounted filesystem and refuses startup if unverifiable.
 Creating/resizing a host filesystem is a separate concrete operator action, not implicit
 authorization in this document. Fixtures use a much smaller disposable volume.

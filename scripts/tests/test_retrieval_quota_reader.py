@@ -10,7 +10,7 @@ from pathlib import Path
 import local_retrieval as runtime
 import pytest
 from retrieval_config import Refusal
-from test_retrieval_writable_runtime import Fixture, Kernel
+from test_retrieval_writable_runtime import Fixture, Kernel, volume_seen_from
 
 
 def test_fresh_request_binding_and_inspection_only_reading(
@@ -265,7 +265,6 @@ def test_readonly_quota_helper_observes_before_any_promotion(tmp_path: Path) -> 
 def test_concrete_preparation_reads_kernel_limits_before_promotion(
     tmp_path: Path, kind: str
 ) -> None:
-    import os
     import sqlite3
     from uuid import uuid4
 
@@ -347,9 +346,7 @@ def test_concrete_preparation_reads_kernel_limits_before_promotion(
         owner_limit_bytes=1024**3,
         minimum_inodes=10,
         execute=exchange,
-        filesystem=lambda _path: os.statvfs_result(
-            (4096, 4096, 1000000, 900000, 900000, 100000, 90000, 90000, 0, 255)
-        ),
+        filesystem=lambda path: volume_seen_from(h.root, path),
         now=lambda: h.now,
         monotonic=lambda: h.elapsed,
     )
