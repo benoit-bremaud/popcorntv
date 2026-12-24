@@ -63,9 +63,9 @@ retrieval-client-check:
 retrieval-client-build:
     docker buildx bake -f deploy/local-retrieval/docker-bake.hcl client
 
-retrieval-client-build-arm64 builder:
-    mkdir -p data/build-artifacts/local-retrieval
-    docker buildx bake --builder {{quote(builder)}} -f deploy/local-retrieval/docker-bake.hcl client-arm64
+# Native build on the Pi, loaded into its Docker engine.
+retrieval-client-build-arm64:
+    docker buildx bake -f deploy/local-retrieval/docker-bake.hcl client-arm64
 
 # Acquisition Prowlarr image (ADR-0053); the ARM64 target runs on the Pi's native builder.
 retrieval-prowlarr-build:

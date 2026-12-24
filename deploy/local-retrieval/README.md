@@ -14,7 +14,8 @@ owner, never by an agent (NFR-17).
 - qBittorrent: release `5.3.0_v2.1.2-ls487`, manifest
   `sha256:3d4c4545d51a690a0df15a2ff99038823a88a9822df8e794526447b9afbd7384`.
   The Compose pins are selected per architecture by the controller, so Dependabot does not
-  watch them: refresh this pin by hand, with a new scan.
+  watch them: refresh this pin by hand, with a new scan. Since 2026-12-24 the scan finds HIGH vulnerabilities
+  in this stock image, so `retrieval-start` refuses it. A session does not use it: it runs the guarded client below.
 - Gluetun: stable source commit `3d1e20c5551e9cae1f9d938dc7b7214a6987f27e`,
   version `v3.41.3-popcorntv.4` (image tag `popcorntv-gluetun:v3.41.3-pctv.4`). Its checked-in Go manifests patch the vulnerable
   dependencies; Go 1.27.5 and supported Alpine 3.24 are pinned in the Dockerfile.
@@ -176,6 +177,9 @@ mise x -- just retrieval-init /absolute/path/to/new-storage/mount /absolute/path
 
 For the native engine, set the [storage limits](#set-the-storage-limits-596) now, before anything starts.
 
+`retrieval-start` is refused since 2026-12-24 (`retrieval_image_scan_client`): the pinned stock client has HIGH
+findings (#601).
+
 ```sh
 mise x -- just retrieval-start /absolute/path/to/new-storage/mount
 mise x -- just retrieval-status /absolute/path/to/new-storage/mount
@@ -331,7 +335,7 @@ This does not set or qualify a project quota, enable a writable mount or start a
 instruction/startup tests with an 80% coverage floor. Those tests replace only OS effects and
 never install a process filter. The remaining thin live syscall/main paths need operator runtime
 qualification. `retrieval-client-build` loads only the separately named AMD64 artifact;
-`retrieval-client-build-arm64 EXPLICIT_ARM64_CAPABLE_BUILDER` exports a separate ARM64 OCI archive.
+`retrieval-client-build-arm64`, run on the Pi, loads a separate ARM64 image.
 These commands have not been executed for this checkpoint; consolidated validation is pending.
 
 Neither target changes Compose, controller image pins or entrypoint expectations. The current
@@ -655,6 +659,8 @@ construction, external process lifetime and application activation remain pendin
 
 ## Film file creation
 
+Candidate `5.3.0-guard.9` keeps qBittorrent 5.3.0. It upgrades the Alpine packages and builds the helpers with Go 1.27.5 (#600).
+
 Candidate `5.3.0-guard.8` adds `/usr/local/bin/client-film-create` (#566). The engine runs it once per
 `create_payload` request (protocol version 8 on `control.sock`), while the client view is still
 read-only. It creates the folder of one generation and its empty `payload` file as uid 1000, through a
@@ -824,8 +830,10 @@ closed (ADR-0053, amended on 2026-12-23). Use the [session command](#retrieval-s
 the steps below in order. The [lifecycle sequence](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-pi-staging-lifecycle.md)
 fixes the order.
 
-- **Images**: build Prowlarr natively on the Pi with `mise x -- just retrieval-prowlarr-build-arm64`,
-  then record its immutable id (`docker image inspect --format '{{.Id}}' <tag>`).
+- **Images**: build them natively on the Pi: Prowlarr with `mise x -- just retrieval-prowlarr-build-arm64`, the
+  guarded client with `mise x -- just retrieval-client-build-arm64`. Scan each image with
+  `make scan-docker-image IMAGE=<id>`, then record its immutable id (`docker image inspect --format '{{.Id}}' <tag>`).
+  The ARM64 gateway must be rebuilt first (#483): its current pin is an old image.
 - **Prowlarr state**: create `<storage>/retrieval/prowlarr` as uid 1000, mode `0700`, before the
   installation. Prowlarr has no host port; the engine reaches it through the client on
   `127.0.0.1` (ADR-0049).
@@ -915,6 +923,10 @@ folders of the [tracked lifecycle](#pi-tracked-lifecycle-adr-0053) and
   containers of this installation yourself, by exact id, then close again.
 - **Ctrl-C or a lost connection**: the current step stops its own containers first, which can take a minute. The answer then
   says whether the session must be closed.
-- **Image scan**: the start scans the images with the pinned Trivy. Its database and reports stay in
-  the cache folder of uid 1000.
+- **Image scan**: before it changes anything, the start scans the three images it runs with the pinned Trivy:
+  gateway, guarded client and Prowlarr, by exact ID. A HIGH or CRITICAL finding outside the root `.trivyignore.yaml`
+  refuses the start, and so does an image for another platform (`retrieval_image_platform`). The exception for the
+  empty local discovery is never used. `retrieval_image_scan_gluetun`, `_client` or `_prowlarr` names the image that has
+  a finding or could not be scanned. The reports (`retrieval-<image>-<id>.json`) stay in
+  `~/.cache/popcorntv-trivy` of uid 1000, the database in `~/.cache/trivy`. No new report means that the scan itself did not run.
 

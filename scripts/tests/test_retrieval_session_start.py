@@ -75,7 +75,8 @@ class Pi:
         monkeypatch.setattr(runtime, "inspect_owned", lambda _identity: self.owned)
         monkeypatch.setattr(runtime, "command", lambda _args: self.cgroup)
         monkeypatch.setattr(runtime, "verify_network_plan", self.reached("network"))
-        monkeypatch.setattr(runtime, "qualify_images", self.reached("scan"))
+        monkeypatch.setattr(runtime, "qualify_session_images", self.scan)
+        self.scanned: tuple[str, ...] = ()
         monkeypatch.setattr(runtime, "storage", self.mounted)
         monkeypatch.setattr(runtime, "check_layout", self.reached("check"))
         monkeypatch.setattr(tracked, "install", self.install)
@@ -90,6 +91,10 @@ class Pi:
 
     def reached(self, event: str) -> Callable[..., None]:
         return lambda *_args: self.reach(event)
+
+    def scan(self, _root: Path, _identity: str, *images: str) -> None:
+        self.scanned = images
+        self.reach("scan")
 
     def mounted(self, path: Path) -> SimpleNamespace:
         assert path == self.storage
@@ -169,6 +174,7 @@ def test_a_start_runs_every_step_in_order(pi: Pi) -> None:
     path = lifetime.generation_path(pi.token)
     assert pi.plan is not None
     assert pi.plan.prowlarr_image_id == IMAGE
+    assert pi.scanned == (pi.plan.client_image_id, pi.plan.prowlarr_image_id)
     assert (pi.plan.cgroup_path, pi.plan.cgroup_parent) == (path, path.split("/")[-1])
     assert pi.records.server.is_file()
     assert (pi.records.operator / f"{pi.token}.json").is_file()

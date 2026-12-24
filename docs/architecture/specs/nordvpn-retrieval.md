@@ -124,7 +124,8 @@ and the tested immutable local identity are recorded in the operator README and 
   qBittorrent image. A generated plaintext password in startup logs fails acceptance.
 - The stable Gluetun image failed qualification. Rebuild its stable source with checked-in
   fixed Go manifests and a supported patched Alpine base, retaining required startup
-  dependencies. Pin the tested local Docker image ID; scan that exact ID before startup.
+  dependencies. Pin the tested local Docker image ID; scan that exact ID before startup. A session scans the
+  gateway, the guarded client and Prowlarr, never the stock client it does not run (#600).
   qBittorrent retains its release tag/manifest digest. Historical #308 digests are reference evidence only.
 - The controller selects the reviewed pins of the host architecture: the Compose pins on
   AMD64, the `ARM64_RETRIEVAL_IMAGES` pins on ARM64, refusal on any other architecture. An image

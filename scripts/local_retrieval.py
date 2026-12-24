@@ -61,6 +61,7 @@ CLIENT_PROFILE = "config/qBittorrent"
 WIREGUARD_FILE = "wg0.conf"
 LOCK_FILE = ".lock"
 MANIFEST_FILE = "installation.json"
+AMD64_PLATFORM = "linux/amd64"
 ARM64_PLATFORM = "linux/arm64"
 MOUNT_COLUMNS = "TARGET,SOURCE,FSTYPE,OPTIONS,FSROOT,UUID"
 CLIENT_API = "http://127.0.0.1:8080"
@@ -543,25 +544,18 @@ def inspect_owned(
         raise Refusal("container_inspection_invalid") from None
 
 
-def qualify_images(root: Path, identity: str) -> None:
-    """Scan both exact pinned images before starting either service; no cached boolean bypass."""
-    model = compose_model(root, identity)
-    # Parse the locally controlled model at this process boundary.
-    services = json.loads(json.dumps(model))["services"]
-    for service in services.values():
-        if service.get("platform") == ARM64_PLATFORM:
-            configured = command(
-                [
-                    "docker",
-                    "image",
-                    "inspect",
-                    "--format",
-                    "{{.Os}}/{{.Architecture}}",
-                    service["image"],
-                ]
-            ).strip()
-            if configured != ARM64_PLATFORM:
-                raise Refusal("retrieval_image_platform")
+def _scan_image(role: str, image: str, platform_name: str | None) -> None:
+    """Refuse an image of another platform, then one above the accepted scan policy.
+
+    The refusal names the role; the findings stay in one report per image.
+    """
+    if platform_name is not None:
+        inspected = ["docker", "image", "inspect", "--format"]
+        found = command([*inspected, "{{.Os}}/{{.Architecture}}", image]).strip()
+        if found != platform_name:
+            raise Refusal("retrieval_image_platform")
+    short_id = image.rpartition("sha256:")[2][:12]
+    try:
         command(
             [
                 "make",
@@ -570,10 +564,42 @@ def qualify_images(root: Path, identity: str) -> None:
                 str(ROOT),
                 "scan-docker-image",
                 "TRIVY_EXIT=1",
-                "IMAGE=" + service["image"],
+                "TRIVY_FORMAT=json",
+                f"TRIVY_OUTPUT=retrieval-{role}-{short_id}.json",
+                "IMAGE=" + image,
             ]
         )
+    except Refusal:
+        raise Refusal("retrieval_image_scan_" + role) from None
+
+
+def _composed_services(root: Path, identity: str) -> dict[str, dict[str, str]]:
+    # Parse the locally controlled model at this process boundary.
+    model = json.loads(json.dumps(compose_model(root, identity)))
+    services: dict[str, dict[str, str]] = model["services"]
+    return services
+
+
+def qualify_images(root: Path, identity: str) -> None:
+    """Scan both exact pinned images before starting either service; no cached boolean bypass."""
+    for name, service in _composed_services(root, identity).items():
+        _scan_image(name, service["image"], service.get("platform"))
     LOGGER.info("retrieval.images_qualified")
+
+
+def qualify_session_images(
+    root: Path, identity: str, client: str, prowlarr: str
+) -> None:
+    """Scan what a session runs: the composed gateway, the guarded client and Prowlarr (#600)."""
+    for image in (client, prowlarr):
+        if re.fullmatch(r"sha256:[0-9a-f]{64}", image) is None:
+            raise Refusal("retrieval_image_identity")
+    required = ARM64_PLATFORM if native_retrieval_images() else AMD64_PLATFORM
+    gateway = _composed_services(root, identity)["gluetun"]["image"]
+    session = {"gluetun": gateway, "client": client, "prowlarr": prowlarr}
+    for role, image in session.items():
+        _scan_image(role, image, required)
+    LOGGER.info("retrieval.session_images_qualified")
 
 
 def client_url(path: str) -> str:

@@ -5,7 +5,7 @@ variable "SIXLABORS_LICENSE_FILE" {
 target "prowlarr" {
   context = "."
   dockerfile = "deploy/local-discovery/prowlarr.Dockerfile"
-  tags = ["popcorntv-prowlarr:3.2.1.5868-libxml2r5"]
+  tags = ["popcorntv-prowlarr:3.3.0.5894-libxml2r5"]
   output = ["type=docker"]
 }
 

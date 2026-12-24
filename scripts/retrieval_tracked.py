@@ -354,7 +354,9 @@ def install(
         with runtime.locked(root):
             runtime.empty_persisted_queue(root)
             runtime.verify_network_plan(root, identity)
-            runtime.qualify_images(root, identity)
+            runtime.qualify_session_images(
+                root, identity, plan.client_image_id, plan.prowlarr_image_id
+            )
             runtime.compose(
                 root,
                 identity,

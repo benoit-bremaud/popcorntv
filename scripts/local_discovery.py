@@ -46,9 +46,9 @@ MAX_RESPONSE = 512 * 1024
 LOGGER = logging.getLogger("popcorntv.discovery")
 COMMAND_TIMEOUT = 180
 RADARR_TAG = "popcorntv-radarr:af772b0-imagesharp3.2.0-libxml2r5"
-PROWLARR_TAG = "popcorntv-prowlarr:3.2.1.5868-libxml2r5"
+PROWLARR_TAG = "popcorntv-prowlarr:3.3.0.5894-libxml2r5"
 PROWLARR_BASE = (
-    "sha256:14b5660063194a3a09d8cc06f9bfa83e15b7a773527b53c69a6ac3a91a693394"
+    "sha256:89ea83327f0f7a6cee7097f0d479c3ce56fc9fa087862e179b5e6618d4acb608"
 )
 LIBXML2_VERSION = "2.13.9-r5"
 CADDY_IMAGE = "popcorntv-discovery-ingress:7ce9f08"

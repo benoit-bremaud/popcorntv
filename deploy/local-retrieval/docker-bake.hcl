@@ -23,16 +23,17 @@ target "gluetun-arm64" {
 target "client" {
   context = "."
   dockerfile = "deploy/local-retrieval/client.Dockerfile"
-  tags = ["popcorntv-retrieval-client:5.3.0-guard.8"]
+  args = { APK_UPGRADE_DATE = formatdate("YYYY-MM-DD", timestamp()) }
+  tags = ["popcorntv-retrieval-client:5.3.0-guard.9"]
   platforms = ["linux/amd64"]
   output = ["type=docker"]
 }
 
 target "client-arm64" {
   inherits = ["client"]
-  tags = ["popcorntv-retrieval-client:5.3.0-guard.8-arm64"]
+  tags = ["popcorntv-retrieval-client:5.3.0-guard.9-arm64"]
   platforms = ["linux/arm64"]
-  output = ["type=oci,dest=data/build-artifacts/local-retrieval/client-arm64.tar"]
+  output = ["type=docker"]
 }
 
 // Inactive application variant; never selected by the default group or staging recipes.
@@ -40,14 +41,14 @@ target "application" {
   context = "."
   dockerfile = "Dockerfile"
   target = "retrieval-runtime"
-  tags = ["popcorntv:retrieval-guard.1"]
+  tags = ["popcorntv:retrieval-guard.2"]
   platforms = ["linux/amd64"]
   output = ["type=docker"]
 }
 
 target "application-arm64" {
   inherits = ["application"]
-  tags = ["popcorntv:retrieval-guard.1-arm64"]
+  tags = ["popcorntv:retrieval-guard.2-arm64"]
   platforms = ["linux/arm64"]
   output = ["type=oci,dest=data/build-artifacts/local-retrieval/application-arm64.tar"]
 }
@@ -57,7 +58,7 @@ target "application-arm64" {
 target "prowlarr" {
   context = "."
   dockerfile = "deploy/local-discovery/prowlarr.Dockerfile"
-  tags = ["popcorntv-retrieval-prowlarr:3.2.1.5868-libxml2r5"]
+  tags = ["popcorntv-retrieval-prowlarr:3.3.0.5894-libxml2r5"]
   platforms = ["linux/amd64"]
   output = ["type=docker"]
 }
@@ -65,6 +66,6 @@ target "prowlarr" {
 // ADR-0053, D1: built and scanned natively on the Pi; loaded into the local engine only.
 target "prowlarr-arm64" {
   inherits = ["prowlarr"]
-  tags = ["popcorntv-retrieval-prowlarr:3.2.1.5868-libxml2r5-arm64"]
+  tags = ["popcorntv-retrieval-prowlarr:3.3.0.5894-libxml2r5-arm64"]
   platforms = ["linux/arm64"]
 }

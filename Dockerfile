@@ -9,7 +9,7 @@
 FROM mwader/static-ffmpeg:9.0.2-1@sha256:f5d100184884eb3e82b0eb14bb5ebf98da99826ac824989720297fb9ef21c822 AS ffmpeg
 
 # Used only by the explicit, inactive retrieval-runtime target. Default builds skip it.
-FROM golang:1.27.4-alpine3.24@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf AS retrieval-guard
+FROM golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS retrieval-guard
 WORKDIR /src
 ENV CGO_ENABLED=0 GOMAXPROCS=2 GOTOOLCHAIN=local
 COPY deploy/local-retrieval/client-guard/go.mod deploy/local-retrieval/client-guard/go.sum ./
