@@ -877,18 +877,13 @@ def rebuilt_image_identity(
 def scan_discovery_image(image: str, name: str, digest: str) -> None:
     """Scan the exact immutable identity and retain its categorical failure report."""
     report = f"discovery-{name}-{digest[:12]}.json"
-    scan = (
-        ["scan-discovery-prowlarr", "DISCOVERY_TAG=" + PROWLARR_TAG]
-        if name == "prowlarr"
-        else ["scan-docker-image"]
-    )
     try:
         command(
             [
                 "make",
                 "-C",
                 str(ROOT),
-                *scan,
+                "scan-docker-image",
                 "IMAGE=" + image,
                 "TRIVY_FORMAT=json",
                 "TRIVY_OUTPUT=" + report,

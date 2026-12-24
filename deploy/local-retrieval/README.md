@@ -925,8 +925,8 @@ folders of the [tracked lifecycle](#pi-tracked-lifecycle-adr-0053) and
   says whether the session must be closed.
 - **Image scan**: before it changes anything, the start scans the three images it runs with the pinned Trivy:
   gateway, guarded client and Prowlarr, by exact ID. A HIGH or CRITICAL finding outside the root `.trivyignore.yaml`
-  refuses the start, and so does an image for another platform (`retrieval_image_platform`). The exception for the
-  empty local discovery is never used. `retrieval_image_scan_gluetun`, `_client` or `_prowlarr` names the image that has
+  refuses the start, and so does an image for another platform (`retrieval_image_platform`).
+  `retrieval_image_scan_gluetun`, `_client` or `_prowlarr` names the image that has
   a finding or could not be scanned. The reports (`retrieval-<image>-<id>.json`) stay in
   `~/.cache/popcorntv-trivy` of uid 1000, the database in `~/.cache/trivy`. No new report means that the scan itself did not run.
 
