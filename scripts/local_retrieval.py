@@ -544,24 +544,33 @@ def inspect_owned(
         raise Refusal("container_inspection_invalid") from None
 
 
-def _scan_image(image: str, platform_name: str | None) -> None:
-    """Refuse an image of another platform, then one above the accepted scan policy."""
+def _scan_image(role: str, image: str, platform_name: str | None) -> None:
+    """Refuse an image of another platform, then one above the accepted scan policy.
+
+    The refusal names the role; the findings stay in one report per image.
+    """
     if platform_name is not None:
         inspected = ["docker", "image", "inspect", "--format"]
         found = command([*inspected, "{{.Os}}/{{.Architecture}}", image]).strip()
         if found != platform_name:
             raise Refusal("retrieval_image_platform")
-    command(
-        [
-            "make",
-            "--no-print-directory",
-            "-C",
-            str(ROOT),
-            "scan-docker-image",
-            "TRIVY_EXIT=1",
-            "IMAGE=" + image,
-        ]
-    )
+    short_id = image.rpartition("sha256:")[2][:12]
+    try:
+        command(
+            [
+                "make",
+                "--no-print-directory",
+                "-C",
+                str(ROOT),
+                "scan-docker-image",
+                "TRIVY_EXIT=1",
+                "TRIVY_FORMAT=json",
+                f"TRIVY_OUTPUT=retrieval-{role}-{short_id}.json",
+                "IMAGE=" + image,
+            ]
+        )
+    except Refusal:
+        raise Refusal("retrieval_image_scan_" + role) from None
 
 
 def _composed_services(root: Path, identity: str) -> dict[str, dict[str, str]]:
@@ -573,8 +582,8 @@ def _composed_services(root: Path, identity: str) -> dict[str, dict[str, str]]:
 
 def qualify_images(root: Path, identity: str) -> None:
     """Scan both exact pinned images before starting either service; no cached boolean bypass."""
-    for service in _composed_services(root, identity).values():
-        _scan_image(service["image"], service.get("platform"))
+    for name, service in _composed_services(root, identity).items():
+        _scan_image(name, service["image"], service.get("platform"))
     LOGGER.info("retrieval.images_qualified")
 
 
@@ -587,8 +596,9 @@ def qualify_session_images(
             raise Refusal("retrieval_image_identity")
     required = ARM64_PLATFORM if native_retrieval_images() else AMD64_PLATFORM
     gateway = _composed_services(root, identity)["gluetun"]["image"]
-    for image in (gateway, client, prowlarr):
-        _scan_image(image, required)
+    session = {"gluetun": gateway, "client": client, "prowlarr": prowlarr}
+    for role, image in session.items():
+        _scan_image(role, image, required)
     LOGGER.info("retrieval.session_images_qualified")
 
 

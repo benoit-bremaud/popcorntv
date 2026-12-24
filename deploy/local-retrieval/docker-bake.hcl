@@ -23,6 +23,7 @@ target "gluetun-arm64" {
 target "client" {
   context = "."
   dockerfile = "deploy/local-retrieval/client.Dockerfile"
+  args = { APK_UPGRADE_DATE = formatdate("YYYY-MM-DD", timestamp()) }
   tags = ["popcorntv-retrieval-client:5.3.0-guard.9"]
   platforms = ["linux/amd64"]
   output = ["type=docker"]
@@ -40,14 +41,14 @@ target "application" {
   context = "."
   dockerfile = "Dockerfile"
   target = "retrieval-runtime"
-  tags = ["popcorntv:retrieval-guard.1"]
+  tags = ["popcorntv:retrieval-guard.2"]
   platforms = ["linux/amd64"]
   output = ["type=docker"]
 }
 
 target "application-arm64" {
   inherits = ["application"]
-  tags = ["popcorntv:retrieval-guard.1-arm64"]
+  tags = ["popcorntv:retrieval-guard.2-arm64"]
   platforms = ["linux/arm64"]
   output = ["type=oci,dest=data/build-artifacts/local-retrieval/application-arm64.tar"]
 }

@@ -999,7 +999,7 @@ def test_scan_is_blocking_even_when_shell_requests_report_only(
 
     identity = str(runtime.installation(initialized)["identity"])
     monkeypatch.setattr(subprocess, "run", run)
-    with pytest.raises(Refusal, match="external_command_failed"):
+    with pytest.raises(Refusal, match="retrieval_image_scan_gluetun"):
         runtime.qualify_images(initialized, identity)
     assert len(scans) == 1
     assert "scan-docker-image" in scans[0]
@@ -1519,6 +1519,7 @@ class ImageHost:
         self.default = platform_name
         self.vulnerable = ""
         self.scanned: list[str] = []
+        self.reports: list[str] = []
 
     def __call__(self, arguments: list[str]) -> str:
         if arguments[0] == "docker":
@@ -1527,6 +1528,8 @@ class ImageHost:
         assert "TRIVY_EXIT=1" in arguments
         image = arguments[-1].removeprefix("IMAGE=")
         self.scanned.append(image)
+        assert "TRIVY_FORMAT=json" in arguments
+        self.reports += [a[13:] for a in arguments if a.startswith("TRIVY_OUTPUT=")]
         if image == self.vulnerable:
             raise Refusal("external_command_failed")
         return ""
@@ -1547,18 +1550,29 @@ def test_a_session_scans_the_three_images_it_runs(
     gateway = model["services"]["gluetun"]["image"]
     # The stock client of the composition never runs in a session.
     assert host.scanned == [gateway, SESSION_CLIENT, SESSION_PROWLARR]
+    assert host.reports == [
+        f"retrieval-gluetun-{gateway.rpartition(':')[2][:12]}.json",
+        f"retrieval-client-{'c' * 12}.json",
+        f"retrieval-prowlarr-{'d' * 12}.json",
+    ]
 
 
-@pytest.mark.parametrize("image", [SESSION_CLIENT, SESSION_PROWLARR])
+@pytest.mark.parametrize("role", ["gluetun", "client", "prowlarr"])
 def test_a_session_refuses_a_vulnerable_or_foreign_image(
-    initialized: Path, monkeypatch: pytest.MonkeyPatch, image: str
+    initialized: Path, monkeypatch: pytest.MonkeyPatch, role: str
 ) -> None:
     monkeypatch.setattr(runtime.platform, "machine", lambda: "x86_64")
     identity = str(runtime.installation(initialized)["identity"])
+    model = json.loads(json.dumps(runtime.compose_model(initialized, identity)))
+    image = {
+        "gluetun": model["services"]["gluetun"]["image"],
+        "client": SESSION_CLIENT,
+        "prowlarr": SESSION_PROWLARR,
+    }[role]
     host = ImageHost("linux/amd64")
     monkeypatch.setattr(runtime, "command", host)
     host.vulnerable = image
-    with pytest.raises(Refusal, match="external_command_failed"):
+    with pytest.raises(Refusal, match="retrieval_image_scan_" + role):
         runtime.qualify_session_images(
             initialized, identity, SESSION_CLIENT, SESSION_PROWLARR
         )

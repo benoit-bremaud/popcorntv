@@ -28,8 +28,10 @@ RUN --network=none --mount=type=cache,target=/root/.cache/go-build \
     go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -X main.operation=film-create" -o /out/client-film-create ./cmd/client-view-promote
 
 FROM lscr.io/linuxserver/qbittorrent:5.3.0_v2.1.2-ls487@sha256:3d4c4545d51a690a0df15a2ff99038823a88a9822df8e794526447b9afbd7384
-# The pinned base predates fixed Alpine packages, on ARM64 more than on AMD64 (#600).
-RUN apk upgrade --no-cache
+# The pinned base predates fixed Alpine packages (#600). The bake target passes the day's date,
+# so a cached layer never hides a newer fix.
+ARG APK_UPGRADE_DATE=unset
+RUN echo "apk upgrade layer of ${APK_UPGRADE_DATE}" && apk upgrade --no-cache
 COPY --from=guard-build --chmod=0555 /out/client-quota-guard /usr/local/bin/client-quota-guard
 COPY --from=guard-build --chmod=0555 /out/client-health-guard /usr/local/bin/client-health-guard
 COPY --from=guard-build --chmod=0555 /out/client-http-guard /usr/local/bin/client-http-guard

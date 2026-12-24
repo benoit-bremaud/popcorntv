@@ -177,6 +177,9 @@ mise x -- just retrieval-init /absolute/path/to/new-storage/mount /absolute/path
 
 For the native engine, set the [storage limits](#set-the-storage-limits-596) now, before anything starts.
 
+`retrieval-start` is refused since 2026-12-24 (`retrieval_image_scan_client`): the pinned stock client has HIGH
+findings (#601).
+
 ```sh
 mise x -- just retrieval-start /absolute/path/to/new-storage/mount
 mise x -- just retrieval-status /absolute/path/to/new-storage/mount
@@ -657,6 +660,7 @@ construction, external process lifetime and application activation remain pendin
 ## Film file creation
 
 Candidate `5.3.0-guard.9` keeps qBittorrent 5.3.0. It upgrades the Alpine packages and builds the helpers with Go 1.27.5 (#600).
+
 Candidate `5.3.0-guard.8` adds `/usr/local/bin/client-film-create` (#566). The engine runs it once per
 `create_payload` request (protocol version 8 on `control.sock`), while the client view is still
 read-only. It creates the folder of one generation and its empty `payload` file as uid 1000, through a
@@ -826,8 +830,11 @@ closed (ADR-0053, amended on 2026-12-23). Use the [session command](#retrieval-s
 the steps below in order. The [lifecycle sequence](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-pi-staging-lifecycle.md)
 fixes the order.
 
-- **Images**: build Prowlarr natively on the Pi with `mise x -- just retrieval-prowlarr-build-arm64`,
-  then record its immutable id (`docker image inspect --format '{{.Id}}' <tag>`).
+- **Images**: build them natively on the Pi: Prowlarr with `mise x -- just retrieval-prowlarr-build-arm64`, the
+  guarded client with `mise x -- just retrieval-client-build-arm64 <builder>`. The client build writes an archive:
+  load it with `docker load --input data/build-artifacts/local-retrieval/client-arm64.tar`. Scan each image with
+  `make scan-docker-image IMAGE=<id>`, then record its immutable id (`docker image inspect --format '{{.Id}}' <tag>`).
+  The ARM64 gateway must be rebuilt first (#483): its current pin is an old image.
 - **Prowlarr state**: create `<storage>/retrieval/prowlarr` as uid 1000, mode `0700`, before the
   installation. Prowlarr has no host port; the engine reaches it through the client on
   `127.0.0.1` (ADR-0049).
@@ -919,6 +926,8 @@ folders of the [tracked lifecycle](#pi-tracked-lifecycle-adr-0053) and
   says whether the session must be closed.
 - **Image scan**: before it changes anything, the start scans the three images it runs with the pinned Trivy:
   gateway, guarded client and Prowlarr, by exact ID. A HIGH or CRITICAL finding outside the root `.trivyignore.yaml`
-  refuses the start, and so does an image for another platform. The exception for the empty local discovery is
-  never used. The database and reports stay in the cache folder of uid 1000.
+  refuses the start, and so does an image for another platform (`retrieval_image_platform`). The exception for the
+  empty local discovery is never used. `retrieval_image_scan_gluetun`, `_client` or `_prowlarr` names the image that has
+  a finding or could not be scanned. The database and the reports (`retrieval-<image>-<id>.json`) stay in
+  `~/.cache/popcorntv-trivy` of uid 1000. No new report means that the scan itself did not run.
 
