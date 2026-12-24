@@ -4,6 +4,15 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-24 — #483 ARM64 gateway image rebuilt on the Pi
+
+- The owner built the `.4` gateway natively on the Pi in 314 s and scanned it: no HIGH or CRITICAL finding.
+  The old `.2` image had known vulnerabilities, so the start scan would have refused it.
+- The controller now pins `sha256:a3dd35f92d32…`. A copy and its digest are kept on the Pi's USB disk.
+- The recipe loads the image directly into the engine, like the client. No service was started.
+- Not proved: the image at work on the Pi (#509).
+- #551 was delivered by PR 610 (`df6b15d`).
+
 ## 2026-12-24 — #551 no security exception left for Prowlarr
 
 - The 30-day exception of 2026-12-22 is removed four weeks early: Prowlarr 3.3.0.5894 has YamlDotNet 18.1.2.
