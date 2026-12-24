@@ -6,6 +6,7 @@ import ctypes
 import fcntl
 import json
 import os
+import stat
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -20,6 +21,7 @@ from cache_quota_inspection import (
 )
 from retrieval_config import GIB, Refusal, Storage
 
+LIMIT = 17 * GIB - 256 * 1024**2
 UUID = "11111111-1111-4111-8111-111111111111"
 
 
@@ -92,8 +94,8 @@ def test_the_whole_installation_gets_the_project_and_finite_limits(
         assert kernel.attributes[folder.stat().st_ino] == (PROJECT_INHERIT, 42)
     for file in (root / "password", root / "config/client.conf"):
         assert kernel.attributes[file.stat().st_ino] == (0, 42)
-    # 15 % of 20 GiB stays free, and the 4096 bytes used are all inside the project.
-    assert record["hardBytes"] == 17 * GIB
+    # 15 % of 20 GiB and the margin stay free; the 4096 bytes used are all inside the project.
+    assert record["hardBytes"] == LIMIT
     assert record["hardInodes"] == 850
     assert record["projectId"] == 42
     assert record["filesystemUuid"] == UUID
@@ -106,7 +108,7 @@ def test_space_used_outside_the_installation_lowers_the_limit(
 ) -> None:
     kernel.volume.f_bfree -= 1025
     # 4100 more bytes outside: the limit is a whole number of KiB, rounded down.
-    assert limiter.limit_storage(mount)["hardBytes"] == 17 * GIB - 5120
+    assert limiter.limit_storage(mount)["hardBytes"] == LIMIT - 5120
 
 
 def test_running_again_keeps_the_limits_whatever_was_stored_since(
@@ -176,14 +178,44 @@ def test_a_link_or_a_pipe_is_refused_and_not_followed(
     assert kernel.hard == (0, 0)
 
 
-def test_an_entry_on_another_device_is_refused(tmp_path: Path, kernel: Kernel) -> None:
-    descriptor = os.open(tmp_path, os.O_RDONLY)
-    try:
-        with pytest.raises(Refusal, match="storage_quota_unexpected_entry"):
-            limiter._assign(descriptor, tmp_path.stat().st_dev + 1)
-    finally:
-        os.close(descriptor)
+def test_another_volume_mounted_on_the_installation_is_refused(
+    mount: Path, kernel: Kernel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = Path.stat
+
+    def stat(path: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+        info = original(path, follow_symlinks=follow_symlinks)
+        if path != mount:
+            return info
+        return os.stat_result((*info[:2], info.st_dev + 1, *info[3:]))
+
+    monkeypatch.setattr(Path, "stat", stat)
+    with pytest.raises(Refusal, match="storage_quota_unexpected_entry"):
+        limiter.limit_storage(mount)
     assert kernel.attributes == {}
+    assert kernel.hard == (0, 0)
+
+
+def test_a_socket_left_by_a_client_is_skipped(mount: Path, kernel: Kernel) -> None:
+    entry = mount / "retrieval/config/left"
+    os.mknod(entry, 0o600 | stat.S_IFSOCK)
+    assert limiter.limit_storage(mount)["hardBytes"] == LIMIT
+    assert entry.stat().st_ino not in kernel.attributes
+
+
+@pytest.mark.parametrize("where", ["outside", "inside"])
+def test_a_volume_without_room_gets_no_limit_and_can_be_retried(
+    mount: Path, kernel: Kernel, where: str
+) -> None:
+    free = kernel.volume.f_bfree
+    kernel.volume.f_bfree = GIB // 4
+    if where == "inside":
+        kernel.used = 4 * (kernel.volume.f_blocks - kernel.volume.f_bfree)
+    with pytest.raises(Refusal, match="storage_quota_no_room"):
+        limiter.limit_storage(mount)
+    assert kernel.hard == (0, 0)
+    kernel.volume.f_bfree, kernel.used = free, 4096
+    assert limiter.limit_storage(mount)["hardBytes"] == LIMIT
 
 
 def test_an_installation_that_still_changes_is_refused(
@@ -191,8 +223,8 @@ def test_an_installation_that_still_changes_is_refused(
 ) -> None:
     original = limiter.assign_project
 
-    def busy(root: Path) -> int:
-        changed = original(root)
+    def busy(root: Path, device: int) -> int:
+        changed = original(root, device)
         (root / f"late-{changed}").write_text("written meanwhile")
         return changed
 
@@ -217,7 +249,7 @@ def test_an_unreadable_folder_is_not_skipped(
 
     monkeypatch.setattr(os, "open", refuse)
     with pytest.raises(PermissionError):
-        limiter.assign_project(mount / "retrieval")
+        limiter.assign_project(mount / "retrieval", mount.stat().st_dev)
 
 
 def test_without_root_rights_nothing_is_read_or_changed(
@@ -310,7 +342,7 @@ def test_the_command_prints_one_json_line(
     monkeypatch.setattr("sys.argv", ["limit_retrieval_storage.py", str(mount)])
     assert limiter.main() == 0
     [line] = capsys.readouterr().out.splitlines()
-    assert json.loads(line)["hardBytes"] == 17 * GIB
+    assert json.loads(line)["hardBytes"] == LIMIT
 
 
 @pytest.mark.parametrize(

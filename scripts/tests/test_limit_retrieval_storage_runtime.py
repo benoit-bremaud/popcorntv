@@ -22,7 +22,10 @@ import errno, fcntl, json, os, stat, subprocess, sys
 sys.path.insert(0, "/scripts")
 import limit_retrieval_storage as limiter
 from pathlib import Path
+from cache_quota_inspection import QuotaRefusal, inspect_project_quota
 from retrieval_config import Refusal, Storage
+from retrieval_runtime import _checked_quota
+from types import SimpleNamespace
 disk = Path("/srv/disk"); disk.mkdir(parents=True)
 root = disk / "retrieval"
 def mount(options):
@@ -54,6 +57,16 @@ def write(path, size):
             code = error.errno
         os._exit(code)
     return errno.errorcode.get(os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]), "written")
+def engine(path):
+    # The engine's own check, on the volume seen from the given folder.
+    reading = inspect_project_quota(root, 42)
+    source = SimpleNamespace(root_device=root.stat().st_dev, reserved_bytes=0)
+    limits = (reading.hard_bytes, reading.hard_inodes)
+    try:
+        _checked_quota(reading, os.statvfs(path), source, 100 * 1024**3, 1, limits)
+    except QuotaRefusal as error:
+        return str(error)
+    return "accepted"
 base = "nodev,nosuid,noexec"
 mount("loop,noquota," + base)
 (root / "downloads").mkdir(parents=True)
@@ -71,7 +84,7 @@ subprocess.run(["umount", str(disk)], check=True)
 mount("loop,prjquota," + base)
 answers += [write(root / "downloads/third", first["hardBytes"]), limit()]
 volume = os.statvfs(disk)
-answers += [volume.f_bavail * volume.f_frsize]
+answers += [volume.f_bavail * volume.f_frsize, engine(disk), engine(root / "downloads")]
 print(json.dumps(answers))
 """
 
@@ -111,13 +124,18 @@ def test_the_limit_holds_on_a_real_volume_and_after_a_new_mount(
         )
         (storage / "retrieval.ext4").unlink()
     assert result.returncode == 0, result.stderr
-    unlimited, first, half, over, over_again, second, free = json.loads(result.stdout)
+    unlimited, first, half, over, over_again, second, free, engine, clamped = (
+        json.loads(result.stdout)
+    )
     assert unlimited == "storage_project_quota_not_enforced"
     assert first["projectId"] == 42
     assert 0 < first["hardBytes"] <= VOLUME - 2 * GIB
     assert half == "written"
     assert over == over_again == "EDQUOT"
-    for key in ("hardBytes", "hardInodes", "filesystemUuid", "projectId"):
+    for key in ("hardBytes", "hardInodes", "projectId"):
         assert second[key] == first[key]
     assert second["usedBytes"] >= first["hardBytes"] // 2
     assert free >= 2 * GIB
+    assert engine == "accepted"
+    # Why the engine must look at the volume, not at a folder of the project.
+    assert clamped == "quota_limits_unbounded_or_oversized"

@@ -44,6 +44,9 @@ SET_PROJECT_QUOTA = 0x80000802
 # struct if_dqblk, then the validity mask of its two limit pairs (QIF_LIMITS).
 QUOTA_LIMITS = struct.Struct("=8QI4x")
 LIMITS_VALID = 5
+# The engine reads the quota, then the volume. A download running between the two must not look
+# like space used outside the project.
+MEASURE_MARGIN = 256 * 1024**2
 
 
 def project_quota_enforced(mountinfo: str, device: int) -> bool:
@@ -77,9 +80,8 @@ def _assign(descriptor: int, device: int) -> bool:
     return True
 
 
-def assign_project(root: Path) -> int:
+def assign_project(root: Path, device: int) -> int:
     """Give the whole installation the project, without following a link; count the changes."""
-    device = root.lstat().st_dev
     changed = 0
 
     def refuse(error: OSError) -> None:
@@ -92,7 +94,8 @@ def assign_project(root: Path) -> int:
         changed += _assign(parent, device)
         for name in folders + files:
             info = os.stat(name, dir_fd=parent, follow_symlinks=False)
-            if stat.S_ISDIR(info.st_mode):
+            # A socket cannot be opened and holds no data; a client may leave one behind.
+            if stat.S_ISDIR(info.st_mode) or stat.S_ISSOCK(info.st_mode):
                 continue
             if not stat.S_ISREG(info.st_mode):
                 raise Refusal("storage_quota_unexpected_entry")
@@ -132,7 +135,8 @@ def limit_storage(mount: Path) -> dict[str, object]:
     """Assign the project, set the limits when there are none, and return what the kernel reads.
 
     The byte limit leaves the larger of 15 % and 2 GiB of the volume free (ADR-0048), and
-    what already lies outside the installation. The inode limit leaves 15 % free.
+    what already lies outside the installation, and a small margin. The inode limit leaves
+    15 % free.
     """
     if os.geteuid() != 0:
         raise Refusal("root_operator_required")
@@ -144,9 +148,9 @@ def limit_storage(mount: Path) -> dict[str, object]:
     root = mount / "retrieval"
     if not root.is_dir() or root.is_symlink():
         raise Refusal("installation_missing")
-    assign_project(root)
+    assign_project(root, device)
     # An entry created during the first pass, in a folder not reached yet, shows up here.
-    if assign_project(root):
+    if assign_project(root, device):
         raise Refusal("storage_quota_installation_busy")
     os.sync()
     reading = inspect_project_quota(root, PROJECT_ID)
@@ -156,7 +160,10 @@ def limit_storage(mount: Path) -> dict[str, object]:
         ceiling = cache_quota_ceiling(
             verified.capacity, MAX_STORAGE, max(0, used - reading.used_bytes)
         )
-        _set_limits(root, ceiling - ceiling % 1024, volume.f_files * 85 // 100)
+        hard_bytes = (ceiling - MEASURE_MARGIN) // 1024 * 1024
+        if hard_bytes < max(1024, reading.used_bytes):
+            raise Refusal("storage_quota_no_room")
+        _set_limits(root, hard_bytes, volume.f_files * 85 // 100)
         reading = inspect_project_quota(root, PROJECT_ID)
     check_quota_limits(
         reading, cache_quota_ceiling(verified.capacity, MAX_STORAGE, 0), 1

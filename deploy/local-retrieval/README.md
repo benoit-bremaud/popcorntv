@@ -233,7 +233,7 @@ after the initialization and before the first start. The volume must be mounted 
    ```
 
    It gives project `42` to the `retrieval` folder and to everything in it. New files get the project too.
-   The size limit leaves the larger of 15 % and 2 GiB of the volume free. The limit on the number of files
+   The size limit leaves the larger of 15 % and 2 GiB of the volume free, and 256 MiB more as a margin. The limit on the number of files
    leaves 15 % free. Keep the JSON line that it prints: it holds the values that the engine configuration
    (`project_id`, `hard_bytes`, `hard_inodes`) and the
    [qualification record](#operator-provisioning-owner-run-as-root) need. `usedBytes` is not part of them.
@@ -252,17 +252,23 @@ after the initialization and before the first start. The volume must be mounted 
    still starts when the image is missing. Nothing else starts by itself.
 
    ```text
-   /absolute/path/to/new-storage/retrieval.ext4 /absolute/path/to/new-storage/mount ext4 loop,prjquota,nodev,nosuid,noexec,nofail 0 2
+   /absolute/path/to/new-storage/retrieval.ext4 /absolute/path/to/new-storage/mount ext4 loop,prjquota,nodev,nosuid,noexec,nofail 0 0
    ```
 
 4. After the next restart of the machine, run the command of step 1 again, before any session. It must
-   print the same limits. It never changes limits that are already set.
+   print the same limits. It never changes limits that are already set. Compare `device` and `kernelRelease`
+   too: `device` can change when several images are mounted. If one of them differs from the qualification
+   record, the engine refuses every film until you write a new record.
 
 | Refusal | Meaning |
 |---|---|
 | `storage_project_quota_not_enforced` | The volume is not mounted with `prjquota`, or the image is too old. |
 | `storage_quota_foreign_project` | A file already has another project. Nothing was limited. |
 | `storage_quota_unexpected_entry` | The installation holds a link, a pipe or another mount. |
+| `storage_quota_no_room` | The volume is too full or too small. No limit was set: free some space, then run it again. |
+| `installation_missing` | The volume has no `retrieval` folder: initialize the installation first. |
+| `quota_already_exceeded` | The installation already uses more than its limit. |
+| `storage_quota_io` | The system refused a read or a write. Nothing is known about the limits: run it again. |
 | `storage_quota_installation_busy` | Files appeared during the command. Stop the services, then run it again. |
 | `quota_limits_unbounded_or_oversized` | Limits set by hand are missing or too large. They are left as they are. |
 
@@ -725,7 +731,7 @@ Agents never install, enable or start the unit, and never write these files. All
 |---|---|
 | `<generation>.json` | Configuration `popcorntv-native-config-v4`. It includes a second frame credential, `search_credential`, with a different name and key from `credential`, and `prowlarr_port`. |
 | `<generation>.prowlarr.json` | Canonical JSON (sorted keys, no spaces, one final newline): `{"expiresAtMs":<int>,"key":"<16-128 alphanumerics>","name":"<lowercase name>"}`. At most 4 KiB; expiry 90 days away at most. Rotate before it expires: an expired key refuses the start and every search. |
-| `<generation>.qualification.json` | Canonical JSON, at most 4 KiB: `device`, `filesystemUuid` (the storage UUID), `generation`, `hardBytes`, `hardInodes`, `kernelRelease`, `kind` (`popcorntv-native-qualification-v1`), `projectId`. It is written from the owner's own quota qualification on that kernel. A kernel upgrade or a new storage needs a new record. |
+| `<generation>.qualification.json` | Canonical JSON, at most 4 KiB: `device`, `filesystemUuid` (the storage UUID), `generation`, `hardBytes`, `hardInodes`, `kernelRelease`, `kind` (`popcorntv-native-qualification-v1`), `projectId`. It is written from the owner's own quota qualification on that kernel. A kernel upgrade, a new storage or a changed `device` needs a new record. |
 
 The engine goes under `/opt/popcorntv` with the repository layout (`scripts/`,
 `deploy/local-retrieval/compose.json` and `probes.json`), owned by root, files `0444`. `-I`

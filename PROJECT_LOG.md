@@ -10,7 +10,9 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
   ADR-0048 forbids converting the old one: the owner makes a new volume.
 - `scripts/limit_retrieval_storage.py`, run once by the owner as root, puts the installation under one
   project and sets finite limits. It keeps the larger of 15 % and 2 GiB free and never changes existing limits.
-- Checked on a disposable AMD64 volume: a write past the limit is refused, also after a new mount. Not checked:
+- The independent review found that the engine subtracted the reserve twice: it measured the volume from inside
+  the project, where the kernel shows the limit as the size. It now measures from the top of the volume.
+- Checked on a disposable AMD64 volume: the engine check accepts the limits, a write past the limit is refused, also after a new mount. Not checked:
   the Pi itself (#509) and a restart of the machine. The size of the new volume is still to be chosen.
 - #506 was delivered by PR 598 (`7690d32`).
 

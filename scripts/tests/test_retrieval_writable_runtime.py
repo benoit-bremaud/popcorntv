@@ -29,6 +29,14 @@ from test_retrieval_launch import Fixture as LaunchFixture
 from test_retrieval_view import writable_inspector
 
 
+def volume_seen_from(root: Path, path: Path) -> os.statvfs_result:
+    """Answer like ext4: inside the project, the size of the volume is the project limit."""
+    blocks, free = (1_000_000, 900_000) if path == root.parent else (4096, 4092)
+    return os.statvfs_result(
+        (4096, 4096, blocks, free, free, 100_000, 90_000, 90_000, 0, 255)
+    )
+
+
 class Fixture(LaunchFixture):
     """All domain readers/controllers/journals remain real; only kernel/process/HTTP facts are supplied."""
 
@@ -152,20 +160,7 @@ class Fixture(LaunchFixture):
             owner_limit_bytes=quota.GIB,
             minimum_inodes=10,
             execute=self.net.exchange,
-            filesystem=lambda _path: os.statvfs_result(
-                (
-                    4096,
-                    4096,
-                    1_000_000,
-                    900_000,
-                    900_000,
-                    100_000,
-                    90_000,
-                    90_000,
-                    0,
-                    255,
-                )
-            ),
+            filesystem=lambda path: volume_seen_from(self.root, path),
             now=lambda: self.now,
             monotonic=lambda: self.elapsed,
         )
