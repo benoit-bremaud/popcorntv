@@ -70,7 +70,8 @@ def event(child: subprocess.Popen[bytes]) -> dict[str, object]:
     with selectors.DefaultSelector() as selector:
         selector.register(child.stdout, selectors.EVENT_READ)
         while not raw.endswith(b"\n"):
-            assert selector.select(10), "Synthetic native actor did not respond"
+            # Only a hang guard: the actor alone needs about 8 s on a busy machine.
+            assert selector.select(60), "Synthetic native actor did not respond"
             value = os.read(child.stdout.fileno(), 1)
             assert value, "Synthetic native actor exited without its lifecycle result"
             raw.extend(value)
