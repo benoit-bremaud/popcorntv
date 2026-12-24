@@ -12,8 +12,9 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
   project and sets finite limits. It keeps the larger of 15 % and 2 GiB free and never changes existing limits.
 - The independent review found that the engine subtracted the reserve twice: it measured the volume from inside
   the project, where the kernel shows the limit as the size. It now measures from the top of the volume.
-- Checked on a disposable AMD64 volume: the engine check accepts the limits, a write past the limit is refused, also after a new mount. Not checked:
-  the Pi itself (#509) and a restart of the machine. The size of the new volume is still to be chosen.
+- Checked on a disposable AMD64 volume: the engine check accepts the limits, and a write past the limit is
+  refused, also after a new mount. Not checked: the Pi itself (#509) and a restart of the machine.
+- Still open: the size of the new volume, and the same measurement in the server (#524).
 - #506 was delivered by PR 598 (`7690d32`).
 
 ## 2026-12-24 — #506 Prowlarr version checked in its four places

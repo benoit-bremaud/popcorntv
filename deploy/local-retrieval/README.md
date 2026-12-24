@@ -233,9 +233,10 @@ after the initialization and before the first start. The volume must be mounted 
    ```
 
    It gives project `42` to the `retrieval` folder and to everything in it. New files get the project too.
-   The size limit leaves the larger of 15 % and 2 GiB of the volume free, and 256 MiB more as a margin. The limit on the number of files
-   leaves 15 % free. Keep the JSON line that it prints: it holds the values that the engine configuration
-   (`project_id`, `hard_bytes`, `hard_inodes`) and the
+   The size limit leaves the larger of 15 % and 2 GiB of the volume free, and 256 MiB more as a margin
+   for a download that runs during a check. Keep `MAXIMUM_RATE` at 50000000 (50 MB/s) or less, so that this
+   margin is enough. The limit on the number of files leaves 15 % free. Keep the JSON line that it prints:
+   it holds the values that the engine configuration (`project_id`, `hard_bytes`, `hard_inodes`) and the
    [qualification record](#operator-provisioning-owner-run-as-root) need. `usedBytes` is not part of them.
    This line is a reading, not the qualification itself.
 2. Close the top of the volume, so that nothing can be written outside the limit.
