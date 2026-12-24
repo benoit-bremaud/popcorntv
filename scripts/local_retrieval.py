@@ -66,7 +66,7 @@ ARM64_PLATFORM = "linux/arm64"
 MOUNT_COLUMNS = "TARGET,SOURCE,FSTYPE,OPTIONS,FSROOT,UUID"
 CLIENT_API = "http://127.0.0.1:8080"
 ARM64_RETRIEVAL_IMAGES = {
-    "gluetun": "sha256:94ce30419071195543ee7c41d2545d85e09e6c1312540506e4049bb66a4d99eb",
+    "gluetun": "sha256:a3dd35f92d3245222916d2b8a65b0456d2741ad3126251ab29cdabbcbcf505eb",
     "client": (
         "lscr.io/linuxserver/qbittorrent:5.3.0_v2.1.2-ls487@"
         "sha256:dffee58e5cc149526339c36ffe0f48c98a0cd430038cdfdfb0a32c0d704890ec"

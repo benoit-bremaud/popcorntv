@@ -10,13 +10,13 @@ target "gluetun" {
   output = ["type=docker"]
 }
 
-// Local artifact only: requires an explicitly selected ARM64-capable builder.
+// Built natively on the Pi and loaded into its engine only (ADR-0053, D1).
 // Never replaces the reviewed AMD64 image or publishes a registry tag.
 target "gluetun-arm64" {
   inherits = ["gluetun"]
   tags = ["popcorntv-gluetun:v3.41.3-pctv.4-arm64"]
   platforms = ["linux/arm64"]
-  output = ["type=oci,dest=data/build-artifacts/local-retrieval/gluetun-arm64.tar"]
+  output = ["type=docker"]
 }
 
 // Separate inactive candidate: reviewed runtime pins and entrypoints stay unchanged.

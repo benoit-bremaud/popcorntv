@@ -63,7 +63,7 @@ make scan-docker-image TRIVY_EXIT=1 IMAGE=popcorntv-gluetun:v3.41.3-pctv.4
 Pin the new ID here and in `compose.json`, run `mise x -- just retrieval-contract` (it also needs the client
 image), then save the copy.
 
-The ARM64 pin still names the old `.2` image. Rebuild it, do not restore it (#483).
+The ARM64 image has its own pin and copy: see [ARM64 gateway image](#arm64-gateway-image).
 
 The original stable Gluetun image had 41 HIGH matches/37 distinct CVEs. A first rebuilt
 runtime still had three HIGH Alpine matches and was refused. The final complete runtime
@@ -294,32 +294,37 @@ separates the November 2026 connected/restart/fault evidence from the pending ow
 checks (tunnel-only failure, transfer recovery, staging, ARM64 runtime). An image scan is not proof of those
 failure modes. No Pi, staging, host routing or Tailscale change belongs to this installation.
 
-## ARM64 artifact preparation
+## ARM64 gateway image
 
-The reviewed local runtime is AMD64. On 2026-11-18, a read-only registry query confirmed
-that the pinned qBittorrent manifest index includes a Linux ARM64 descriptor. This proves
-artifact availability only, not its ARM64 scan, resource behavior or Pi runtime acceptance. `gluetun-arm64` is a separate Bake target that exports
-an OCI archive under ignored `data/build-artifacts/local-retrieval/`; it does not load or
-replace that image, change the Compose pin, push a registry tag or deploy to the Pi.
+Built and scanned natively on the Pi (#483), without emulation; never pushed to a registry.
+The controller selects the `ARM64_RETRIEVAL_IMAGES` pins on an ARM64 host and refuses an image of another platform.
+
+- **Pinned image**: `popcorntv-gluetun:v3.41.3-pctv.4-arm64`,
+  `sha256:a3dd35f92d3245222916d2b8a65b0456d2741ad3126251ab29cdabbcbcf505eb`, built on 2026-12-24 from `3f18ec2`,
+  with the Bake output set to `type=docker` on the command line.
+- **Scan** of that exact ID on the Pi: no HIGH or CRITICAL finding.
+- **Copy on the Pi**: `/mnt/appdata/popcorntv-build/data/build-artifacts/local-retrieval/gluetun-arm64.tar`, SHA-256
+  `f83f38ad0b82884560a4695609b9915ddab715a96d8bf84cebbeb911322397f7`, made with `docker save`.
+- **Image missing**: check the digest of the copy, `docker load -i` that file, then check the ID with the command
+  below. It must print the pinned ID and `arm64`. Do not rebuild: a rebuild gives another ID. The pinned ID is the
+  one of Docker's containerd image store, used on the Pi; another store shows a different ID.
+
+  ```sh
+  docker image inspect --format '{{.Id}} {{.Architecture}}' popcorntv-gluetun:v3.41.3-pctv.4-arm64
+  ```
+
+- **Not proved yet**: that this image runs correctly on the Pi (#509).
+
+**For a new version only**, on the Pi. The build moves the tag away from the pinned image, and a Docker cleanup can
+then delete that image: keep its copy. Build, scan and save under a new file name, then change the pin and this section.
 
 ```sh
-docker buildx bake -f deploy/local-retrieval/docker-bake.hcl --print gluetun-arm64
-mise x -- just retrieval-build-arm64 EXPLICIT_ARM64_CAPABLE_BUILDER
+docker buildx bake -f deploy/local-retrieval/docker-bake.hcl gluetun-arm64
+make scan-docker-image TRIVY_EXIT=1 IMAGE="$(docker image inspect --format '{{.Id}}' popcorntv-gluetun:v3.41.3-pctv.4-arm64)"
+mkdir -p data/build-artifacts/local-retrieval
+docker save -o data/build-artifacts/local-retrieval/gluetun-arm64-new.tar popcorntv-gluetun:v3.41.3-pctv.4-arm64
+sha256sum data/build-artifacts/local-retrieval/gluetun-arm64-new.tar
 ```
-
-The builder argument is required; the command does not switch the global builder used by
-other work. Check its advertised platforms first. The local builders inspected during
-recovery advertise AMD64/386 only, so an ARM64 build is not claimed. No privileged binfmt
-installation, emulator setup, builder reconfiguration or Pi-side command is implicit.
-An explicitly prepared native ARM64 builder or separately approved emulator setup is a
-prerequisite. Afterwards, inspect the archive's architecture, scan its exact image with
-the pinned engine, and qualify real runtime behavior on ARM64 before adopting its pin.
-A native ARM64 candidate was built and scanned on 2026-11-18; its identity and the ARM64
-qBittorrent manifest are the `ARM64_RETRIEVAL_IMAGES` pins of the controller, which selects
-them on an ARM64 host and refuses an image of another platform. ARM64 runtime qualification
-is owner-run and pending. That pin still names the `.2` candidate (`klauspost/compress`
-v1.18.7, CVE-2026-116591; `golang.org/x/net` and Go stdlib before the #502 fixes; OpenVPN
-2.7.7): rebuild natively from `.4` and re-pin before adoption (#483).
 
 ## Inactive native-client quota guard
 
@@ -830,10 +835,11 @@ closed (ADR-0053, amended on 2026-12-23). Use the [session command](#retrieval-s
 the steps below in order. The [lifecycle sequence](../../docs/architecture/diagrams/on-demand-retrieval/02-sequence-pi-staging-lifecycle.md)
 fixes the order.
 
-- **Images**: build them natively on the Pi: Prowlarr with `mise x -- just retrieval-prowlarr-build-arm64`, the
-  guarded client with `mise x -- just retrieval-client-build-arm64`. Scan each image with
+- **Images**: build Prowlarr and the guarded client natively on the Pi, which has no `just`:
+  `docker buildx bake -f deploy/local-retrieval/docker-bake.hcl prowlarr-arm64`, then the same command with
+  `client-arm64`. Scan each image with
   `make scan-docker-image IMAGE=<id>`, then record its immutable id (`docker image inspect --format '{{.Id}}' <tag>`).
-  The ARM64 gateway must be rebuilt first (#483): its current pin is an old image.
+  The gateway is already pinned: see [ARM64 gateway image](#arm64-gateway-image).
 - **Prowlarr state**: create `<storage>/retrieval/prowlarr` as uid 1000, mode `0700`, before the
   installation. Prowlarr has no host port; the engine reaches it through the client on
   `127.0.0.1` (ADR-0049).
@@ -844,7 +850,7 @@ fixes the order.
   `container:<gateway id>`; the three ids go to `tracked.json` (`0600`). Prowlarr then starts, and the
   network namespace of every running dependent is compared with the gateway's. The gateway's is read from
   inside it, because Linux hides that link of a root process. The engine alone starts the client.
-- **Emergency stop**: `mise x -- just retrieval-tracked-stop <storage>` stops Prowlarr, the client, then
+- **Emergency stop**: `python3 scripts/retrieval_tracked.py stop --storage <storage>` (no `just` on the Pi) stops Prowlarr, the client, then
   the gateway. The session must still be closed.
 - **Refusals**: `gateway_replaced_rebuild_required` when the gateway id or namespace differs;
   `dependent_running_without_gateway` when a dependent runs on a stopped gateway, since a
