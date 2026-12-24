@@ -33,7 +33,7 @@ target "client-arm64" {
   inherits = ["client"]
   tags = ["popcorntv-retrieval-client:5.3.0-guard.9-arm64"]
   platforms = ["linux/arm64"]
-  output = ["type=oci,dest=data/build-artifacts/local-retrieval/client-arm64.tar"]
+  output = ["type=docker"]
 }
 
 // Inactive application variant; never selected by the default group or staging recipes.

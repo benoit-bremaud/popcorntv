@@ -51,6 +51,7 @@ the November 2026 measurements on the earlier branches, not repeated on this hea
 | TC-10 | Ordered stop/recreation (November); component cleanup failures | Real daemon cleanup failure injection |
 | TC-11 | Component tests on this branch | Owner-run start with `MEDIA_ROOT` declared |
 | TC-12 | Component tests on this branch | ARM64 runtime qualification |
+| TC-13 | Component tests (#600) | Session start on the Pi (#509) |
 
 ## Component regressions kept from November
 

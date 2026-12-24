@@ -335,7 +335,7 @@ This does not set or qualify a project quota, enable a writable mount or start a
 instruction/startup tests with an 80% coverage floor. Those tests replace only OS effects and
 never install a process filter. The remaining thin live syscall/main paths need operator runtime
 qualification. `retrieval-client-build` loads only the separately named AMD64 artifact;
-`retrieval-client-build-arm64 EXPLICIT_ARM64_CAPABLE_BUILDER` exports a separate ARM64 OCI archive.
+`retrieval-client-build-arm64`, run on the Pi, loads a separate ARM64 image.
 These commands have not been executed for this checkpoint; consolidated validation is pending.
 
 Neither target changes Compose, controller image pins or entrypoint expectations. The current
@@ -831,8 +831,7 @@ the steps below in order. The [lifecycle sequence](../../docs/architecture/diagr
 fixes the order.
 
 - **Images**: build them natively on the Pi: Prowlarr with `mise x -- just retrieval-prowlarr-build-arm64`, the
-  guarded client with `mise x -- just retrieval-client-build-arm64 <builder>`. The client build writes an archive:
-  load it with `docker load --input data/build-artifacts/local-retrieval/client-arm64.tar`. Scan each image with
+  guarded client with `mise x -- just retrieval-client-build-arm64`. Scan each image with
   `make scan-docker-image IMAGE=<id>`, then record its immutable id (`docker image inspect --format '{{.Id}}' <tag>`).
   The ARM64 gateway must be rebuilt first (#483): its current pin is an old image.
 - **Prowlarr state**: create `<storage>/retrieval/prowlarr` as uid 1000, mode `0700`, before the
@@ -928,6 +927,6 @@ folders of the [tracked lifecycle](#pi-tracked-lifecycle-adr-0053) and
   gateway, guarded client and Prowlarr, by exact ID. A HIGH or CRITICAL finding outside the root `.trivyignore.yaml`
   refuses the start, and so does an image for another platform (`retrieval_image_platform`). The exception for the
   empty local discovery is never used. `retrieval_image_scan_gluetun`, `_client` or `_prowlarr` names the image that has
-  a finding or could not be scanned. The database and the reports (`retrieval-<image>-<id>.json`) stay in
-  `~/.cache/popcorntv-trivy` of uid 1000. No new report means that the scan itself did not run.
+  a finding or could not be scanned. The reports (`retrieval-<image>-<id>.json`) stay in
+  `~/.cache/popcorntv-trivy` of uid 1000, the database in `~/.cache/trivy`. No new report means that the scan itself did not run.
 
