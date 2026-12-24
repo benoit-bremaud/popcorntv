@@ -549,6 +549,11 @@
   animation: fade var(--duration-overlay) var(--ease-out) both;
 }
 
+/* The row takes the height of the window, never the natural height of the video (#615). */
+.player:has(> .player__video) {
+  grid-template-rows: minmax(0, 1fr);
+}
+
 .player::backdrop {
   background: var(--color-bg);
 }

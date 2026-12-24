@@ -745,3 +745,10 @@ The runs on the Pi wait for the owner's qualification (#509).
 | E583-01 | Real root gateway and uid 1000 client, both offline: the uid 1000 caller measures both | AMD64 only, not run on the Pi (#509) |
 | E583-02 | A gateway in another namespace is refused at creation, at start and at each network check | The answer of the helper is simulated |
 | E583-03 | Subtle: the gateway restarts during a check: its process, start time and namespace change, and the check is refused | The restart during a full check is simulated |
+
+## Player size — #615, 2026-12-24
+
+| Case | Evidence | Remaining boundary |
+|---|---|---|
+| E615-01 | Subtle: in a window wider than 16:9, and on a phone in both directions, the whole video stays inside the window and the player does not scroll | Chromium only |
+| E615-02 | On staging, on a wide window: pause, seek bar, volume and full screen are visible without scrolling | To check after the next staging update |
