@@ -47,7 +47,8 @@ describe.runIf(process.env['FFMPEG_IT'] === '1')('createKeyframeProbe with FFmpe
       '-c:v', 'libx264', '-threads:v', '1', '-g', '120', '-keyint_min', '120', '-sc_threshold', '0',
       '-c:a', 'aac', '-f', 'mpegts', ts,
     ]);
-  });
+    // Two encodes on one thread each: the default 10 s hook limit fails on a busy machine.
+  }, 60_000);
 
   afterAll(async () => {
     await rm(dir, { recursive: true, force: true });
