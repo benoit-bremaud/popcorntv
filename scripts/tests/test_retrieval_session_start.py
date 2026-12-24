@@ -278,6 +278,8 @@ def test_a_qualification_that_changes_creates_no_journal(pi: Pi) -> None:
         ("downloads", "session_downloads_missing"),
         ("cgroup", "session_cgroup_unsupported"),
         ("identity", "session_record_mismatch"),
+        ("roles_missing", "gateway_roles_missing"),
+        ("roles_wider", "gateway_roles_changed"),
         ("storage", "session_step_failed"),
     ],
 )
@@ -301,6 +303,13 @@ def test_every_unmet_condition_is_refused_first(
     elif case == "identity":
         manifest = pi.item.root / runtime.MANIFEST_FILE
         manifest.write_text(manifest.read_text().replace("a" * 16, "c" * 16))
+    elif case == "roles_missing":
+        (pi.item.root / runtime.GATEWAY_ROLES_FILE).unlink()
+    elif case == "roles_wider":
+        roles = pi.item.root / runtime.GATEWAY_ROLES_FILE
+        roles.write_text(
+            roles.read_text().replace("GET /v1/version", "PUT /v1/vpn/status")
+        )
     else:
         monkeypatch.setattr(command, "_step", _failed_step)
     assert pi.start() == {"refused": reason, "close_required": False}

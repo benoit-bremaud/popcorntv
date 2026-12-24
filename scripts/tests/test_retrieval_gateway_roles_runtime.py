@@ -23,7 +23,8 @@ ip link add dummy0 type dummy
 ip addr add 10.9.9.2/24 dev dummy0
 ip link set dummy0 up
 ip route add default via 10.9.9.1
-exec /gluetun-entrypoint
+# A killed test leaves nothing behind: the container ends and removes itself.
+exec timeout 120 /gluetun-entrypoint
 """
 ASK = """\
 #!/bin/sh
@@ -38,6 +39,8 @@ CLOSED = (
     ("GET", "/v1/dns/status", ""),
     ("PUT", "/v1/dns/status", '{"status":"stopped"}'),
     ("GET", "/v1/updater/status", ""),
+    ("PUT", "/v1/updater/status", '{"status":"running"}'),
+    ("GET", "/v1/openvpn/status", ""),
     ("GET", "/v1/publicip/ip", ""),
     ("GET", "/v1/portforward", ""),
     ("GET", "/openvpn/actions/restart", ""),
@@ -45,9 +48,9 @@ CLOSED = (
 Ask = Callable[[tuple[str, str, str]], str]
 
 
-def docker(*args: str) -> str:
+def docker(*args: str, check: bool = True) -> str:
     return subprocess.run(
-        ["docker", *args], capture_output=True, text=True, check=False, timeout=30
+        ["docker", *args], capture_output=True, text=True, check=check, timeout=30
     ).stdout.strip()
 
 
@@ -75,7 +78,7 @@ def gateway(tmp_path: Path) -> Iterator[Callable[[bool], Ask]]:
     def start(with_roles: bool) -> Ask:
         name = "pctv-gateway-roles-" + uuid.uuid4().hex
         names.append(name)
-        args = ["run", "--detach", "--pull", "never", "--name", name]
+        args = ["run", "--detach", "--rm", "--pull", "never", "--name", name]
         args += ["--network", "none", "--read-only", "--cap-drop", "ALL"]
         args += ["--security-opt", "no-new-privileges:true"]
         args += ["--memory", service["mem_limit"]]
@@ -96,7 +99,7 @@ def gateway(tmp_path: Path) -> Iterator[Callable[[bool], Ask]]:
         docker(*args, "--entrypoint", "/start.sh", service["image"])
 
         def ask(request: tuple[str, str, str]) -> str:
-            return docker("exec", name, "/ask.sh", *request)
+            return docker("exec", name, "/ask.sh", *request, check=False)
 
         until = time.monotonic() + 20
         while ask(VERSION) != "200":
@@ -108,7 +111,7 @@ def gateway(tmp_path: Path) -> Iterator[Callable[[bool], Ask]]:
         yield start
     finally:
         for name in names:
-            docker("rm", "--force", name)
+            docker("rm", "--force", name, check=False)
 
 
 def test_the_role_file_leaves_only_the_version_route(

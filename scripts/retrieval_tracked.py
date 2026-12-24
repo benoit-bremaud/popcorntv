@@ -352,6 +352,8 @@ def install(
     creator = (client_creator or GuardedClientCreator)(root, permit)
     try:
         with runtime.locked(root):
+            # The gateway reads these files once, when it starts (#613).
+            runtime.verify_runtime_files(root, manifest)
             runtime.empty_persisted_queue(root)
             runtime.verify_network_plan(root, identity)
             runtime.qualify_session_images(

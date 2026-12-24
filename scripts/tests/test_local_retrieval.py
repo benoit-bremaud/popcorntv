@@ -346,7 +346,13 @@ def test_actual_cli_refuses_unbounded_directory_without_docker(tmp_path: Path) -
 
 
 @pytest.mark.parametrize(
-    "damaged", ["wg0.conf", "password", "config/qBittorrent/qBittorrent.conf"]
+    "damaged",
+    [
+        "wg0.conf",
+        "gateway-roles.toml",
+        "password",
+        "config/qBittorrent/qBittorrent.conf",
+    ],
 )
 def test_stop_identity_survives_damaged_runtime_config(
     initialized: Path, damaged: str
@@ -837,7 +843,13 @@ def test_authentication_cookie_contract(
 @pytest.mark.parametrize("operation", ["start", "status", "stop"])
 @pytest.mark.parametrize(
     "damaged",
-    ["wg0.conf", "password", "credential.json", "config/qBittorrent/qBittorrent.conf"],
+    [
+        "wg0.conf",
+        "gateway-roles.toml",
+        "password",
+        "credential.json",
+        "config/qBittorrent/qBittorrent.conf",
+    ],
 )
 def test_cli_stops_owned_services_despite_damaged_runtime_files(
     initialized: Path,

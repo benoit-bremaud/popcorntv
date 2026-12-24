@@ -733,9 +733,10 @@ The runs on the Pi wait for the owner's qualification (#509).
 
 | Case | What is checked | Limit |
 | --- | --- | --- |
-| E613-01 | Real gateway image, offline: only the version route answers, the others give 401 | AMD64 only, not run on the Pi (#509) |
+| E613-01 | Real gateway image, offline: only the version route answers, every other route refuses | AMD64 only, not run on the Pi (#509) |
 | E613-02 | Subtle: without the role file the image accepts a tunnel command without a login, so the file is what protects | Same |
 | E613-03 | Start and status refuse a missing, empty or wider role file, and an owned stop still works | None |
+| E613-04 | Subtle: the session command refuses such a file before the session is spent, and again before the gateway starts | Docker is simulated |
 
 ## Gateway namespace — #583, 2026-12-23
 

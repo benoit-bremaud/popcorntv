@@ -85,6 +85,7 @@ def preflight(request: Request) -> Request:
     if runtime.command(info).strip() != "systemd 2":
         raise Refusal("session_cgroup_unsupported")
     storage_id = _mounted_storage_id(root, identity)
+    runtime.verify_gateway_roles(root)
     runtime.verify_network_plan(root, identity)
     runtime.qualify_session_images(
         root,
