@@ -162,9 +162,10 @@ def test_an_entry_of_another_project_is_left_alone(mount: Path, kernel: Kernel) 
 
 @pytest.mark.parametrize("kind", ["link", "link_to_folder", "pipe"])
 def test_a_link_or_a_pipe_is_refused_and_not_followed(
-    mount: Path, kernel: Kernel, tmp_path_factory: pytest.TempPathFactory, kind: str
+    mount: Path, kernel: Kernel, kind: str
 ) -> None:
-    outside = tmp_path_factory.mktemp("outside")
+    outside = mount / "outside"
+    outside.mkdir()
     (outside / "film").write_text("library")
     entry = mount / "retrieval/config/entry"
     if kind == "pipe":
@@ -247,9 +248,10 @@ def test_an_unreadable_folder_is_not_skipped(
             raise PermissionError
         return original(path, flags, mode, dir_fd=dir_fd)
 
+    device = mount.stat().st_dev
     monkeypatch.setattr(os, "open", refuse)
     with pytest.raises(PermissionError):
-        limiter.assign_project(mount / "retrieval", mount.stat().st_dev)
+        limiter.assign_project(mount / "retrieval", device)
 
 
 def test_without_root_rights_nothing_is_read_or_changed(
