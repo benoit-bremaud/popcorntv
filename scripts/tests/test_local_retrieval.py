@@ -1507,6 +1507,86 @@ def test_arm64_images_of_the_right_platform_are_still_scanned(
     assert all("TRIVY_EXIT=1" in call for call in calls if call[0] == "make")
 
 
+SESSION_CLIENT = "sha256:" + "c" * 64
+SESSION_PROWLARR = "sha256:" + "d" * 64
+
+
+class ImageHost:
+    """Docker and the scanner as doubles: records what is inspected and scanned."""
+
+    def __init__(self, platform_name: str) -> None:
+        self.platforms: dict[str, str] = {}
+        self.default = platform_name
+        self.vulnerable = ""
+        self.scanned: list[str] = []
+
+    def __call__(self, arguments: list[str]) -> str:
+        if arguments[0] == "docker":
+            return self.platforms.get(arguments[-1], self.default) + "\n"
+        assert "scan-docker-image" in arguments
+        assert "TRIVY_EXIT=1" in arguments
+        image = arguments[-1].removeprefix("IMAGE=")
+        self.scanned.append(image)
+        if image == self.vulnerable:
+            raise Refusal("external_command_failed")
+        return ""
+
+
+@pytest.mark.parametrize("machine", ["aarch64", "x86_64"])
+def test_a_session_scans_the_three_images_it_runs(
+    initialized: Path, monkeypatch: pytest.MonkeyPatch, machine: str
+) -> None:
+    monkeypatch.setattr(runtime.platform, "machine", lambda: machine)
+    identity = str(runtime.installation(initialized)["identity"])
+    host = ImageHost("linux/arm64" if machine == "aarch64" else "linux/amd64")
+    monkeypatch.setattr(runtime, "command", host)
+    runtime.qualify_session_images(
+        initialized, identity, SESSION_CLIENT, SESSION_PROWLARR
+    )
+    model = json.loads(json.dumps(runtime.compose_model(initialized, identity)))
+    gateway = model["services"]["gluetun"]["image"]
+    # The stock client of the composition never runs in a session.
+    assert host.scanned == [gateway, SESSION_CLIENT, SESSION_PROWLARR]
+
+
+@pytest.mark.parametrize("image", [SESSION_CLIENT, SESSION_PROWLARR])
+def test_a_session_refuses_a_vulnerable_or_foreign_image(
+    initialized: Path, monkeypatch: pytest.MonkeyPatch, image: str
+) -> None:
+    monkeypatch.setattr(runtime.platform, "machine", lambda: "x86_64")
+    identity = str(runtime.installation(initialized)["identity"])
+    host = ImageHost("linux/amd64")
+    monkeypatch.setattr(runtime, "command", host)
+    host.vulnerable = image
+    with pytest.raises(Refusal, match="external_command_failed"):
+        runtime.qualify_session_images(
+            initialized, identity, SESSION_CLIENT, SESSION_PROWLARR
+        )
+    host.vulnerable, host.scanned = "", []
+    host.platforms[image] = "linux/arm64"
+    with pytest.raises(Refusal, match="retrieval_image_platform"):
+        runtime.qualify_session_images(
+            initialized, identity, SESSION_CLIENT, SESSION_PROWLARR
+        )
+    assert image not in host.scanned
+
+
+@pytest.mark.parametrize(
+    "image", ["", "popcorntv:latest", SESSION_CLIENT + " x", SESSION_CLIENT + "\n"]
+)
+@pytest.mark.parametrize("position", [0, 1])
+def test_a_session_image_must_be_an_exact_identity(
+    initialized: Path, monkeypatch: pytest.MonkeyPatch, image: str, position: int
+) -> None:
+    host = ImageHost("linux/amd64")
+    monkeypatch.setattr(runtime, "command", host)
+    images = [SESSION_CLIENT, SESSION_PROWLARR]
+    images[position] = image
+    with pytest.raises(Refusal, match="retrieval_image_identity"):
+        runtime.qualify_session_images(initialized, "a" * 16, images[0], images[1])
+    assert host.scanned == []
+
+
 @pytest.mark.parametrize("architecture", ["x86_64", "amd64"])
 def test_amd64_model_keeps_the_composition_pins(
     initialized: Path, monkeypatch: pytest.MonkeyPatch, architecture: str

@@ -296,6 +296,10 @@ class _Start:
         if project_running(STAGING_PROJECT):
             raise Refusal("session_server_running")
         template = load_template(self._generation)
+        self._request.update(
+            clientImageId=template.client_image,
+            prowlarrImageId=template.prowlarr_image,
+        )
         found = self._run("preflight", 600)
         for name in ("identity", "storageId"):
             if not isinstance(found.get(name), str):
@@ -306,9 +310,7 @@ class _Start:
         path = lifetime.generation_path(self._generation)
         self._request.update(
             maximumRate=template.maximum_rate,
-            clientImageId=template.client_image,
             qualificationDigest=template.qualification,
-            prowlarrImageId=template.prowlarr_image,
             cgroupPath=path,
             cgroupParent=path.rsplit("/", 1)[1],
         )

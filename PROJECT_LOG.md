@@ -4,6 +4,17 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-24 — #600 a session scans the images it really runs
+
+- The start scanned the stock qBittorrent image, which a session never runs, and not the guarded client nor
+  Prowlarr. The stock image now has HIGH findings, so every start would have been refused.
+- Owner decision: scan the real images and rebuild ours, same qBittorrent (MCDA A 395, fallback B 370: qBittorrent
+  5.3.1). The start now scans the gateway, the guarded client and Prowlarr by exact ID.
+- The client image upgrades its Alpine packages and uses Go 1.27.5, like the server guards. Prowlarr moves to
+  3.3.0.5894, which has the corrected YamlDotNet: a session needs no exception.
+- Still open: the exception of the local discovery (#551), and the ARM64 images, built and scanned on the Pi (#483).
+- #596 was delivered by PR 599 (`c89acd8`).
+
 ## 2026-12-24 — #596 storage with a real size limit for the Pi
 
 - The storage read on the Pi cannot limit a project, so the engine would refuse every film. New images can, and

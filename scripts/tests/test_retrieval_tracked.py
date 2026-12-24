@@ -449,7 +449,8 @@ class FakeClientCreator:
         return Receipt(CLIENT)
 
 
-PLAN = InstallPlan(IMAGE, "2" * 64, IMAGE, "/pctv.slice", "/pctv.slice/client")
+CLIENT_IMAGE = "sha256:" + "9" * 64
+PLAN = InstallPlan(CLIENT_IMAGE, "2" * 64, IMAGE, "/pctv.slice", "/pctv.slice/client")
 
 
 @pytest.fixture
@@ -468,8 +469,13 @@ def installer(fixture: Fixture, monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
     monkeypatch.setattr(runtime, "locked", locked)
     monkeypatch.setattr(runtime, "compose", compose)
-    for name in ("empty_persisted_queue", "verify_network_plan", "qualify_images"):
+    for name in ("empty_persisted_queue", "verify_network_plan"):
         monkeypatch.setattr(runtime, name, lambda *_a, n=name: steps.append(n))
+    monkeypatch.setattr(
+        runtime,
+        "qualify_session_images",
+        lambda _root, _identity, *images: steps.append("scan " + " ".join(images)),
+    )
     return steps
 
 
@@ -491,7 +497,8 @@ def test_install_creates_gateway_client_and_prowlarr_then_records(
     assert run_install(fixture, creator) == IDS
     assert tracked.read_record(fixture.root) == IDS
     assert installer[-1] == "lock"
-    assert "compose gluetun" in installer
+    scan = f"scan {CLIENT_IMAGE} {IMAGE}"
+    assert installer.index(scan) < installer.index("compose gluetun")
     plan = creator.plans[0]
     assert plan.gateway_id == GATEWAY  # type: ignore[attr-defined]
     assert plan.installation_id == IDENTITY  # type: ignore[attr-defined]

@@ -19,7 +19,7 @@ COMPOSE_FILE = (
 )
 # The exact image that a start uses: a rebuild can move the tag to another one.
 GATEWAY_IMAGE = json.loads(COMPOSE_FILE.read_text())["services"]["gluetun"]["image"]
-CLIENT_IMAGE = "popcorntv-retrieval-client:5.3.0-guard.8"
+CLIENT_IMAGE = "popcorntv-retrieval-client:5.3.0-guard.9"
 HELPER = Path(view.__file__).with_name("retrieval-network-read.sh")
 TOOLS = ("wg", "iptables", "ip6tables", "iptables-save", "ip6tables-save", "ip")
 

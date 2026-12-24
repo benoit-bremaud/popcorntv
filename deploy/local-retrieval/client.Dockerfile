@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.28
 # check=error=true
-FROM golang:1.27.4-alpine3.24@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf AS guard-check
+FROM golang:1.27.5-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868 AS guard-check
 WORKDIR /src
 ENV CGO_ENABLED=0 GOMAXPROCS=2 GOTOOLCHAIN=local
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
@@ -28,6 +28,8 @@ RUN --network=none --mount=type=cache,target=/root/.cache/go-build \
     go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -X main.operation=film-create" -o /out/client-film-create ./cmd/client-view-promote
 
 FROM lscr.io/linuxserver/qbittorrent:5.3.0_v2.1.2-ls487@sha256:3d4c4545d51a690a0df15a2ff99038823a88a9822df8e794526447b9afbd7384
+# The pinned base predates fixed Alpine packages, on ARM64 more than on AMD64 (#600).
+RUN apk upgrade --no-cache
 COPY --from=guard-build --chmod=0555 /out/client-quota-guard /usr/local/bin/client-quota-guard
 COPY --from=guard-build --chmod=0555 /out/client-health-guard /usr/local/bin/client-health-guard
 COPY --from=guard-build --chmod=0555 /out/client-http-guard /usr/local/bin/client-http-guard
