@@ -1184,6 +1184,7 @@ def test_every_discovery_image_gets_the_common_scan(
         next(item for item in call if item.startswith("IMAGE=")) for call in scans
     } == {"IMAGE=sha256:" + letter * 64 for letter in "abc"}
     assert all("scan-docker-image" in call for call in scans)
+    assert all("TRIVY_EXIT=1" in call for call in scans)
 
 
 def test_the_image_scan_accepts_only_the_common_exceptions(tmp_path: Path) -> None:
@@ -1200,6 +1201,7 @@ def test_the_image_scan_accepts_only_the_common_exceptions(tmp_path: Path) -> No
             str(discovery.ROOT),
             "scan-docker-image",
             "IMAGE=sha256:good",
+            "TRIVY_EXIT=1",
             f"TRIVY_CACHE={tmp_path / 'cache'}",
             f"TRIVY_OUT={tmp_path / 'out'}",
         ],
@@ -1216,6 +1218,8 @@ def test_the_image_scan_accepts_only_the_common_exceptions(tmp_path: Path) -> No
     scans = log.read_text().splitlines()
     assert len(scans) == 1
     assert "--ignorefile .trivyignore.yaml " in scans[0]
+    assert "--severity HIGH,CRITICAL " in scans[0]
+    assert "--exit-code 1 " in scans[0]
 
 
 def test_private_acceptance_does_not_reserve_operator_admin_ports(

@@ -23,7 +23,7 @@ Accepted Trivy findings live in `.trivyignore.yaml`, each scoped (`paths`), time
 (`expired_at`) and justified (`statement`); OS packages are scoped by `purls`, as they have no
 file path. The current entries are unfixed HIGH CVEs in Debian 13 base packages outside the
 media path, except glibc, which Node loads (see the header of `.trivyignore.yaml`).
-It is the only ignore file, for every image.
+`.trivyignore.yaml` is the only Trivy ignore file, for every image.
 The image scan runs without `--ignore-unfixed` (audit SA-03), so a new
 unfixed CVE fails it until fixed or accepted here; the entries expire for a re-check (#116).
 
