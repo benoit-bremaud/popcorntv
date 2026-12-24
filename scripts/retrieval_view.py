@@ -279,6 +279,7 @@ def validate_view_container(
         if role == "client"
         else {
             (str(root / "wg0.conf"), "/gluetun/wireguard/wg0.conf", False),
+            (str(root / "gateway-roles.toml"), "/gluetun/auth/config.toml", False),
             (str(root / "resolv.conf"), "/etc/resolv.conf", True),
         }
     )

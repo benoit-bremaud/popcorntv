@@ -4,6 +4,16 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-24 — #613 gateway administration service closed
+
+- Found by the security review of the retrieval code, then proved offline on the real image: a container of
+  the session could act on the tunnel without a login. Availability only: traffic outside the tunnel stayed refused.
+- A read-only role file now opens the version route only. Start and status refuse without it.
+- An installation created before this change must be initialized again on new storage. None runs today.
+- Backlog audit the same day: 7 duplicates and 2 finished issues closed, 31 issues added to the board, and a
+  `Priority` field (P0 to P3) set on the 220 open issues.
+- #483 was delivered by PR 612 (`7d9940c`).
+
 ## 2026-12-24 — #483 ARM64 gateway image rebuilt on the Pi
 
 - The owner built the `.4` gateway natively on the Pi in 314 s and scanned it: no HIGH or CRITICAL finding.

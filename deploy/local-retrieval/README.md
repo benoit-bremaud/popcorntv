@@ -138,7 +138,8 @@ one never-started container per pinned image, with `--network=none`, no pull and
 private disposable dummy inputs. It also starts one disposable guarded client container, without
 network and with a probe in place of `/init`, to check the seccomp profile. It starts a disposable
 root gateway and a uid 1000 client without network, to check what uid 1000 may read of the
-gateway (#583). It then runs the real
+gateway (#583). It starts the real gateway without network and with a throwaway key, to check that only
+the version route of its administration service answers (#613). It then runs the real
 quota and view helpers in one disposable privileged container, without network, on a loop-mounted
 ext4 image file. Last, it limits a second disposable volume, writes past the limit and mounts it again
 (#596). It does not prove connected operation or tunnel failure.
@@ -191,6 +192,13 @@ value as `maximum_rate` in the engine configuration. The initializer writes it a
 and the alternative limit, rounded down to a whole KiB/s. An installation created without these
 limits, or with another ceiling, cannot be launched by the engine: initialize a new installation on
 new storage instead of editing the settings file.
+
+The gateway has an administration service on the loopback address that the client and Prowlarr
+share. The initializer writes `gateway-roles.toml`, mounted read-only in the gateway: only
+`GET /v1/version` answers, every other route refuses (#613). Without this file
+(`gateway_roles_missing`), or with another content (`gateway_roles_changed`), start and status refuse
+and stop the owned services. An installation created before 2026-12-24 has no such file: initialize a
+new installation on new storage.
 
 Export `MEDIA_ROOT` (absolute host path of the library) in the shell that runs the provisioner
 and these commands: provisioning, initialization, start and status refuse a mount equal to,

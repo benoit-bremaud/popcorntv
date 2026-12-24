@@ -76,6 +76,7 @@ class Fixture(WriterFixture):
                 }
             ),
         )
+        write_private(self.root / runtime.GATEWAY_ROLES_FILE, runtime.GATEWAY_ROLES)
         write_private(self.root / "resolv.conf", "nameserver 127.0.0.1\n")
         self.maximum_rate = 5_120_000
         self.settings = self.root / "config/qBittorrent/qBittorrent.conf"

@@ -211,6 +211,7 @@ class Fixture:
         ]
         self.gateway_mounts = [
             self.bind("wg0.conf", "/gluetun/wireguard/wg0.conf", False),
+            self.bind("gateway-roles.toml", "/gluetun/auth/config.toml", False),
             self.bind("resolv.conf", "/etc/resolv.conf", True),
         ]
         self.client: dict[str, object] = {
