@@ -13,6 +13,15 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
 - Not covered: on the Pi, Docker itself refuses a container whose file or folder is missing. The guide gives the
   command that starts the library alone.
 
+## 2026-12-25 — #514 Prowlarr never starts without its login
+
+- Merged: PR #639 `e5eba80`, gate attested on `3bd9a6f`.
+- The session reads the Prowlarr settings before it is spent, and again before the containers start. It refuses a
+  login that is not mandatory for every address, or an address other than `127.0.0.1`.
+- Proved offline on the real AMD64 image. The review found that the guide left the first session with a wrong API
+  key: the example now gives the key.
+- Not proved: the Pi (#509). Still open: how the owner opens the Prowlarr page (#636).
+
 ## 2026-12-24 — Pi staging updated, #615 video kept inside the window
 
 - The owner updated the Pi staging from `33dfc85` to `7d9940c`, retrieval off: rehearsed on a copy of the

@@ -29,6 +29,23 @@ PREFIX = runtime.PROJECT_PREFIX + IDENTITY + "-"
 GATEWAY, CLIENT, PROWLARR = "a" * 64, "b" * 64, "c" * 64
 IMAGE = "sha256:" + "d" * 64
 IDS = TrackedIds(GATEWAY, CLIENT, PROWLARR)
+PROWLARR_XML = """<Config>
+  <BindAddress>127.0.0.1</BindAddress>
+  <Port>9696</Port>
+  <AuthenticationMethod>Forms</AuthenticationMethod>
+  <AuthenticationRequired>Enabled</AuthenticationRequired>
+  <UrlBase></UrlBase>
+</Config>"""
+
+
+def write_prowlarr_settings(root: Path, content: str = PROWLARR_XML) -> Path:
+    """Write the settings as Prowlarr leaves them: owned, `0600`, in its private folder."""
+    folder = root / tracked.PROWLARR_CONFIG
+    folder.mkdir(mode=0o700, exist_ok=True)
+    path = folder / tracked.PROWLARR_SETTINGS_FILE
+    path.write_text(content)
+    path.chmod(0o600)
+    return path
 
 
 class Docker:
@@ -141,7 +158,7 @@ class Fixture:
 def fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fixture:
     root = tmp_path / "retrieval"
     root.mkdir()
-    (root / tracked.PROWLARR_CONFIG).mkdir(mode=0o700)
+    write_prowlarr_settings(root)
     proc = tmp_path / "proc"
     proc.mkdir()
     docker = Docker(proc)
@@ -282,6 +299,9 @@ def test_prowlarr_unconfirmed_creation_is_refused(fixture: Fixture) -> None:
         lambda item: item["HostConfig"].update(RestartPolicy={"Name": "always"}),
         lambda item: item["HostConfig"].update(Tmpfs={}),
         lambda item: item["Config"].update(User="0:0"),
+        lambda item: item["Config"]["Env"].append("PROWLARR__AUTH__METHOD=None"),
+        lambda item: item["Config"]["Env"].append("Prowlarr__Server__BindAddress=*"),
+        lambda item: item["Config"]["Env"].append("Prowlarr:Auth:Method=None"),
         lambda item: item.update(Image="sha256:" + "e" * 64),
         lambda item: item.update(State={"Running": True, "Pid": 5}),
         lambda item: item["Mounts"].append({"Type": "bind", "Source": "/"}),
@@ -295,6 +315,109 @@ def test_prowlarr_readback_drift_is_refused(
     creator = ProwlarrCreator(fixture.root, IDENTITY, run=fixture.docker)
     with pytest.raises(Refusal, match="prowlarr_profile_changed"):
         creator.create(GATEWAY, IMAGE)
+
+
+# --- Prowlarr settings (#514) ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        PROWLARR_XML,
+        PROWLARR_XML.replace("Forms", "forms").replace("Enabled", " enabled "),
+        '<?xml version="1.0" encoding="utf-8"?>\n' + PROWLARR_XML,
+    ],
+)
+def test_prowlarr_settings_with_a_login_on_loopback_pass(
+    fixture: Fixture, content: str
+) -> None:
+    write_prowlarr_settings(fixture.root, content)
+    tracked.verify_prowlarr_settings(fixture.root)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (">Forms<", ">None<"),
+        (">Forms<", ">Basic<"),
+        (">Forms<", ">External<"),
+        (">Forms<", "><"),
+        (">Enabled<", ">DisabledForLocalAddresses<"),
+        (">127.0.0.1<", ">*<"),
+        (">127.0.0.1<", ">0.0.0.0<"),
+        (">127.0.0.1<", ">127.0.0.1,0.0.0.0<"),
+        (">127.0.0.1<", ">172.30.200.2<"),
+        ("  <BindAddress>127.0.0.1</BindAddress>\n", ""),
+        ("  <AuthenticationMethod>Forms</AuthenticationMethod>\n", ""),
+        ("  <AuthenticationRequired>Enabled</AuthenticationRequired>\n", ""),
+        ("</Config>", "<BindAddress>127.0.0.1</BindAddress></Config>"),
+        ("</Config>", "<AuthenticationMethod>None</AuthenticationMethod></Config>"),
+    ],
+)
+def test_relaxed_missing_or_repeated_prowlarr_settings_are_refused(
+    fixture: Fixture, old: str, new: str
+) -> None:
+    assert old in PROWLARR_XML
+    write_prowlarr_settings(fixture.root, PROWLARR_XML.replace(old, new))
+    with pytest.raises(Refusal, match="^prowlarr_settings_unsafe$"):
+        tracked.verify_prowlarr_settings(fixture.root)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "",
+        "not xml",
+        PROWLARR_XML.removesuffix("</Config>"),
+        PROWLARR_XML.replace("Config>", "Other>"),
+        PROWLARR_XML.replace("Forms", "Forms<b>x</b>"),
+        PROWLARR_XML.replace("<BindAddress>", '<BindAddress xmlns="urn:x">'),
+        PROWLARR_XML.replace("<Config>", '<Config Name="x">'),
+        '<!DOCTYPE Config [<!ENTITY a "Forms">]>'
+        + PROWLARR_XML.replace("Forms", "&a;"),
+        PROWLARR_XML.replace("Forms", "&a;"),
+    ],
+)
+def test_malformed_prowlarr_settings_are_refused(
+    fixture: Fixture, content: str
+) -> None:
+    write_prowlarr_settings(fixture.root, content)
+    with pytest.raises(Refusal, match="^prowlarr_settings_invalid$"):
+        tracked.verify_prowlarr_settings(fixture.root)
+
+
+@pytest.mark.parametrize(
+    ("case", "reason"),
+    [
+        ("missing", "prowlarr_settings_missing"),
+        ("wider", "prowlarr_settings_unreadable"),
+        ("denied", "prowlarr_settings_unreadable"),
+        ("link", "prowlarr_settings_unreadable"),
+        ("folder", "prowlarr_settings_unreadable"),
+        ("large", "prowlarr_settings_unreadable"),
+        ("bytes", "prowlarr_settings_unreadable"),
+    ],
+)
+def test_missing_or_unreadable_prowlarr_settings_are_refused(
+    fixture: Fixture, case: str, reason: str
+) -> None:
+    path = fixture.root / tracked.PROWLARR_CONFIG / tracked.PROWLARR_SETTINGS_FILE
+    if case == "wider":
+        path.chmod(0o640)
+    elif case == "denied":
+        path.chmod(0o000)
+    elif case == "large":
+        write_prowlarr_settings(fixture.root, PROWLARR_XML + " " * 16384)
+    elif case == "bytes":
+        path.write_bytes(b"\xff" + PROWLARR_XML.encode())
+    else:
+        path.rename(path.with_name("elsewhere.xml"))
+        if case == "link":
+            path.symlink_to("elsewhere.xml")
+        elif case == "folder":
+            path.mkdir(mode=0o600)
+    with pytest.raises(Refusal, match=f"^{reason}$"):
+        tracked.verify_prowlarr_settings(fixture.root)
 
 
 # --- start ------------------------------------------------------------------
@@ -325,6 +448,20 @@ def test_start_leaves_running_matching_services_alone(fixture: Fixture) -> None:
     fixture.docker.add("prowlarr", PROWLARR, running=True)
     run_start(fixture)
     assert fixture.docker.calls == []
+
+
+@pytest.mark.parametrize("running", [False, True])
+def test_start_stops_everything_when_prowlarr_has_no_login(
+    fixture: Fixture, running: bool
+) -> None:
+    install_record(fixture.root)
+    for role, identifier in IDS.by_role().items():
+        fixture.docker.add(role, identifier, running=running)
+    write_prowlarr_settings(fixture.root, PROWLARR_XML.replace("Forms", "None"))
+    with pytest.raises(Refusal, match="^prowlarr_settings_unsafe$"):
+        run_start(fixture)
+    assert fixture.docker.calls == []
+    assert fixture.stops == [IDENTITY]
 
 
 def test_start_refuses_a_replaced_gateway(fixture: Fixture) -> None:

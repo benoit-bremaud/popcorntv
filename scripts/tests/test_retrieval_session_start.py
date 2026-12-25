@@ -47,6 +47,7 @@ class Pi:
         self.token, self.storage = self.records.token, self.records.storage
         self.storage.mkdir()
         self.item = Installation(self.storage)
+        lifecycle.write_prowlarr_settings(self.item.root)
         manifest = self.item.root / runtime.MANIFEST_FILE
         value = json.loads(manifest.read_text()) | {"storage_uuid": STORAGE_ID}
         manifest.write_text(json.dumps(value))
@@ -280,6 +281,8 @@ def test_a_qualification_that_changes_creates_no_journal(pi: Pi) -> None:
         ("identity", "session_record_mismatch"),
         ("roles_missing", "gateway_roles_missing"),
         ("roles_wider", "gateway_roles_changed"),
+        ("prowlarr_missing", "prowlarr_settings_missing"),
+        ("prowlarr_relaxed", "prowlarr_settings_unsafe"),
         ("storage", "session_step_failed"),
     ],
 )
@@ -310,6 +313,11 @@ def test_every_unmet_condition_is_refused_first(
         roles.write_text(
             roles.read_text().replace("GET /v1/version", "PUT /v1/vpn/status")
         )
+    elif case == "prowlarr_missing":
+        (pi.item.root / "prowlarr" / tracked.PROWLARR_SETTINGS_FILE).unlink()
+    elif case == "prowlarr_relaxed":
+        relaxed = lifecycle.PROWLARR_XML.replace("Enabled", "DisabledForLocalAddresses")
+        lifecycle.write_prowlarr_settings(pi.item.root, relaxed)
     else:
         monkeypatch.setattr(command, "_step", _failed_step)
     assert pi.start() == {"refused": reason, "close_required": False}

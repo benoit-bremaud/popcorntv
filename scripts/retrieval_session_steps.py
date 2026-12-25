@@ -86,6 +86,7 @@ def preflight(request: Request) -> Request:
         raise Refusal("session_cgroup_unsupported")
     storage_id = _mounted_storage_id(root, identity)
     runtime.verify_gateway_roles(root)
+    tracked.verify_prowlarr_settings(root)
     runtime.verify_network_plan(root, identity)
     runtime.qualify_session_images(
         root,
