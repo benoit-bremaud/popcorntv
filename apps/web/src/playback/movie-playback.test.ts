@@ -229,6 +229,26 @@ it('prepares again on an explicit retry once the server has its retrieval back (
   expect(h.owner.snapshot()).toMatchObject({ retrievalOff: false, session: READY_MOVIE });
 });
 
+it('follows the film again after a closed player once the server has its retrieval back (#579)', async () => {
+  const h = fixture();
+  h.api.prepare.mockResolvedValue({
+    state: 'unavailable',
+    reason: 'startup_refused',
+    retryAtMs: null,
+  });
+  h.api.readiness.mockResolvedValueOnce({ state: 'waiting', fillRatio: 0.25, retryAtMs: null });
+  h.owner.retain();
+  await h.flush();
+  await h.owner.stopPlayer();
+  await h.flush();
+  expect(h.owner.snapshot()).toMatchObject({
+    retrievalOff: false,
+    readiness: { state: 'waiting', fillRatio: 0.25 },
+  });
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(h.owner.snapshot().readiness.state).toBe('buffered');
+});
+
 it('withdraws the consumer on a forbidden start and stops polling', async () => {
   const h = fixture();
   h.api.start.mockRejectedValueOnce(new ApiRequestError('/playback', 403));

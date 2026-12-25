@@ -8,7 +8,8 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
 
 - A failed retrieval start stopped the whole server, local library included. The server now starts without
   retrieval, answers 503 to its requests and logs one reason. It never retries before a new start.
-- A second case was found: a closed session removes the configuration file, which also stopped the server.
+- Two more cases were found: a closed session removes the configuration file, and an expired access stopped the
+  server too. The film sheet and the player now say that retrieval is unavailable.
 - Not covered: on the Pi, Docker itself refuses a container whose file or folder is missing. The guide gives the
   command that starts the library alone.
 

@@ -187,7 +187,9 @@ export function createMoviePlayback(
   const observeReadiness = async (ticket: number): Promise<boolean> => {
     const result = await api.readiness(profileId, tmdbId, abort.signal);
     if (stale(ticket)) return false;
-    publish({ ...value, readiness: result });
+    // Any other answer proves that the server has its retrieval back.
+    const retrievalOff = value.retrievalOff === true && result.state === 'unavailable';
+    publish({ ...value, retrievalOff, readiness: result });
     return true;
   };
   const halt = async (): Promise<void> => {

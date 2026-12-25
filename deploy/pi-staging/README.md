@@ -159,9 +159,10 @@ Retrieval stays fail-closed until the Pi qualification (#509). Any other value o
 `PCTV_STAGE_RETRIEVAL` is refused.
 
 If the engine or a check fails while the server starts, the library stays available without retrieval (#579).
-Look for `retrieval.runtime.unavailable` in the server log. A silent engine delays the whole start by about 45 s. This does not cover a missing file or socket folder:
-Docker then refuses to start the container itself. It happens after a closed session or a reboot. Run `start.sh`
-again without `PCTV_STAGE_RETRIEVAL` to get the library back.
+Look for `retrieval.runtime.unavailable` in the server log. A silent engine delays the whole start by about 45 s.
+
+This does not cover a missing file or socket folder: Docker then refuses to start the container itself. It happens
+after a closed session or a reboot. Run `start.sh` again without `PCTV_STAGE_RETRIEVAL` to get the library back.
 
 ## Operator SSH and current preparation hold
 
