@@ -4,6 +4,14 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-25 — #514 Prowlarr never starts without its login
+
+- The session reads the Prowlarr settings before it is spent, and again before the containers start. It refuses a
+  login that is not mandatory for every address, or an address other than `127.0.0.1`.
+- Proved offline on the real AMD64 image. The review found that the guide left the first session with a wrong API
+  key: the example now gives the key.
+- Not proved: the Pi (#509). Still open: how the owner opens the Prowlarr page (#636).
+
 ## 2026-12-24 — Pi staging updated, #615 video kept inside the window
 
 - The owner updated the Pi staging from `33dfc85` to `7d9940c`, retrieval off: rehearsed on a copy of the

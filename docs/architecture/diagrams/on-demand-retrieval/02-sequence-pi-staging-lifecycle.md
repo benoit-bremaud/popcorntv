@@ -43,7 +43,10 @@ sequenceDiagram
     L-->>O: gateway_replaced_rebuild_required
   else [a dependent runs while the gateway is stopped]
     L-->>O: refusal, never restart the gateway under dependents
-  else [recorded ids match]
+  else [Prowlarr settings missing, without login or off loopback]
+    L->>D: stop Prowlarr, client, gateway
+    L-->>O: prowlarr_settings_*
+  else [recorded ids and settings match]
     L->>D: docker start exact gateway id, wait healthy
     L->>D: docker start exact Prowlarr id (the client stays stopped)
     L->>D: exec the fixed namespace read inside the gateway

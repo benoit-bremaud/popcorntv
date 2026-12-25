@@ -177,7 +177,7 @@ def _withdraw(root: Path, identity: str) -> None:
 
 
 class _FlatSettings:
-    """Read `<Config><Name>value</Name></Config>`. A DTD or any deeper element is refused.
+    """Read `<Config><Name>value</Name></Config>`. A DTD, an attribute or a deeper element is refused.
 
     The Pi runs the system Python without `defusedxml`, so expat refuses the DTD itself: without
     one, no entity can be declared.
@@ -200,10 +200,11 @@ class _FlatSettings:
     def _doctype(self, *_declaration: object) -> None:
         raise Refusal("prowlarr_settings_invalid")
 
-    def _open(self, name: str, _attributes: dict[str, str]) -> None:
+    def _open(self, name: str, attributes: dict[str, str]) -> None:
         self._path.append(name)
         self._text = ""
-        if self._path[0] != "Config" or len(self._path) > 2:
+        # Prowlarr writes no attribute, and `xmlns` would make it read another setting.
+        if attributes or self._path[0] != "Config" or len(self._path) > 2:
             raise Refusal("prowlarr_settings_invalid")
 
     def _append(self, text: str) -> None:
@@ -319,6 +320,8 @@ class ProwlarrCreator:
             or labels.get(runtime.OWNER_LABEL) != self._identity
             or labels.get("com.docker.compose.service") != "prowlarr"
             or not {f"{k}={v}" for k, v in PROWLARR_ENVIRONMENT.items()} <= environment
+            # Such a variable replaces the setting that `verify_prowlarr_settings` reads.
+            or any(entry.upper().startswith("PROWLARR__") for entry in environment)
             or host.get("NetworkMode") != "container:" + gateway_id
             or host.get("ReadonlyRootfs") is not True
             or host.get("Privileged") is not False

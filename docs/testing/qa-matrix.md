@@ -742,8 +742,8 @@ The runs on the Pi wait for the owner's qualification (#509).
 
 | Case | What is checked | Limit |
 | --- | --- | --- |
-| E514-01 | Real Prowlarr image, offline, with the documented file: it listens on `127.0.0.1` only, refuses anonymous calls, and accepts the creation of the owner's login | By hand, AMD64 only, not run on the Pi (#509) |
-| E514-02 | Another login setting, another address, a missing, repeated, unreadable or malformed setting is refused | Synthetic files |
+| E514-01 | Real Prowlarr image, offline, with the documented file: it listens on `127.0.0.1` only, sends an anonymous visitor to the login page, answers 401 without the API key and 200 with the key of the file, lets nobody in without an account, and keeps the file at `0600` | By hand on 2026-12-25, AMD64 image `sha256:f6275e6c3e77`, not run on the Pi (#509) |
+| E514-02 | Another login setting, another address, a missing, repeated, unreadable or malformed setting, or a container variable that replaces a setting is refused | Synthetic files and Docker answers |
 | E514-03 | Subtle: the session command refuses before the session is spent, and again before Prowlarr starts; the second refusal stops all three containers | Docker is simulated |
 
 ## Gateway namespace — #583, 2026-12-23
