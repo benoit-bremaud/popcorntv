@@ -4,8 +4,16 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-25 — #614 the number of client commands no longer blocks a session
+
+- After 1,024 commands, the engine refused every new one, stop included, until the session was closed. Each new
+  command now removes the finished ones beyond the last 64, in the same transaction.
+- An uncertain command is never removed and still blocks the next one.
+- Not proved: the Pi (#509).
+
 ## 2026-12-25 — #579 library available when retrieval cannot start
 
+- Merged: PR #638 `67e01ef`, gate attested on `509fb59`.
 - A failed retrieval start stopped the whole server, local library included. The server now starts without
   retrieval, answers 503 to its requests and logs one reason. It never retries before a new start.
 - Two more cases were found: a closed session removes the configuration file, and an expired access stopped the

@@ -15,7 +15,11 @@ from uuid import uuid4
 import pytest
 from retrieval_client import ControlWireReceipt, PrivateClientSession
 from retrieval_config import Refusal
-from retrieval_control import NativeControlAuthority, NativeTransferController
+from retrieval_control import (
+    KEPT_COMMANDS,
+    NativeControlAuthority,
+    NativeTransferController,
+)
 from retrieval_dispatch import DispatchJournal
 from retrieval_rate_grant import NativeRateGrantInspector
 from source_pin_fixture import source_pin_fixture
@@ -64,6 +68,27 @@ class Fixture(PromotionFixture):
                 "SELECT state FROM controls WHERE request=?", (request,)
             ).fetchone()
         return None if row is None else str(row[0])
+
+    def finished_commands(self, count: int) -> list[str]:
+        """Record finished commands, oldest first, and return their identities."""
+        requests = [str(uuid4()) for _ in range(count)]
+        with closing(sqlite3.connect(self.root / "dispatch/state.sqlite3")) as db, db:
+            db.executemany(
+                "INSERT INTO controls(request,binding,destination,operation,rate,state) VALUES (?,?,?,'stop',NULL,'complete')",
+                [
+                    (request, self.binding.encode(), self.destination.encode())
+                    for request in requests
+                ],
+            )
+        return requests
+
+    def history(self) -> list[str]:
+        with closing(sqlite3.connect(self.root / "dispatch/state.sqlite3")) as db:
+            rows = db.execute("SELECT request FROM controls ORDER BY rowid").fetchall()
+        return [str(row[0]) for row in rows]
+
+    def sent(self) -> int:
+        return len([call for call in self.calls if call.startswith("control/")])
 
     def exchange(self, args: list[str], data: bytes, limit: int) -> bytes:
         paths = {"stop": "stop", "start": "start", "setDownloadLimit": "set_rate"}
@@ -435,3 +460,78 @@ def test_upload_limit_lost_after_start_never_confirms_command(tmp_path: Path) ->
         h.native.apply(request, h.binding, h.destination, "start")
     assert h.control_state(request) == "started"
     assert h.calls.count("control/start") == 1
+
+
+# --- Command history (#614) --------------------------------------------------
+
+
+def test_full_history_never_blocks_a_command(tmp_path: Path) -> None:
+    h = Fixture(tmp_path)
+    old = h.finished_commands(1024)
+    rate, start, stop = (str(uuid4()) for _ in range(3))
+    h.native.apply(rate, h.binding, h.destination, "set_rate", 800)
+    assert h.history() == [*old[-KEPT_COMMANDS:], rate]
+    h.native.apply(start, h.binding, h.destination, "start")
+    h.native.apply(stop, h.binding, h.destination, "stop")
+    kept = [*old[-(KEPT_COMMANDS - 2) :], rate, start, stop]
+    assert h.history() == kept
+    assert h.info[0]["state"] == "stoppedDL"
+    sent = h.sent()
+    h.native.apply(start, h.binding, h.destination, "start")
+    assert h.sent() == sent
+    assert h.history() == kept
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_history_keeps_the_last_finished_commands_and_the_new_one(
+    tmp_path: Path, extra: int
+) -> None:
+    h = Fixture(tmp_path)
+    old = h.finished_commands(KEPT_COMMANDS + extra)
+    request = str(uuid4())
+    h.native.apply(request, h.binding, h.destination, "stop")
+    assert h.history() == [*old[extra:], request]
+
+
+@pytest.mark.parametrize(
+    ("case", "reason"),
+    [("uncertain", "recovery_required"), ("grant", "grant_unqualified")],
+)
+def test_refused_command_removes_nothing_from_a_full_history(
+    tmp_path: Path, case: str, reason: str
+) -> None:
+    h = Fixture(tmp_path)
+    if case == "uncertain":
+        h.control_failure = "after"
+        with pytest.raises(Refusal):
+            h.native.apply(str(uuid4()), h.binding, h.destination, "start")
+        h.control_failure = ""
+    else:
+        h.command_allowed = False
+    h.finished_commands(1024)
+    before, sent = h.history(), h.sent()
+    native_control = h.fresh_native()
+    with pytest.raises(Refusal, match=reason):
+        native_control.apply(str(uuid4()), h.binding, h.destination, "stop")
+    assert h.history() == before
+    assert h.sent() == sent
+
+
+def test_removal_is_undone_when_the_new_command_is_not_recorded(
+    tmp_path: Path,
+) -> None:
+    h = Fixture(tmp_path)
+    old = h.finished_commands(1024)
+    with closing(sqlite3.connect(h.root / "dispatch/state.sqlite3")) as db, db:
+        db.execute(
+            "CREATE TRIGGER refused BEFORE INSERT ON controls BEGIN SELECT RAISE(ABORT, 'synthetic'); END"
+        )
+    with pytest.raises(Refusal, match="control_state_unavailable"):
+        h.native.apply(str(uuid4()), h.binding, h.destination, "stop")
+    assert h.history() == old
+    assert h.sent() == 0
+    with closing(sqlite3.connect(h.root / "dispatch/state.sqlite3")) as db, db:
+        db.execute("DROP TRIGGER refused")
+    request = str(uuid4())
+    h.fresh_native().apply(request, h.binding, h.destination, "stop")
+    assert h.history() == [*old[-KEPT_COMMANDS:], request]

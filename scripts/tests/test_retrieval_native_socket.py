@@ -20,7 +20,11 @@ import local_retrieval as runtime
 import pytest
 import retrieval_native_socket as wire
 from retrieval_config import Refusal
-from retrieval_control import NativeControlAuthority, NativeTransferController
+from retrieval_control import (
+    KEPT_COMMANDS,
+    NativeControlAuthority,
+    NativeTransferController,
+)
 from retrieval_dispatch import DispatchBinding, operator_database
 from retrieval_native_socket import (
     NativeControlServer,
@@ -140,6 +144,26 @@ def test_authenticated_read_and_durable_control_use_actual_native_history(
         == "snapshot"
     )
     assert h.calls.count("control/start") == 1
+
+
+def test_old_frame_of_a_removed_command_is_refused_before_native_io(
+    tmp_path: Path,
+) -> None:
+    h = Fixture(tmp_path)
+    value = request(h, "stop")
+    raw = encode(value)
+    endpoint = service(h)
+    decode(endpoint.exchange(raw, mac(raw)), str(value["requestId"]))
+    h.finished_commands(KEPT_COMMANDS)
+    newer = request(h, "stop")
+    signed = encode(newer)
+    decode(endpoint.exchange(signed, mac(signed)), str(newer["requestId"]))
+    assert h.control_state(str(value["requestId"])) is None
+    before = list(h.calls)
+    h.now += 5000
+    with pytest.raises(Refusal, match="^native_request_stale$"):
+        endpoint.exchange(raw, mac(raw))
+    assert h.calls == before
 
 
 @pytest.mark.parametrize(
