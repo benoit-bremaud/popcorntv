@@ -7,7 +7,9 @@ import type {
   Media,
   MediaFolderList,
   NotificationList,
+  PlaybackStart,
   Profile,
+  StreamInfo,
   User,
 } from '@popcorntv/shared';
 
@@ -365,4 +367,63 @@ test('the catalog, title dialog, administration and 404 fit at 320 px', async ({
     await expectRegionFits(page.getByRole('main'));
     await expectFits();
   });
+});
+
+// #615: in a window wider than 16:9 the picture and the native controls went below the edge.
+test('the playing video and its controls stay inside the window', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 937 });
+  await openCatalog(page);
+  // Only a title with a video stream offers Play: answer one, then load the catalog again.
+  const streams = [
+    { type: 'video', codec: 'vp8', width: 32, height: 18, language: null },
+  ] satisfies StreamInfo[];
+  await page.route('**/api/libraries/lib-1/media', (route) =>
+    route.fulfill({ json: MEDIA.map((media) => ({ ...media, streams })) }),
+  );
+  await page.reload();
+  const start: PlaybackStart = {
+    mode: 'direct',
+    url: '/api/media/heat/file',
+    mime: 'video/webm',
+    startSec: 0,
+    offsetSec: 0,
+  };
+  await page.route('**/api/playback/sessions', (route) => route.fulfill({ json: start }));
+  await page.route('**/api/media/heat/file', (route) =>
+    route.fulfill({ path: 'e2e/fixtures/red-16x9.webm', contentType: 'video/webm' }),
+  );
+  await page.route('**/api/profiles/default/media/heat/progress', (route) =>
+    route.fulfill({ status: 204 }),
+  );
+  await page.getByRole('button', { name: 'Heat', exact: true }).first().click();
+  await page
+    .getByRole('dialog', { name: 'Heat', exact: true })
+    .getByRole('button', { name: /Play/ })
+    .click();
+
+  const player = page.getByRole('dialog', { name: 'Playing Heat' });
+  const video = player.locator('video');
+  await expect
+    .poll(() => video.evaluate((element: HTMLVideoElement) => element.videoWidth))
+    .toBe(32);
+  await expect(video).toHaveCSS('object-fit', 'contain');
+  for (const viewport of [
+    { width: 1920, height: 937 },
+    { width: 844, height: 390 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(viewport);
+    const box = await video.evaluate((element) => {
+      const { top, right, bottom, left } = element.getBoundingClientRect();
+      return { top, right, bottom, left };
+    });
+    const label = `${viewport.width}x${viewport.height}`;
+    expect(box, label).toEqual({
+      top: 0,
+      left: 0,
+      right: viewport.width,
+      bottom: viewport.height,
+    });
+    await expect(player, label).toHaveJSProperty('scrollHeight', viewport.height);
+  }
 });

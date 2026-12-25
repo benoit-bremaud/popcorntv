@@ -4,6 +4,15 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-24 — Pi staging updated, #615 video kept inside the window
+
+- The owner updated the Pi staging from `33dfc85` to `7d9940c`, retrieval off: rehearsed on a copy of the
+  database, data backed up, previous image kept. Its database keeps unused tables of the #315 trial branch.
+- Signed-in check in Chrome: version, data, direct play, conversion, subtitles, search, Discover, administration
+  and access refusals passed. Found: #615 and #616 (slow start on a remote link).
+- #615: the player row now takes the height of the window, so the picture and its controls stay visible.
+- #613 was delivered by PR 617 (`f11da74`).
+
 ## 2026-12-24 — #613 gateway administration service closed
 
 - Found by the security review of the retrieval code, then proved offline on the real image: a container of
