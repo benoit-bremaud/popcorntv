@@ -203,7 +203,7 @@ class _FlatSettings:
     def _open(self, name: str, attributes: dict[str, str]) -> None:
         self._path.append(name)
         self._text = ""
-        # Prowlarr writes no attribute, and `xmlns` would make it read another setting.
+        # Prowlarr writes no attribute, and refuses to start on a namespace.
         if attributes or self._path[0] != "Config" or len(self._path) > 2:
             raise Refusal("prowlarr_settings_invalid")
 
@@ -320,8 +320,11 @@ class ProwlarrCreator:
             or labels.get(runtime.OWNER_LABEL) != self._identity
             or labels.get("com.docker.compose.service") != "prowlarr"
             or not {f"{k}={v}" for k, v in PROWLARR_ENVIRONMENT.items()} <= environment
-            # Such a variable replaces the setting that `verify_prowlarr_settings` reads.
-            or any(entry.upper().startswith("PROWLARR__") for entry in environment)
+            # Such a variable replaces the setting that `verify_prowlarr_settings` reads; `__` means `:`.
+            or any(
+                entry.upper().replace("__", ":").startswith("PROWLARR:")
+                for entry in environment
+            )
             or host.get("NetworkMode") != "container:" + gateway_id
             or host.get("ReadonlyRootfs") is not True
             or host.get("Privileged") is not False

@@ -301,6 +301,7 @@ def test_prowlarr_unconfirmed_creation_is_refused(fixture: Fixture) -> None:
         lambda item: item["Config"].update(User="0:0"),
         lambda item: item["Config"]["Env"].append("PROWLARR__AUTH__METHOD=None"),
         lambda item: item["Config"]["Env"].append("Prowlarr__Server__BindAddress=*"),
+        lambda item: item["Config"]["Env"].append("Prowlarr:Auth:Method=None"),
         lambda item: item.update(Image="sha256:" + "e" * 64),
         lambda item: item.update(State={"Running": True, "Pid": 5}),
         lambda item: item["Mounts"].append({"Type": "bind", "Source": "/"}),
