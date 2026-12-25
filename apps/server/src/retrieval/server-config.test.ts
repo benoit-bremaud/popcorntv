@@ -1,6 +1,6 @@
 import { constants } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadRetrievalConfig, parseRetrievalConfig } from './server-config.js';
+import { loadRetrievalConfig, parseRetrievalConfig, readRetrievalConfig } from './server-config.js';
 
 // Filesystem boundary: the operator files are never read from the real /etc.
 const fs = vi.hoisted(() => ({ lstat: vi.fn(), open: vi.fn() }));
@@ -13,9 +13,53 @@ afterEach(() => {
 });
 
 it('requires explicit activation before accessing operator files', async () => {
-  expect(await loadRetrievalConfig(undefined)).toBeNull();
-  expect(await loadRetrievalConfig('0')).toBeNull();
+  const disabled = { config: null, search: null, off: null };
+  expect(await loadRetrievalConfig(undefined)).toEqual(disabled);
+  expect(await loadRetrievalConfig('0')).toEqual(disabled);
   await expect(loadRetrievalConfig('true')).rejects.toThrow('Invalid RETRIEVAL_ENABLED');
+  expect(fs.lstat).not.toHaveBeenCalled();
+});
+
+describe('an enabled retrieval without a usable file (#579)', () => {
+  const missing = Object.assign(new Error('ENOENT: /etc/popcorntv'), { code: 'ENOENT' });
+  const directory = { isDirectory: () => true, uid: 0, mode: 0o040755 };
+
+  it('reports a missing directory', async () => {
+    fs.lstat.mockRejectedValue(missing);
+    expect(await loadRetrievalConfig('1')).toEqual({
+      config: null,
+      search: null,
+      off: 'configuration_missing',
+    });
+  });
+
+  it('reports a file that a closed session has removed', async () => {
+    fs.lstat.mockResolvedValue(directory);
+    fs.open.mockRejectedValue(missing);
+    expect(await loadRetrievalConfig('1')).toEqual({
+      config: null,
+      search: null,
+      off: 'configuration_missing',
+    });
+  });
+
+  it.each([
+    ['an unsafe directory', () => fs.lstat.mockResolvedValue({ ...directory, uid: 1000 })],
+    [
+      'a file that cannot be read',
+      () => {
+        fs.lstat.mockResolvedValue(directory);
+        fs.open.mockRejectedValue(Object.assign(new Error('EACCES'), { code: 'EACCES' }));
+      },
+    ],
+  ])('reports %s as refused, not as missing', async (_case, arrange) => {
+    arrange();
+    expect(await loadRetrievalConfig('1')).toEqual({
+      config: null,
+      search: null,
+      off: 'configuration_refused',
+    });
+  });
 });
 
 it.each(['{', '{}', '{"credential":{"key":"private"}}'])(
@@ -292,7 +336,7 @@ describe('parseRetrievalConfig schema', () => {
   });
 });
 
-describe('loadRetrievalConfig operator file checks', () => {
+describe('readRetrievalConfig operator file checks', () => {
   const body = JSON.stringify({
     kind: 'popcorntv-server-retrieval-v1',
     socketPath: '/run/popcorntv-retrieval/control.sock',
@@ -361,14 +405,48 @@ describe('loadRetrievalConfig operator file checks', () => {
 
   it('reads and parses a root-owned, group-readable regular file', async () => {
     const handle = arrange();
-    const config = await loadRetrievalConfig('1');
-    expect(config?.kind).toBe('popcorntv-server-retrieval-v1');
+    const config = await readRetrievalConfig();
+    expect(config.kind).toBe('popcorntv-server-retrieval-v1');
     expect(fs.lstat.mock.calls.map(([name]) => name)).toEqual(['/', '/etc', '/etc/popcorntv']);
     expect(fs.open).toHaveBeenCalledWith(
       '/etc/popcorntv/retrieval-server.json',
       constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
     );
     expect(handle.close).toHaveBeenCalledTimes(1);
+  });
+
+  const DAY = 86_400_000;
+  const withSearchExpiry = (expiresAtMs: number, patch: object = {}) => {
+    const value = JSON.parse(body) as { searchCredential: object };
+    return JSON.stringify({
+      ...value,
+      searchCredential: { ...value.searchCredential, expiresAtMs },
+      ...patch,
+    });
+  };
+
+  it('gives the configuration and its search relay when both are usable', async () => {
+    arrange({ content: withSearchExpiry(Date.now() + DAY) });
+    const loaded = await loadRetrievalConfig('1');
+    expect(loaded.off).toBeNull();
+    expect(loaded.config?.kind).toBe('popcorntv-server-retrieval-v1');
+    expect(loaded.search).not.toBeNull();
+  });
+
+  it.each([
+    ['has expired', () => withSearchExpiry(Date.now() - 1)],
+    ['lasts more than 90 days', () => withSearchExpiry(Date.now() + 91 * DAY)],
+    [
+      'has a socket path that is too long',
+      () => withSearchExpiry(Date.now() + DAY, { socketPath: `/${'a'.repeat(100)}/control.sock` }),
+    ],
+  ])('keeps the library when the search access %s (#579)', async (_case, content) => {
+    arrange({ content: content() });
+    expect(await loadRetrievalConfig('1')).toEqual({
+      config: null,
+      search: null,
+      off: 'configuration_refused',
+    });
   });
 
   it.each([
@@ -378,9 +456,7 @@ describe('loadRetrievalConfig operator file checks', () => {
     ['world-writable', { ...safeDirectory, mode: 0o040757 }],
   ])('refuses a configuration directory that is %s', async (_case, directory) => {
     fs.lstat.mockResolvedValue(directory);
-    await expect(loadRetrievalConfig('1')).rejects.toThrow(
-      'Unsafe retrieval configuration directory',
-    );
+    await expect(readRetrievalConfig()).rejects.toThrow('Unsafe retrieval configuration directory');
     expect(fs.open).not.toHaveBeenCalled();
   });
 
@@ -388,21 +464,19 @@ describe('loadRetrievalConfig operator file checks', () => {
     fs.lstat
       .mockResolvedValueOnce({ ...safeDirectory, mode: 0o040777 })
       .mockResolvedValue(safeDirectory);
-    await expect(loadRetrievalConfig('1')).rejects.toThrow(
-      'Unsafe retrieval configuration directory',
-    );
+    await expect(readRetrievalConfig()).rejects.toThrow('Unsafe retrieval configuration directory');
     expect(fs.lstat).toHaveBeenCalledTimes(1);
   });
 
   it('propagates a missing directory', async () => {
     fs.lstat.mockRejectedValue(new Error('ENOENT'));
-    await expect(loadRetrievalConfig('1')).rejects.toThrow('ENOENT');
+    await expect(readRetrievalConfig()).rejects.toThrow('ENOENT');
   });
 
   it('propagates a symlinked file refusal from open', async () => {
     fs.lstat.mockResolvedValue(safeDirectory);
     fs.open.mockRejectedValue(new Error('ELOOP'));
-    await expect(loadRetrievalConfig('1')).rejects.toThrow('ELOOP');
+    await expect(readRetrievalConfig()).rejects.toThrow('ELOOP');
   });
 
   it.each([
@@ -418,14 +492,14 @@ describe('loadRetrievalConfig operator file checks', () => {
     ['larger than 64 KiB', { size: 65537 }],
   ])('refuses a file that is %s and closes it', async (_case, info) => {
     const handle = arrange({ info });
-    await expect(loadRetrievalConfig('1')).rejects.toThrow(/^Unsafe retrieval configuration$/);
+    await expect(readRetrievalConfig()).rejects.toThrow(/^Unsafe retrieval configuration$/);
     expect(handle.read).not.toHaveBeenCalled();
     expect(handle.close).toHaveBeenCalledTimes(1);
   });
 
   it('accepts a file of exactly 64 KiB up to the parser', async () => {
     const handle = arrange({ info: { size: 65536 }, bytesRead: 65536, content: 'x'.repeat(65536) });
-    await expect(loadRetrievalConfig('1')).rejects.toThrow(
+    await expect(readRetrievalConfig()).rejects.toThrow(
       /^Invalid private retrieval configuration$/,
     );
     expect(handle.read).toHaveBeenCalledTimes(1);
@@ -433,23 +507,23 @@ describe('loadRetrievalConfig operator file checks', () => {
 
   it('refuses a file that grew between stat and read', async () => {
     const handle = arrange({ info: { size: 5 } });
-    await expect(loadRetrievalConfig('1')).rejects.toThrow('Retrieval configuration changed');
+    await expect(readRetrievalConfig()).rejects.toThrow('Retrieval configuration changed');
     expect(handle.close).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a short read', async () => {
     arrange({ bytesRead: 10 });
-    await expect(loadRetrievalConfig('1')).rejects.toThrow('Retrieval configuration changed');
+    await expect(readRetrievalConfig()).rejects.toThrow('Retrieval configuration changed');
   });
 
   it('refuses a file whose change time moved during the read', async () => {
     arrange({ after: { ctimeMs: 11 } });
-    await expect(loadRetrievalConfig('1')).rejects.toThrow('Retrieval configuration changed');
+    await expect(readRetrievalConfig()).rejects.toThrow('Retrieval configuration changed');
   });
 
   it('closes the handle and hides the content when the file is not valid JSON', async () => {
     const handle = arrange({ content: '{"credential":{"key":"private"}' });
-    await expect(loadRetrievalConfig('1')).rejects.toThrow(
+    await expect(readRetrievalConfig()).rejects.toThrow(
       /^Invalid private retrieval configuration$/,
     );
     expect(handle.close).toHaveBeenCalledTimes(1);

@@ -152,6 +152,18 @@ root-owned `/etc/popcorntv/retrieval-server.json` (no symlink, directories root-
 group- or world-writable), which names the native engine sockets and the adult profiles. Any
 other value refuses to start; unset or `0` leaves retrieval `not_configured`.
 
+When retrieval is enabled but cannot start, the server starts without it and the local library stays
+available (#579):
+
+- **Causes**: the configuration file is missing or refused, a credential has expired, or a start check fails.
+- **Answer**: 503 for every demand, playback and source search. Demands and playback give the state
+  `unavailable`, and a demand adds the reason `startup_refused`, so the browser stops asking. A lease renewal
+  answers 404, because no lease exists. Nothing is recorded, and no request reaches the engine.
+- **Log**: one `retrieval.runtime.unavailable` error with `reason` `configuration_missing`,
+  `configuration_refused` or `startup_failed`. The last one adds the refused `step`: `metadata`, `credential`,
+  `storage` or `engine`. It holds no path and no key.
+- **No retry**: only a new server start runs the checks again, all of them.
+
 Authenticated HTTP routes are:
 
 | Method | Path under `/profiles/:profileId/retrieval` | Contract |
@@ -164,8 +176,8 @@ Authenticated HTTP routes are:
 | DELETE | `/consumers/:consumerId` | Remove demand; retain shared transfers and cached bytes |
 
 Open requests return 202 when registered, including queued work; capacity refusal returns
-429 with `Retry-After: 1`; unconfirmed control returns 503. Missing configuration returns
-200 with `not_configured`. Consumer IDs are opaque ASCII identities, fixed to one target
+429 with `Retry-After: 1`; unconfirmed control returns 503. Retrieval that is not enabled
+returns 200 with `not_configured`. Consumer IDs are opaque ASCII identities, fixed to one target
 until close. Browsers cannot supply sources, transfer IDs, bandwidth settings or playback
 priority. Playback and seek are server session operations, not public priority parameters.
 Durable target creation follows authorization, identity and capacity checks synchronously;
@@ -491,7 +503,7 @@ single-use permit. It ends at the first engine stop, crash or reboot. It is neve
 |---|---|---|
 | 5 | Once the slice is gone or the Pi has rebooted, the old client can no longer be fenced or retired: both need the original group and boot. Unless it was fenced before, it blocks every new client in that journal. | `retrieval_writer.py` `_parent`, `prepare` |
 | 6 | Client creation requires an empty journal and empty downloads. Any provider retirement also blocks `prepare` for good. Nothing resets an existing installation. | `retrieval_creation.py`, `retrieval_writer.py`, `local_retrieval.py` `initialize` |
-| 7 | The server does not start while its ledger holds a provisioned film the new client does not know. | `movie-runtime.ts` `cache.recover` |
+| 7 | Retrieval does not start, and the server runs without it (#579), while its ledger holds a provisioned film the new client does not know. | `movie-runtime.ts` `cache.recover` |
 | 8 | **One client serves one film.** A second film is refused after the first promotion. | `retrieval_native_preparation.py` `apply`, `retrieval_promotion.py` |
 
 ### Separate blockers for a first film

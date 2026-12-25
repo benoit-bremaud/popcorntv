@@ -63,6 +63,7 @@ them. The 2026-11-08 FULL QA pass found 18 log calls in 9 of ~50 server files, a
 | Event                                                     | Level        | Fields                                                  | Where                  |
 | --------------------------------------------------------- | ------------ | ------------------------------------------------------- | ---------------------- |
 | `server.config`                                           | info         | `logLevel`, `scanIntervalMin`                           | `index.ts`             |
+| `retrieval.runtime.unavailable`                           | error        | `reason`, `step`                                        | `app.ts`               |
 | `http.request`                                            | R3           | `method`, `path`, `status`, `ms`, `userId`              | `logging.ts`           |
 | `auth.<kind>`                                             | R6           | `userId`, `ip`                                          | `event-repository.ts`  |
 | `auth.csrf_refused`                                       | warn         | `origin`, `fetchSite`                                   | `auth/hook.ts`         |

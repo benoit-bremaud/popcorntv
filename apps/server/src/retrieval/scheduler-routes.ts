@@ -32,9 +32,14 @@ export function registerRetrievalSchedulerRoutes(
   deps: {
     readonly profiles: Pick<ProfileRepository, 'exists'>;
     readonly scheduler: RetrievalScheduler | null;
+    /** Enabled, but refused at start-up (#579). */
+    readonly unavailable?: boolean;
     readonly targets: Pick<MovieRetrievalTargetRepository, 'ensureMovie' | 'findMovie'>;
   },
 ): void {
+  const off: RetrievalQueueStatus = deps.unavailable
+    ? { state: 'unavailable', reason: 'startup_refused', retryAtMs: null }
+    : { state: 'not_configured', reason: null, retryAtMs: null };
   for (const action of ['', '/play-intent'] as const)
     app.post(`/profiles/:profileId/retrieval/movies/:tmdbId${action}`, async (request, reply) => {
       const params = movieParams.safeParse(request.params);
@@ -44,8 +49,7 @@ export function registerRetrievalSchedulerRoutes(
         return reply.code(404).send(apiError('profile_not_found'));
       const body = requestBody.safeParse(request.body);
       if (!body.success) return reply.code(400).send(invalid(body.error.issues));
-      if (!deps.scheduler)
-        return sendStatus(reply, { state: 'not_configured', reason: null, retryAtMs: null });
+      if (!deps.scheduler) return sendStatus(reply, off);
       try {
         if (!deps.scheduler.canRequest(principal))
           return reply.code(403).send(apiError('forbidden'));
@@ -99,8 +103,7 @@ export function registerRetrievalSchedulerRoutes(
         if (!deps.profiles.exists(principal.accountId, principal.profileId))
           return reply.code(404).send(apiError('profile_not_found'));
         if (request.body !== undefined) return reply.code(400).send(apiError('invalid_request'));
-        if (!deps.scheduler)
-          return sendStatus(reply, { state: 'not_configured', reason: null, retryAtMs: null });
+        if (!deps.scheduler) return sendStatus(reply, off);
         try {
           const status = deps.scheduler.observe(principal, params.data.consumerId);
           if (!status) return reply.code(404).send(apiError('not_found'));

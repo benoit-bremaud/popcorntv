@@ -12,7 +12,7 @@ import { createMovieRuntime } from './movie-runtime.js';
 import { createNativeMovieTransports } from './native-control-transport.js';
 import { createProwlarrMetainfoReader } from './prowlarr-metainfo-reader.js';
 import { DEFAULT_SCHEDULER_SETTINGS } from './scheduler.js';
-import type { RetrievalServerConfig } from './server-config.js';
+import type { RetrievalServerConfig, RetrievalStartStep } from './server-config.js';
 
 export type ServerRetrieval = RetrievalServerConfig & {
   readonly ffmpegPath: string;
@@ -26,13 +26,16 @@ export async function startMovieRetrieval(
   search: MovieSourceSearch | null,
   logger: FastifyBaseLogger,
   authorizedDemand: (id: string) => boolean,
+  onStep: (step: RetrievalStartStep) => void = () => {},
 ): Promise<NonNullable<AppOptions['retrieval']>> {
   const { db, tmdb } = options;
+  onStep('metadata');
   if (!tmdb || !options.search || !search)
     throw new Error('Movie retrieval requires metadata and discovery');
   const profiles = new ProfileRepository(db);
   const library = new LibraryRepository(db);
   const wishlist = new WishlistRepository(db);
+  onStep('credential');
   const native = createNativeMovieTransports({
     socketPath: config.socketPath,
     client: config.client,
@@ -55,6 +58,7 @@ export async function startMovieRetrieval(
     maxConcurrent: 1,
   };
   const ceiling = Math.floor((settings.linkBytesPerSecond * settings.bandwidthPercent) / 100);
+  onStep('storage');
   if (config.writerRoots.length !== 1 || config.writerRoots[0] !== config.cacheRoot)
     throw new Error('Film storage must match the guarded downloads root');
   releaseClosedSessions(db, config.client, config.closedContainers ?? [], logger);
@@ -65,6 +69,7 @@ export async function startMovieRetrieval(
     undefined,
     { readonlyPayloads: true },
   );
+  onStep('engine');
   let movie: Awaited<ReturnType<typeof createMovieRuntime>> | undefined;
   try {
     const runtime = await createMovieRuntime({
@@ -127,6 +132,11 @@ export async function startMovieRetrieval(
     };
   } catch {
     if (!movie || (await movie.stop())) files.close();
+    else
+      logger.warn(
+        { event: 'retrieval.runtime.shutdown_unconfirmed' },
+        'Movie runtime shutdown remains unconfirmed',
+      );
     throw new Error('Movie retrieval startup unconfirmed');
   }
 }

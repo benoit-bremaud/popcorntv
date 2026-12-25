@@ -4,8 +4,18 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-25 — #579 library available when retrieval cannot start
+
+- A failed retrieval start stopped the whole server, local library included. The server now starts without
+  retrieval, answers 503 to its requests and logs one reason. It never retries before a new start.
+- Two more cases were found: a closed session removes the configuration file, and an expired access stopped the
+  server too. The film sheet and the player now say that retrieval is unavailable.
+- Not covered: on the Pi, Docker itself refuses a container whose file or folder is missing. The guide gives the
+  command that starts the library alone.
+
 ## 2026-12-25 — #514 Prowlarr never starts without its login
 
+- Merged: PR #639 `e5eba80`, gate attested on `3bd9a6f`.
 - The session reads the Prowlarr settings before it is spent, and again before the containers start. It refuses a
   login that is not mandatory for every address, or an address other than `127.0.0.1`.
 - Proved offline on the real AMD64 image. The review found that the guide left the first session with a wrong API

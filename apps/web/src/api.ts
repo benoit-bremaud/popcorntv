@@ -190,6 +190,7 @@ const QUEUE_REASONS: readonly RetrievalQueueStatus['reason'][] = [
   'global_quota',
   'bandwidth_unavailable',
   'retrying',
+  'startup_refused',
 ];
 
 function parseQueueStatus(value: unknown, path: string, status: number): RetrievalQueueStatus {

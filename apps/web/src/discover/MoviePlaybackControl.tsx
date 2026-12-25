@@ -10,7 +10,9 @@ type Props = {
   readonly api?: MoviePlaybackApi;
 };
 
-function statusText({ state, fillRatio }: MoviePlaybackSnapshot['readiness']): string {
+function statusText({ readiness, retrievalOff }: MoviePlaybackSnapshot): string {
+  const { state, fillRatio } = readiness;
+  if (retrievalOff && state === 'unavailable') return 'Film retrieval is unavailable for now.';
   switch (state) {
     case 'buffered':
       return 'Ready to play.';
@@ -65,7 +67,9 @@ export function MoviePlaybackControl({
     };
   }, [owner, api, profileId, tmdbId]);
   const state = snapshot.readiness.state;
-  const blocked = ['not_configured', 'not_allowed', 'unsupported', 'failed'].includes(state);
+  const blocked =
+    (snapshot.retrievalOff && state === 'unavailable') ||
+    ['not_configured', 'not_allowed', 'unsupported', 'failed'].includes(state);
   const label = state === 'buffered' ? 'Play' : 'Prepare playback';
   async function restart(): Promise<void> {
     await owner.restart();
@@ -84,7 +88,7 @@ export function MoviePlaybackControl({
         <progress aria-hidden="true" max={1} value={snapshot.readiness.fillRatio} />
         <span>{label}</span>
       </button>
-      <output className="muted retrieved-action__status">{statusText(snapshot.readiness)}</output>
+      <output className="muted retrieved-action__status">{statusText(snapshot)}</output>
       {state === 'failed' && (
         <button className="chip" type="button" onClick={() => owner.retry()}>
           Retry preparation

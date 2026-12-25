@@ -1,5 +1,5 @@
 import { mkdir } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import { buildApp } from './app.js';
 import { loadConfig, trustProxyWarning } from './config.js';
 import { openDatabase } from './db/index.js';
@@ -8,7 +8,6 @@ import { loggerOptions } from './logging.js';
 import { createTmdbClient } from './metadata/tmdb-client.js';
 import { createKeyframeProbe } from './playback/keyframe-probe.js';
 import { createTranscoder } from './playback/transcoder.js';
-import { createNativeSearchTransport } from './retrieval/native-search-transport.js';
 import { loadRetrievalConfig } from './retrieval/server-config.js';
 import { installShutdownHandlers } from './shutdown.js';
 
@@ -17,11 +16,12 @@ await mkdir(dirname(config.databasePath), { recursive: true });
 // `@fastify/static` checks its root at start-up; the cache would only create it on first write.
 await mkdir(config.artworkDir, { recursive: true });
 
-const retrievalConfig = await loadRetrievalConfig(process.env['RETRIEVAL_ENABLED']);
+const retrieval = await loadRetrievalConfig(process.env['RETRIEVAL_ENABLED']);
 const app = await buildApp({
-  retrievalConfig: retrievalConfig
-    ? { ...retrievalConfig, ffmpegPath: config.ffmpegPath, ffprobePath: config.ffprobePath }
+  retrievalConfig: retrieval.config
+    ? { ...retrieval.config, ffmpegPath: config.ffmpegPath, ffprobePath: config.ffprobePath }
     : null,
+  retrievalOff: retrieval.off,
   version: config.appVersion,
   db: openDatabase(config.databasePath),
   probe: createFfprobe(config.ffprobePath),
@@ -33,16 +33,7 @@ const app = await buildApp({
         fetch: globalThis.fetch,
       })
     : null,
-  // The relay shares the private directory, not the key; the engine holds the Prowlarr key.
-  search: retrievalConfig
-    ? createNativeSearchTransport({
-        socketPath: join(dirname(retrievalConfig.socketPath), 'search.sock'),
-        credential: {
-          ...retrievalConfig.searchCredential,
-          key: Buffer.from(retrievalConfig.searchCredential.key, 'hex'),
-        },
-      })
-    : null,
+  search: retrieval.search,
   artworkDir: config.artworkDir,
   transcoder: createTranscoder(config.ffmpegPath),
   keyframeProbe: createKeyframeProbe(config.ffmpegPath),

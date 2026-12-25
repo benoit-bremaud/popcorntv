@@ -54,3 +54,27 @@ it('shows unavailable preparation as a disabled action without an implementation
   expect(api.start).not.toHaveBeenCalled();
   view.unmount();
 });
+
+it('says that retrieval is unavailable instead of showing progress (#579)', async () => {
+  const api = fakeMoviePlaybackApi();
+  api.prepare.mockResolvedValue({
+    state: 'unavailable',
+    reason: 'startup_refused',
+    retryAtMs: null,
+  });
+  const view = render(<MoviePlaybackControl profileId="p1" tmdbId={603} title="Film" api={api} />);
+  expect(await screen.findByText('Film retrieval is unavailable for now.')).toBeInTheDocument();
+  expect(screen.queryByText(/Preparing playback/)).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Prepare playback' })).toBeDisabled();
+  view.unmount();
+});
+
+it('keeps the early click while a healthy engine is only busy with the film', async () => {
+  const api = fakeMoviePlaybackApi();
+  api.prepare.mockResolvedValue({ state: 'unavailable', reason: null, retryAtMs: null });
+  const view = render(<MoviePlaybackControl profileId="p1" tmdbId={603} title="Film" api={api} />);
+  expect(await screen.findByText('Preparing playback: 0%.')).toBeInTheDocument();
+  expect(screen.queryByText(/unavailable/)).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Prepare playback' })).toBeEnabled();
+  view.unmount();
+});

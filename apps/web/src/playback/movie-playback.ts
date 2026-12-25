@@ -60,6 +60,8 @@ export interface MoviePlaybackSnapshot {
     | { readonly state: 'loading' | 'failed'; readonly fillRatio: 0; readonly retryAtMs: null };
   readonly requested: boolean;
   readonly session: ReadyMovie | null;
+  /** The server runs without retrieval until its next start (#579): asking again is useless. */
+  readonly retrievalOff?: boolean;
 }
 
 /**
@@ -135,8 +137,9 @@ export function createMoviePlayback(
       return false;
     }
     const { state, retryAtMs } = prepared;
-    if (state === 'not_configured' || state === 'not_allowed') {
-      publish({ ...value, readiness: { state, fillRatio: 0, retryAtMs: null } });
+    const retrievalOff = state === 'unavailable' && prepared.reason === 'startup_refused';
+    if (state === 'not_configured' || state === 'not_allowed' || retrievalOff) {
+      publish({ ...value, retrievalOff, readiness: { state, fillRatio: 0, retryAtMs: null } });
       register = false;
       stopped = true;
       return false;
@@ -144,6 +147,7 @@ export function createMoviePlayback(
     if (state === 'busy' || state === 'unavailable' || state === 'stopped') {
       publish({
         ...value,
+        retrievalOff,
         readiness: { state: state === 'busy' ? 'busy' : 'unavailable', fillRatio: 0, retryAtMs },
       });
       await wait(delay(retryAtMs));
@@ -152,6 +156,7 @@ export function createMoviePlayback(
     registered = true;
     renewAt = leaseRenewal();
     register = false;
+    if (value.retrievalOff) publish({ ...value, retrievalOff: false });
     return true;
   };
   const startPlayer = async (ticket: number): Promise<boolean> => {
@@ -182,7 +187,9 @@ export function createMoviePlayback(
   const observeReadiness = async (ticket: number): Promise<boolean> => {
     const result = await api.readiness(profileId, tmdbId, abort.signal);
     if (stale(ticket)) return false;
-    publish({ ...value, readiness: result });
+    // Any other answer proves that the server has its retrieval back.
+    const retrievalOff = value.retrievalOff === true && result.state === 'unavailable';
+    publish({ ...value, retrievalOff, readiness: result });
     return true;
   };
   const halt = async (): Promise<void> => {
@@ -199,7 +206,10 @@ export function createMoviePlayback(
     if (stale(ticket)) return;
     const observed = value.requested ? await startPlayer(ticket) : await observeReadiness(ticket);
     if (!observed || stale(ticket)) return;
-    if (['not_configured', 'not_allowed', 'unsupported'].includes(value.readiness.state))
+    if (
+      value.retrievalOff ||
+      ['not_configured', 'not_allowed', 'unsupported'].includes(value.readiness.state)
+    )
       await halt();
     else await wait(delay(value.readiness.retryAtMs));
   };
