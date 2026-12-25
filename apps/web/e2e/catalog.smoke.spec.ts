@@ -406,6 +406,7 @@ test('the playing video and its controls stay inside the window', async ({ page 
   await expect
     .poll(() => video.evaluate((element: HTMLVideoElement) => element.videoWidth))
     .toBe(32);
+  await expect(video).toHaveCSS('object-fit', 'contain');
   for (const viewport of [
     { width: 1920, height: 937 },
     { width: 844, height: 390 },
@@ -417,10 +418,12 @@ test('the playing video and its controls stay inside the window', async ({ page 
       return { top, right, bottom, left };
     });
     const label = `${viewport.width}x${viewport.height}`;
-    expect(box.top, label).toBeGreaterThanOrEqual(0);
-    expect(box.left, label).toBeGreaterThanOrEqual(0);
-    expect(box.right, label).toBeLessThanOrEqual(viewport.width);
-    expect(box.bottom, label).toBeLessThanOrEqual(viewport.height);
+    expect(box, label).toEqual({
+      top: 0,
+      left: 0,
+      right: viewport.width,
+      bottom: viewport.height,
+    });
     await expect(player, label).toHaveJSProperty('scrollHeight', viewport.height);
   }
 });
