@@ -33,6 +33,11 @@ export function registerRetrievedMovieRoutes(
     readonly unavailable?: boolean;
   },
 ): void {
+  const off: RetrievedMovieStart = {
+    state: deps.unavailable ? 'unavailable' : 'not_configured',
+    fillRatio: 0,
+    retryAtMs: null,
+  };
   for (const method of ['GET', 'POST'] as const)
     app.route({
       method,
@@ -47,12 +52,7 @@ export function registerRetrievedMovieRoutes(
         if (!body.success) return reply.code(400).send(invalid(body.error.issues));
         if (method === 'GET' && request.body !== undefined)
           return reply.code(400).send(apiError('invalid_request'));
-        if (!deps.playback)
-          return reply.code(deps.unavailable ? 503 : 200).send({
-            state: deps.unavailable ? 'unavailable' : 'not_configured',
-            fillRatio: 0,
-            retryAtMs: null,
-          } satisfies RetrievedMovieStart);
+        if (!deps.playback) return reply.code(deps.unavailable ? 503 : 200).send(off);
         const abort = new AbortController();
         const disconnected = () => {
           abort.abort();
