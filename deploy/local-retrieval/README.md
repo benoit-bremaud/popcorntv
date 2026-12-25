@@ -851,6 +851,21 @@ fixes the order.
 - **Prowlarr state**: create `<storage>/retrieval/prowlarr` as uid 1000, mode `0700`, before the
   installation. Prowlarr has no host port; the engine reaches it through the client on
   `127.0.0.1` (ADR-0049).
+- **Prowlarr login** (#514): before the first session, write `<storage>/retrieval/prowlarr/config.xml` as uid 1000,
+  mode `0600`, with the lines below. Prowlarr keeps them and adds its own settings, API key included.
+
+  ```xml
+  <Config>
+    <BindAddress>127.0.0.1</BindAddress>
+    <Port>9696</Port>
+    <AuthenticationMethod>Forms</AuthenticationMethod>
+    <AuthenticationRequired>Enabled</AuthenticationRequired>
+  </Config>
+  ```
+
+  The session reads this file before it is spent, and again before Prowlarr starts. It refuses with
+  `prowlarr_settings_missing`, `_unreadable` (owner, mode, link or size), `_invalid` (XML) or `_unsafe` (another
+  login setting or address). Correct the file while Prowlarr is stopped.
 - **Download folder**: create `<storage>/retrieval/transfer` and `<storage>/retrieval/transfer/downloads`
   as uid 1000, mode `0700`, before the first session.
 - **Install and start**: only the session command does it. Containers made outside a session cannot be
