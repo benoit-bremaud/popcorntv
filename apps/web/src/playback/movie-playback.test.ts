@@ -214,6 +214,21 @@ it('stops polling when the server runs without retrieval, even after a closed pl
   expect(h.api.start).not.toHaveBeenCalled();
 });
 
+it('prepares again on an explicit retry once the server has its retrieval back (#579)', async () => {
+  const h = fixture();
+  h.api.prepare.mockResolvedValueOnce({
+    state: 'unavailable',
+    reason: 'startup_refused',
+    retryAtMs: null,
+  });
+  h.owner.retain();
+  await h.flush();
+  expect(h.owner.snapshot().retrievalOff).toBe(true);
+  h.owner.play();
+  await h.flush();
+  expect(h.owner.snapshot()).toMatchObject({ retrievalOff: false, session: READY_MOVIE });
+});
+
 it('withdraws the consumer on a forbidden start and stops polling', async () => {
   const h = fixture();
   h.api.start.mockRejectedValueOnce(new ApiRequestError('/playback', 403));

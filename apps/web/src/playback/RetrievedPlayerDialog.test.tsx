@@ -217,21 +217,27 @@ it('offers a manual retry only after preparation fails', async () => {
   expect(view.container.querySelector('video')).toBeNull();
 });
 
-it('says that preparation is unavailable when the server runs without retrieval (#579)', () => {
-  render(
-    <RetrievedPlayerDialog
-      title="Film"
-      api={fakeMoviePlaybackApi()}
-      onClose={vi.fn()}
-      onRetry={vi.fn(async () => {})}
-      snapshot={{
-        requested: true,
-        session: null,
-        readiness: { state: 'unavailable', fillRatio: 0, retryAtMs: null },
-      }}
-    />,
-  );
-  expect(screen.getByText('Film retrieval is unavailable for now.')).toBeInTheDocument();
-  expect(screen.queryByText(/Preparing playback|Trying again/)).not.toBeInTheDocument();
-  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
-});
+it.each([
+  ['is off until the next server start (#579)', true, 'Film retrieval is unavailable for now.', 0],
+  ['only waits for the engine', false, /Trying again shortly/, 1],
+] as const)(
+  'tells an unavailable film apart when retrieval %s',
+  (_case, retrievalOff, text, bars) => {
+    render(
+      <RetrievedPlayerDialog
+        title="Film"
+        api={fakeMoviePlaybackApi()}
+        onClose={vi.fn()}
+        onRetry={vi.fn(async () => {})}
+        snapshot={{
+          requested: true,
+          session: null,
+          retrievalOff,
+          readiness: { state: 'unavailable', fillRatio: 0, retryAtMs: null },
+        }}
+      />,
+    );
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.queryAllByRole('progressbar')).toHaveLength(bars);
+  },
+);

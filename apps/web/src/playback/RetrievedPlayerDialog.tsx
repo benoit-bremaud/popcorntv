@@ -19,7 +19,6 @@ const TERMINAL_STATES = new Set<Readiness['state']>([
   'unsupported',
   'not_allowed',
   'not_configured',
-  'unavailable',
 ]);
 
 function preparationText(state: Readiness['state']): string {
@@ -32,7 +31,6 @@ function preparationText(state: Readiness['state']): string {
     case 'failed':
       return 'Playback could not be prepared. You can try again.';
     case 'unavailable':
-      return 'Film retrieval is unavailable for now.';
     case 'source_unavailable':
     case 'vpn_unavailable':
       return 'Playback preparation is temporarily unavailable. Trying again shortly…';
@@ -46,19 +44,24 @@ function preparationText(state: Readiness['state']): string {
 function PreparationMessage({
   title,
   readiness,
+  off,
   retrying,
   onRetry,
 }: {
   readonly title: string;
   readonly readiness: Readiness;
+  /** Retrieval is off until the next server start (#579), so nothing is being prepared. */
+  readonly off: boolean;
   readonly retrying: boolean;
   readonly onRetry: () => Promise<void>;
 }): React.JSX.Element {
   return (
     <div className="retrieved-player__message">
       <h2>{title}</h2>
-      <output>{preparationText(readiness.state)}</output>
-      {!TERMINAL_STATES.has(readiness.state) && (
+      <output>
+        {off ? 'Film retrieval is unavailable for now.' : preparationText(readiness.state)}
+      </output>
+      {!off && !TERMINAL_STATES.has(readiness.state) && (
         <progress aria-label="Playback preparation" max={1} value={readiness.fillRatio} />
       )}
       {readiness.state === 'failed' && (
@@ -197,6 +200,7 @@ export function RetrievedPlayerDialog({
         <PreparationMessage
           title={title}
           readiness={snapshot.readiness}
+          off={snapshot.retrievalOff === true && snapshot.readiness.state === 'unavailable'}
           retrying={retrying}
           onRetry={restart}
         />
