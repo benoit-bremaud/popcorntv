@@ -291,4 +291,9 @@ export interface RetrievalQueueStatus {
 }
 
 export type RetrievalQueueReason =
-  'account_quota' | 'global_quota' | 'bandwidth_unavailable' | 'retrying';
+  | 'account_quota'
+  | 'global_quota'
+  | 'bandwidth_unavailable'
+  | 'retrying'
+  /** Retrieval is off until the next server start, so asking again is useless (#579). */
+  | 'startup_refused';

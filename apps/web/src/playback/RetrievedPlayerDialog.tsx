@@ -19,6 +19,7 @@ const TERMINAL_STATES = new Set<Readiness['state']>([
   'unsupported',
   'not_allowed',
   'not_configured',
+  'unavailable',
 ]);
 
 function preparationText(state: Readiness['state']): string {
@@ -31,6 +32,7 @@ function preparationText(state: Readiness['state']): string {
     case 'failed':
       return 'Playback could not be prepared. You can try again.';
     case 'unavailable':
+      return 'Film retrieval is unavailable for now.';
     case 'source_unavailable':
     case 'vpn_unavailable':
       return 'Playback preparation is temporarily unavailable. Trying again shortly…';

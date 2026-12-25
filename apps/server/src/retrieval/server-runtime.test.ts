@@ -515,6 +515,23 @@ describe('startMovieRetrieval', () => {
   });
 
   describe('failed startup', () => {
+    const fail = () => {
+      throw new Error('Refused');
+    };
+    it.each([
+      ['metadata', { tmdb: null }, () => {}],
+      ['credential', {}, () => boundary.createNativeMovieTransports.mockImplementation(fail)],
+      ['storage', {}, () => boundary.openCacheFiles.mockImplementation(fail)],
+      ['engine', {}, () => runtime.engine.inspect.mockRejectedValue(new Error('Refused'))],
+    ] as const)('names %s as the last step before the refusal', async (step, patch, arrange) => {
+      arrange();
+      const onStep = vi.fn();
+      await expect(
+        startMovieRetrieval(baseConfig, options(patch), source, logger, () => true, onStep),
+      ).rejects.toThrow();
+      expect(onStep).toHaveBeenLastCalledWith(step);
+    });
+
     it('masks a runtime creation failure and releases the cache files', async () => {
       boundary.createMovieRuntime.mockRejectedValue(new Error('Movie cache recovery unconfirmed'));
       await expect(start()).rejects.toThrow(/^Movie retrieval startup unconfirmed$/);
@@ -534,6 +551,10 @@ describe('startMovieRetrieval', () => {
       runtime.stop.mockResolvedValue(false);
       await expect(start()).rejects.toThrow(/^Movie retrieval startup unconfirmed$/);
       expect(files.close).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(
+        { event: 'retrieval.runtime.shutdown_unconfirmed' },
+        expect.any(String),
+      );
     });
 
     it('does not leak the underlying error text', async () => {

@@ -61,7 +61,7 @@ sequenceDiagram
 - **Space.** Under a project quota, the free space of this folder is the space left in the quota.
 - **Server record.** The server still knows the film. The next start names the removed containers in the
   server's root-owned configuration, and the server then forgets the films of these clients only (rule
-  S9). Without that, it refuses to start.
+  S9). Without that, retrieval does not start; the library stays available (#579).
 
 ## Delivery order
 

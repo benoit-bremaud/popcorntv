@@ -194,6 +194,26 @@ it.each([
   },
 );
 
+it('stops polling when the server runs without retrieval, even after a closed player (#579)', async () => {
+  const h = fixture();
+  h.api.prepare.mockResolvedValue({
+    state: 'unavailable',
+    reason: 'startup_refused',
+    retryAtMs: null,
+  });
+  h.api.readiness.mockResolvedValue({ state: 'unavailable', fillRatio: 0, retryAtMs: null });
+  h.owner.retain();
+  h.owner.play();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(h.owner.snapshot().readiness.state).toBe('unavailable');
+  // The sheet asked once, then the early click asked once: no poll in one minute.
+  expect(h.api.prepare.mock.calls.map((call) => call[3])).toEqual(['prefetch', 'early_play']);
+  await h.owner.stopPlayer();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(h.api.readiness.mock.calls.length).toBeLessThanOrEqual(1);
+  expect(h.api.start).not.toHaveBeenCalled();
+});
+
 it('withdraws the consumer on a forbidden start and stops polling', async () => {
   const h = fixture();
   h.api.start.mockRejectedValueOnce(new ApiRequestError('/playback', 403));

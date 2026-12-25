@@ -750,10 +750,12 @@ The runs on the Pi wait for the owner's qualification (#509).
 
 | Case | Evidence | Remaining boundary |
 |---|---|---|
-| E579-01 | Retrieval enabled, configuration missing or refused: the library is listed and a film plays, every retrieval request answers 503 | Real files and database, no Docker |
-| E579-02 | Same with a missing storage, no metadata, or an engine that hangs up | Real socket, synthetic engine |
+| E579-01 | Retrieval enabled, configuration missing or refused, or search access expired: the library is listed and a film plays; every demand, playback and source search answers 503 | Real files and database, no Docker |
+| E579-02 | Same with a missing storage, no metadata, an expired control access, or an engine that hangs up; the log names the refused step | Real socket, synthetic engine |
 | E579-03 | Subtle: after a refused start, no request reaches the engine or the source search, and no demand is recorded | Connections counted on a real socket |
-| E579-04 | On staging, stop the engine and start the server: the library plays, and a film sheet says that retrieval is unavailable | To check on the Pi (#509) |
+| E579-04 | Subtle: the film sheet and the player say that retrieval is unavailable, show no progress, and stop asking the server | Synthetic answers |
+| E579-05 | On staging, start with an expired access: the library plays, and the film sheet says that retrieval is unavailable | To check on the Pi (#509) |
+| E579-06 | On staging, after a closed session, start again without `PCTV_STAGE_RETRIEVAL`: the library plays | To check on the Pi (#509) |
 
 ## Player size — #615, 2026-12-24
 

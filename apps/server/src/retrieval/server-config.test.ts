@@ -13,8 +13,9 @@ afterEach(() => {
 });
 
 it('requires explicit activation before accessing operator files', async () => {
-  expect(await loadRetrievalConfig(undefined)).toBeNull();
-  expect(await loadRetrievalConfig('0')).toBeNull();
+  const disabled = { config: null, search: null, off: null };
+  expect(await loadRetrievalConfig(undefined)).toEqual(disabled);
+  expect(await loadRetrievalConfig('0')).toEqual(disabled);
   await expect(loadRetrievalConfig('true')).rejects.toThrow('Invalid RETRIEVAL_ENABLED');
   expect(fs.lstat).not.toHaveBeenCalled();
 });
@@ -25,13 +26,21 @@ describe('an enabled retrieval without a usable file (#579)', () => {
 
   it('reports a missing directory', async () => {
     fs.lstat.mockRejectedValue(missing);
-    expect(await loadRetrievalConfig('1')).toBe('configuration_missing');
+    expect(await loadRetrievalConfig('1')).toEqual({
+      config: null,
+      search: null,
+      off: 'configuration_missing',
+    });
   });
 
   it('reports a file that a closed session has removed', async () => {
     fs.lstat.mockResolvedValue(directory);
     fs.open.mockRejectedValue(missing);
-    expect(await loadRetrievalConfig('1')).toBe('configuration_missing');
+    expect(await loadRetrievalConfig('1')).toEqual({
+      config: null,
+      search: null,
+      off: 'configuration_missing',
+    });
   });
 
   it.each([
@@ -45,7 +54,11 @@ describe('an enabled retrieval without a usable file (#579)', () => {
     ],
   ])('reports %s as refused, not as missing', async (_case, arrange) => {
     arrange();
-    expect(await loadRetrievalConfig('1')).toBe('configuration_refused');
+    expect(await loadRetrievalConfig('1')).toEqual({
+      config: null,
+      search: null,
+      off: 'configuration_refused',
+    });
   });
 });
 
@@ -400,6 +413,40 @@ describe('readRetrievalConfig operator file checks', () => {
       constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
     );
     expect(handle.close).toHaveBeenCalledTimes(1);
+  });
+
+  const DAY = 86_400_000;
+  const withSearchExpiry = (expiresAtMs: number, patch: object = {}) => {
+    const value = JSON.parse(body) as { searchCredential: object };
+    return JSON.stringify({
+      ...value,
+      searchCredential: { ...value.searchCredential, expiresAtMs },
+      ...patch,
+    });
+  };
+
+  it('gives the configuration and its search relay when both are usable', async () => {
+    arrange({ content: withSearchExpiry(Date.now() + DAY) });
+    const loaded = await loadRetrievalConfig('1');
+    expect(loaded.off).toBeNull();
+    expect(loaded.config?.kind).toBe('popcorntv-server-retrieval-v1');
+    expect(loaded.search).not.toBeNull();
+  });
+
+  it.each([
+    ['has expired', () => withSearchExpiry(Date.now() - 1)],
+    ['lasts more than 90 days', () => withSearchExpiry(Date.now() + 91 * DAY)],
+    [
+      'has a socket path that is too long',
+      () => withSearchExpiry(Date.now() + DAY, { socketPath: `/${'a'.repeat(100)}/control.sock` }),
+    ],
+  ])('keeps the library when the search access %s (#579)', async (_case, content) => {
+    arrange({ content: content() });
+    expect(await loadRetrievalConfig('1')).toEqual({
+      config: null,
+      search: null,
+      off: 'configuration_refused',
+    });
   });
 
   it.each([

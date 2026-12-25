@@ -52,7 +52,7 @@ import { MovieSourceSearch } from './discover/source-search.js';
 import { createProwlarrDiscovery } from './discover/prowlarr-discovery.js';
 import type { NativeSearchTransport } from './retrieval/native-search-transport.js';
 import { registerSourceSearchRoutes } from './discover/source-search-routes.js';
-import type { RetrievalOffReason } from './retrieval/server-config.js';
+import type { RetrievalOffReason, RetrievalStartStep } from './retrieval/server-config.js';
 import { startMovieRetrieval, type ServerRetrieval } from './retrieval/server-runtime.js';
 import { RetrievalScheduler, startRetrievalScheduler } from './retrieval/scheduler.js';
 import type {
@@ -350,6 +350,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   let retrievalScheduler: RetrievalScheduler | null = null;
   let retrieval = options.retrieval;
   let retrievalOff = options.retrievalOff ?? null;
+  let step: RetrievalStartStep | undefined;
   if (options.retrievalConfig) {
     try {
       retrieval = await startMovieRetrieval(
@@ -358,16 +359,19 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         sourceSearch,
         app.log,
         (target) => retrievalScheduler?.hasAuthorizedDemand(target) ?? false,
+        (next) => {
+          step = next;
+        },
       );
     } catch {
-      // log: n/a — reported just below with a fixed reason: the error may name a private path.
+      // log: n/a — reported just below with a fixed reason and step: the error may name a private path.
       retrievalOff = 'startup_failed';
     }
   }
   // Never retried in this process: only a new start runs every check again (#579).
   if (retrievalOff)
     app.log.error(
-      { event: 'retrieval.runtime.unavailable', reason: retrievalOff },
+      { event: 'retrieval.runtime.unavailable', reason: retrievalOff, step },
       'Film retrieval is off until the next server start; the library is available',
     );
   const unavailable = retrievalOff !== null;

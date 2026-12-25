@@ -17,6 +17,8 @@ function statusText({ state, fillRatio }: MoviePlaybackSnapshot['readiness']): s
     case 'not_configured':
     case 'unsupported':
       return 'Playback is not available for this film yet.';
+    case 'unavailable':
+      return 'Film retrieval is unavailable for now.';
     case 'not_allowed':
       return 'This profile cannot prepare this film.';
     case 'failed':
@@ -65,7 +67,13 @@ export function MoviePlaybackControl({
     };
   }, [owner, api, profileId, tmdbId]);
   const state = snapshot.readiness.state;
-  const blocked = ['not_configured', 'not_allowed', 'unsupported', 'failed'].includes(state);
+  const blocked = [
+    'not_configured',
+    'unavailable',
+    'not_allowed',
+    'unsupported',
+    'failed',
+  ].includes(state);
   const label = state === 'buffered' ? 'Play' : 'Prepare playback';
   async function restart(): Promise<void> {
     await owner.restart();

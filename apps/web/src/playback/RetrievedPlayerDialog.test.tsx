@@ -231,6 +231,7 @@ it('says that preparation is unavailable when the server runs without retrieval 
       }}
     />,
   );
-  expect(screen.getByText(/temporarily unavailable/)).toBeInTheDocument();
-  expect(screen.queryByText(/Preparing playback/)).not.toBeInTheDocument();
+  expect(screen.getByText('Film retrieval is unavailable for now.')).toBeInTheDocument();
+  expect(screen.queryByText(/Preparing playback|Trying again/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
 });

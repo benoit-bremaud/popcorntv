@@ -1,7 +1,11 @@
 import { constants } from 'node:fs';
 import { open, lstat } from 'node:fs/promises';
-import { isAbsolute, normalize } from 'node:path';
+import { dirname, isAbsolute, join, normalize } from 'node:path';
 import { z } from 'zod';
+import {
+  createNativeSearchTransport,
+  type NativeSearchTransport,
+} from './native-search-transport.js';
 import { validateTracker } from './torrent-metainfo.js';
 
 const positive = z.int().positive();
@@ -99,22 +103,42 @@ export function parseRetrievalConfig(raw: string): RetrievalServerConfig {
 export type RetrievalOffReason =
   'configuration_missing' | 'configuration_refused' | 'startup_failed';
 
+/** The checks of a retrieval start, in order; the log names the one that refused. */
+export type RetrievalStartStep = 'metadata' | 'credential' | 'storage' | 'engine';
+
+export interface LoadedRetrieval {
+  readonly config: RetrievalServerConfig | null;
+  readonly search: NativeSearchTransport | null;
+  readonly off: RetrievalOffReason | null;
+}
+
 /**
- * `null` when retrieval is not enabled. A missing or refused file gives its reason, so the local
- * library still starts (#579); a wrong `RETRIEVAL_ENABLED` is a setting mistake and throws.
+ * All `null` when retrieval is not enabled. A missing or refused file, or an expired search
+ * credential, gives its reason, so the local library still starts (#579); a wrong
+ * `RETRIEVAL_ENABLED` is a setting mistake and throws.
  */
-export async function loadRetrievalConfig(
-  enabled: string | undefined,
-): Promise<RetrievalServerConfig | Exclude<RetrievalOffReason, 'startup_failed'> | null> {
-  if (enabled === undefined || enabled === '0') return null;
+export async function loadRetrievalConfig(enabled: string | undefined): Promise<LoadedRetrieval> {
+  if (enabled === undefined || enabled === '0') return { config: null, search: null, off: null };
   if (enabled !== '1') throw new Error('Invalid RETRIEVAL_ENABLED');
   try {
-    return await readRetrievalConfig();
+    const config = await readRetrievalConfig();
+    // The relay shares the private directory, not the key; the engine holds the Prowlarr key.
+    const search = createNativeSearchTransport({
+      socketPath: join(dirname(config.socketPath), 'search.sock'),
+      credential: {
+        ...config.searchCredential,
+        key: Buffer.from(config.searchCredential.key, 'hex'),
+      },
+    });
+    return { config, search, off: null };
   } catch (error) {
     // log: n/a — `buildApp` logs the returned reason once the logger exists.
-    return (error as NodeJS.ErrnoException).code === 'ENOENT'
-      ? 'configuration_missing'
-      : 'configuration_refused';
+    const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
+    return {
+      config: null,
+      search: null,
+      off: missing ? 'configuration_missing' : 'configuration_refused',
+    };
   }
 }
 

@@ -89,6 +89,8 @@ export function createMoviePlayback(
   let intent: 'prefetch' | 'early_play' = 'prefetch';
   let version = 0;
   let stopped = false;
+  /** The server runs without retrieval until its next start: polling again is useless. */
+  let off = false;
   let renewAt = 0;
   const publish = (next: MoviePlaybackSnapshot) => {
     value = next;
@@ -135,7 +137,8 @@ export function createMoviePlayback(
       return false;
     }
     const { state, retryAtMs } = prepared;
-    if (state === 'not_configured' || state === 'not_allowed') {
+    off = prepared.reason === 'startup_refused';
+    if (state === 'not_configured' || state === 'not_allowed' || (state === 'unavailable' && off)) {
       publish({ ...value, readiness: { state, fillRatio: 0, retryAtMs: null } });
       register = false;
       stopped = true;
@@ -199,7 +202,7 @@ export function createMoviePlayback(
     if (stale(ticket)) return;
     const observed = value.requested ? await startPlayer(ticket) : await observeReadiness(ticket);
     if (!observed || stale(ticket)) return;
-    if (['not_configured', 'not_allowed', 'unsupported'].includes(value.readiness.state))
+    if (off || ['not_configured', 'not_allowed', 'unsupported'].includes(value.readiness.state))
       await halt();
     else await wait(delay(value.readiness.retryAtMs));
   };

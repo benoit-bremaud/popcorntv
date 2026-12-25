@@ -153,7 +153,11 @@ describe('the library without its retrieval', () => {
 
   const headers = () => ({ cookie: owner.cookie, origin: TEST_PUBLIC_URL });
 
-  async function expectOnlyTheLibrary(running: FastifyInstance, reason: string): Promise<void> {
+  async function expectOnlyTheLibrary(
+    running: FastifyInstance,
+    reason: string,
+    step?: string,
+  ): Promise<void> {
     const seen = connections;
     const list = await running.inject({ url: `/libraries/${LIBRARY}/media`, headers: headers() });
     expect(list.statusCode, list.body).toBe(200);
@@ -161,15 +165,18 @@ describe('the library without its retrieval', () => {
     expect([film.statusCode, film.body]).toEqual([200, 'local film']);
 
     const base = `/profiles/${profileId}/retrieval`;
-    const queue = { state: 'unavailable', reason: null, retryAtMs: null };
+    const queue = { state: 'unavailable', reason: 'startup_refused', retryAtMs: null };
     const playback = { state: 'unavailable', fillRatio: 0, retryAtMs: null };
     const consumer = { consumerId: 'sheet_1' };
     for (const [method, path, payload, expected] of [
       ['POST', '/movies/603', consumer, queue],
       ['POST', '/movies/603/play-intent', consumer, queue],
       ['GET', '/consumers/sheet_1', undefined, queue],
+      ['POST', '/consumers/sheet_1/retry', undefined, queue],
+      ['DELETE', '/consumers/sheet_1', undefined, queue],
       ['GET', '/movies/603/readiness', undefined, playback],
       ['POST', '/movies/603/playback', {}, playback],
+      ['GET', '/movies/603/search', undefined, { error: 'internal' }],
       ['POST', '/movies/603/search', undefined, { error: 'internal' }],
     ] as const) {
       const reply = await running.inject({
@@ -181,13 +188,23 @@ describe('the library without its retrieval', () => {
       expect([path, reply.statusCode, reply.json()]).toEqual([path, 503, expected]);
     }
 
+    // No lease can exist, so its renewal keeps its usual answer.
+    const heartbeat = await running.inject({
+      method: 'POST',
+      url: `${base}/consumers/sheet_1/heartbeat`,
+      headers: headers(),
+    });
+    expect(heartbeat.statusCode).toBe(404);
+
     expect(connections).toBe(seen);
     for (const call of Object.values(relay)) expect(call).not.toHaveBeenCalled();
     expect(db.$client.prepare('SELECT count(*) AS n FROM preparation_demands').get()).toEqual({
       n: 0,
     });
     const off = lines.filter((line) => line['event'] === 'retrieval.runtime.unavailable');
-    expect(off.map((line) => [line['level'], line['reason']])).toEqual([[50, reason]]);
+    expect(off.map((line) => [line['level'], line['reason'], line['step']])).toEqual([
+      [50, reason, step],
+    ]);
     expect(JSON.stringify(off)).not.toMatch(/a{64}|b{64}|pctv-off|\.sock/);
   }
 
@@ -207,13 +224,25 @@ describe('the library without its retrieval', () => {
     await expectOnlyTheLibrary(
       await start({ retrievalConfig: config({ cacheRoot: absent, writerRoots: [absent] }) }),
       'startup_failed',
+      'storage',
     );
+  });
+
+  it('starts when the control credential has expired', async () => {
+    const credential = { ...config().credential, expiresAtMs: Date.now() - 1 };
+    await expectOnlyTheLibrary(
+      await start({ retrievalConfig: config({ credential }) }),
+      'startup_failed',
+      'credential',
+    );
+    expect(connections).toBe(0);
   });
 
   it('starts when metadata is not configured', async () => {
     await expectOnlyTheLibrary(
       await start({ retrievalConfig: config(), tmdb: null }),
       'startup_failed',
+      'metadata',
     );
   });
 
@@ -229,6 +258,7 @@ describe('the library without its retrieval', () => {
     await expectOnlyTheLibrary(
       await start({ retrievalConfig: config(realStorage()) }),
       'startup_failed',
+      'engine',
     );
     expect(connections).toBeGreaterThan(0);
   });
