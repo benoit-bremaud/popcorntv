@@ -30,6 +30,7 @@ function preparationText(state: Readiness['state']): string {
       return 'This film is not available to play yet.';
     case 'failed':
       return 'Playback could not be prepared. You can try again.';
+    case 'unavailable':
     case 'source_unavailable':
     case 'vpn_unavailable':
       return 'Playback preparation is temporarily unavailable. Trying again shortly…';

@@ -216,3 +216,21 @@ it('offers a manual retry only after preparation fails', async () => {
   expect(retry).toHaveBeenCalledOnce();
   expect(view.container.querySelector('video')).toBeNull();
 });
+
+it('says that preparation is unavailable when the server runs without retrieval (#579)', () => {
+  render(
+    <RetrievedPlayerDialog
+      title="Film"
+      api={fakeMoviePlaybackApi()}
+      onClose={vi.fn()}
+      onRetry={vi.fn(async () => {})}
+      snapshot={{
+        requested: true,
+        session: null,
+        readiness: { state: 'unavailable', fillRatio: 0, retryAtMs: null },
+      }}
+    />,
+  );
+  expect(screen.getByText(/temporarily unavailable/)).toBeInTheDocument();
+  expect(screen.queryByText(/Preparing playback/)).not.toBeInTheDocument();
+});

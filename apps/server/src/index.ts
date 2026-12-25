@@ -17,11 +17,13 @@ await mkdir(dirname(config.databasePath), { recursive: true });
 // `@fastify/static` checks its root at start-up; the cache would only create it on first write.
 await mkdir(config.artworkDir, { recursive: true });
 
-const retrievalConfig = await loadRetrievalConfig(process.env['RETRIEVAL_ENABLED']);
+const loadedRetrieval = await loadRetrievalConfig(process.env['RETRIEVAL_ENABLED']);
+const retrievalConfig = typeof loadedRetrieval === 'string' ? null : loadedRetrieval;
 const app = await buildApp({
   retrievalConfig: retrievalConfig
     ? { ...retrievalConfig, ffmpegPath: config.ffmpegPath, ffprobePath: config.ffprobePath }
     : null,
+  retrievalOff: typeof loadedRetrieval === 'string' ? loadedRetrieval : null,
   version: config.appVersion,
   db: openDatabase(config.databasePath),
   probe: createFfprobe(config.ffprobePath),

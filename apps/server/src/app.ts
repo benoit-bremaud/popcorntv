@@ -52,6 +52,7 @@ import { MovieSourceSearch } from './discover/source-search.js';
 import { createProwlarrDiscovery } from './discover/prowlarr-discovery.js';
 import type { NativeSearchTransport } from './retrieval/native-search-transport.js';
 import { registerSourceSearchRoutes } from './discover/source-search-routes.js';
+import type { RetrievalOffReason } from './retrieval/server-config.js';
 import { startMovieRetrieval, type ServerRetrieval } from './retrieval/server-runtime.js';
 import { RetrievalScheduler, startRetrievalScheduler } from './retrieval/scheduler.js';
 import type {
@@ -95,6 +96,8 @@ const SECURITY_HEADERS = {
 export interface AppOptions {
   /** Enabled only with an owned, qualified engine and an explicit adult/profile policy. */
   readonly retrievalConfig?: ServerRetrieval | null;
+  /** Retrieval was enabled but its configuration is unusable: the library starts without it (#579). */
+  readonly retrievalOff?: RetrievalOffReason | null;
   readonly retrieval?: {
     readonly playback?: RetrievedMoviePlaybackOptions;
     readonly engine: SchedulerEngine;
@@ -342,19 +345,37 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     providers,
   });
   const sourceSearch = movieSourceSearch(options);
-  registerSourceSearchRoutes(app, { profiles, search: sourceSearch });
   if (options.retrievalConfig && options.retrieval)
     throw new Error('Ambiguous retrieval configuration');
   let retrievalScheduler: RetrievalScheduler | null = null;
-  const retrieval = options.retrievalConfig
-    ? await startMovieRetrieval(
+  let retrieval = options.retrieval;
+  let retrievalOff = options.retrievalOff ?? null;
+  if (options.retrievalConfig) {
+    try {
+      retrieval = await startMovieRetrieval(
         options.retrievalConfig,
         options,
         sourceSearch,
         app.log,
         (target) => retrievalScheduler?.hasAuthorizedDemand(target) ?? false,
-      )
-    : options.retrieval;
+      );
+    } catch {
+      // log: n/a — reported just below with a fixed reason: the error may name a private path.
+      retrievalOff = 'startup_failed';
+    }
+  }
+  // Never retried in this process: only a new start runs every check again (#579).
+  if (retrievalOff)
+    app.log.error(
+      { event: 'retrieval.runtime.unavailable', reason: retrievalOff },
+      'Film retrieval is off until the next server start; the library is available',
+    );
+  const unavailable = retrievalOff !== null;
+  registerSourceSearchRoutes(app, {
+    profiles,
+    search: unavailable ? null : sourceSearch,
+    unavailable,
+  });
   // A guarded create can take 30 seconds. Only the scheduler stop cycle retains its 10-second budget.
   const cycleBudgetMs = options.retrievalConfig ? 45_000 : undefined;
   retrievalScheduler = retrieval
@@ -371,6 +392,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   registerRetrievalSchedulerRoutes(app, {
     profiles,
     scheduler: retrievalScheduler,
+    unavailable,
     targets: new MovieRetrievalTargetRepository(options.db),
   });
   const retrievedPlayback =
@@ -388,7 +410,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
           retrieval.now,
         )
       : null;
-  registerRetrievedMovieRoutes(app, { profiles, playback: retrievedPlayback });
+  registerRetrievedMovieRoutes(app, { profiles, playback: retrievedPlayback, unavailable });
   let stopRetrieval: (() => Promise<boolean>) | undefined;
   const notifications = new NotificationRepository(options.db);
   const myProviders = new MyProviderRepository(options.db);

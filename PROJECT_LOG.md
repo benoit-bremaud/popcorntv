@@ -4,6 +4,14 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-25 — #579 library available when retrieval cannot start
+
+- A failed retrieval start stopped the whole server, local library included. The server now starts without
+  retrieval, answers 503 to its requests and logs one reason. It never retries before a new start.
+- A second case was found: a closed session removes the configuration file, which also stopped the server.
+- Not covered: on the Pi, Docker itself refuses a container whose file or folder is missing. The guide gives the
+  command that starts the library alone.
+
 ## 2026-12-24 — Pi staging updated, #615 video kept inside the window
 
 - The owner updated the Pi staging from `33dfc85` to `7d9940c`, retrieval off: rehearsed on a copy of the

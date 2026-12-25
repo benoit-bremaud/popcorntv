@@ -16,6 +16,8 @@ export function registerSourceSearchRoutes(
   deps: {
     readonly profiles: Pick<ProfileRepository, 'exists'>;
     readonly search: MovieSourceSearch | null;
+    /** Retrieval is enabled, but refused at start-up (#579). */
+    readonly unavailable?: boolean;
   },
 ): void {
   for (const method of ['GET', 'POST'] as const) {
@@ -28,6 +30,7 @@ export function registerSourceSearchRoutes(
         if (!deps.profiles.exists(callerOf(request).userId, params.data.profileId))
           return reply.code(404).send(apiError('profile_not_found'));
         if (request.body !== undefined) return reply.code(400).send(apiError('invalid_request'));
+        if (deps.unavailable) return reply.code(503).send(apiError('internal'));
         if (!deps.search)
           return reply.send({
             state: 'not_configured',

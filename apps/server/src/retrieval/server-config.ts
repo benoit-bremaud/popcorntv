@@ -95,12 +95,31 @@ export function parseRetrievalConfig(raw: string): RetrievalServerConfig {
   }
 }
 
-/** Fixed operator-owned file. Discovery credentials alone never activate retrieval. */
+/** Why an enabled retrieval is off until the next server start. Safe to log: no path, no value. */
+export type RetrievalOffReason =
+  'configuration_missing' | 'configuration_refused' | 'startup_failed';
+
+/**
+ * `null` when retrieval is not enabled. A missing or refused file gives its reason, so the local
+ * library still starts (#579); a wrong `RETRIEVAL_ENABLED` is a setting mistake and throws.
+ */
 export async function loadRetrievalConfig(
   enabled: string | undefined,
-): Promise<RetrievalServerConfig | null> {
+): Promise<RetrievalServerConfig | Exclude<RetrievalOffReason, 'startup_failed'> | null> {
   if (enabled === undefined || enabled === '0') return null;
   if (enabled !== '1') throw new Error('Invalid RETRIEVAL_ENABLED');
+  try {
+    return await readRetrievalConfig();
+  } catch (error) {
+    // log: n/a — `buildApp` logs the returned reason once the logger exists.
+    return (error as NodeJS.ErrnoException).code === 'ENOENT'
+      ? 'configuration_missing'
+      : 'configuration_refused';
+  }
+}
+
+/** Fixed operator-owned file. Discovery credentials alone never activate retrieval. */
+export async function readRetrievalConfig(): Promise<RetrievalServerConfig> {
   const parent = '/etc/popcorntv';
   for (const name of ['/', '/etc', parent]) {
     // Parents first on purpose: the outermost unsafe directory refuses before any deeper read.

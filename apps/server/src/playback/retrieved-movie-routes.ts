@@ -29,6 +29,8 @@ export function registerRetrievedMovieRoutes(
   deps: {
     readonly profiles: Pick<ProfileRepository, 'exists'>;
     readonly playback: RetrievedMoviePlayback | null;
+    /** Enabled, but refused at start-up (#579). */
+    readonly unavailable?: boolean;
   },
 ): void {
   for (const method of ['GET', 'POST'] as const)
@@ -46,8 +48,8 @@ export function registerRetrievedMovieRoutes(
         if (method === 'GET' && request.body !== undefined)
           return reply.code(400).send(apiError('invalid_request'));
         if (!deps.playback)
-          return reply.send({
-            state: 'not_configured',
+          return reply.code(deps.unavailable ? 503 : 200).send({
+            state: deps.unavailable ? 'unavailable' : 'not_configured',
             fillRatio: 0,
             retryAtMs: null,
           } satisfies RetrievedMovieStart);

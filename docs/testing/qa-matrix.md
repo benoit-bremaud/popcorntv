@@ -746,6 +746,15 @@ The runs on the Pi wait for the owner's qualification (#509).
 | E583-02 | A gateway in another namespace is refused at creation, at start and at each network check | The answer of the helper is simulated |
 | E583-03 | Subtle: the gateway restarts during a check: its process, start time and namespace change, and the check is refused | The restart during a full check is simulated |
 
+## Library without retrieval — #579, 2026-12-25
+
+| Case | Evidence | Remaining boundary |
+|---|---|---|
+| E579-01 | Retrieval enabled, configuration missing or refused: the library is listed and a film plays, every retrieval request answers 503 | Real files and database, no Docker |
+| E579-02 | Same with a missing storage, no metadata, or an engine that hangs up | Real socket, synthetic engine |
+| E579-03 | Subtle: after a refused start, no request reaches the engine or the source search, and no demand is recorded | Connections counted on a real socket |
+| E579-04 | On staging, stop the engine and start the server: the library plays, and a film sheet says that retrieval is unavailable | To check on the Pi (#509) |
+
 ## Player size — #615, 2026-12-24
 
 | Case | Evidence | Remaining boundary |

@@ -152,6 +152,17 @@ root-owned `/etc/popcorntv/retrieval-server.json` (no symlink, directories root-
 group- or world-writable), which names the native engine sockets and the adult profiles. Any
 other value refuses to start; unset or `0` leaves retrieval `not_configured`.
 
+When retrieval is enabled but cannot start, the server starts without it and the local library stays
+available (#579):
+
+- **Causes**: the configuration file is missing or refused, or a start check fails (storage, metadata,
+  engine).
+- **Answer**: 503 for every retrieval request of a film, with the state `unavailable` for the demands and the
+  playback. Nothing is recorded, and no request reaches the engine.
+- **Log**: one `retrieval.runtime.unavailable` error with `reason` `configuration_missing`,
+  `configuration_refused` or `startup_failed`. It holds no path and no key.
+- **No retry**: only a new server start runs the checks again, all of them.
+
 Authenticated HTTP routes are:
 
 | Method | Path under `/profiles/:profileId/retrieval` | Contract |
