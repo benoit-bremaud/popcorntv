@@ -38,6 +38,10 @@ from retrieval_relocation import RelocationDestination
 from retrieval_runtime import WritableRuntimeInspector
 from retrieval_source_pin import SourcePinInspector
 
+# The control socket refuses a frame older than 5 s, by the wall clock, before the history is read, and
+# the server never resends one. Kept rows only answer a repeat inside that window.
+KEPT_COMMANDS = 64
+
 
 @dataclass(frozen=True, repr=False)
 class NativeControlAuthority:
@@ -444,7 +448,10 @@ class NativeTransferController:
         operation: ControlOperation,
         rate: int | None = None,
     ) -> bytes:
-        """Write once per UUID; completed lookup reads, unknown outcomes never replay."""
+        """Write once per kept UUID; completed lookup reads, unknown outcomes never replay.
+
+        Each new command removes the finished ones beyond the last `KEPT_COMMANDS`.
+        """
         _uuid(request)
         if (
             operation not in ("stop", "start", "set_rate")
@@ -474,8 +481,6 @@ class NativeTransferController:
                 is not None
             ):
                 raise Refusal("control_recovery_required")
-            if db.execute("SELECT count(*) FROM controls").fetchone()[0] >= 1024:
-                raise Refusal("control_history_budget")
             packet = self._collect(binding, destination, deadline)
             proof = self._authority(binding, destination, deadline)
             info = self._info(packet)
@@ -503,6 +508,11 @@ class NativeTransferController:
                 raise Refusal("control_grant_unqualified")
             self._history(db, binding, destination, mutation=True)
             db.execute("BEGIN IMMEDIATE")
+            # The newest row always stays, so `rowid` keeps the order of the commands.
+            db.execute(
+                "DELETE FROM controls WHERE state='complete' AND rowid NOT IN (SELECT rowid FROM controls WHERE state='complete' ORDER BY rowid DESC LIMIT ?)",
+                (KEPT_COMMANDS,),
+            )
             db.execute(
                 "INSERT INTO controls(request,binding,destination,operation,rate,state) VALUES (?,?,?,?,?,'started')",
                 (request, *wanted),

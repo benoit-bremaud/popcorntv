@@ -746,6 +746,15 @@ The runs on the Pi wait for the owner's qualification (#509).
 | E514-02 | Another login setting, another address, a missing, repeated, unreadable or malformed setting, or a container variable that replaces a setting is refused | Synthetic files and Docker answers |
 | E514-03 | Subtle: the session command refuses before the session is spent, and again before Prowlarr starts; the second refusal stops all three containers | Docker is simulated |
 
+## Client command history — #614, 2026-12-25
+
+| Case | What is checked | Limit |
+| --- | --- | --- |
+| E614-01 | After 1,024 finished commands, a rate, a start and a stop still pass; the last 64 and the new one are kept | Synthetic client, not run on the Pi (#509) |
+| E614-02 | Subtle: an uncertain command still blocks the next one, and a refused command removes nothing | Same |
+| E614-03 | Subtle: when the new command cannot be recorded, no old one is lost and nothing is sent | A synthetic database error |
+| E614-04 | Subtle: an old request whose record was removed is refused after 5 s and never runs again | By the wall clock: a clock set back could accept it, but the server never resends one |
+
 ## Gateway namespace — #583, 2026-12-23
 
 | Case | Evidence | Remaining boundary |

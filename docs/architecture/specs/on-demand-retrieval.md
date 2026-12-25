@@ -545,7 +545,8 @@ This command alone does not make a film playable on the Pi. These come first:
   owner names it with `--delete-film`. It writes the film to delete in the archive, then deletes only
   that one ([SEQ-film-removal](../diagrams/on-demand-retrieval/02-sequence-film-removal.md)). An unknown
   entry is a refusal.
-  The journal and client state are archived, never reused.
+  The journal and client state are archived, never reused. The journal holds the last 64 finished client
+  commands and the newest one, not the whole session (#614).
 - **S9** — The server releases the rows of a closed session only when its root-owned configuration
   names their client as closed. A missing file alone is never proof. The start command adds
   `closedContainers`: the containers of the closed sessions, read from its root-owned history. It includes

@@ -68,7 +68,7 @@ sequenceDiagram
   end
   N->>J: require completed dispatch and relocation, no conflicting intent
   N->>Q: bounded complete inventory and exact layout observation
-  N->>J: commit started command before IO
+  N->>J: remove finished commands beyond the last 64 and commit started command, before IO
   N->>A: revalidate one-shot permit immediately before POST
   N->>Q: one exact-hash stop, start or positive rate command
   Q-->>N: genuine foreground receipt or unknown effect
@@ -86,7 +86,9 @@ sequenceDiagram
   E->>E: release cache operation pin only after private idle
 ```
 
-A repeated completed request performs read-only observation. An incomplete request cannot be
+A repeated completed request performs read-only observation while its row is kept. Each new command removes
+the finished ones beyond the last 64, so the number of commands never blocks a stop (#614). A frame older
+than 5 s is refused before the history is read. An incomplete request cannot be
 replayed or completed from a matching client state. Readback is telemetry; cache hashing alone
 determines which bytes may be decoded. The application cannot send a pathname, mount identity or quota/policy proof. Disconnects do not
 cancel a native journal transition; unknown withdrawal grants no cache eviction authority.
