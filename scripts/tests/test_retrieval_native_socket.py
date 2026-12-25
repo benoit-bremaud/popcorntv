@@ -160,9 +160,10 @@ def test_old_frame_of_a_removed_command_is_refused_before_native_io(
     decode(endpoint.exchange(signed, mac(signed)), str(newer["requestId"]))
     assert h.control_state(str(value["requestId"])) is None
     before = list(h.calls)
+    signature = mac(raw)
     h.now += 5000
     with pytest.raises(Refusal, match="^native_request_stale$"):
-        endpoint.exchange(raw, mac(raw))
+        endpoint.exchange(raw, signature)
     assert h.calls == before
 
 
