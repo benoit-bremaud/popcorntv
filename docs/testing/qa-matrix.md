@@ -738,6 +738,14 @@ The runs on the Pi wait for the owner's qualification (#509).
 | E613-03 | Start and status refuse a missing, empty or wider role file, and an owned stop still works | None |
 | E613-04 | Subtle: the session command refuses such a file before the session is spent, and again before the gateway starts | Docker is simulated |
 
+## Prowlarr login before the start — #514, 2026-12-25
+
+| Case | What is checked | Limit |
+| --- | --- | --- |
+| E514-01 | Real Prowlarr image, offline, with the documented file: it listens on `127.0.0.1` only, sends an anonymous visitor to the login page, answers 401 without the API key and 200 with the key of the file, lets nobody in without an account, and keeps the file at `0600` | By hand on 2026-12-25, AMD64 image `sha256:f6275e6c3e77`, not run on the Pi (#509) |
+| E514-02 | Another login setting, another address, a missing, repeated, unreadable or malformed setting, or a container variable that replaces a setting is refused | Synthetic files and Docker answers |
+| E514-03 | Subtle: the session command refuses before the session is spent, and again before Prowlarr starts; the second refusal stops all three containers | Docker is simulated |
+
 ## Gateway namespace — #583, 2026-12-23
 
 | Case | Evidence | Remaining boundary |

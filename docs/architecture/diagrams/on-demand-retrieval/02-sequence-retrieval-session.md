@@ -31,7 +31,7 @@ sequenceDiagram
   O->>C: start (generation)
   C->>C: take the session lock, without waiting
   C->>C: check records, units, server stopped, no open session, generation never issued
-  C->>L: check storage, network plan, cgroup driver and images (1000)
+  C->>L: check storage, cgroup driver, gateway roles, Prowlarr login, network plan and images (1000)
   alt [lock held or any check fails]
     C-->>O: refuse, nothing created
   else [all pass]

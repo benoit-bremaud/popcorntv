@@ -24,9 +24,10 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from xml.parsers import expat
 
 import local_retrieval as runtime
-from retrieval_config import Refusal
+from retrieval_config import Refusal, private_file
 from retrieval_creation import ClientCreationPlan, GuardedClientCreator
 from retrieval_view import GuardedClientProfile, gateway_namespace_command
 
@@ -34,6 +35,13 @@ LOGGER = logging.getLogger("retrieval.tracked")
 RECORD = "tracked.json"
 RECORD_KIND = "popcorntv-retrieval-tracked-v1"
 PROWLARR_CONFIG = "prowlarr"
+PROWLARR_SETTINGS_FILE = "config.xml"
+# Compared in lower case. The engine reaches Prowlarr on this address only (ADR-0049).
+PROWLARR_SETTINGS = {
+    "AuthenticationMethod": "forms",
+    "AuthenticationRequired": "enabled",
+    "BindAddress": "127.0.0.1",
+}
 PROWLARR_TMPFS = {
     "/tmp": "rw,nosuid,nodev,noexec,size=32m,uid=1000,gid=1000,mode=0700",
     "/run": "rw,nosuid,nodev,exec,size=16m,uid=1000,gid=1000,mode=0755",
@@ -168,6 +176,64 @@ def _withdraw(root: Path, identity: str) -> None:
         raise Refusal("lifecycle_and_cleanup_failed") from None
 
 
+class _FlatSettings:
+    """Read `<Config><Name>value</Name></Config>`. A DTD, an attribute or a deeper element is refused.
+
+    The Pi runs the system Python without `defusedxml`, so expat refuses the DTD itself: without
+    one, no entity can be declared.
+    """
+
+    def __init__(self) -> None:
+        self.values: list[tuple[str, str]] = []
+        self._path: list[str] = []
+        self._text = ""
+
+    def parse(self, raw: str) -> list[tuple[str, str]]:
+        parser = expat.ParserCreate()
+        parser.StartDoctypeDeclHandler = self._doctype
+        parser.StartElementHandler = self._open
+        parser.EndElementHandler = self._close
+        parser.CharacterDataHandler = self._append
+        parser.Parse(raw, True)
+        return self.values
+
+    def _doctype(self, *_declaration: object) -> None:
+        raise Refusal("prowlarr_settings_invalid")
+
+    def _open(self, name: str, attributes: dict[str, str]) -> None:
+        self._path.append(name)
+        self._text = ""
+        # Prowlarr writes no attribute, and refuses to start on a namespace.
+        if attributes or self._path[0] != "Config" or len(self._path) > 2:
+            raise Refusal("prowlarr_settings_invalid")
+
+    def _append(self, text: str) -> None:
+        self._text += text
+
+    def _close(self, name: str) -> None:
+        if len(self._path) == 2:
+            self.values.append((name, self._text.strip()))
+        self._path.pop()
+
+
+def verify_prowlarr_settings(root: Path) -> None:
+    """Refuse a Prowlarr that skips its login or listens beyond the loopback address (#514)."""
+    try:
+        raw = private_file(root / PROWLARR_CONFIG / PROWLARR_SETTINGS_FILE)
+    except FileNotFoundError:
+        raise Refusal("prowlarr_settings_missing") from None
+    except (Refusal, OSError, UnicodeDecodeError):
+        raise Refusal("prowlarr_settings_unreadable") from None
+    try:
+        values = _FlatSettings().parse(raw)
+    except expat.ExpatError:
+        raise Refusal("prowlarr_settings_invalid") from None
+    for name, expected in PROWLARR_SETTINGS.items():
+        # Prowlarr ignores a setting written twice, so exactly one value counts.
+        if [value.lower() for key, value in values if key == name] != [expected]:
+            raise Refusal("prowlarr_settings_unsafe")
+
+
 class ProwlarrCreator:
     """Create the acquisition Prowlarr stopped on the gateway namespace; never start it."""
 
@@ -254,6 +320,11 @@ class ProwlarrCreator:
             or labels.get(runtime.OWNER_LABEL) != self._identity
             or labels.get("com.docker.compose.service") != "prowlarr"
             or not {f"{k}={v}" for k, v in PROWLARR_ENVIRONMENT.items()} <= environment
+            # Such a variable replaces the setting that `verify_prowlarr_settings` reads; `__` means `:`.
+            or any(
+                entry.upper().replace("__", ":").startswith("PROWLARR:")
+                for entry in environment
+            )
             or host.get("NetworkMode") != "container:" + gateway_id
             or host.get("ReadonlyRootfs") is not True
             or host.get("Privileged") is not False
@@ -434,6 +505,7 @@ def start(
     if not running["gluetun"] and (running["client"] or running["prowlarr"]):
         raise Refusal("dependent_running_without_gateway")
     try:
+        verify_prowlarr_settings(root)
         if not running["gluetun"]:
             run(["docker", "start", ids.gateway])
         _wait_healthy(run, ids.gateway, clock, sleep)
