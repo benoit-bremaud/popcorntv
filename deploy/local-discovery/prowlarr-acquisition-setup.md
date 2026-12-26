@@ -23,6 +23,9 @@ Moving ten points from simplicity to preservation gives A 480, B 340, C 240 (exc
 
 ## Operator configuration after topology qualification
 
+On the Pi, use the [set-up command](../local-retrieval/README.md#prowlarr-source-636) (#636): it creates the account and adds
+Internet Archive with the settings below, without opening the page. The steps here describe the page itself.
+
 1. Open the dedicated acquisition instance through its authenticated administration endpoint. Keep authentication required and certificate validation enabled. Obtain its API key from **Settings → General → Security**; keep it in operator-private server configuration with expiry metadata. Never put it in browser settings or a shared URL.
 2. Open **Indexers → Add Indexer**. Select the actual provider definition. Use **Generic Torznab** only when the provider exposes a compatible torrent API; an arbitrary website URL is insufficient. Supply the provider-specific URL and credentials in its own form.
 3. Enable the indexer. For the current torrent-body path, leave **Redirect** disabled and select a torrent-file download link when the definition offers that choice. Definitions requiring redirects are not compatible with this initial path. Disabling Redirect does not convert magnets into torrent files.

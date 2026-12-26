@@ -113,6 +113,7 @@ mise install --locked
 mise x -- uv sync --frozen --group ci
 mise x -- just retrieval-check
 mise x -- just retrieval-client-build
+mise x -- just retrieval-prowlarr-build
 mise x -- just retrieval-contract
 ```
 
@@ -863,6 +864,7 @@ fixes the order.
     <Port>9696</Port>
     <AuthenticationMethod>Forms</AuthenticationMethod>
     <AuthenticationRequired>Enabled</AuthenticationRequired>
+    <AnalyticsEnabled>False</AnalyticsEnabled>
   </Config>
   ```
 
@@ -871,7 +873,8 @@ fixes the order.
   login setting or address). Correct the file while Prowlarr is stopped.
 
   No account exists yet, so the login page lets nobody in. The engine does not need one: it uses the API key. The page
-  is reachable only inside the network of the gateway; how the owner opens it is not settled (#636).
+  is reachable only inside the network of the gateway: the owner creates the account and the source with
+  the [set-up command](#prowlarr-source-636).
 - **Download folder**: create `<storage>/retrieval/transfer` and `<storage>/retrieval/transfer/downloads`
   as uid 1000, mode `0700`, before the first session.
 - **Install and start**: only the session command does it. Containers made outside a session cannot be
@@ -911,7 +914,8 @@ folders of the [tracked lifecycle](#pi-tracked-lifecycle-adr-0053) and
    `kind` (`popcorntv-session-v1`), `prowlarrImageId`, `engine` (the engine configuration) and
    `server` (the server configuration). Leave out the ids of the client and of the gateway, the
    network namespace and `closedContainers`: the command adds them.
-4. **Start.** The staging server must be stopped.
+4. **Start.** The staging server must be stopped. The first time, start with no film and do the
+   [source set-up](#prowlarr-source-636) before starting the server.
 
    ```bash
    sudo python3 -I -B /opt/popcorntv/scripts/retrieval_session.py start --generation <hex> --storage <path> --media-root <library path or none>
@@ -965,3 +969,45 @@ folders of the [tracked lifecycle](#pi-tracked-lifecycle-adr-0053) and
   a finding or could not be scanned. The reports (`retrieval-<image>-<id>.json`) stay in
   `~/.cache/popcorntv-trivy` of uid 1000, the database in `~/.cache/trivy`. No new report means that the scan itself did not run.
 
+## Prowlarr source (#636)
+
+One owner command creates the Prowlarr account and adds Internet Archive. It opens no page and no port. It was tested
+offline on the AMD64 image only, not on the Pi, through the VPN or with the real source.
+
+1. Before the first engine installation, check that `/opt/popcorntv` does not exist. The installer refuses to replace
+   another engine tree, so the installed commit must already contain this command.
+2. Start a session with no film. Leave the staging server stopped.
+3. In a terminal, as uid 1000 and without `sudo`:
+
+   ```bash
+   python3 -I -B /opt/popcorntv/scripts/retrieval_indexer.py --generation <hex> --storage <path>
+   ```
+
+4. Choose a password of 12 characters or more and keep it in your password manager. The command asks for it twice the
+   first time, then once. The user name is `owner`.
+5. Note the number in `{"indexerId": 1}`. It goes in the server configuration of the **next** session record.
+
+An existing account or source is never replaced. After Ctrl-C, wait one minute, then run the same command again.
+
+| Refusal | What to do |
+|---|---|
+| `indexer_session_mismatch`, `indexer_engine_stopped`, `indexer_container_stopped`, `gateway_replaced_rebuild_required` | Check the generation and the storage path. If they are right, close the session and start a new one. |
+| `session_server_running`, `indexer_session_has_film` | Stop the server. With a film, do the set-up in the next session. |
+| `indexer_port_published` | Stop everything: the gateway must publish no port. |
+| `indexer_request_running`, `indexer_prowlarr_not_ready`, `indexer_definition_missing` | Wait one minute, then run it again. |
+| `indexer_test_failed`, `indexer_test_unconfirmed`, `indexer_creation_unconfirmed` | The source did not answer clearly. Run it again later. The account is kept. |
+| `indexer_password_refused` | Wrong password. If it is lost, follow the recovery below. |
+| `indexer_key_refused` | The key of `<generation>.prowlarr.json` is not the one of `config.xml`. |
+| `indexer_other_account`, `indexer_other_source`, `indexer_other_application` | Prowlarr holds something else. Nothing was changed. Follow the recovery below. |
+| `indexer_definition_changed` | Internet Archive has new settings. The command needs a code change. |
+
+**Recovery**, for a lost password or a foreign account or source. Films do not need the password: the engine uses the
+key.
+
+1. Close the session.
+2. Move `<storage>/retrieval/prowlarr` away. Create it again (`0700`) with a new `config.xml` (`0600`), as in
+   [Prowlarr login](#pi-tracked-lifecycle-adr-0053).
+3. Plan a new generation, install its units and write its records, with the same key as `config.xml` and without the
+   old source number.
+4. Start the session, run the command and note the new number.
+5. Delete the old folder: it holds the old key and the password hash.

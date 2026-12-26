@@ -4,8 +4,18 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-26 — #636 one command sets up the Prowlarr source
+
+- The owner chose a fixed command for Internet Archive (410/500) over a private page (390), terminal questions (370)
+  and a port on the Pi (275).
+- `retrieval_indexer.py` creates the account and adds the source without opening a page or a port. It never replaces
+  an account or a source, and refuses without a clear test.
+- Proved offline on the real AMD64 image. Not proved: the Pi, the VPN and the real Internet Archive (#509).
+- It must be merged before the engine is first installed on the Pi: the installer cannot replace an engine.
+
 ## 2026-12-25 — #614 the number of client commands no longer blocks a session
 
+- Merged: PR #642 `27fe7ab`, gate attested on `33a02c0`.
 - After 1,024 commands, the engine refused every new one, stop included, until the session was closed. Each new
   command now removes the finished ones beyond the last 64, in the same transaction.
 - An uncertain command is never removed and still blocks the next one.

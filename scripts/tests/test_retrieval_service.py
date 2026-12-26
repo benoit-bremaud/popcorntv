@@ -241,8 +241,8 @@ def test_cli_refuses_unavailable_or_invalid_helper_source(
 def _engine_closure() -> set[str]:
     scripts = Path(service.__file__).resolve().parent
     files: list[object] = []
-    # The engine, then the root session command and its uid 1000 steps.
-    for name in ("native_main", "session", "session_steps"):
+    # The engine, the root session command, its uid 1000 steps and the source set-up.
+    for name in ("native_main", "session", "session_steps", "indexer"):
         finder = modulefinder.ModuleFinder(path=[str(scripts)])
         finder.run_script(str(scripts / f"retrieval_{name}.py"))
         files.append(str(scripts / f"retrieval_{name}.py"))
