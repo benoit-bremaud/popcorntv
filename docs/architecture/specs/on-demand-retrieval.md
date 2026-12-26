@@ -589,7 +589,7 @@ This command alone does not make a film playable on the Pi. These come first:
 | Interruption while archiving `tracked.json` | Closing again accepts the archived copy with the same digest. |
 | Saved transfer state | Archived with the old session, never loaded by the new client. |
 | Server running during the change | Refused. The server is stopped first and started last. |
-| Source set-up interrupted | The request already sent ends within one minute. Run the same command again after that. |
+| Source set-up interrupted | The request already sent ends within one minute. Run the same command again after that. A source that Prowlarr stores later is tested by the next run. |
 | Source test without a clear success | An existing source is refused until a clear test. A new one counts only if Prowlarr stored it, because it stores only a tested source. |
 | Engine code change | Out of scope: the installer refuses a different engine tree. Needs an upgrade path. |
 

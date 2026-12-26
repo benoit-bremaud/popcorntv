@@ -24,11 +24,11 @@ import retrieval_indexer as indexer
 import retrieval_session_engine as engine
 import retrieval_tracked as tracked
 from retrieval_config import Refusal
+from test_retrieval_indexer import PASSWORD, shows_a_secret
 from test_retrieval_tracked import PROWLARR_XML, write_prowlarr_settings
 
 IMAGE = "popcorntv-retrieval-prowlarr:3.3.0.5894-libxml2r5"
 GENERATION = "12345678123442348234123456789abc"
-PASSWORD = "é a&b%+ \"\\'longer"
 ADDRESS = "http://127.0.0.1:8099/"
 DEFINITION = f"""\
 ---
@@ -194,7 +194,7 @@ def test_the_real_prowlarr_gets_its_account_and_one_tested_source(
     logs = docker("logs", session.prowlarr) + "".join(
         path.read_text(errors="replace") for path in session.config.glob("logs/*.txt")
     )
-    assert logs and session.key not in logs and PASSWORD not in logs
+    assert logs and session.key not in logs and not shows_a_secret(logs)
 
 
 def test_a_request_left_by_ctrl_c_is_seen_and_the_health_check_is_not(
@@ -213,7 +213,16 @@ def test_a_request_left_by_ctrl_c_is_seen_and_the_health_check_is_not(
     assert " ".join(health) in docker("top", session.prowlarr, "-o", "pid,args")
     assert not prowlarr.busy()
     left = subprocess.Popen(
-        ["docker", "exec", "-i", session.prowlarr, *indexer.CURL, "127.0.0.1:8098"],
+        [
+            "docker",
+            "exec",
+            "-i",
+            session.prowlarr,
+            *indexer.CURL,
+            "--max-time",
+            "60",
+            "127.0.0.1:8098",
+        ],
         stdin=subprocess.PIPE,
         stdout=subprocess.DEVNULL,
     )

@@ -219,6 +219,7 @@ flowchart LR
     Life["[component] Tracked retrieval lifecycle (start, stop, ordered rebuild)"]
     Setup["[component] Source set-up (uid 1000)"]
   end
+  State[("[database] Session records, storage and systemd unit state")]
   ProwRun["[component] Acquisition Prowlarr"]
   subgraph Creators ["Fixed creators (exact-id readback)"]
     Gate["[component] Gateway start (compose up gateway only)"]
@@ -237,6 +238,8 @@ flowchart LR
   ProwC -->|"container:exact gateway id"| Docker
   Engine -->|"re-measures at each check"| Pkg
   Setup -->|"docker exec, key and password on stdin"| ProwRun
+  Setup -->|"inspect, ps, top"| Docker
+  Setup -->|"read only"| State
 ```
 
 - **Order**: gateway, then client, then Prowlarr; stop in reverse; a replaced namespace rebuilds

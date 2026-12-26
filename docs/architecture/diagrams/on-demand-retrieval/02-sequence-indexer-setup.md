@@ -24,9 +24,9 @@ sequenceDiagram
   break [any check fails]
     C-->>O: refused, nothing changed
   end
-  C->>P: wait for an answer {t ≤ 1 min}, then read clients, applications, proxies, sources, account
+  C->>P: wait for an answer {t ≤ 1 min}, then read account, clients, applications, proxies, sources
   P-->>C: current configuration
-  break [no answer, wrong key, another source or another account]
+  break [no answer, wrong key, another account or source, or any client, application or proxy]
     C-->>O: refused, nothing changed
   end
   opt [source missing]
@@ -44,13 +44,26 @@ sequenceDiagram
   end
   C->>O: ask the password, hidden (twice when there is no account)
   O-->>C: password
+  break [no terminal, new password too weak, or two different passwords]
+    C-->>O: refused, nothing changed
+  end
+  C->>H: check everything again
+  H-->>C: observed state
+  C->>P: read the configuration again
+  P-->>C: current configuration
+  break [something changed during the prompt]
+    C-->>O: refused, nothing changed by this command
+  end
   opt [no account]
     C->>P: create the account
-    P-->>C: accepted
+    P-->>C: result
+  end
+  break [account refused, or no answer]
+    C-->>O: refused, run again
   end
   C->>P: sign in
   P-->>C: result
-  break [wrong password]
+  break [wrong password, or no clear answer]
     C-->>O: refused, account not reset
   end
   alt [source missing]
@@ -58,7 +71,7 @@ sequenceDiagram
     P->>A: test search
     A-->>P: result
     P-->>C: accepted or refused
-    opt [no clear answer]
+    opt [test not refused]
       C->>P: read the sources again
       P-->>C: sources
     end
@@ -85,9 +98,12 @@ sequenceDiagram
 ## Notes
 
 - **Order**: the source is looked for before the password is asked, so a missing definition changes nothing.
-- **Creation**: Prowlarr tests an enabled source before it stores it. After an unclear answer, only the stored source
-  counts.
+- **Prompt**: it has no time limit. Everything is read again after it, so an account or a source created meanwhile is
+  never replaced.
+- **Creation**: Prowlarr tests an enabled source before it stores it. Unless the test is refused, the list is read
+  again: only the stored source counts.
 - **Existing source**: it is tested again. Without a clear success, the command refuses.
 - **Requests**: each one is a `docker exec` in the exact recorded container. Nothing is opened, so nothing has to be
   closed. The last check proves that the gateway publishes no port and that no request is left.
 - **Interruption**: a cut request can run for one minute in the container. The command refuses to start before it ends.
+  Prowlarr may still store the source after that: the next run tests it before it accepts it.

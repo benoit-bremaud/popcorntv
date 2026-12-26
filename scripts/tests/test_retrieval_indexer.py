@@ -10,6 +10,7 @@ from collections.abc import Callable
 from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import quote, quote_plus
 
 import local_retrieval as runtime
 import pytest
@@ -29,6 +30,15 @@ GENERATION, KEY = "12345678123442348234123456789abc", "f" * 32
 PASSWORD = "é a&b%+ \"\\'longer"
 NAMESPACE = "net:[4026531840]"
 Rows = list[dict[str, object]]
+
+
+def shows_a_secret(text: str) -> bool:
+    """Look for the key and the password, raw or as JSON, curl or a form would write it."""
+    escaped = json.dumps(PASSWORD)[1:-1]
+    forms = [KEY, PASSWORD, escaped, json.dumps(escaped)[1:-1]]
+    forms += [json.dumps(PASSWORD, ensure_ascii=False)[1:-1]]
+    forms += [quote(PASSWORD), quote(PASSWORD, safe=""), quote_plus(PASSWORD)]
+    return any(form in text for form in forms)
 
 
 def definition() -> dict[str, object]:
@@ -109,7 +119,8 @@ class World:
         self.commands: list[list[str]] = []
         self.requests: list[str] = []
         self.typed: list[str] = []
-        self.elapsed = 0.0
+        self.elapsed, self.seconds, self.sent = 0.0, 0, ""
+        monkeypatch.setenv("DOCKER_HOST", "")
         monkeypatch.setattr(runtime, "command", self.command)
         monkeypatch.setattr(indexer, "_PROC", base / "proc")
         monkeypatch.setattr(
@@ -122,7 +133,12 @@ class World:
         )
         monkeypatch.setattr(engine, "_systemctl", self.systemctl)
         monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
-        monkeypatch.setattr(getpass, "getpass", lambda _prompt: self.typed.pop(0))
+        monkeypatch.setattr(getpass, "getpass", self.type)
+
+    def type(self, _prompt: str) -> str:
+        if "prompt" in self.on:
+            self.on["prompt"]()
+        return self.typed.pop(0)
 
     def systemctl(self, arguments: list[str]) -> str:
         return (
@@ -141,6 +157,8 @@ class World:
             return self.processes
         assert arguments[:4] == ["docker", "exec", "-i", PROWLARR]
         assert data is not None
+        self.sent += data
+        self.seconds = int(arguments[arguments.index("--max-time") + 1])
         if arguments[-1].endswith("/login"):
             good = data == self.password
             tail = "" if good else "login?loginFailed=true"
@@ -161,6 +179,7 @@ class World:
             return self.answers[name]
         answer = self.handle(name, body)
         if self.lost.get(name):
+            self.elapsed += self.seconds
             raise Refusal("external_command_failed")
         return answer
 
@@ -258,8 +277,9 @@ def test_no_secret_is_in_an_argument_or_an_output(
     assert indexer.main(arguments) == 0
     seen = capsys.readouterr()
     assert json.loads(seen.out) == {"indexerId": 1}
-    text = json.dumps(world.commands) + seen.out + seen.err + caplog.text
-    assert KEY not in text and PASSWORD not in text and json.dumps(PASSWORD) not in text
+    arguments = [argument for command in world.commands for argument in command]
+    assert not any(map(shows_a_secret, [*arguments, seen.out, seen.err, caplog.text]))
+    assert shows_a_secret("password=" + PASSWORD) and shows_a_secret(world.sent)
     assert os.environ["DOCKER_HOST"] == "unix:///var/run/docker.sock"
 
 
@@ -359,13 +379,15 @@ def test_the_same_change_during_the_run_is_refused_at_the_end(
 
 
 def test_a_request_left_by_an_interruption_is_refused_first(world: World) -> None:
-    world.processes += "8 curl -q --silent --max-time 60 --config -\n"
+    world.processes += (
+        "8 curl -q --silent --noproxy * --proto =http --max-time 60 --config -\n"
+    )
     world.refused("indexer_request_running", PASSWORD, PASSWORD)
     assert world.requests == []
 
 
 def test_a_request_left_at_the_end_is_refused(world: World) -> None:
-    left = "8 curl -q --silent --max-time 60\n"
+    left = "8 curl -q --silent --noproxy * --proto =http --max-time 60\n"
     world.on["POST /api/v1/indexer"] = lambda: setattr(world, "processes", left)
     world.refused("indexer_request_running", PASSWORD, PASSWORD)
 
@@ -464,6 +486,32 @@ def test_a_second_source_is_refused(ready: World) -> None:
     ready.refused("indexer_other_source", PASSWORD)
 
 
+def test_a_prowlarr_that_hangs_is_refused_within_one_minute(world: World) -> None:
+    world.lost["GET /ping"] = True
+    world.refused("indexer_prowlarr_not_ready")
+    assert world.elapsed <= 62
+
+
+@pytest.mark.parametrize("recovers", [True, False])
+def test_a_slow_definition_read_is_tried_again_within_two_minutes(
+    world: World, recovers: bool
+) -> None:
+    name = "GET /api/v1/indexer/schema"
+    world.lost[name] = True
+    world.on["sleep"] = lambda: world.lost.update({name: not recovers})
+    if recovers:
+        assert world.run(PASSWORD, PASSWORD) == 1
+    else:
+        world.refused("indexer_definition_missing")
+        assert world.requests.count(name) == 2 and world.elapsed <= 135
+    assert world.elapsed >= 60
+
+
+def test_an_answer_that_never_comes_is_named(world: World) -> None:
+    world.lost["GET /api/v1/indexer"] = True
+    world.refused("indexer_no_answer")
+
+
 def test_a_late_definition_is_waited_for(world: World) -> None:
     schema, world.schema = world.schema, []
     world.on["sleep"] = lambda: world.schema.extend(
@@ -516,6 +564,56 @@ def test_a_bad_new_password_changes_nothing(
 ) -> None:
     world.refused(reason, *typed)
     assert world.changes() == []
+
+
+@pytest.mark.parametrize("case", ["account", "source", "server", "request"])
+def test_what_changes_during_the_prompt_is_never_overwritten(
+    world: World, case: str
+) -> None:
+    left = "8 curl -q --silent --noproxy * --proto =http\n"
+    changes: dict[str, tuple[str, Callable[[], object]]] = {
+        "account": (
+            "indexer_setup_changed",
+            lambda: world.host.update(username="owner"),
+        ),
+        "source": (
+            "indexer_other_source",
+            lambda: world.sources.append({**definition(), "id": 1}),
+        ),
+        "server": ("session_server_running", lambda: setattr(world, "server", "a")),
+        "request": (
+            "indexer_request_running",
+            lambda: setattr(world, "processes", left),
+        ),
+    }
+    reason, world.on["prompt"] = changes[case]
+    world.refused(reason, PASSWORD, PASSWORD)
+    assert world.changes() == []
+
+
+def test_an_account_without_an_answer_continues_on_the_next_run(world: World) -> None:
+    world.lost["PUT /api/v1/config/host"] = True
+    world.refused("indexer_account_unconfirmed", PASSWORD, PASSWORD)
+    assert world.sources == []
+    assert world.run(PASSWORD) == 1
+
+
+def test_a_source_that_prowlarr_stores_later_is_tested_on_the_next_run(
+    world: World,
+) -> None:
+    kept: Rows = []
+    world.lost["POST /api/v1/indexer"] = True
+    world.on["GET /api/v1/indexer"] = lambda: (
+        kept.extend(world.sources) or world.sources.clear()  # type: ignore[func-returns-value]
+        if world.lost and "POST /api/v1/indexer" in world.requests
+        else None
+    )
+    world.refused("indexer_creation_unconfirmed", PASSWORD, PASSWORD)
+    world.lost.clear()
+    world.sources.extend(kept)
+    world.requests.clear()
+    assert world.run(PASSWORD) == 1
+    assert world.changes() == ["POST /api/v1/indexer/test"]
 
 
 def test_a_wrong_password_never_resets_the_account(ready: World) -> None:

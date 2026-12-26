@@ -994,12 +994,17 @@ An existing account or source is never replaced. After Ctrl-C, wait one minute, 
 | `indexer_session_mismatch`, `indexer_engine_stopped`, `indexer_container_stopped`, `gateway_replaced_rebuild_required` | Check the generation and the storage path. If they are right, close the session and start a new one. |
 | `session_server_running`, `indexer_session_has_film` | Stop the server. With a film, do the set-up in the next session. |
 | `indexer_port_published` | Stop everything: the gateway must publish no port. |
-| `indexer_request_running`, `indexer_prowlarr_not_ready`, `indexer_definition_missing` | Wait one minute, then run it again. |
-| `indexer_test_failed`, `indexer_test_unconfirmed`, `indexer_creation_unconfirmed` | The source did not answer clearly. Run it again later. The account is kept. |
+| `native_configuration_unavailable`, `native_prowlarr_key_unavailable` | Check the generation, the two records and the expiry of the key. |
+| `indexer_request_running`, `indexer_prowlarr_not_ready`, `indexer_definition_missing`, `indexer_no_answer`, `indexer_account_unconfirmed`, `indexer_interrupted` | Wait one minute, then run it again. |
+| `non_root_operator_required`, `indexer_terminal_required` | Run it in a terminal, as uid 1000, without `sudo`. |
+| `indexer_password_too_weak`, `indexer_passwords_differ` | Run it again with 12 printable characters or more, typed twice. |
+| `indexer_test_failed`, `indexer_test_unconfirmed`, `indexer_creation_unconfirmed` | The source did not answer clearly. Run it again later. The account is kept. If it still fails the next day, Prowlarr may refuse the settings: report it. |
 | `indexer_password_refused` | Wrong password. If it is lost, follow the recovery below. |
 | `indexer_key_refused` | The key of `<generation>.prowlarr.json` is not the one of `config.xml`. |
-| `indexer_other_account`, `indexer_other_source`, `indexer_other_application` | Prowlarr holds something else. Nothing was changed. Follow the recovery below. |
+| `indexer_other_account`, `indexer_other_source`, `indexer_other_application` | Prowlarr holds something that this command did not create, and it was not replaced. Follow the recovery below. |
+| `indexer_setup_changed` | Something changed during the run. Check that nobody else uses this Prowlarr, then run it again. |
 | `indexer_definition_changed` | Internet Archive has new settings. The command needs a code change. |
+| Any other reason | Run it again. If it comes back, close the session. |
 
 **Recovery**, for a lost password or a foreign account or source. Films do not need the password: the engine uses the
 key.

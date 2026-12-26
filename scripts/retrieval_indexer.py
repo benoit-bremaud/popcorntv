@@ -26,7 +26,7 @@ import os
 import re
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import local_retrieval as runtime
 import retrieval_lifetime as lifetime
@@ -52,7 +52,10 @@ READY_SECONDS = 60.0
 DEFINITION_SECONDS = 120.0
 DEFINITION_INTERVAL = 15.0
 # `-q` first: no curlrc is read. The health check of the image has no `-q`, so it never matches.
-CURL = ("curl", "-q", "--silent", "--max-time", "60")
+# No proxy: the key and the password must never leave the container.
+CURL = ("curl", "-q", "--silent", "--noproxy", "*", "--proto", "=http")
+REQUEST_SECONDS = 60
+READY_REQUEST_SECONDS = 5
 _EMPTY = ("downloadclient", "applications", "indexerProxy")
 
 Row = dict[str, object]
@@ -64,7 +67,7 @@ class Place:
 
     container: str
     port: int
-    key: str
+    key: str = field(repr=False)
 
 
 @dataclass(frozen=True)
@@ -73,6 +76,10 @@ class Found:
 
     host: Row
     source: Row | None
+
+    @property
+    def account(self) -> bool:
+        return self.host.get("username") == USERNAME
 
 
 @dataclass(frozen=True)
@@ -114,11 +121,18 @@ class Prowlarr:
         self._base = f"http://127.0.0.1:{place.port}"
         self._exec = ["docker", "exec", "-i", place.container, *CURL]
 
-    def _send(self, arguments: list[str], data: str) -> str:
-        return runtime.command([*self._exec, *arguments], data)
+    def _send(self, arguments: list[str], data: str, seconds: int) -> str:
+        limit = ["--max-time", str(seconds)]
+        return runtime.command([*self._exec, *limit, *arguments], data)
 
-    def call(self, method: str, path: str, body: Row | None = None) -> tuple[int, str]:
-        """Return the status and the answer. A request without an answer is a refusal."""
+    def call(
+        self,
+        method: str,
+        path: str,
+        body: Row | None = None,
+        seconds: int = REQUEST_SECONDS,
+    ) -> tuple[int, str]:
+        """Return the status and the answer. Status 0 means no answer: the result is unknown."""
         lines = [
             f'url = "{self._base}{path}"',
             f'request = "{method}"',
@@ -129,9 +143,11 @@ class Prowlarr:
             # The outer encoding escapes quotes and backslashes for the curl configuration.
             lines.append("data-raw = " + json.dumps(json.dumps(body)))
         arguments = ["--write-out", "\\n%{http_code}", "--config", "-"]
-        text, _, status = self._send(arguments, "\n".join(lines) + "\n").rpartition(
-            "\n"
-        )
+        try:
+            answer = self._send(arguments, "\n".join(lines) + "\n", seconds)
+        except Refusal:
+            return 0, ""
+        text, _, status = answer.rpartition("\n")
         if re.fullmatch(r"[1-5][0-9]{2}", status) is None:
             raise Refusal("indexer_answer_invalid")
         if status == "401":
@@ -140,6 +156,8 @@ class Prowlarr:
 
     def read(self, path: str) -> object:
         status, text = self.call("GET", path)
+        if status == 0:
+            raise Refusal("indexer_no_answer")
         if status != 200:
             raise Refusal("indexer_answer_invalid")
         return _json(text)
@@ -158,6 +176,7 @@ class Prowlarr:
                 *("--data-urlencode", "password@-", self._base + "/login"),
             ],
             password,
+            REQUEST_SECONDS,
         )
         if "loginFailed" in answer:
             return False
@@ -272,19 +291,20 @@ def _source(prowlarr: Prowlarr) -> Row | None:
     return _require_ours(rows[0]) if rows else None
 
 
+def _seconds(clock: Clock, limit: float, most: int) -> int:
+    """Shorten a request so that it cannot outlast the wait that it belongs to."""
+    return max(1, min(most, int(limit - clock.now())))
+
+
 def _wait_ready(prowlarr: Prowlarr, clock: Clock) -> None:
     """The session start does not wait for Prowlarr, so this command does."""
     limit = clock.now() + READY_SECONDS
-    while True:
-        try:
-            if prowlarr.call("GET", "/ping")[0] == 200:
-                return
-        except Refusal as error:
-            if not str(error).startswith("external_command_"):
-                raise
-        if clock.now() >= limit:
-            raise Refusal("indexer_prowlarr_not_ready")
+    while clock.now() < limit:
+        seconds = _seconds(clock, limit, READY_REQUEST_SECONDS)
+        if prowlarr.call("GET", "/ping", seconds=seconds)[0] == 200:
+            return
         clock.sleep(2)
+    raise Refusal("indexer_prowlarr_not_ready")
 
 
 def _inspect(prowlarr: Prowlarr) -> Found:
@@ -302,14 +322,16 @@ def _inspect(prowlarr: Prowlarr) -> Found:
 def _wait_definition(prowlarr: Prowlarr, clock: Clock) -> Row:
     """Return Internet Archive ready to be created, once Prowlarr has downloaded its definition."""
     limit = clock.now() + DEFINITION_SECONDS
-    while True:
-        rows = _rows(prowlarr.read("/api/v1/indexer/schema"))
-        found = [row for row in rows if row.get("definitionName") == DEFINITION]
-        if found:
-            break
+    found: list[Row] = []
+    while not found:
         if clock.now() >= limit:
             raise Refusal("indexer_definition_missing")
-        clock.sleep(DEFINITION_INTERVAL)
+        seconds = _seconds(clock, limit, REQUEST_SECONDS)
+        status, text = prowlarr.call("GET", "/api/v1/indexer/schema", seconds=seconds)
+        rows = _rows(_json(text)) if status == 200 else []
+        found = [row for row in rows if row.get("definitionName") == DEFINITION]
+        if not found:
+            clock.sleep(DEFINITION_INTERVAL)
     row = found[0]
     addresses = row.get("indexerUrls")
     if (
@@ -341,49 +363,35 @@ def _password(*, new: bool) -> str:
     return password
 
 
-def _account(prowlarr: Prowlarr, host: Row) -> None:
-    """Create the account when there is none, then prove the password by signing in."""
-    missing = not host.get("username")
-    password = _password(new=missing)
-    if missing:
-        body = {
-            **host,
-            "username": USERNAME,
-            "password": password,
-            "passwordConfirmation": password,
-        }
-        if prowlarr.call("PUT", "/api/v1/config/host", body)[0] != 202:
-            raise Refusal("indexer_account_refused")
-        LOGGER.info("retrieval.indexer_account_created")
-    if not prowlarr.signs_in(password):
-        raise Refusal("indexer_password_refused")
+def _create_account(prowlarr: Prowlarr, host: Row, password: str) -> None:
+    body = {
+        **host,
+        "username": USERNAME,
+        "password": password,
+        "passwordConfirmation": password,
+    }
+    status, _ = prowlarr.call("PUT", "/api/v1/config/host", body)
+    if status != 202:
+        raise Refusal(
+            "indexer_account_refused" if status else "indexer_account_unconfirmed"
+        )
+    LOGGER.info("retrieval.indexer_account_created")
 
 
 def _test(prowlarr: Prowlarr, source: Row) -> None:
     """Test the existing source. Without a clear success, the owner tries again later."""
-    try:
-        status, _ = prowlarr.call("POST", "/api/v1/indexer/test", source)
-    except Refusal as error:
-        if str(error).startswith("external_command_"):
-            raise Refusal("indexer_test_unconfirmed") from None
-        raise
+    status, _ = prowlarr.call("POST", "/api/v1/indexer/test", source)
+    if status == 400:
+        raise Refusal("indexer_test_failed")
     if status != 200:
-        raise Refusal(
-            "indexer_test_failed" if status == 400 else "indexer_test_unconfirmed"
-        )
+        raise Refusal("indexer_test_unconfirmed")
 
 
 def _create(prowlarr: Prowlarr, wanted: Row) -> None:
     """Create the source. Prowlarr tests it first, and stores nothing when the test fails."""
-    try:
-        status, _ = prowlarr.call("POST", "/api/v1/indexer", wanted)
-    except Refusal as error:
-        if not str(error).startswith("external_command_"):
-            raise
-        status = 0
-    if status == 400:
+    if prowlarr.call("POST", "/api/v1/indexer", wanted)[0] == 400:
         raise Refusal("indexer_test_failed")
-    # Any other answer is unclear: only the stored source counts.
+    # Whatever else the answer says, only the stored source counts.
     if _source(prowlarr) is None:
         raise Refusal("indexer_creation_unconfirmed")
     LOGGER.info("retrieval.indexer_source_created")
@@ -395,24 +403,37 @@ def set_up(
     clock: Clock = _CLOCK,
 ) -> int:
     """Return the number of the tested source. Run again after any refusal or interruption."""
-    before = _require_place(generation, storage)
-    prowlarr = Prowlarr(before)
+    place = _require_place(generation, storage)
+    prowlarr = Prowlarr(place)
+
+    def look_again() -> Found:
+        """Read everything again: the session, the requests, then Prowlarr."""
+        if _require_place(generation, storage) != place:
+            raise Refusal("indexer_setup_changed")
+        if prowlarr.busy():
+            raise Refusal("indexer_request_running")
+        return _inspect(prowlarr)
+
     if prowlarr.busy():
         raise Refusal("indexer_request_running")
     _wait_ready(prowlarr, clock)
     found = _inspect(prowlarr)
     wanted = None if found.source else _wait_definition(prowlarr, clock)
-    _account(prowlarr, found.host)
+    password = _password(new=not found.account)
+    # The owner may take any time to answer.
+    current = look_again()
+    if (current.account, current.source) != (found.account, found.source):
+        raise Refusal("indexer_setup_changed")
+    if not found.account:
+        _create_account(prowlarr, current.host, password)
+    if not prowlarr.signs_in(password):
+        raise Refusal("indexer_password_refused")
     if wanted is not None:
         _create(prowlarr, wanted)
     elif found.source is not None:
         _test(prowlarr, found.source)
-    if _require_place(generation, storage) != before:
-        raise Refusal("indexer_setup_changed")
-    if prowlarr.busy():
-        raise Refusal("indexer_request_running")
-    after = _inspect(prowlarr)
-    if after.source is None or after.host.get("username") != USERNAME:
+    after = look_again()
+    if after.source is None or not after.account:
         raise Refusal("indexer_setup_changed")
     return _number(after.source)
 
@@ -432,7 +453,15 @@ def main(argv: list[str]) -> int:
         result = {"indexerId": set_up(args.generation, args.storage)}
     except (Refusal, lifetime.LifetimeRefusal) as error:
         result = {"refused": str(error)}
-    except (OSError, ValueError, KeyError, TypeError, EOFError):
+    except (
+        AttributeError,
+        EOFError,
+        KeyError,
+        OSError,
+        RecursionError,
+        TypeError,
+        ValueError,
+    ):
         result = {"refused": "indexer_command_failed"}
     except KeyboardInterrupt:
         result = {"refused": "indexer_interrupted"}

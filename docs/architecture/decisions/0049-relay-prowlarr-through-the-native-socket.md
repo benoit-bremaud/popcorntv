@@ -159,11 +159,17 @@ unit follow the [component](../diagrams/on-demand-retrieval/03-component.md) and
 Prowlarr has no host port, so the owner can neither create its account nor add a source from its page. The owner chose
 option B1 on 2026-12-26. Scores are design judgments, not measurements.
 
-| Criterion | Weight | A: private page | B1: fixed command, Internet Archive | B2: questions in the terminal | C: port on the Pi |
-|---|---:|---:|---:|---:|---:|
+| Criterion | Weight | A: private page, short relay | B1: fixed command, Internet Archive | B2: questions in the terminal | C: port on the Pi, reached by SSH |
+|---|---:|---|---|---|---|
+| Security | 35 | 4: full administration, also reachable by the PC's programs, but short | 5: a few fixed actions | 5: a few fixed actions | 2: open to all of the Pi |
+| Works with any source | 20 | 5: Prowlarr's own forms | 1: one source | 2: each source has its own fields | 5: same page |
+| Easy for the owner | 20 | 3: two machines, then the page | 5: one command, one password | 3: technical questions | 4: one SSH command |
+| Closing proved | 15 | 4: checked by the command | 5: nothing opened | 5: nothing opened | 1: open all session |
+| Little to build | 10 | 3: relay, account, closing checks | 4: account and one source | 2: every field type | 1: forwarder and gateway change |
 | **Total /500** | 100 | 390 | **410** | 370 | 275 |
 
-Weights: security 35, any source 20, easy to use 20, closed after use 15, effort 10.
+Sensitivity: moving 5 points from security to "any source" gives A 395 and B1 390. A stays the next step when a second
+source is wanted.
 
 **Decision**: `scripts/retrieval_indexer.py` creates the account `owner` and one source, Internet Archive, with the
 recorded settings. Another source needs a new decision.
