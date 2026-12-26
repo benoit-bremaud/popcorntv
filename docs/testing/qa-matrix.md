@@ -755,7 +755,9 @@ The runs on the Pi wait for the owner's qualification (#509).
 | E636-03 | Subtle: an existing source whose test gives no clear answer is refused, even if it is in the list | Synthetic answers |
 | E636-04 | A film, a running server, a stopped engine, another session, a published port or an unsafe login is refused before any request, and again at the end | Docker and systemd are simulated |
 | E636-05 | No key and no password in an argument, an output or a log, also with quotes, accents, `&`, `%` and `+` | Real image for the Prowlarr logs, simulated for the arguments |
-| E636-06 | To do by the owner: the real Internet Archive test through the VPN on the Pi, and the memory used | After #509 |
+| E636-06 | Subtle: an account, a source or a server that appears while the owner types the password is refused, and nothing is replaced | Synthetic |
+| E636-07 | Subtle: a slow read of the source list is tried again, within two minutes in all | Synthetic clock |
+| E636-08 | To do by the owner: the real Internet Archive test through the VPN on the Pi, and the memory used | After #509 |
 
 ## Client command history — #614, 2026-12-25
 

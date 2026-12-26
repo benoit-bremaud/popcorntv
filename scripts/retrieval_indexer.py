@@ -164,20 +164,15 @@ class Prowlarr:
 
     def signs_in(self, password: str) -> bool:
         """Sign in as a browser would. Only the redirection to the first page is a success."""
-        answer = self._send(
-            [
-                *(
-                    "--output",
-                    "/dev/null",
-                    "--write-out",
-                    "%{http_code} %{redirect_url}",
-                ),
-                *("--data-urlencode", "username=" + USERNAME),
-                *("--data-urlencode", "password@-", self._base + "/login"),
-            ],
-            password,
-            REQUEST_SECONDS,
-        )
+        arguments = [
+            *("--output", "/dev/null", "--write-out", "%{http_code} %{redirect_url}"),
+            *("--data-urlencode", "username=" + USERNAME),
+            *("--data-urlencode", "password@-", self._base + "/login"),
+        ]
+        try:
+            answer = self._send(arguments, password, REQUEST_SECONDS)
+        except Refusal:
+            raise Refusal("indexer_no_answer") from None
         if "loginFailed" in answer:
             return False
         if answer != f"302 {self._base}/":
@@ -296,14 +291,19 @@ def _seconds(clock: Clock, limit: float, most: int) -> int:
     return max(1, min(most, int(limit - clock.now())))
 
 
+def _pause(clock: Clock, limit: float, seconds: float) -> None:
+    """Pause between two requests, never past the limit."""
+    clock.sleep(min(seconds, max(0.0, limit - clock.now())))
+
+
 def _wait_ready(prowlarr: Prowlarr, clock: Clock) -> None:
     """The session start does not wait for Prowlarr, so this command does."""
     limit = clock.now() + READY_SECONDS
-    while clock.now() < limit:
+    while limit - clock.now() >= 1:
         seconds = _seconds(clock, limit, READY_REQUEST_SECONDS)
         if prowlarr.call("GET", "/ping", seconds=seconds)[0] == 200:
             return
-        clock.sleep(2)
+        _pause(clock, limit, 2)
     raise Refusal("indexer_prowlarr_not_ready")
 
 
@@ -324,14 +324,14 @@ def _wait_definition(prowlarr: Prowlarr, clock: Clock) -> Row:
     limit = clock.now() + DEFINITION_SECONDS
     found: list[Row] = []
     while not found:
-        if clock.now() >= limit:
+        if limit - clock.now() < 1:
             raise Refusal("indexer_definition_missing")
         seconds = _seconds(clock, limit, REQUEST_SECONDS)
         status, text = prowlarr.call("GET", "/api/v1/indexer/schema", seconds=seconds)
         rows = _rows(_json(text)) if status == 200 else []
         found = [row for row in rows if row.get("definitionName") == DEFINITION]
         if not found:
-            clock.sleep(DEFINITION_INTERVAL)
+            _pause(clock, limit, DEFINITION_INTERVAL)
     row = found[0]
     addresses = row.get("indexerUrls")
     if (

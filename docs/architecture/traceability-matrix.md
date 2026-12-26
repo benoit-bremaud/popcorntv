@@ -196,7 +196,7 @@ is added. Secrets cross only protected mounts, not application payloads.
 | #328 → REQ-41 | SEQ-start-retrieval; UC34 failure and recovery | Retrieval controller, gateway/client namespace lifecycle | TC-03–06/10 | implemented; tunnel-only failure and transfer recovery pending |
 | #328 → REQ-42 | UC34 integration boundary | Empty client, later cache and scheduler bricks (#311, #437) | TC-06/10 | implemented empty boundary |
 | #564, #580 → UC40 | SEQ-retrieval-session; SEQ-film-removal | Session command (root), uid 1000 steps, tracked lifecycle, native engine, server start | `test_retrieval_session*.py`, `closed-session.test.ts`; E564-01–11, E580-01–04 | start and close implemented, also with a film; Pi run owner-run and pending |
-| #636 → UC40 | [SEQ-indexer-setup](diagrams/on-demand-retrieval/02-sequence-indexer-setup.md) | ADR-0049 (amended 2026-12-26), `retrieval_indexer.py` | `test_retrieval_indexer.py`, `test_retrieval_indexer_runtime.py`; E636-01–06 | implemented, offline; Pi run owner-run and pending |
+| #636 → UC40 | [SEQ-indexer-setup](diagrams/on-demand-retrieval/02-sequence-indexer-setup.md) | ADR-0049 (amended 2026-12-26), `retrieval_indexer.py` | `test_retrieval_indexer.py`, `test_retrieval_indexer_runtime.py`; E636-01–08 | implemented, offline; Pi run owner-run and pending |
 | NFR-17 | Synthetic or local fixtures only | `just retrieval-check` (gate); `just retrieval-contract` (local Docker, outside the gate) | TC-01–12 component level | `retrieval-check` automated in the gate |
 
 Sequence: [SEQ-start-retrieval](diagrams/nordvpn-retrieval/02-sequence-start-retrieval.md).

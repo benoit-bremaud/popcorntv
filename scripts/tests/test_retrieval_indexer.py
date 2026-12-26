@@ -120,7 +120,6 @@ class World:
         self.requests: list[str] = []
         self.typed: list[str] = []
         self.elapsed, self.seconds, self.sent = 0.0, 0, ""
-        monkeypatch.setenv("DOCKER_HOST", "")
         monkeypatch.setattr(runtime, "command", self.command)
         monkeypatch.setattr(indexer, "_PROC", base / "proc")
         monkeypatch.setattr(
@@ -160,6 +159,8 @@ class World:
         self.sent += data
         self.seconds = int(arguments[arguments.index("--max-time") + 1])
         if arguments[-1].endswith("/login"):
+            if self.lost.get("login"):
+                raise Refusal("external_command_failed")
             good = data == self.password
             tail = "" if good else "login?loginFailed=true"
             return self.answers.get("login", "302 http://127.0.0.1:9696/" + tail)
@@ -225,6 +226,12 @@ class World:
         return [name for name in self.requests if not name.startswith("GET ")]
 
 
+@pytest.fixture(autouse=True)
+def docker_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give back the variable that the command sets."""
+    monkeypatch.setenv("DOCKER_HOST", "")
+
+
 @pytest.fixture
 def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     return World(tmp_path, monkeypatch)
@@ -280,6 +287,7 @@ def test_no_secret_is_in_an_argument_or_an_output(
     arguments = [argument for command in world.commands for argument in command]
     assert not any(map(shows_a_secret, [*arguments, seen.out, seen.err, caplog.text]))
     assert shows_a_secret("password=" + PASSWORD) and shows_a_secret(world.sent)
+    assert shows_a_secret(world.sent.replace(KEY, ""))
     assert os.environ["DOCKER_HOST"] == "unix:///var/run/docker.sock"
 
 
@@ -489,7 +497,7 @@ def test_a_second_source_is_refused(ready: World) -> None:
 def test_a_prowlarr_that_hangs_is_refused_within_one_minute(world: World) -> None:
     world.lost["GET /ping"] = True
     world.refused("indexer_prowlarr_not_ready")
-    assert world.elapsed <= 62
+    assert 55 <= world.elapsed <= 60
 
 
 @pytest.mark.parametrize("recovers", [True, False])
@@ -503,7 +511,7 @@ def test_a_slow_definition_read_is_tried_again_within_two_minutes(
         assert world.run(PASSWORD, PASSWORD) == 1
     else:
         world.refused("indexer_definition_missing")
-        assert world.requests.count(name) == 2 and world.elapsed <= 135
+        assert world.requests.count(name) == 2 and world.elapsed <= 120
     assert world.elapsed >= 60
 
 
@@ -596,6 +604,12 @@ def test_an_account_without_an_answer_continues_on_the_next_run(world: World) ->
     world.refused("indexer_account_unconfirmed", PASSWORD, PASSWORD)
     assert world.sources == []
     assert world.run(PASSWORD) == 1
+
+
+def test_a_sign_in_without_an_answer_is_named(world: World) -> None:
+    world.lost["login"] = True
+    world.refused("indexer_no_answer", PASSWORD, PASSWORD)
+    assert world.sources == []
 
 
 def test_a_source_that_prowlarr_stores_later_is_tested_on_the_next_run(
