@@ -202,15 +202,16 @@ def test_a_request_left_by_ctrl_c_is_seen_and_the_health_check_is_not(
 ) -> None:
     place = indexer.Place(session.prowlarr, 9696, session.key)
     prowlarr = indexer.Prowlarr(place)
-    until = time.monotonic() + 30
-    seen = 0
-    while seen < 3 and time.monotonic() < until:
-        seen += "curl --fail" in docker("top", session.prowlarr, "-o", "pid,args")
-        assert not prowlarr.busy()
-    assert seen, "the health check never ran"
-    silent = "sleep 60 | nc -l 127.0.0.1 8098"
-    docker("exec", "--detach", session.prowlarr, "sh", "-c", silent)
+    # Two listeners that never answer: one for a health check, one for a request of the command.
+    for port in ("8097", "8098"):
+        silent = f"sleep 60 | nc -l 127.0.0.1 {port}"
+        docker("exec", "--detach", session.prowlarr, "sh", "-c", silent)
     time.sleep(1)
+    health = ("curl", "--fail", "--silent", "--max-time", "30", "127.0.0.1:8097")
+    docker("exec", "--detach", session.prowlarr, *health)
+    time.sleep(1)
+    assert " ".join(health) in docker("top", session.prowlarr, "-o", "pid,args")
+    assert not prowlarr.busy()
     left = subprocess.Popen(
         ["docker", "exec", "-i", session.prowlarr, *indexer.CURL, "127.0.0.1:8098"],
         stdin=subprocess.PIPE,

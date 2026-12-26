@@ -214,7 +214,7 @@ flowchart LR
 title: cmp — Tracked retrieval lifecycle and engine installation
 ---
 flowchart LR
-  subgraph Owner ["Owner-run tools (root on the Pi)"]
+  subgraph Owner ["Owner-run tools on the Pi (root unless stated)"]
     Inst["[component] Engine installer (verified archive to /opt/popcorntv)"]
     Life["[component] Tracked retrieval lifecycle (start, stop, ordered rebuild)"]
     Setup["[component] Source set-up (uid 1000)"]
