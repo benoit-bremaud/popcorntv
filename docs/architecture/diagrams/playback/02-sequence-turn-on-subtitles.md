@@ -2,7 +2,7 @@
 
 > **Feature**: UC10 Turn on subtitles — [use cases](01-use-case.md),
 > [spec](../../specs/subtitles.md)
-> **Related ADRs**: ADR-0006, ADR-0007, ADR-0009
+> **Related ADRs**: ADR-0006, ADR-0007, ADR-0009, ADR-0055 (proposed)
 
 ## Context
 
@@ -51,5 +51,5 @@ sequenceDiagram
 
 ## Notes
 
-- `s` is the session's `offsetSec`: 0 in direct play, where FFmpeg really started in HLS (ADR-0023).
+- `s` is 0 in both modes: the player's time is the film's time (ADR-0055). The shift stays in the API.
 - The cache keeps the unshifted track, so one extraction serves every offset.

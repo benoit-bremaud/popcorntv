@@ -73,5 +73,9 @@ sequenceDiagram
   API->>SCH: stop the retrieval (bytes stay)
 ```
 
+The *seek into a missing part* above is the target of REQ-50. Until it is built, the player goes back
+to the last position played and says that the part has not arrived
+([HLS spec](../../specs/hls-transcode.md) 5h, ADR-0055, proposed).
+
 Route names are indicative: the HTTP contract is fixed in the slice 1 implementation issue, with
 its zod schemas in `packages/shared`.
