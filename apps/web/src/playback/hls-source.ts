@@ -29,6 +29,8 @@ export interface HlsSource {
 const EDGE_TOLERANCE_SEC = 0.5;
 /** Chromium truncates the position it is given: exactly on the first picture lands just before it. */
 const FIRST_PICTURE_MARGIN_SEC = 0.01;
+/** Longest empty start of a session; measured: 0.46 s. */
+const FIRST_PICTURE_MAX_SEC = 1;
 
 /**
  * Plays an HLS playlist in `video` (ADR-0006 §5, ADR-0055): through hls.js wherever Media
@@ -58,15 +60,20 @@ export async function attachHls(
     });
     // FFmpeg may leave a fraction of a second empty before the first picture (copied sound,
     // converted video). hls.js skips it in a playing film only, and this one waits for a picture.
+    let placed = false;
+    /** First picture of the session, once its first segment is loaded. */
     let firstSec: number | null = null;
-    const toFirstPicture = (): void => {
-      if (firstSec !== null && video.currentTime < firstSec)
-        video.currentTime = firstSec + FIRST_PICTURE_MARGIN_SEC;
+    const toPicture = (atSec: number): void => {
+      if (video.currentTime < atSec) video.currentTime = atSec + FIRST_PICTURE_MARGIN_SEC;
     };
     hls.on(Hls.Events.FRAG_BUFFERED, () => {
       if (firstSec !== null || held || video.buffered.length === 0) return;
-      firstSec = video.buffered.start(0);
-      toFirstPicture();
+      const loadedSec = video.buffered.start(0);
+      // A start on a keyframe loads the second segment first: earlier places stay reachable.
+      if (loadedSec <= stream.offsetSec + FIRST_PICTURE_MAX_SEC) firstSec = loadedSec;
+      else if (placed) return;
+      placed = true;
+      toPicture(loadedSec);
     });
     const onSeeking = (): void => {
       if (ownMove) {
@@ -78,7 +85,7 @@ export async function attachHls(
         endSec === null ||
         (toSec >= stream.offsetSec - EDGE_TOLERANCE_SEC && toSec <= endSec + EDGE_TOLERANCE_SEC);
       if (held || !inside) onJump(toSec);
-      else toFirstPicture();
+      else if (firstSec !== null) toPicture(firstSec);
     };
     video.addEventListener('seeking', onSeeking);
     hls.loadSource(stream.url);

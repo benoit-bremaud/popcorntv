@@ -271,6 +271,23 @@ describe('attachHls jumps', () => {
     expect(onJump).not.toHaveBeenCalled();
   });
 
+  it('keeps earlier places reachable when a later segment is loaded first (start on a keyframe)', async () => {
+    const { buffered, element, move, onJump, written } = await attached();
+    written(50);
+    element.currentTime = 30;
+
+    buffered(30.3);
+    expect(element.currentTime).toBeCloseTo(30.31, 6);
+    buffered(36);
+    move(29.5);
+    expect(element.currentTime).toBe(29.5);
+
+    move(28.4);
+    buffered(28.7);
+    expect(element.currentTime).toBeCloseTo(28.71, 6);
+    expect(onJump).not.toHaveBeenCalled();
+  });
+
   it('moves once when the browser truncates the position it is given (Chromium)', async () => {
     const { buffered, element, onJump, written } = await attached();
     written(40);
