@@ -17,7 +17,7 @@ import { languageLabel } from '../playback/language.js';
 import { PlayerDialog } from '../playback/PlayerDialog.js';
 import type { PlaybackApi } from '../playback/PlayerDialog.js';
 import { formatPosition, resumeAt } from '../playback/resume.js';
-import { isWatched, nextEpisode } from './catalog.js';
+import { episodeToPlay, isWatched, nextEpisode } from './catalog.js';
 import type { Season } from './catalog.js';
 import { useHistoryLayer } from '../history-layer.js';
 
@@ -66,6 +66,12 @@ function facts(item: Media): string[] {
 /** An episode's accessible name: untitled episodes all carry the series title. */
 function episodeName(episode: Media): string {
   return episode.episode === null ? episode.title : `${episode.title}, episode ${episode.episode}`;
+}
+
+/** Which episode the button at the top of a series plays: `S1 E2`, or its title without a number. */
+function episodeCode(episode: Media): string {
+  if (episode.episode === null) return episode.title;
+  return episode.season === null ? `E${episode.episode}` : `S${episode.season} E${episode.episode}`;
 }
 
 /**
@@ -158,6 +164,8 @@ export function DetailDialog({
   // Every file with a video stream plays: directly, or through HLS (spec hls-transcode R1).
   const playable = (media: Media): boolean =>
     media.kind !== 'series' && media.streams.some((stream) => stream.type === 'video');
+
+  const upNext = episodeToPlay(episodes.filter(playable), saved?.values() ?? []);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -255,6 +263,17 @@ export function DetailDialog({
                   ▶ Play
                 </button>
               )}
+              {upNext !== null && (
+                <button
+                  type="button"
+                  className="button"
+                  onClick={(event) => play(upNext, resume(upNext), event.currentTarget)}
+                >
+                  {resume(upNext) > 0
+                    ? `▶ Resume ${episodeCode(upNext)} from ${formatPosition(resume(upNext))}`
+                    : `▶ Play ${episodeCode(upNext)}`}
+                </button>
+              )}
               <button
                 type="button"
                 className="chip"
@@ -295,17 +314,6 @@ export function DetailDialog({
               {metadata.cast.map((member) => member.name).join(', ')}
             </p>
           )}
-          {watchKind !== null && watchTmdbId !== null && (
-            <WhereToWatch
-              kind={watchKind}
-              tmdbId={watchTmdbId}
-              load={watchProviders}
-              profileId={profileId}
-            />
-          )}
-          {watchKind !== null && watchTmdbId !== null && (
-            <TitleLink kind={watchKind} tmdbId={watchTmdbId} api={titleLink} />
-          )}
           {seasons.map((season) => (
             <section key={season.season ?? 'none'} className="detail__season">
               <h3>{season.season === null ? 'Episodes' : `Season ${season.season}`}</h3>
@@ -335,6 +343,17 @@ export function DetailDialog({
               </ol>
             </section>
           ))}
+          {watchKind !== null && watchTmdbId !== null && (
+            <WhereToWatch
+              kind={watchKind}
+              tmdbId={watchTmdbId}
+              load={watchProviders}
+              profileId={profileId}
+            />
+          )}
+          {watchKind !== null && watchTmdbId !== null && (
+            <TitleLink kind={watchKind} tmdbId={watchTmdbId} api={titleLink} />
+          )}
         </div>
       </div>
       {playing !== null && (

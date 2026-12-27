@@ -71,7 +71,12 @@ Extensions:
 
 1. The viewer activates a poster (click, Enter or Space).
 2. The system opens a detail dialog over the catalog: backdrop, title, year, runtime,
-   rating, genres, synopsis, main cast; for a series, its episodes grouped by season.
+   rating, genres, synopsis, main cast; for a series, its episodes grouped by season, before
+   *Where to watch* and the personal link.
+   A series offers **▶ Play S1 E2** or **▶ Resume S1 E2 from m:ss** at the top (#647, pure
+   `episodeToPlay`): the episode the profile saved last when it can be resumed, else the one after
+   it, else the first unfinished one; once everything is watched, the first. Specials (season 0)
+   come after the regular seasons.
 3. The viewer closes it (close button, Escape or Back — spec history-back); focus returns to the
    poster. A titles-without-genre row ("Other titles") keeps un-enriched titles reachable in
    the *By genre* view.

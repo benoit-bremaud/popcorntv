@@ -494,6 +494,102 @@ describe('DetailDialog watched mark (spec watched-marks)', () => {
   });
 });
 
+describe('DetailDialog series start (#647)', () => {
+  const show = media({
+    id: 'show',
+    title: 'Show',
+    kind: 'series',
+    metadata: metadata({ tmdbId: 7 }),
+  });
+  const episode = (number: number): Media =>
+    media({
+      id: `e${number}`,
+      title: 'Show',
+      kind: 'episode',
+      season: 1,
+      episode: number,
+      relativePath: `Show/S01E0${number}.mp4`,
+      streams: H264_AAC,
+    });
+  const seasons = [{ season: 1, episodes: [episode(1), episode(2)] }];
+
+  it.each([
+    { state: 'never started', rows: [], label: '▶ Play S1 E1', id: 'e1', startSec: 0 },
+    {
+      state: 'in progress',
+      rows: [saved('e2', 65), saved('e1', 5900, true)],
+      label: '▶ Resume S1 E2 from 1:05',
+      id: 'e2',
+      startSec: 65,
+    },
+    {
+      state: 'finished',
+      rows: [saved('e2', 5900, true), saved('e1', 5900, true)],
+      label: '▶ Play S1 E1',
+      id: 'e1',
+      startSec: 0,
+    },
+  ])('starts a series $state from the top', async ({ rows, label, id, startSec }) => {
+    const { user, api } = renderDetail(show, always, vi.fn(), rows, seasons);
+
+    await user.click(await screen.findByRole('button', { name: label }));
+
+    expect(api.start).toHaveBeenCalledWith({
+      mediaId: id,
+      directPlay: true,
+      startSec,
+      audioIndex: 0,
+    });
+  });
+
+  it('names an episode without a season or a number', async () => {
+    const bare = { ...episode(3), season: null };
+    const { unmount } = renderDetail(
+      show,
+      always,
+      vi.fn(),
+      [],
+      [{ season: null, episodes: [bare] }],
+    );
+    expect(await screen.findByRole('button', { name: '▶ Play E3' })).toBeInTheDocument();
+    unmount();
+
+    const untold = { ...bare, episode: null, title: 'Extra' };
+    renderDetail(show, always, vi.fn(), [], [{ season: null, episodes: [untold] }]);
+    expect(await screen.findByRole('button', { name: '▶ Play Extra' })).toBeInTheDocument();
+  });
+
+  it('offers no start for episodes that cannot be played', async () => {
+    const silent = { ...episode(1), streams: [] };
+    renderDetail(show, always, vi.fn(), [], [{ season: 1, episodes: [silent] }]);
+
+    await screen.findByRole('button', { name: 'Mark as watched' });
+
+    expect(screen.queryByRole('button', { name: /^▶ Play/ })).toBeNull();
+  });
+
+  it('lists the episodes before Where to watch', async () => {
+    render(
+      <DetailDialog
+        titleLink={noLink}
+        profileId="kid"
+        item={show}
+        seasons={seasons}
+        onClose={vi.fn()}
+        canPlay={always}
+        api={fakeApi()}
+        progress={async () => []}
+        watchProviders={async () => ({ link: null, offers: [] })}
+      />,
+    );
+    const offers = await screen.findByRole('heading', { name: /Where to watch/ });
+
+    const list = screen.getByRole('heading', { name: 'Season 1' });
+
+    expect(list.compareDocumentPosition(offers)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+});
+
 describe('DetailDialog action row (#172)', () => {
   function actionsOf(button: HTMLElement): string[] {
     const row = button.closest('.detail__actions');
@@ -517,7 +613,7 @@ describe('DetailDialog action row (#172)', () => {
     expect(actionsOf(resume)).toEqual(['▶ Resume from 12:34', 'Start over', 'Mark as watched']);
   });
 
-  it('keeps the row with only the watched toggle for a series', async () => {
+  it('puts Play for the next episode before the watched toggle of a series (#647)', async () => {
     const series = media({ id: 'show', title: 'Show', kind: 'series' });
     const pilot = media({
       id: 'e1',
@@ -532,7 +628,7 @@ describe('DetailDialog action row (#172)', () => {
 
     const toggle = await screen.findByRole('button', { name: 'Mark as watched' });
 
-    expect(actionsOf(toggle)).toEqual(['Mark as watched']);
+    expect(actionsOf(toggle)).toEqual(['▶ Play S1 E1', 'Mark as watched']);
   });
 
   it('labels the cast "Cast:"', async () => {

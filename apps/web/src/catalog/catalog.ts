@@ -239,6 +239,43 @@ export function nextEpisode(seasons: readonly Season[], current: Media): Media |
   return index === -1 ? null : (episodes[index + 1] ?? null);
 }
 
+/**
+ * The episode a series starts from (spec catalog-grid UC4): the one the profile saved last when it
+ * has a resume point, else the one after it; failing that the first unfinished one, and the first
+ * of all once everything is watched. Specials (season 0) come after the regular seasons. Pure.
+ * `progress` is most recently saved first, as the server answers it.
+ */
+export function episodeToPlay(
+  episodes: readonly Media[],
+  progress: Iterable<WatchProgress>,
+): Media | null {
+  const isSpecial = (episode: Media): boolean => episode.season === 0;
+  const ordered = [
+    ...episodes.filter((episode) => !isSpecial(episode)),
+    ...episodes.filter(isSpecial),
+  ];
+  const places = new Map(ordered.map((episode, index) => [episode.id, index]));
+  const rows = [...progress].filter((row) => places.has(row.mediaId));
+  const finished = new Set(rows.filter((row) => row.finished).map((row) => row.mediaId));
+  // A barely started episode lets an older row decide, as in Continue watching.
+  const last = rows.find((row) => row.finished || resumeAt(row) > 0);
+  if (last !== undefined) {
+    const place = places.get(last.mediaId) ?? 0;
+    const played = ordered[place];
+    const candidate = last.finished ? ordered[place + 1] : played;
+    // A special never follows the last regular episode while an earlier one is left.
+    if (
+      played !== undefined &&
+      candidate !== undefined &&
+      isSpecial(candidate) === isSpecial(played) &&
+      !finished.has(candidate.id)
+    ) {
+      return candidate;
+    }
+  }
+  return ordered.find((episode) => !finished.has(episode.id)) ?? ordered[0] ?? null;
+}
+
 /** Watched fraction of a progress row, 0 when the duration is unknown. */
 function fractionOf(row: WatchProgress): number {
   return row.durationSec === null || row.durationSec <= 0
