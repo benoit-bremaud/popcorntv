@@ -98,6 +98,8 @@ copied and a converted 90 s film.
   jump; a refused jump at the very end of an arriving film was refused again without end in WebKit. Fixed.
 - One WebKit run, on a PC under heavy load, stayed without a picture after three quick moves. More than
   ten repeats passed: not reproduced, not explained.
+- WebKit for Linux can also freeze whole when the player opens, on a PC under heavy load. The code before
+  this change does the same (3 runs of 4, against 4 of 4): #652.
 
 Not proved: a real iPhone or Safari, the time a jump takes on the Pi, a real film of full size.
 
