@@ -199,19 +199,24 @@ export function PlayerDialog({
     if (asked === request.current) show(result);
   }
 
-  /** The slot of the session just closed may still be held: `busy` is tried again for a while. */
   async function openAt(asked: number, toSec: number): ReturnType<PlaybackApi['start']> {
     // The server starts over at or past the end.
     const last = item.durationSec === null ? Infinity : item.durationSec - 1;
     const at = Math.max(0, Math.min(Math.floor(toSec), last));
     const body = { mediaId: item.id, directPlay: false, startSec: at, audioIndex };
-    let result = await api.start(body);
-    for (let tries = 0; result === 'busy' && tries < BUSY_RETRIES; tries += 1) {
-      await new Promise((resolve) => setTimeout(resolve, BUSY_RETRY_MS));
-      if (asked !== request.current) break;
-      result = await api.start(body);
-    }
-    return result;
+    return startOnceFree(asked, body, BUSY_RETRIES);
+  }
+
+  /** The slot of the session just closed may still be held: `busy` is tried again for a while. */
+  async function startOnceFree(
+    asked: number,
+    body: Parameters<PlaybackApi['start']>[0],
+    retries: number,
+  ): ReturnType<PlaybackApi['start']> {
+    const result = await api.start(body);
+    if (result !== 'busy' || retries === 0) return result;
+    await new Promise((resolve) => setTimeout(resolve, BUSY_RETRY_MS));
+    return asked === request.current ? startOnceFree(asked, body, retries - 1) : result;
   }
 
   /**

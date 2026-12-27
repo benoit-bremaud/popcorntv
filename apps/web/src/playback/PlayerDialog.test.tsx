@@ -804,6 +804,19 @@ describe('PlayerDialog jump outside the converted part (#645)', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('stops trying when the player closes while the slot is still held', async () => {
+    const { api, jump, wait } = await playingFilm();
+    api.start.mockResolvedValue('busy');
+
+    jump(80);
+    await wait(300);
+    fireEvent.click(screen.getByRole('button', { name: 'Close player' }));
+    await wait(5_000);
+
+    expect(api.start).toHaveBeenCalledTimes(2);
+    expect(api.stop).toHaveBeenCalledExactlyOnceWith('s1');
+  });
+
   it('gives up after ten more tries, without losing the saved position', async () => {
     const { api, jump, wait } = await playingFilm();
     api.start.mockResolvedValue('busy');

@@ -7,7 +7,7 @@ const GAP_VERSION = 8;
 
 function raised(playlist: string, tag: string, least: number): string {
   return playlist.replace(
-    new RegExp(`^#EXT-X-${tag}:(\\d+)`, 'm'),
+    new RegExp(String.raw`^#EXT-X-${tag}:(\d+)`, 'm'),
     (_line, value: string) => `#EXT-X-${tag}:${Math.max(least, Number(value))}`,
   );
 }
