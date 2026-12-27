@@ -68,4 +68,6 @@ whether the title is already on disk, and keeps a per-profile wishlist whose ent
   is replaced by a muted line; My list stays. Once fetched, the last list stays shown
   (ADR-0027).
 - 2a. The search matches nothing: "No title matches".
-- 3a. The server refuses: the sheet reloads the list and keeps the old state.
+- 3a. The server refuses or cannot be reached: the button keeps its state and can be pressed again,
+  and the sheet says *My list was not changed. Try again.* (`role="alert"`) until the next success.
+  The list is not reloaded: offline, it would come back empty (#646).

@@ -217,6 +217,44 @@ describe('DiscoverPage', () => {
     expect(api.setWishlisted).toHaveBeenCalledWith('p1', 'movie', 1, false);
   });
 
+  it.each([
+    { action: 'an addition', label: '+ My list', listed: false, done: '✓ In my list' },
+    { action: 'a removal', label: '✓ In my list', listed: true, done: '+ My list' },
+  ])('tells the viewer that $action failed, until the retry works (#646)', async (row) => {
+    const user = userEvent.setup();
+    const entry: WishlistEntry = { ...DUNE, addedAt: '2026-11-07T10:00:00.000Z' };
+    let listed = row.listed;
+    const api = makeApi({
+      wishlist: vi.fn(async () => (listed ? [entry] : [])),
+      setWishlisted: vi
+        .fn<DiscoverApi['setWishlisted']>()
+        .mockResolvedValueOnce(false)
+        .mockImplementation(async (_profile, _kind, _id, value) => {
+          listed = value;
+          return true;
+        }),
+    });
+    render(
+      <DiscoverPage profileId="p1" openTitle={DUNE} onPlayInLibrary={() => undefined} api={api} />,
+    );
+    const button = await screen.findByRole('button', { name: row.label });
+
+    await user.click(button);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'My list was not changed. Try again.',
+    );
+    expect(button).toHaveTextContent(row.label);
+    expect(button).toBeEnabled();
+    // Offline, a reload answers an empty list: it must not make the title look removed.
+    expect(api.wishlist).toHaveBeenCalledOnce();
+
+    await user.click(button);
+
+    expect(await screen.findByRole('button', { name: row.done })).toBeEnabled();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('offers Play in my library for a title on disk', async () => {
     const user = userEvent.setup();
     const onPlay = vi.fn();
