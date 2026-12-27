@@ -17,7 +17,7 @@ places (`docs/requirements/`, `docs/architecture/specs/`) instead of moving them
 | 6 | Design system | [Design system](design-system/README.md): tokens ([ADR-0050](../architecture/decisions/0050-dtcg-json-as-the-design-token-master.md)), [components](design-system/component-inventory.md), [UX writing](design-system/ux-writing.md), [accessibility review](design-system/accessibility-review.md), player ([ADR-0051](../architecture/decisions/0051-custom-player-controls-with-an-in-player-track-panel.md)); Penpot `01_foundations`, `10_components` (to draw) | #399 | Repository part proposed; Penpot library pending |
 | 7 | High-fidelity mockups | `07-mockups.md`, `mockups/` | #481 | Planned |
 | 8 | Interactive prototype | `08-prototype.md` | #411 | Planned |
-| 9 | User and accessibility tests | `09-test-report.md` | #411 | Planned |
+| 9 | User and accessibility tests | [Test plan](09-test-plan.md); report in `docs/architecture/qa/` | #411 | Plan proposed; no session run |
 | 10 | Developer handoff | [Component handoff](design-system/handoff.md) (#399); screen specs with the mockups | #399, #481, #400 | Components proposed |
 | 11 | Build QA | `docs/architecture/qa/` | #400 | Planned |
 | 12 | Measure and iterate | `12-measure.md` | #412 | Planned |

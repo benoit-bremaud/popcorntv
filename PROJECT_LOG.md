@@ -4,6 +4,13 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-27 — #411 test plan for the family session
+
+- `docs/design/09-test-plan.md`: five tasks of #411 on the DVD case journey (#618), participants, what to observe,
+  pass criteria and a results template. Proposed; no session has run.
+- Written from the issues: the #618 study branch was not pushed. To check against the validated mockups (#481).
+- Two pass criteria are new and wait for the owner: the case turned over without a hint, the animation tolerated.
+
 ## 2026-12-26 — #636 one command sets up the Prowlarr source
 
 - The owner chose a fixed command for Internet Archive (410/500) over a private page (390), terminal questions (370)
