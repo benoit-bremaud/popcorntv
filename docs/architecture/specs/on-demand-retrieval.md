@@ -174,7 +174,7 @@ Authenticated HTTP routes are:
 | GET | `/consumers/:consumerId` | Observe only this account/profile's demand |
 | POST | `/consumers/:consumerId/retry` | Retry this demand without a body |
 | POST | `/consumers/:consumerId/heartbeat` | Renew this browser lease without a body: 204 renewed, 404 lease missing or expired, 400 with a body |
-| DELETE | `/consumers/:consumerId` | Remove demand; retain shared transfers and cached bytes |
+| DELETE | `/consumers/:consumerId` | Remove demand; retain shared transfers and cached bytes. A closing sheet sends it only for a demand the server may hold: once, and once more if a preparation was still in flight (#651) |
 
 Open requests return 202 when registered, including queued work; capacity refusal returns
 429 with `Retry-After: 1`; unconfirmed control returns 503. Retrieval that is not enabled
