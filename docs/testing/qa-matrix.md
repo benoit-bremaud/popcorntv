@@ -746,6 +746,19 @@ The runs on the Pi wait for the owner's qualification (#509).
 | E514-02 | Another login setting, another address, a missing, repeated, unreadable or malformed setting, or a container variable that replaces a setting is refused | Synthetic files and Docker answers |
 | E514-03 | Subtle: the session command refuses before the session is spent, and again before Prowlarr starts; the second refusal stops all three containers | Docker is simulated |
 
+## Prowlarr source set-up — #636, 2026-12-26
+
+| Case | What is checked | Limit |
+| --- | --- | --- |
+| E636-01 | Real Prowlarr image, offline: the command creates the account, refuses a source that does not answer, then stores and tests it. A second run gives the same number | AMD64, synthetic source, gateway and systemd. Not run on the Pi (#509) |
+| E636-02 | Subtle: a request left by Ctrl-C blocks the next run, but the health check of the image does not | Same |
+| E636-03 | Subtle: an existing source whose test gives no clear answer is refused, even if it is in the list | Synthetic answers |
+| E636-04 | A film, a running server, a stopped engine, another session, a published port or an unsafe login is refused before any request, and again at the end | Docker and systemd are simulated |
+| E636-05 | No key and no password in an argument, an output or a log, also with quotes, accents, `&`, `%` and `+` | Real image for the Prowlarr logs, simulated for the arguments |
+| E636-06 | Subtle: an account, a source or a server that appears while the owner types the password is refused, and nothing is replaced | Synthetic |
+| E636-07 | Subtle: a slow read of the source list is tried again, within two minutes in all | Synthetic clock |
+| E636-08 | To do by the owner: the real Internet Archive test through the VPN on the Pi, and the memory used | After #509 |
+
 ## Client command history — #614, 2026-12-25
 
 | Case | What is checked | Limit |

@@ -564,6 +564,10 @@ This command alone does not make a film playable on the Pi. These come first:
   process to uid 1000 (measured 2026-12-23), so no check depends on them any more. The gateway tells its
   own network namespace from inside it (#583), and the root helper records those of PID 1 before the
   engine starts. The start reads the gateway as uid 1000 and stops if it cannot.
+- **S15** — The owner sets up the Prowlarr source with one command, in a session with no film and before the server
+  starts (#636, [SEQ-indexer-setup](../diagrams/on-demand-retrieval/02-sequence-indexer-setup.md)). It opens no port,
+  keeps the login mandatory and never replaces an account or a source. It prints the number of the source, which goes
+  in the record of the **next** session: the running server configuration is already written.
 
 ### Cases
 
@@ -585,6 +589,8 @@ This command alone does not make a film playable on the Pi. These come first:
 | Interruption while archiving `tracked.json` | Closing again accepts the archived copy with the same digest. |
 | Saved transfer state | Archived with the old session, never loaded by the new client. |
 | Server running during the change | Refused. The server is stopped first and started last. |
+| Source set-up interrupted | The request already sent ends within one minute. Run the same command again after that. A source that Prowlarr stores later is tested by the next run. |
+| Source test without a clear success | An existing source is refused until a clear test. A new one counts only if Prowlarr stored it, because it stores only a tested source. |
 | Engine code change | Out of scope: the installer refuses a different engine tree. Needs an upgrade path. |
 
 ### Effort finding and delivery
@@ -622,6 +628,7 @@ fits a supervised test, not daily use. It needs its own decision before producti
 - **Engine start**: `retrieval_native_main.py`, `retrieval_native_service.py`.
 - **Command**: `retrieval_session.py` (root), `retrieval_session_steps.py` (uid 1000),
   `_config`, `_containers`, `_engine`, `_film`, `_files`, `_layout` and `_store`.
+- **Source set-up**: `retrieval_indexer.py` (uid 1000, #636).
 - **Server**: `server-config.ts`, `server-runtime.ts` and `closed-session.ts` (delivery 2).
 - **Accepted rule to amend**: "create once, then reuse the exact ids" (2026-12-18) in ADR-0053, the
   lifecycle sequence, the local retrieval README and `retrieval_tracked.py`. The lifecycle

@@ -153,3 +153,34 @@ quota is waived before relocation. Registration, promotion and control therefore
 fail-closed 395/500, measure-now 380, relax-registration 325). The entrypoint `scripts/retrieval_native_main.py` and the generated
 unit follow the [component](../diagrams/on-demand-retrieval/03-component.md) and
 [deployment](../diagrams/on-demand-retrieval/08-deployment-staging.md) diagrams.
+
+## Amendment (2026-12-26) — source set-up by the owner (#636)
+
+Prowlarr has no host port, so the owner can neither create its account nor add a source from its page. The owner chose
+option B1 on 2026-12-26. Scores are design judgments, not measurements.
+
+| Criterion | Weight | A: private page, short relay | B1: fixed command, Internet Archive | B2: questions in the terminal | C: port on the Pi, reached by SSH |
+|---|---:|---|---|---|---|
+| Security | 35 | 4: full administration, also reachable by the PC's programs, but short | 5: a few fixed actions | 5: a few fixed actions | 2: open to all of the Pi |
+| Works with any source | 20 | 5: Prowlarr's own forms | 1: one source | 2: each source has its own fields | 5: same page |
+| Easy for the owner | 20 | 3: two machines, then the page | 5: one command, one password | 3: technical questions | 4: one SSH command |
+| Closing proved | 15 | 4: checked by the command | 5: nothing opened | 5: nothing opened | 1: open all session |
+| Little to build | 10 | 3: relay, account, closing checks | 4: account and one source | 2: every field type | 1: forwarder and gateway change |
+| **Total /500** | 100 | 390 | **410** | 370 | 275 |
+
+Sensitivity: moving 5 points from security to "any source" gives A 395 and B1 390. A stays the next step when a second
+source is wanted.
+
+**Decision**: `scripts/retrieval_indexer.py` creates the account `owner` and one source, Internet Archive, with the
+recorded settings. Another source needs a new decision.
+
+**Exception to conditions 2 and 4**: this command writes (`PUT` and `POST`), and it runs `curl` directly in the
+Prowlarr container instead of the fixed guard. Its limits:
+
+- The owner runs it by hand, never the engine or the server, with no film and with the server stopped.
+- It uses only the exact container recorded for the session, in the network of the gateway measured for the engine.
+- Its routes and settings are fixed in the code. The key and the password travel on standard input.
+- It opens nothing. It ends with a check that no port is published and that no request is left.
+
+The engine keeps its read-only route list and its guard. Sequence:
+[SEQ-indexer-setup](../diagrams/on-demand-retrieval/02-sequence-indexer-setup.md).

@@ -214,10 +214,13 @@ flowchart LR
 title: cmp — Tracked retrieval lifecycle and engine installation
 ---
 flowchart LR
-  subgraph Owner ["Owner-run tools (root on the Pi)"]
+  subgraph Owner ["Owner-run tools on the Pi (root unless stated)"]
     Inst["[component] Engine installer (verified archive to /opt/popcorntv)"]
     Life["[component] Tracked retrieval lifecycle (start, stop, ordered rebuild)"]
+    Setup["[component] Source set-up (uid 1000)"]
   end
+  State[("[database] Session records, storage and systemd unit state")]
+  ProwRun["[component] Acquisition Prowlarr"]
   subgraph Creators ["Fixed creators (exact-id readback)"]
     Gate["[component] Gateway start (compose up gateway only)"]
     ClientC["[component] GuardedClientCreator"]
@@ -234,11 +237,16 @@ flowchart LR
   ClientC -->|"container:exact gateway id"| Docker
   ProwC -->|"container:exact gateway id"| Docker
   Engine -->|"re-measures at each check"| Pkg
+  Setup -->|"docker exec, key and password on stdin"| ProwRun
+  Setup -->|"inspect, ps, top"| Docker
+  Setup -->|"read only"| State
 ```
 
 - **Order**: gateway, then client, then Prowlarr; stop in reverse; a replaced namespace rebuilds
   client and Prowlarr (A3).
 - **No repository layout at runtime**: the installed engine never reads
   `deploy/local-retrieval/compose.json`; its pins come with the installation.
+- **Source set-up** (#636): creates the account and one source in the running Prowlarr, before the server starts
+  ([sequence](02-sequence-indexer-setup.md)). It opens no port and takes no installation lock.
 - **Installer and lifecycle never touch the VPN file**: the owner supplies it; tests double
   Docker, systemd and the filesystem.

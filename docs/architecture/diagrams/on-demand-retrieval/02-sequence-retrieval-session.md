@@ -9,7 +9,8 @@ how a session is closed before the next one.
 > **Contract**: [spec § 11](../../specs/on-demand-retrieval.md#11-retrieval-session-564)
 > **See also**: [lifecycle](02-sequence-pi-staging-lifecycle.md),
 > [writer launch](02-sequence-registration-launch.md),
-> [external withdrawal](02-sequence-external-withdrawal.md)
+> [external withdrawal](02-sequence-external-withdrawal.md),
+> [source set-up](02-sequence-indexer-setup.md)
 
 The session command runs as root from an installed root-owned copy. Steps marked (1000) run as
 uid and gid 1000, because the lifecycle code refuses root.
@@ -77,7 +78,7 @@ sequenceDiagram
     E->>E: listen on control.sock and search.sock after its first supervision
     C->>S: poll the unit state and both listening sockets {t ≤ 60 s}
     S-->>C: active, both sockets listening
-    Note over C: Report ready. The owner starts the staging server last.
+    Note over C: Report ready. A source is set up now (SEQ-indexer-setup). The owner starts the staging server last.
   else [timeout, refusal or unknown result]
     E->>D: stop the exact client
     E-->>S: exit with an error
