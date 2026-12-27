@@ -99,7 +99,9 @@ copied and a converted 90 s film.
 - One WebKit run, on a PC under heavy load, stayed without a picture after three quick moves. More than
   ten repeats passed: not reproduced, not explained.
 - WebKit for Linux can also freeze whole when the player opens, on a PC under heavy load. The code before
-  this change does the same (3 runs of 4, against 4 of 4): #652.
+  this change also freezes once its film really plays (3 runs of 4, against 4 of 4 with this change). In an
+  earlier series it did not freeze (0 of 3, against 3 of 3), but its film stayed at 0 s. A higher rate with
+  this change is not excluded: #652.
 
 Not proved: a real iPhone or Safari, the time a jump takes on the Pi, a real film of full size.
 
