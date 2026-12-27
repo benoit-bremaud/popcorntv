@@ -15,6 +15,7 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
 
 ## 2026-12-27 — #645 real position and length on the playback bar
 
+- Merged: PR #655 `37e4435`, gate attested on `b787f0e`.
 - The owner chose solution A of ADR-0055 (415/500): the playlist declares the unconverted part as a gap.
 - The bar of a converted film shows its own time and length. A jump outside the converted part restarts there; a
   film still arriving goes back to the last picture with a message.
