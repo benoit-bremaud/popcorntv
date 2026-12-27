@@ -18,7 +18,7 @@
   (`isFinished`) or it is marked watched (`watched_at`, spec watched-marks R1). A finished title starts over and offers no resume.
 - **R5** Resume works for direct play and HLS through the same `POST /playback/sessions`.
   In HLS, FFmpeg starts at the offset (ADR-0007 §2); a later jump outside the converted part
-  opens a new session (ADR-0055, proposed).
+  opens a new session (ADR-0055).
 - **R6** When an episode is finished or ends, the player offers **Next episode** (the
   next one by season, then episode number). Pressing it plays that episode in the same
   player (ADR-0007 §4).
@@ -79,7 +79,7 @@ Main scenario:
 4. The server answers direct (`offsetSec: 0`) or opens an HLS session whose FFmpeg
    seeks to 754 s; re-encoded it starts there (`offsetSec: 754`), copied it starts on the
    keyframe before, which the probe reports (e.g. `offsetSec: 750.5`, ADR-0023).
-5. The player starts at `startSec` of the film's time, whatever the mode (ADR-0055, proposed).
+5. The player starts at `startSec` of the film's time, whatever the mode (ADR-0055).
 6. Every 10 s while playing, on pause and on close, the web sends `PUT
    /profiles/:profileId/media/:id/progress` with `currentTime`, which is the film's time.
 7. The viewer closes the player; the last position is saved (`keepalive`) and, once that

@@ -86,7 +86,7 @@ docs/architecture/
 | [0052](decisions/0052-adopt-the-flat-spatial-gallery-art-direction.md) | Adopt the flat "spatial gallery" art direction (supersedes ADR-0042) | accepted |
 | [0053](decisions/0053-pi-retrieval-topology.md) | Pi retrieval topology and ARM64 builds | accepted, Pi qualification pending |
 | [0054](decisions/0054-open-three-calls-to-the-fixed-helpers.md) | Three calls opened for the fixed helpers, denied to the client | accepted, Pi qualification pending |
-| [0055](decisions/0055-declare-the-unconverted-part-as-a-gap.md) | Declare the unconverted part of a film as a gap in the playlist | proposed |
+| [0055](decisions/0055-declare-the-unconverted-part-as-a-gap.md) | Declare the unconverted part of a film as a gap in the playlist | accepted |
 
 ## Specifications and QA
 

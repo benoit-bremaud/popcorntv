@@ -27,6 +27,9 @@ function probedStreams(path: string): readonly StreamInfo[] {
     : [stream('video', 'hevc'), stream('audio', 'ac3')];
 }
 
+const WRITTEN =
+  '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.000000,\nsegment-00000.ts\n';
+
 describe('playback session routes', () => {
   let app: FastifyInstance;
   let base: string;
@@ -52,7 +55,7 @@ describe('playback session routes', () => {
       spawned.push(args);
       const playlist = args.at(-1) ?? '';
       writeFileSync(join(dirname(playlist), 'segment-00000.ts'), 'TS');
-      writeFileSync(playlist, '#EXTM3U\n');
+      writeFileSync(playlist, WRITTEN);
       return { kill: kills };
     };
     const db = openDatabase(':memory:');
@@ -271,13 +274,29 @@ describe('playback session routes', () => {
     expect(playlist.statusCode).toBe(200);
     expect(playlist.headers['content-type']).toBe('application/vnd.apple.mpegurl');
     expect(playlist.headers['cache-control']).toBe('no-store');
-    expect(playlist.body).toBe('#EXTM3U\n');
+    expect(playlist.body).toBe(WRITTEN);
     expect(segment.statusCode).toBe(200);
     expect(segment.headers['content-type']).toBe('video/mp2t');
   });
 
+  it("serves a resumed playlist in the film's time (ADR-0055)", async () => {
+    const media = await scanned('Heat (1995).mkv');
+    const session = (await start(media.id, false, 8)).json<PlaybackStart>();
+
+    const playlist = await app.inject({ method: 'GET', url: session.url });
+
+    expect(playlist.headers['content-type']).toBe('application/vnd.apple.mpegurl');
+    expect(playlist.headers['cache-control']).toBe('no-store');
+    expect(playlist.body).toBe(
+      '#EXTM3U\n#EXT-X-VERSION:8\n#EXT-X-TARGETDURATION:6\n' +
+        '#EXT-X-GAP\n#EXTINF:6.000000,\ngap.ts\n#EXT-X-GAP\n#EXTINF:2.000000,\ngap.ts\n' +
+        '#EXT-X-DISCONTINUITY\n#EXTINF:6.000000,\nsegment-00000.ts\n',
+    );
+  });
+
   it.each([
     ['a name FFmpeg never writes', 'passwd'],
+    ['a gap segment', 'gap.ts'],
     ['an encoded traversal', '..%2F..%2Fetc%2Fpasswd'],
     ['a segment not written yet', 'segment-00009.ts'],
   ])('answers 404 segment_not_found for %s', async (_case, file) => {

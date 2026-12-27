@@ -3,6 +3,7 @@ import { isFinished, subtitleTracks } from '@popcorntv/shared';
 import type { Media, PlaybackStart } from '@popcorntv/shared';
 import { saveProgress, sendHeartbeat, startPlayback, stopPlayback, subtitleUrl } from '../api.js';
 import { attachHls } from './hls-source.js';
+import type { HlsSource } from './hls-source.js';
 import { languageLabel } from './language.js';
 import { useHistoryLayer } from '../history-layer.js';
 
@@ -26,12 +27,23 @@ const HEARTBEAT_MS = 20_000;
 /** At most 10 s of viewing lost if the tab dies (ADR-0007 §3). */
 const SAVE_MS = 10_000;
 
+/** Dragging the bar moves many times: only the last place asked opens a session. */
+const SETTLE_MS = 300;
+const BUSY_RETRY_MS = 1_000;
+const BUSY_RETRIES = 10;
+
 const FAILED = 'This file could not be played.';
 const BUSY = 'Another title is being transcoded. Try again later.';
 
 type Status =
   | { readonly kind: 'starting' }
-  | { readonly kind: 'ready'; readonly start: PlaybackStart }
+  | {
+      readonly kind: 'ready';
+      readonly start: PlaybackStart;
+      /** False when the film was paused before a jump: it stays so. */
+      readonly playing: boolean;
+      readonly jumping: boolean;
+    }
   | { readonly kind: 'error'; readonly message: string };
 
 type Props = {
@@ -59,7 +71,8 @@ type Props = {
  * server for a playback session, then plays the file directly or the HLS playlist, sends
  * heartbeats while open, and ends the session on `close` (Close, Escape or Back); a tab closed
  * without it is left to the server's idle watchdog. It resumes at `startSec`, saves the
- * position every 10 s while playing, on pause and on close, and offers the next episode.
+ * position every 10 s while playing, on pause and on close, and offers the next episode. A jump
+ * outside the converted part opens a new session there (ADR-0055).
  */
 export function PlayerDialog({
   item,
@@ -79,7 +92,7 @@ export function PlayerDialog({
   const video = useRef<HTMLVideoElement>(null);
   const [status, setStatus] = useState<Status>({ kind: 'starting' });
   const [offerNext, setOfferNext] = useState(false);
-  /** No position is known (nor saved) before the first `loadedmetadata` and its seek. */
+  /** No position is known (nor saved) before the picture at the asked start is ready. */
   const positioned = useRef(false);
   const leaving = useRef(false);
   /** Playback is over: the message shows and the transcode slot is freed (spec 4a). */
@@ -96,7 +109,8 @@ export function PlayerDialog({
   }, []);
 
   // One start per mounted player: StrictMode re-runs effects, and a second POST would race
-  // the first for the transcode slot. The session ends on `close`, not in a cleanup.
+  // the first for the transcode slot. The session ends on `close`, not in a cleanup. A jump
+  // replaces it, once the session before it has ended.
   const started = useRef<ReturnType<PlaybackApi['start']> | null>(null);
 
   useEffect(() => {
@@ -104,10 +118,7 @@ export function PlayerDialog({
     let active = true;
     const run = async (): Promise<void> => {
       const result = await started.current;
-      if (!active || result === null) return;
-      if (result === 'busy') setStatus({ kind: 'error', message: BUSY });
-      else if (result === 'failed') setStatus({ kind: 'error', message: FAILED });
-      else setStatus({ kind: 'ready', start: result });
+      if (active && result !== null) show(result);
     };
     void run();
     return () => {
@@ -116,8 +127,22 @@ export function PlayerDialog({
     // Mount only: a new title remounts the player (`key` in DetailDialog).
   }, []);
 
+  function show(result: Awaited<ReturnType<PlaybackApi['start']>>): void {
+    jumping.current = false;
+    if (result === 'busy') setStatus({ kind: 'error', message: BUSY });
+    else if (result === 'failed') setStatus({ kind: 'error', message: FAILED });
+    else {
+      setStatus({ kind: 'ready', start: result, playing: playing.current, jumping: false });
+    }
+  }
+
   /** Close button, Escape, Back: the HLS session ends (even if it is still starting). */
   async function endSession(): Promise<void> {
+    cancelJump();
+    await stopStarted();
+  }
+
+  async function stopStarted(): Promise<void> {
     const result = await started.current;
     if (result !== null && typeof result === 'object' && result.mode === 'hls') {
       await api.stop(result.sessionId);
@@ -125,15 +150,75 @@ export function PlayerDialog({
   }
 
   const start = status.kind === 'ready' ? status.start : null;
-  /** Media time at which the player's timeline starts (ADR-0007 §2). */
-  const offsetSec = start?.offsetSec ?? 0;
 
-  /** Media time of the picture on screen: the HLS timeline starts at `offsetSec`. */
+  // --- Jump outside the converted part (spec hls-transcode 5d to 5f, ADR-0055) ---
+
+  /** The stream on screen; held while a jump is prepared. */
+  const source = useRef<HlsSource | null>(null);
+  /** From the viewer's move until the new session is attached. */
+  const jumping = useRef(false);
+  /** Whether the film plays once the session is ready; the player pauses it meanwhile. */
+  const playing = useRef(true);
+  /** Number of the last request: a jump, a close or the next episode outdates the others. */
+  const request = useRef(0);
+  const settle = useRef<ReturnType<typeof setTimeout>>(undefined);
+  /** Jumps open their session one after another: two never race for the transcode slot. */
+  const jumps = useRef<Promise<void>>(Promise.resolve());
+
+  useEffect(() => () => cancelJump(), []);
+
+  function cancelJump(): void {
+    request.current += 1;
+    clearTimeout(settle.current);
+  }
+
+  function jump(toSec: number): void {
+    const element = video.current;
+    if (element === null || leaving.current) return;
+    // Before the first picture the element is paused whatever the viewer wants.
+    if (!jumping.current && positioned.current) playing.current = !element.paused;
+    jumping.current = true;
+    positioned.current = false;
+    source.current?.hold();
+    element.pause();
+    setStatus((current) => (current.kind === 'ready' ? { ...current, jumping: true } : current));
+    cancelJump();
+    const asked = request.current;
+    settle.current = setTimeout(() => {
+      jumps.current = jumps.current.then(() => restart(asked, toSec));
+    }, SETTLE_MS);
+  }
+
+  async function restart(asked: number, toSec: number): Promise<void> {
+    if (asked !== request.current) return;
+    await stopStarted();
+    if (asked !== request.current) return;
+    started.current = openAt(asked, toSec);
+    const result = await started.current;
+    // Outdated: whoever made the later request ends this session.
+    if (asked === request.current) show(result);
+  }
+
+  /** The slot of the session just closed may still be held: `busy` is tried again for a while. */
+  async function openAt(asked: number, toSec: number): ReturnType<PlaybackApi['start']> {
+    // The server starts over at or past the end.
+    const last = item.durationSec === null ? Infinity : item.durationSec - 1;
+    const at = Math.max(0, Math.min(Math.floor(toSec), last));
+    const body = { mediaId: item.id, directPlay: false, startSec: at, audioIndex };
+    let result = await api.start(body);
+    for (let tries = 0; result === 'busy' && tries < BUSY_RETRIES; tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, BUSY_RETRY_MS));
+      if (asked !== request.current) break;
+      result = await api.start(body);
+    }
+    return result;
+  }
+
+  /** The film's time of the picture on screen, whatever the mode (ADR-0055). */
   function position(): number | null {
     const element = video.current;
     if (!positioned.current || element === null) return null;
-    // A copied resume starts on a keyframe, a fraction of a second (ADR-0023).
-    return Math.floor(offsetSec + element.currentTime);
+    return Math.floor(element.currentTime);
   }
 
   /** Saves run one after another, so an older position can never land last. */
@@ -146,16 +231,19 @@ export function PlayerDialog({
     return saves.current;
   }
 
+  function positionKnown(): void {
+    if (!jumping.current) positioned.current = true;
+  }
+
   /**
-   * Direct play seeks in the file; an HLS session starts at `offsetSec`, so it seeks the
-   * rest of the way (a copied resume starts on an earlier keyframe, ADR-0023).
+   * The server's effective start: it starts over when the asked one is past the end. Direct play
+   * seeks here; an HLS source goes there itself. Either way `seeked` tells when it is shown.
    */
   function seekToStart(): void {
     const element = video.current;
-    // The server's effective start: it starts over when the asked one is past the end.
-    const seek = (start?.startSec ?? startSec) - offsetSec;
-    if (element !== null && seek > 0) element.currentTime = seek;
-    positioned.current = true;
+    if (element === null || start === null) return;
+    if (start.startSec === 0) positionKnown();
+    else if (start.mode === 'direct') element.currentTime = start.startSec;
   }
 
   /**
@@ -193,28 +281,34 @@ export function PlayerDialog({
   useEffect(() => {
     const element = video.current;
     if (start?.mode !== 'hls' || element === null) return;
-    let detach: (() => void) | null = null;
     let active = true;
     const run = async (): Promise<void> => {
-      let cleanup: () => void;
+      let attached: HlsSource;
+      const stream = { ...start, durationSec: item.durationSec };
+      // The session of a held source is being closed: its errors are expected.
+      const onFatal = (): void => {
+        if (active && !jumping.current) fail();
+      };
       try {
-        cleanup = await attach(element, start.url, fail);
+        attached = await attach(element, stream, { onFatal, onJump: jump });
       } catch {
         // The hls.js chunk could not be loaded.
         if (active) fail();
         return;
       }
-      if (active) detach = cleanup;
-      else cleanup();
+      if (active) source.current = attached;
+      else attached.detach();
     };
     void run();
     const timer = setInterval(() => void api.heartbeat(start.sessionId), HEARTBEAT_MS);
     return () => {
       active = false;
       clearInterval(timer);
-      detach?.();
+      source.current?.detach();
+      source.current = null;
     };
-    // `fail` only sets state, so it is left out: a new closure must not re-attach hls.js.
+    // `fail` and `jump` read refs and set state, so they are left out: a new closure must not
+    // re-attach hls.js.
   }, [api, attach, start]);
 
   return (
@@ -241,17 +335,21 @@ export function PlayerDialog({
           {status.message}
         </p>
       )}
-      {status.kind === 'starting' && (
-        <output className="player__status muted">Preparing playback…</output>
-      )}
-      {start !== null && (
+      {status.kind === 'ready' && (
         <video
           ref={video}
           className="player__video"
-          src={start.mode === 'direct' ? start.url : undefined}
+          src={status.start.mode === 'direct' ? status.start.url : undefined}
           controls
-          autoPlay
+          autoPlay={status.playing}
           onLoadedMetadata={seekToStart}
+          onSeeked={positionKnown}
+          onPlay={() => {
+            // Also sent by Chromium at the end of a drag, which it starts by pausing.
+            if (!jumping.current) return;
+            playing.current = true;
+            video.current?.pause();
+          }}
           onPause={() => void save()}
           onTimeUpdate={checkFinished}
           onEnded={() => {
@@ -259,19 +357,22 @@ export function PlayerDialog({
           }}
           // In HLS mode hls.js reports fatal errors itself; a detach (re-render, close) also
           // fires `error` on the element and must not count as a failure.
-          onError={start.mode === 'direct' ? fail : undefined}
+          onError={status.start.mode === 'direct' ? fail : undefined}
         >
-          {/* UC10: shifted by the server so cues match an HLS timeline starting at the offset. */}
+          {/* UC10: unshifted, the player's time is the film's time in every mode (ADR-0055). */}
           {subtitleTracks(item.streams).map((track) => (
             <track
               key={track.index}
               kind="subtitles"
-              src={subtitleUrl(item.id, track.index, offsetSec)}
+              src={subtitleUrl(item.id, track.index, 0)}
               label={languageLabel(track.language) ?? `Track ${track.index + 1}`}
               srcLang={track.language ?? undefined}
             />
           ))}
         </video>
+      )}
+      {(status.kind === 'starting' || (status.kind === 'ready' && status.jumping)) && (
+        <output className="player__status muted">Preparing playback…</output>
       )}
       {/* Announced when it appears: focus stays on the video (spec UC7). */}
       <div aria-live="polite" className="player__next">

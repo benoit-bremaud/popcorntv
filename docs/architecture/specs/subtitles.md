@@ -22,7 +22,7 @@ as WebVTT, in direct play and in HLS alike.
 - **R4** `?offsetSec=` (number ≥ 0 up to 7 days, default 0; a copied resume starts on a keyframe, ADR-0023) shifts every cue back by that many
   seconds and drops the cues that ended before it, so the track matches an HLS timeline
   that starts at `offsetSec` (ADR-0007 §2, ADR-0009 §3). Direct play passes 0,
-  and so does HLS once its playlist carries the film's time (ADR-0055, proposed).
+  and so does HLS once its playlist carries the film's time (ADR-0055).
 - **R5** The web player adds one `<track kind="subtitles">` per offered track, labelled
   with a readable language name, the code as fallback or `Track N` when missing.
   None is enabled by default.

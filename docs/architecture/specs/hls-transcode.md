@@ -5,7 +5,7 @@
 > [jump](../diagrams/playback/02-sequence-jump-in-a-title.md),
 > [state](../diagrams/playback/05-state-playback-session.md)
 > **Issue**: #8 · **Related ADRs**: ADR-0001, ADR-0004, ADR-0005, ADR-0006,
-> ADR-0055 (proposed, #645: R7, R8, §2.4 and extension 5d)
+> ADR-0055 (#645: R7, R8, §2.4 and extension 5d)
 > Format: Cockburn casual use case.
 
 ## 1. Requirements
@@ -85,7 +85,7 @@ A pure function builds the text.
 | Value | Rule |
 | ----- | ---- |
 | Length of the bar | `durationSec` of the title, or of the start answer for a film that arrives, given to hls.js at attachment; unknown → not given |
-| First position | `startSec`, given to hls.js as its start position, and set on the element at `loadedmetadata` in every mode (native HLS included) |
+| First position | `startSec`. hls.js receives it as its start position and goes there itself; in direct play and native HLS the element is moved at `loadedmetadata`. When the first picture comes a fraction of a second later (copied sound, converted video), the player goes to that picture |
 | Position known | once the picture at the first position is ready; false again from a jump until the picture of the new session. Nothing is saved while it is false: timer, pause, close, next episode |
 | Position saved | the element's own time, floored: `offsetSec` is no longer added |
 | Subtitles | requested with `offsetSec=0` |
@@ -100,6 +100,8 @@ A pure function builds the text.
 - The player notes whether the film was playing, pauses it, and stops the loading of the old hls.js.
   That instance is destroyed only when the new one attaches, so the bar stays usable. The film
   plays again only if it was playing.
+- Chromium pauses the film during a drag of the bar and sends `play` at its end: a `play` received
+  while the jump is prepared means *play once ready*.
 - hls.js can move the position by itself to skip a hole. It reports `bufferSeekOverHole` first: the
   move that follows, while a jump is pending, is not the viewer's and is ignored.
 - From the first move until the new session attaches, every move of the viewer sets the new target,

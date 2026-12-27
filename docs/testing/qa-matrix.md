@@ -794,20 +794,20 @@ The runs on the Pi wait for the owner's qualification (#509).
 | E615-01 | Subtle: in a window wider than 16:9, and on a phone in both directions, the whole video stays inside the window and the player does not scroll | Chromium only |
 | E615-02 | On staging, on a wide window: pause, seek bar, volume and full screen are visible without scrolling | To check after the next staging update |
 
-## Playback bar — #645, 2026-12-27 (planned)
+## Playback bar — #645, 2026-12-27
 
-| Case | Evidence | Remaining boundary |
-|---|---|---|
-| E645-01 | A converted film shows its real length from the first picture | Planned |
-| E645-02 | Subtle: resume a converted and a copied film: the bar, the saved position and the subtitles all give the film's time | Planned |
-| E645-03 | Jump past the converted part, then before the resume point: the picture matches the bar | Planned |
-| E645-04 | Subtle: drag the bar back and forth quickly, then close: one session at most stays open, none after closing | Planned |
-| E645-05 | Subtle: jump while paused stays paused; jump with the second audio track keeps it | Planned |
-| E645-06 | Film played while it arrives: real length, and a jump past the converted part gives the message and goes back | Simulated only until #509 |
-| E645-07 | Subtle: copied film with irregular keyframes, resumed: playback goes on while the playlist grows | Planned |
-| E645-08 | Subtle: jump in full screen with subtitles on and a changed volume: all three are kept | Planned |
-| E645-09 | Subtle: resume, then close before the first picture; jump, then close before the picture: the saved position is unchanged | Planned |
-| E645-10 | Subtle: jump while the old slot is still held (`202`, then `busy`): the film restarts without an error | Planned |
-| E645-11 | Subtle: jump one second, then ten seconds before the converted part (WebKit too): playback starts at the point asked | Planned |
-| E645-12 | *Next episode* pressed while a jump starts: the next episode plays, one session open | Planned |
-| E645-13 | On staging, time of a jump on the Pi, on a phone too | To check after the next staging update |
+| Case | Check | Evidence | Remaining boundary |
+|---|---|---|---|
+| E645-01 | A converted film shows its real length from the first picture | Real server and player, synthetic films: Chromium, Firefox, WebKit | Staging |
+| E645-02 | Subtle: resume a converted and a copied film: the bar, the saved position and the subtitles all give the film's time | Real server and player, synthetic films: Chromium, Firefox, WebKit | Staging, a real film |
+| E645-03 | Jump past the converted part, then before the resume point: the picture matches the bar | Real server and player, synthetic films: Chromium, Firefox, WebKit | Staging |
+| E645-04 | Subtle: drag the bar back and forth quickly, then close: one session at most stays open, none after closing | Real server and player, synthetic films: Chromium, Firefox, WebKit; mouse drag in Chromium; `PlayerDialog.test.tsx` | Staging |
+| E645-05 | Subtle: jump while paused stays paused; jump with the second audio track keeps it | Real server and player, synthetic films: Chromium, Firefox, WebKit for the pause; `PlayerDialog.test.tsx` for the audio track | Second audio track by ear |
+| E645-06 | Film played while it arrives: real length, and a jump past the converted part gives the message and goes back | Real player on a stream still being converted: Chromium, Firefox, WebKit; `RetrievedPlayerDialog.test.tsx` | Simulated only until #509 |
+| E645-07 | Subtle: copied film with irregular keyframes, resumed: playback goes on while the playlist grows | Real server and player, synthetic films: Chromium, Firefox, WebKit | Staging, a real film |
+| E645-08 | Subtle: jump in full screen with subtitles on and a changed volume: all three are kept | Chromium: full screen, then subtitles and volume; Firefox: subtitles and volume | The *Preparing playback…* message is hidden in full screen |
+| E645-09 | Subtle: resume, then close before the first picture; jump, then close before the picture: the saved position is unchanged | Real server and player, synthetic films: Chromium, Firefox, WebKit for the close during a jump; `PlayerDialog.test.tsx` | Staging |
+| E645-10 | Subtle: jump while the old slot is still held (`202`, then `busy`): the film restarts without an error | `PlayerDialog.test.tsx` | Staging |
+| E645-11 | Subtle: jump one second, then ten seconds before the converted part (WebKit too): playback starts at the point asked | One second: real server and player, synthetic films: Chromium, Firefox, WebKit. Ten seconds: prototype in the same engines | Staging |
+| E645-12 | *Next episode* pressed while a jump starts: the next episode plays, one session open | `PlayerDialog.test.tsx` | Staging |
+| E645-13 | On staging, time of a jump on the Pi, on a phone too | None yet | To check after the next staging update |

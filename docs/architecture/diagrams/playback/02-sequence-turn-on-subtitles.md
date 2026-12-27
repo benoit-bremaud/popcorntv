@@ -2,7 +2,7 @@
 
 > **Feature**: UC10 Turn on subtitles — [use cases](01-use-case.md),
 > [spec](../../specs/subtitles.md)
-> **Related ADRs**: ADR-0006, ADR-0007, ADR-0009, ADR-0055 (proposed)
+> **Related ADRs**: ADR-0006, ADR-0007, ADR-0009, ADR-0055
 
 ## Context
 

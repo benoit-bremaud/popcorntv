@@ -2,7 +2,7 @@
 
 > **Feature**: UC6 Resume a title, UC7 Play the next episode —
 > [use cases](01-use-case.md), [spec](../../specs/resume-playback.md)
-> **Related ADRs**: ADR-0006, ADR-0007, ADR-0055 (proposed)
+> **Related ADRs**: ADR-0006, ADR-0007, ADR-0055
 
 ## Context
 

@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, expect, it, vi } from 'vitest';
 import type { MoviePlaybackSnapshot } from './movie-playback.js';
 import { RetrievedPlayerDialog } from './RetrievedPlayerDialog.js';
+import type { attachHls, HlsSource } from './hls-source.js';
 import { fakeMoviePlaybackApi, READY_MOVIE } from './movie-playback-test-fixtures.js';
 
 afterEach(() => {
@@ -10,6 +11,8 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
+type Attach = typeof attachHls;
+const SOURCE: HlsSource = { hold: () => undefined, detach: () => undefined };
 const ready: MoviePlaybackSnapshot = {
   readiness: { state: 'buffered', fillRatio: 1, retryAtMs: null, playbackMayPause: true },
   requested: true,
@@ -21,9 +24,9 @@ it('attaches only the admitted HLS session and French captions, retaining buffer
   const api = fakeMoviePlaybackApi();
   let fatal: () => void = () => undefined;
   const detach = vi.fn();
-  const attach = vi.fn(async (_video: HTMLVideoElement, _url: string, fail: () => void) => {
-    fatal = fail;
-    return detach;
+  const attach = vi.fn<Attach>(async (_video, _stream, { onFatal }) => {
+    fatal = onFatal;
+    return { ...SOURCE, detach };
   });
   const retry = vi.fn(async () => {});
   const view = render(
@@ -37,7 +40,12 @@ it('attaches only the admitted HLS session and French captions, retaining buffer
     />,
   );
   await waitFor(() => expect(attach).toHaveBeenCalledTimes(1));
-  expect(attach.mock.calls[0]?.[1]).toBe(READY_MOVIE.playback.url);
+  expect(attach.mock.calls[0]?.[1]).toEqual({
+    url: READY_MOVIE.playback.url,
+    startSec: 0,
+    offsetSec: 0,
+    durationSec: READY_MOVIE.durationSec,
+  });
   const video = screen.getByLabelText('Synthetic film');
   const caption = video.querySelector('track');
   expect(caption).toHaveAttribute('src', READY_MOVIE.subtitle.url);
@@ -55,10 +63,10 @@ it('attaches only the admitted HLS session and French captions, retaining buffer
 
 it('disposes late media attachment after unmount', async () => {
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
-  let finish: (cleanup: () => void) => void = () => undefined;
+  let finish: (source: HlsSource) => void = () => undefined;
   const attach = vi.fn(
     async () =>
-      new Promise<() => void>((resolve) => {
+      new Promise<HlsSource>((resolve) => {
         finish = resolve;
       }),
   );
@@ -75,7 +83,7 @@ it('disposes late media attachment after unmount', async () => {
   );
   view.unmount();
   await act(async () => {
-    finish(detach);
+    finish({ ...SOURCE, detach });
   });
   expect(detach).toHaveBeenCalledTimes(1);
 });
@@ -98,7 +106,7 @@ it('bounds heartbeats to one outstanding call and clears them when the player le
       api={api}
       onClose={vi.fn()}
       onRetry={async () => {}}
-      attach={async () => () => {}}
+      attach={async () => SOURCE}
     />,
   );
   await act(async () => {
@@ -155,7 +163,7 @@ it('shows preparation progress and permission failures without exposing a video 
 function renderSession() {
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
   const retry = vi.fn(async () => {});
-  const attach = vi.fn(async () => vi.fn());
+  const attach = vi.fn<Attach>(async () => SOURCE);
   render(
     <RetrievedPlayerDialog
       title="Film"
@@ -241,3 +249,48 @@ it.each([
     expect(screen.queryAllByRole('progressbar')).toHaveLength(bars);
   },
 );
+
+function moveTo(video: HTMLElement, toSec: number, seeking = false): void {
+  const element = video as HTMLVideoElement;
+  Object.defineProperty(element, 'seeking', { configurable: true, value: seeking });
+  element.currentTime = toSec;
+  fireEvent.timeUpdate(element);
+}
+
+it('goes back to the last picture when the viewer jumps past the part received (#645)', () => {
+  vi.useFakeTimers();
+  const { video, attach } = renderSession();
+  moveTo(video, 12);
+
+  // A move also sends `timeupdate`: the refused place must not become the last picture.
+  moveTo(video, 80, true);
+  act(() => attach.mock.calls[0]?.[2].onJump(80));
+
+  expect((video as HTMLVideoElement).currentTime).toBe(12);
+  expect(screen.getByText('This part has not arrived yet.')).toBeInTheDocument();
+  expect(attach).toHaveBeenCalledOnce();
+  act(() => vi.advanceTimersByTime(5_000));
+  expect(screen.queryByText('This part has not arrived yet.')).not.toBeInTheDocument();
+});
+
+it('explains a second refused jump for its own five seconds', () => {
+  vi.useFakeTimers();
+  const { attach } = renderSession();
+  act(() => attach.mock.calls[0]?.[2].onJump(80));
+  act(() => vi.advanceTimersByTime(4_000));
+  act(() => attach.mock.calls[0]?.[2].onJump(90));
+
+  act(() => vi.advanceTimersByTime(4_000));
+
+  expect(screen.getByText('This part has not arrived yet.')).toBeInTheDocument();
+});
+
+it('keeps the interruption message when a jump is refused afterwards', () => {
+  const { video, attach } = renderSession();
+  fireEvent.error(video);
+
+  act(() => attach.mock.calls[0]?.[2].onJump(80));
+
+  expect(screen.getByText(/Playback was interrupted/)).toBeInTheDocument();
+  expect(screen.queryByText('This part has not arrived yet.')).not.toBeInTheDocument();
+});

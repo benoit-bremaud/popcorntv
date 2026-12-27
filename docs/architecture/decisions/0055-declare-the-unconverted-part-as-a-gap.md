@@ -3,10 +3,10 @@
 The bar of a converted film shows the film's own time and length, and a jump outside the converted
 part starts a new session at that point.
 
-- Status: proposed (awaiting the owner's validation, #645)
+- Status: accepted by the owner 2026-12-27 (#645)
 - Date: 2026-12-27
 - Deciders: owner
-- Amends, once accepted: [ADR-0006](0006-hls-transcode.md) §2 (no jump past the written part),
+- Amends: [ADR-0006](0006-hls-transcode.md) §2 (no jump past the written part),
   [ADR-0007](0007-resume-playback.md) §2 (the HLS timeline starts at 0), and the use of the shifted
   cues of [ADR-0009](0009-subtitles-webvtt.md) §3
 - Related: #645, [ADR-0023](0023-copied-resume-keyframe-offset.md),
@@ -81,6 +81,18 @@ film.
   paused stays paused.
 - Two-hour film (synthetic, small pictures): resume at 1:50:05, jumps to 50:00 and 1:58:20, all
   correct. Each jump took 4 to 11 s on a very busy PC.
+
+Then the delivered code, 2026-12-27: real server, FFmpeg and player, in the same three engines, with a
+copied and a converted 90 s film.
+
+- Start, resume, jumps forward and back, quick moves, jump while paused, closing during a jump and end
+  of film: all correct, with subtitles at the right time.
+- In Chromium, a click and a drag on the bar, an arrow key and a jump in full screen: all correct.
+- Player of an arriving film, on a stream still being converted: real length, refused jump back to the
+  last picture with its message, playing or paused as before.
+- Found and fixed: a converted film stayed frozen after a jump, because its first picture came 0.46 s
+  after the point asked.
+- WebKit on Linux loses a volume changed in the instant before a jump; an earlier change is kept.
 
 Not proved: a real iPhone or Safari, the time a jump takes on the Pi, a real film of full size.
 
