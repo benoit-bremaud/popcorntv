@@ -258,20 +258,23 @@ def test_first_run_creates_the_account_then_the_recorded_source(world: World) ->
         "sort": 1,
         "type": 1,
     }
-    assert (source["enable"], source["redirect"]) == (True, False)
+    assert source["enable"] is True
+    assert source["redirect"] is False
 
 
 def test_second_run_only_tests_and_gives_the_same_number(ready: World) -> None:
-    before = deepcopy((ready.host, ready.sources))
+    host, sources = deepcopy((ready.host, ready.sources))
     assert ready.run(PASSWORD) == 1
     assert ready.changes() == ["POST /api/v1/indexer/test"]
-    assert (ready.host, ready.sources) == before
+    assert ready.host == host
+    assert ready.sources == sources
 
 
 def test_an_interrupted_run_continues_with_the_missing_source(world: World) -> None:
     world.test_status = 400
     world.refused("indexer_test_failed", PASSWORD, PASSWORD)
-    assert world.host["username"] == "owner" and world.sources == []
+    assert world.host["username"] == "owner"
+    assert world.sources == []
     world.test_status = 200
     assert world.run(PASSWORD) == 1
 
@@ -286,7 +289,8 @@ def test_no_secret_is_in_an_argument_or_an_output(
     assert json.loads(seen.out) == {"indexerId": 1}
     arguments = [argument for command in world.commands for argument in command]
     assert not any(map(shows_a_secret, [*arguments, seen.out, seen.err, caplog.text]))
-    assert shows_a_secret("password=" + PASSWORD) and shows_a_secret(world.sent)
+    assert shows_a_secret("password=" + PASSWORD)
+    assert shows_a_secret(world.sent)
     assert shows_a_secret(world.sent.replace(KEY, ""))
     assert os.environ["DOCKER_HOST"] == "unix:///var/run/docker.sock"
 
@@ -409,7 +413,8 @@ def test_a_prowlarr_that_starts_slowly_is_waited_for(world: World) -> None:
 def test_a_prowlarr_that_never_answers_is_refused(world: World) -> None:
     world.answers["GET /ping"] = "\n503"
     world.refused("indexer_prowlarr_not_ready", PASSWORD, PASSWORD)
-    assert world.elapsed == 60 and world.changes() == []
+    assert world.elapsed == 60
+    assert world.changes() == []
 
 
 CONTENTS: dict[str, tuple[str, Callable[[World], object]]] = {
@@ -497,7 +502,8 @@ def test_a_second_source_is_refused(ready: World) -> None:
 def test_a_prowlarr_that_hangs_is_refused_within_one_minute(world: World) -> None:
     world.lost["GET /ping"] = True
     world.refused("indexer_prowlarr_not_ready")
-    assert 55 <= world.elapsed <= 60
+    assert world.elapsed >= 55
+    assert world.elapsed <= 60
 
 
 @pytest.mark.parametrize("recovers", [True, False])
@@ -511,7 +517,8 @@ def test_a_slow_definition_read_is_tried_again_within_two_minutes(
         assert world.run(PASSWORD, PASSWORD) == 1
     else:
         world.refused("indexer_definition_missing")
-        assert world.requests.count(name) == 2 and world.elapsed <= 120
+        assert world.requests.count(name) == 2
+        assert world.elapsed <= 120
     assert world.elapsed >= 60
 
 
@@ -532,7 +539,8 @@ def test_a_late_definition_is_waited_for(world: World) -> None:
 def test_a_missing_definition_is_refused_before_the_password(world: World) -> None:
     world.schema = []
     world.refused("indexer_definition_missing")
-    assert world.elapsed == 120 and world.changes() == []
+    assert world.elapsed == 120
+    assert world.changes() == []
 
 
 @pytest.mark.parametrize(

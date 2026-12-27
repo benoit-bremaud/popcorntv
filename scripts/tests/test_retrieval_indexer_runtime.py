@@ -194,7 +194,9 @@ def test_the_real_prowlarr_gets_its_account_and_one_tested_source(
     logs = docker("logs", session.prowlarr) + "".join(
         path.read_text(errors="replace") for path in session.config.glob("logs/*.txt")
     )
-    assert logs and session.key not in logs and not shows_a_secret(logs)
+    assert logs
+    assert session.key not in logs
+    assert not shows_a_secret(logs)
 
 
 def test_a_request_left_by_ctrl_c_is_seen_and_the_health_check_is_not(
