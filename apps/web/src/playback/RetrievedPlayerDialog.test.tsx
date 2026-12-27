@@ -294,3 +294,27 @@ it('keeps the interruption message when a jump is refused afterwards', () => {
   expect(screen.getByText(/Playback was interrupted/)).toBeInTheDocument();
   expect(screen.queryByText('This part has not arrived yet.')).not.toBeInTheDocument();
 });
+
+it('does not refuse its own return to the last picture', () => {
+  const { video, attach } = renderSession();
+  moveTo(video, 18.01);
+  const moves = vi.spyOn(video as HTMLVideoElement, 'currentTime', 'set');
+
+  act(() => attach.mock.calls[0]?.[2].onJump(18.01));
+
+  expect(moves).not.toHaveBeenCalled();
+  expect(screen.queryByText('This part has not arrived yet.')).not.toBeInTheDocument();
+});
+
+it('drops the refusal at the next move of the viewer, not at its own return', () => {
+  const { video, attach } = renderSession();
+  moveTo(video, 12);
+  act(() => attach.mock.calls[0]?.[2].onJump(80));
+
+  fireEvent.seeking(video);
+  expect(screen.getByText('This part has not arrived yet.')).toBeInTheDocument();
+
+  (video as HTMLVideoElement).currentTime = 5;
+  fireEvent.seeking(video);
+  expect(screen.queryByText('This part has not arrived yet.')).not.toBeInTheDocument();
+});

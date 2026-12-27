@@ -157,12 +157,13 @@ export function registerSessionRoutes(app: FastifyInstance, deps: SessionRoutesD
     }
     const path = deps.sessions.filePath(id, file);
     if (path === null) return reply.code(404).send(apiError('segment_not_found'));
+    // Read now: a close during the reads below forgets it.
+    const offsetSec = deps.sessions.offsetSec(id);
     const handle = await openOrNull(path);
     // Not written yet, or removed by a concurrent close.
     if (handle === null) return reply.code(404).send(apiError('segment_not_found'));
     reply.code(200).header('Cache-Control', 'no-store');
     if (file === PLAYLIST_NAME) {
-      const offsetSec = deps.sessions.offsetSec(id);
       const written = await readAndClose(handle);
       return reply
         .header('Content-Type', 'application/vnd.apple.mpegurl')

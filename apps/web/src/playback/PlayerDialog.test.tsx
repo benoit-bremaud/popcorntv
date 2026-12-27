@@ -857,6 +857,35 @@ describe('PlayerDialog jump outside the converted part (#645)', () => {
     await waitFor(() => expect(api.save).toHaveBeenCalledWith('kid', 'e1', 80));
   });
 
+  it('does not save the place asked when the browser pauses before it announces the move', async () => {
+    const { api, element, jump, wait } = await playingFilm();
+    api.start.mockResolvedValue('failed');
+    const seeking = vi.spyOn(element, 'seeking', 'get').mockReturnValue(true);
+
+    element.currentTime = 95;
+    fireEvent.pause(element);
+    fireEvent.timeUpdate(element);
+    jump(95);
+    seeking.mockReturnValue(false);
+    await wait(300);
+    fireEvent.click(screen.getByRole('button', { name: 'Close player' }));
+
+    expect(api.save).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /Next episode/ })).toBeNull();
+  });
+
+  it('plays on when Play is pressed after the new session, before its picture', async () => {
+    const { element, jump, wait } = await playingFilm(true);
+
+    jump(80);
+    await wait(300);
+    fireEvent.play(element);
+    jump(10);
+    await wait(300);
+
+    expect(element.autoplay).toBe(true);
+  });
+
   it('keeps playing when the viewer moves again before the new picture', async () => {
     const { api, element, jump, wait } = await playingFilm();
     api.start.mockResolvedValueOnce(session('s2', 80)).mockResolvedValueOnce(session('s3', 10));

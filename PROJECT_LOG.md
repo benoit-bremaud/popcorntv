@@ -10,7 +10,8 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
 - The bar of a converted film shows its own time and length. A jump outside the converted part restarts there; a
   film still arriving goes back to the last picture with a message.
 - Tried with the real server and player in Chromium, Firefox and WebKit. That trial found a converted film frozen
-  after a jump, now fixed. Not proved: Safari, the Pi, a full-size film.
+  after a jump, now fixed. The review found a position saved too early and a refused jump without end, fixed too.
+  Not proved: Safari, the Pi, a full-size film.
 
 ## 2026-12-27 — Pi staging updated to `27fe7ab`
 

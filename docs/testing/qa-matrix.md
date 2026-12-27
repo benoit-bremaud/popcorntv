@@ -810,4 +810,6 @@ The runs on the Pi wait for the owner's qualification (#509).
 | E645-10 | Subtle: jump while the old slot is still held (`202`, then `busy`): the film restarts without an error | `PlayerDialog.test.tsx` | Staging |
 | E645-11 | Subtle: jump one second, then ten seconds before the converted part (WebKit too): playback starts at the point asked | One second: real server and player, synthetic films: Chromium, Firefox, WebKit. Ten seconds: prototype in the same engines | Staging |
 | E645-12 | *Next episode* pressed while a jump starts: the next episode plays, one session open | `PlayerDialog.test.tsx` | Staging |
+| E645-14 | Subtle: click far ahead on the bar of a playing film, close at once: the film resumes where it was, not at the click | Chromium, native bar; `PlayerDialog.test.tsx` | Staging, Firefox and Safari by hand |
+| E645-15 | Subtle: arriving film that has caught up with what arrived, jump ahead: one return, then it goes on when more arrives | Chromium, Firefox, WebKit; `RetrievedPlayerDialog.test.tsx` | Simulated only until #509 |
 | E645-13 | On staging, time of a jump on the Pi, on a phone too | None yet | To check after the next staging update |

@@ -7,10 +7,10 @@ part starts a new session at that point.
 - Date: 2026-12-27
 - Deciders: owner
 - Amends: [ADR-0006](0006-hls-transcode.md) §2 (no jump past the written part),
-  [ADR-0007](0007-resume-playback.md) §2 (the HLS timeline starts at 0), and the use of the shifted
+  [ADR-0007](0007-resume-playback.md) §2 (the HLS timeline starts at 0), the sum
+  `offsetSec + currentTime` of [ADR-0023](0023-copied-resume-keyframe-offset.md), and the use of the shifted
   cues of [ADR-0009](0009-subtitles-webvtt.md) §3
-- Related: #645, [ADR-0023](0023-copied-resume-keyframe-offset.md),
-  [ADR-0051](0051-custom-player-controls-with-an-in-player-track-panel.md),
+- Related: #645, [ADR-0051](0051-custom-player-controls-with-an-in-player-track-panel.md),
   [sequence](../diagrams/playback/02-sequence-jump-in-a-title.md)
 
 ## Context
@@ -94,6 +94,11 @@ copied and a converted 90 s film.
   after the point asked.
 - WebKit on Linux loses a volume changed in the instant before a jump; an earlier change is kept.
 
+- The review found, and the browsers reproduced: a click on the bar could save the place asked before the
+  jump; a refused jump at the very end of an arriving film was refused again without end in WebKit. Fixed.
+- One WebKit run, on a PC under heavy load, stayed without a picture after three quick moves. More than
+  ten repeats passed: not reproduced, not explained.
+
 Not proved: a real iPhone or Safari, the time a jump takes on the Pi, a real film of full size.
 
 ## Consequences
@@ -104,6 +109,8 @@ Not proved: a real iPhone or Safari, the time a jump takes on the Pi, a real fil
 - A film played while it arrives cannot restart elsewhere: its bytes come in order. A jump past the
   converted part goes back to the picture shown before, with a message. The jump of REQ-50 stays
   open.
+- hls.js reads a growing playlist again after about one target duration. A jump that lands just before a
+  distant keyframe of a copied film can therefore wait that long (15 s with keyframes 15 s apart).
 - When the length is unknown, the bar still grows as before.
 - Browsers without Media Source Extensions (iOS before 17.1) read the same playlist natively: real
   time expected, growing length, no jump outside the converted part. Not tested.

@@ -214,10 +214,13 @@ export function PlayerDialog({
     return result;
   }
 
-  /** The film's time of the picture on screen, whatever the mode (ADR-0055). */
+  /**
+   * The film's time of the picture on screen, whatever the mode (ADR-0055). None during a move: the
+   * browser pauses first, with the element already at the place asked, and announces the move after.
+   */
   function position(): number | null {
     const element = video.current;
-    if (!positioned.current || element === null) return null;
+    if (!positioned.current || element === null || element.seeking) return null;
     return Math.floor(element.currentTime);
   }
 
@@ -346,9 +349,8 @@ export function PlayerDialog({
           onSeeked={positionKnown}
           onPlay={() => {
             // Also sent by Chromium at the end of a drag, which it starts by pausing.
-            if (!jumping.current) return;
             playing.current = true;
-            video.current?.pause();
+            if (jumping.current) video.current?.pause();
           }}
           onPause={() => void save()}
           onTimeUpdate={checkFinished}

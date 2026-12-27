@@ -76,6 +76,11 @@ function PreparationMessage({
 /** How long a refused jump is explained (spec hls-transcode 5h). */
 const REFUSED_MS = 5_000;
 
+/** The player's own return to the last picture, not a move of the viewer. */
+function isReturn(toSec: number, shownSec: number): boolean {
+  return Math.abs(toSec - shownSec) < 0.01;
+}
+
 function noticeText(interrupted: boolean, refused: boolean, waiting: boolean): string {
   if (interrupted)
     return 'Playback was interrupted. Buffered video can finish; retry starts from the beginning.';
@@ -147,7 +152,8 @@ export function RetrievedPlayerDialog({
     let explained: ReturnType<typeof setTimeout> | undefined;
     shown.current = 0;
     /** The bytes come in order: no session can start further on (ADR-0055). */
-    const refuse = () => {
+    const refuse = (toSec: number) => {
+      if (isReturn(toSec, shown.current)) return;
       element.currentTime = shown.current;
       setRefused(true);
       clearTimeout(explained);
@@ -242,6 +248,9 @@ export function RetrievedPlayerDialog({
             onTimeUpdate={(event) => {
               const element = event.currentTarget;
               if (!element.seeking) shown.current = element.currentTime;
+            }}
+            onSeeking={(event) => {
+              if (!isReturn(event.currentTarget.currentTime, shown.current)) setRefused(false);
             }}
             onWaiting={() => setWaitingSession(session.playback.sessionId)}
             onPlaying={() =>

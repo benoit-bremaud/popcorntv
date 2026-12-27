@@ -194,6 +194,7 @@ describe('attachHls jumps', () => {
   it.each([
     ['inside', 35],
     ['at the end of', 40],
+    ['just after the end of', 40.4],
     ['at the start of', 28.3],
     ['on the rounded keyframe of', 28],
   ])('plays a move %s the converted part in the same session', async (_case, toSec) => {
@@ -252,11 +253,43 @@ describe('attachHls jumps', () => {
     buffered();
     expect(element.currentTime).toBe(30);
     buffered(30.456);
-    expect(element.currentTime).toBe(30.456);
+    expect(element.currentTime).toBeCloseTo(30.466, 6);
 
     element.currentTime = 29;
     buffered(30.456);
     expect(element.currentTime).toBe(29);
+  });
+
+  it('goes to the first picture again when the viewer moves just before it', async () => {
+    const { buffered, element, move, onJump, written } = await attached();
+    written(40);
+    buffered(28.7);
+
+    move(28.4);
+
+    expect(element.currentTime).toBeCloseTo(28.71, 6);
+    expect(onJump).not.toHaveBeenCalled();
+  });
+
+  it('moves once when the browser truncates the position it is given (Chromium)', async () => {
+    const { buffered, element, onJump, written } = await attached();
+    written(40);
+    let at = 28.4;
+    let moves = 0;
+    Object.defineProperty(element, 'currentTime', {
+      get: () => at,
+      set: (toSec: number) => {
+        at = toSec - 0.000001;
+        moves += 1;
+        if (moves < 10) element.dispatchEvent(new Event('seeking'));
+      },
+    });
+
+    buffered(28.7);
+
+    expect(moves).toBe(1);
+    expect(at).toBeGreaterThan(28.7);
+    expect(onJump).not.toHaveBeenCalled();
   });
 
   it('stays at the asked start when the converted part begins before it', async () => {

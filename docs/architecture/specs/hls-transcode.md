@@ -85,11 +85,11 @@ A pure function builds the text.
 | Value | Rule |
 | ----- | ---- |
 | Length of the bar | `durationSec` of the title, or of the start answer for a film that arrives, given to hls.js at attachment; unknown → not given |
-| First position | `startSec`. hls.js receives it as its start position and goes there itself; in direct play and native HLS the element is moved at `loadedmetadata`. When the first picture comes a fraction of a second later (copied sound, converted video), the player goes to that picture |
-| Position known | once the picture at the first position is ready; false again from a jump until the picture of the new session. Nothing is saved while it is false: timer, pause, close, next episode |
+| First position | `startSec`. hls.js receives it as its start position and goes there itself; in direct play and native HLS the element is moved at `loadedmetadata`. When the first picture comes a fraction of a second later (copied sound, converted video), the player goes to that picture, 0.01 s after its start because Chromium truncates the position it is given |
+| Position known | once the picture at the first position is ready; false during any move, and from a jump until the picture of the new session. Nothing is saved while it is false: timer, pause, close, next episode |
 | Position saved | the element's own time, floored: `offsetSec` is no longer added |
 | Subtitles | requested with `offsetSec=0` |
-| Converted part | from `offsetSec` to the end of the last playlist segment |
+| Converted part | from `offsetSec` to the end of the last playlist segment, each edge within 0.5 s: playlist times and real pictures differ by a fraction |
 
 **Jump** to `t` outside the converted part of a library film (extensions 5d to 5g):
 
@@ -158,7 +158,8 @@ Extensions:
 - 5g. FFmpeg has written the last segment → a jump after it stays in the session, which ends there.
 - 5h. A film played while it arrives, jump past the converted part → the player goes back to the last
   position shown before the jump (never recorded while a jump is in progress) and says *This part
-  has not arrived yet.* until the next jump or for 5 s. After an interruption, the interruption
+  has not arrived yet.* until the
+  viewer's next move or for 5 s. That return is not a move of the viewer and is never refused. After an interruption, the interruption
   message stays instead.
 
 ## 4. Non-functional

@@ -25,8 +25,10 @@ export interface HlsSource {
   readonly detach: () => void;
 }
 
-/** The keyframe a copied film starts on is a fraction: a move that close to it is inside. */
+/** Playlist times and real pictures differ by a fraction: a move that close to an edge is inside. */
 const EDGE_TOLERANCE_SEC = 0.5;
+/** Chromium truncates the position it is given: exactly on the first picture lands just before it. */
+const FIRST_PICTURE_MARGIN_SEC = 0.01;
 
 /**
  * Plays an HLS playlist in `video` (ADR-0006 §5, ADR-0055): through hls.js wherever Media
@@ -56,12 +58,15 @@ export async function attachHls(
     });
     // FFmpeg may leave a fraction of a second empty before the first picture (copied sound,
     // converted video). hls.js skips it in a playing film only, and this one waits for a picture.
-    let placed = false;
+    let firstSec: number | null = null;
+    const toFirstPicture = (): void => {
+      if (firstSec !== null && video.currentTime < firstSec)
+        video.currentTime = firstSec + FIRST_PICTURE_MARGIN_SEC;
+    };
     hls.on(Hls.Events.FRAG_BUFFERED, () => {
-      if (placed || held || video.buffered.length === 0) return;
-      placed = true;
-      const firstSec = video.buffered.start(0);
-      if (video.currentTime < firstSec) video.currentTime = firstSec;
+      if (firstSec !== null || held || video.buffered.length === 0) return;
+      firstSec = video.buffered.start(0);
+      toFirstPicture();
     });
     const onSeeking = (): void => {
       if (ownMove) {
@@ -70,8 +75,10 @@ export async function attachHls(
       }
       const toSec = video.currentTime;
       const inside =
-        endSec === null || (toSec >= stream.offsetSec - EDGE_TOLERANCE_SEC && toSec <= endSec);
+        endSec === null ||
+        (toSec >= stream.offsetSec - EDGE_TOLERANCE_SEC && toSec <= endSec + EDGE_TOLERANCE_SEC);
       if (held || !inside) onJump(toSec);
+      else toFirstPicture();
     };
     video.addEventListener('seeking', onSeeking);
     hls.loadSource(stream.url);
