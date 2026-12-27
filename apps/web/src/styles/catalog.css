@@ -669,11 +669,13 @@
   border-radius: var(--radius-pill);
 }
 
-/* Above the native controls, out of the way of the seek bar. */
+/* Under the close button, centred: native controls sit at the bottom, and in Safari in the top corners too (#648). */
 .player__next {
   position: absolute;
-  right: var(--space-4);
-  bottom: calc(var(--space-6) * 2);
+  inset-inline: var(--space-4);
+  inset-block-start: calc(var(--touch-target) + var(--space-5));
+  inline-size: fit-content;
+  margin-inline: auto;
   animation: fade var(--duration-overlay) var(--ease-out) both;
 }
 

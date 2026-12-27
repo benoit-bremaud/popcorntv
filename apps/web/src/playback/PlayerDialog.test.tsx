@@ -519,6 +519,35 @@ describe('PlayerDialog next episode', () => {
     expect(screen.getByRole('button', { name: 'Next episode: Second ▶' })).toBeInTheDocument();
   });
 
+  it.each([
+    { state: 'leaves full screen at the end', next: following, leaves: 1 },
+    { state: 'stays in full screen after the last episode', next: null, leaves: 0 },
+  ])('$state, where the button would be hidden (#648)', async ({ next, leaves }) => {
+    const exit = vi.fn(async () => undefined);
+    render(
+      <PlayerDialog
+        profileId="kid"
+        item={episode}
+        directPlay
+        next={next}
+        onClose={vi.fn()}
+        api={fakeApi(DIRECT)}
+      />,
+    );
+    const element = await videoOf();
+    // jsdom has no full screen: both members are own properties, removed below.
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: element });
+    Object.defineProperty(document, 'exitFullscreen', { configurable: true, value: exit });
+    try {
+      fireEvent.ended(element);
+
+      expect(exit).toHaveBeenCalledTimes(leaves);
+    } finally {
+      Reflect.deleteProperty(document, 'fullscreenElement');
+      Reflect.deleteProperty(document, 'exitFullscreen');
+    }
+  });
+
   it('does not trust a growing HLS duration when the file duration is unknown', async () => {
     render(
       <PlayerDialog
