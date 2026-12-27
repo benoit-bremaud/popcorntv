@@ -160,6 +160,9 @@ Extensions:
   position shown before the jump (never recorded while a jump is in progress) and says *This part
   has not arrived yet.* until the viewer's next move or for 5 s. That return is not a move of the
   viewer and is never refused. After an interruption, the interruption message stays instead.
+- 5i. A film played while it arrives, with `playbackMayPause` → *Playback may pause while more video
+  arrives.* shows at the start, until 5 s of playback without a wait or a pause, and at the latest
+  when the playlist is closed. Then only a real wait shows a message, *Waiting for more video…* (#649).
 
 ## 4. Non-functional
 
