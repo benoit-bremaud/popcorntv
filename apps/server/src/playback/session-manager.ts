@@ -63,6 +63,8 @@ interface Session {
   readonly owner: string;
   readonly role: Role;
   readonly dir: string;
+  /** Media time at which FFmpeg really started; its playlist is served from there (ADR-0055). */
+  readonly offsetSec: number;
   readonly handle: TranscodeHandle;
   readonly timer: NodeJS.Timeout;
 }
@@ -215,7 +217,7 @@ export class SessionManager {
         await this.remove(dir);
         return { kind: 'failed' };
       }
-      this.registerSession(id, opener, dir, handle, source);
+      this.registerSession(id, opener, { dir, offsetSec, handle }, source);
       transferred = true;
 
       const deadline = Date.now() + this.readyTimeoutMs;
@@ -278,16 +280,14 @@ export class SessionManager {
   private registerSession(
     id: string,
     opener: Opener,
-    dir: string,
-    handle: TranscodeHandle,
+    run: Pick<Session, 'dir' | 'offsetSec' | 'handle'>,
     source?: VerifiedSessionSource,
   ): void {
     const timer = setTimeout(() => void this.close(id, 'idle'), this.idleMs);
     this.sessions.set(id, {
       owner: opener.userId,
       role: opener.role,
-      dir,
-      handle,
+      ...run,
       timer,
       hasCaptions: source?.captions !== undefined,
       ...(source ? { release: source.release } : {}),
@@ -338,7 +338,7 @@ export class SessionManager {
   }
 
   /**
-   * Media time the HLS timeline starts at (ADR-0023): FFmpeg's input `-ss` starts a copied
+   * Media time the converted part starts at (ADR-0023): FFmpeg's input `-ss` starts a copied
    * video on a keyframe before `startSec`, so the probe asks FFmpeg's own seek where; a
    * re-encoded video starts at `startSec`. A failed probe keeps `startSec`, as before #55.
    */
@@ -418,6 +418,11 @@ export class SessionManager {
     )
       return null;
     return join(session.dir, name);
+  }
+
+  /** Media time at which the session's converted part starts; 0 for an unknown session. */
+  offsetSec(id: string): number {
+    return this.sessions.get(id)?.offsetSec ?? 0;
   }
 
   /** Withdraws the session; false means unknown or drain unconfirmed, with capacity retained. */

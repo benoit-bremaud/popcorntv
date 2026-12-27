@@ -220,6 +220,11 @@ stale-while-refresh, 500 titles LRU; link pinned to `https://www.themoviedb.org`
 offer; logos at `w92` via `GET /discover/logo/:file`, issued paths only; web `WhereToWatch` in
 `TitleSheet` and `DetailDialog` (film / series with a `tmdbId`), every offer opens the TMDB
 watch page in a new tab, `noopener noreferrer`; no third-party stream ever touched).
+#645 film time on the playback bar (ADR-0055, spec hls-transcode §2.4: pure `withFilmTime` puts
+`EXT-X-GAP` segments up to `offsetSec` before the converted ones in the served playlist, the web
+gives the known length to hls.js, so the player's time is the film's time everywhere and subtitles
+are asked unshifted; a jump outside the converted part closes the session and opens one there, a
+film still arriving goes back with a message).
 #277 wishlist notifications (spec `docs/architecture/specs/wishlist-notifications.md`, ADR-0030:
 in-app only — `notifications` table + header `NotificationBell` polled every 5 min, `PUT
 …/notifications/read` on open; "my providers" per profile in `profile_providers`, toggled from
@@ -255,7 +260,7 @@ Server layout (flat, component diagram 03): `src/library/` holds the pure `name-
 and `path-guard`, the `ffprobe` runner (only process egress), the `folder-lister` (one-level `readdir` of `MEDIA_ROOT`), the `scanner`, the pure `identity` (carry-over keys, ADR-0018), the `scheduler` (interval rescans, ADR-0016), the per-library
 `lock` (scan + included enrich and explicit enrich never overlap), the Drizzle `repository`
 and the `routes`; `src/playback/` the pure `range` parser, the
-streaming `routes`, the pure `ffmpeg-args`, the `transcoder` (child-process egress to
+streaming `routes`, the pure `ffmpeg-args` and `film-time-playlist` (gap segments, ADR-0055), the `transcoder` (child-process egress to
 FFmpeg sessions, `spawn` injected), the `keyframe-probe` (ADR-0023), the `session-manager` and the `session-routes`; `src/progress/` the `watch_progress`
 `repository` and its `routes`; `src/profiles/` the `profiles` `repository` and its `routes`; `src/discover/` the `wishlist-repository`
 (and the local `tmdb_id` match, the `seen_*` state), the `my-provider-repository`, the

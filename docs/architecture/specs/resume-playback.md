@@ -17,8 +17,8 @@
 - **R4** A title is *finished* when its position is ≥ 90 % of its duration
   (`isFinished`) or it is marked watched (`watched_at`, spec watched-marks R1). A finished title starts over and offers no resume.
 - **R5** Resume works for direct play and HLS through the same `POST /playback/sessions`.
-  HLS cannot seek ahead (EVENT playlist, ADR-0006 §2), so FFmpeg starts at the offset
-  (ADR-0007 §2).
+  In HLS, FFmpeg starts at the offset (ADR-0007 §2); a later jump outside the converted part
+  opens a new session (ADR-0055).
 - **R6** When an episode is finished or ends, the player offers **Next episode** (the
   next one by season, then episode number). Pressing it plays that episode in the same
   player (ADR-0007 §4).
@@ -43,14 +43,15 @@ Primary key `(profile_id, media_id)`: one row per profile and title, upserted.
   `{ mediaId, positionSec, durationSec, finished, updatedAt }`, newest first.
 - `POST /playback/sessions` body gains `startSec?: integer ≥ 0` (default 0). Both
   answers gain `startSec`, the effective resume point (0 when the asked one is at or past
-  the end, 4b), and `offsetSec`, the media time at which the player's timeline starts:
+  the end, 4b), and `offsetSec`, the media time at which the converted part starts:
   - direct → `offsetSec: 0`; the web seeks the `<video>` to `startSec` itself;
   - HLS → FFmpeg gets `-ss` before `-i`. Re-encoded video: `-ss startSec`,
     `offsetSec: startSec`. Copied H.264: FFmpeg starts on a keyframe before `startSec`;
     the server first runs FFmpeg's own seek on one packet to learn where, and answers that
     as `offsetSec` (ADR-0023). A failed probe falls back to `startSec` with a warn log.
 
-  The web always reports `offsetSec + video.currentTime` as the position.
+  The web reports `video.currentTime` as the position: it is the film's time in every mode
+  (ADR-0055).
 
 ### 2.3 Finished
 
@@ -78,9 +79,9 @@ Main scenario:
 4. The server answers direct (`offsetSec: 0`) or opens an HLS session whose FFmpeg
    seeks to 754 s; re-encoded it starts there (`offsetSec: 754`), copied it starts on the
    keyframe before, which the probe reports (e.g. `offsetSec: 750.5`, ADR-0023).
-5. The web seeks to the answer's `startSec − offsetSec` once metadata is loaded, then plays.
+5. The player starts at `startSec` of the film's time, whatever the mode (ADR-0055).
 6. Every 10 s while playing, on pause and on close, the web sends `PUT
-   /profiles/:profileId/media/:id/progress` with `offsetSec + currentTime`.
+   /profiles/:profileId/media/:id/progress` with `currentTime`, which is the film's time.
 7. The viewer closes the player; the last position is saved (`keepalive`) and, once that
    save settled, the detail dialog reloads the progress.
 
@@ -92,11 +93,12 @@ Extensions:
 - 4a. HLS input seeking lands on the keyframe before the offset when the video is copied:
   the picture starts up to one keyframe interval early, and `offsetSec` reports that
   keyframe (ADR-0023, #55), so the timeline, saved positions and subtitle cues stay
-  exact. Only a failed probe reports `startSec` (the pre-#55 drift, logged).
+  exact. The playlist declares the part before that keyframe as a gap
+  (ADR-0055). Only a failed probe reports `startSec` (the pre-#55 drift, logged).
 - 4b. `startSec` at or past the known duration → the server starts over (`offsetSec: 0`),
   so FFmpeg never holds a slot for an empty output. Both `startSec` and `positionSec` are
   capped at one week of media time (400 beyond).
-- 5a. Nothing is saved before `loadedmetadata` and the resume seek, so an early close or
+- 5a. Nothing is saved before the picture at the resume point is ready, so an early close or
   pause cannot overwrite the saved position with 0.
 - 6a. A save fails (network) → ignored; the next one carries the newer position.
 - 6c. Saves are queued one after another, so an older position can never land last.

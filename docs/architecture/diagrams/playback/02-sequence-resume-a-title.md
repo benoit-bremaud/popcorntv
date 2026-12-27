@@ -2,7 +2,7 @@
 
 > **Feature**: UC6 Resume a title, UC7 Play the next episode —
 > [use cases](01-use-case.md), [spec](../../specs/resume-playback.md)
-> **Related ADRs**: ADR-0006, ADR-0007
+> **Related ADRs**: ADR-0006, ADR-0007, ADR-0055
 
 ## Context
 
@@ -43,9 +43,9 @@ sequenceDiagram
     SM->>SM: ffmpeg -ss startSec -i path …
     API-->>P: 201 {mode: hls, sessionId, url, offsetSec}
   end
-  P->>P: on loadedmetadata, currentTime = startSec − offsetSec
+  P->>P: start at startSec in film time (HLS playlist has a gap up to offsetSec)
   loop every 10 s while playing, on pause, on close (keepalive)
-    P->>API: PUT /profiles/:profileId/media/:id/progress {positionSec: offsetSec + currentTime}
+    P->>API: PUT /profiles/:profileId/media/:id/progress {positionSec: currentTime}
     API->>PR: save(profileId, mediaId, clamp(position, duration))
     API-->>P: 204
   end
@@ -62,9 +62,10 @@ sequenceDiagram
 
 ## Notes
 
-- `offsetSec` makes the saved position absolute whatever the mode: direct play seeks in
-  the file, HLS starts FFmpeg at the offset (EVENT playlist, no seek-ahead — ADR-0006).
+- `currentTime` is the film's time whatever the mode: direct play seeks in the file, HLS starts
+  FFmpeg at the offset and its playlist declares the part before it as a gap (ADR-0055). A later
+  jump: [02-sequence-jump-in-a-title](02-sequence-jump-in-a-title.md).
 - HLS input seeking of a copied video lands on an earlier keyframe; the keyframe probe
-  reports it as `offsetSec`, and the web seeks forward by `startSec − offsetSec` (spec 4a,
+  reports it as `offsetSec`, where the gap ends; the player still starts at `startSec` (spec 4a,
   ADR-0023).
 - `nextEpisode` and `isFinished` are pure; no autoplay countdown (ADR-0007 §4).

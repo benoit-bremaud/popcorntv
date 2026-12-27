@@ -73,9 +73,18 @@ function PreparationMessage({
   );
 }
 
-function noticeText(interrupted: boolean, waiting: boolean): string {
+/** How long a refused jump is explained (spec hls-transcode 5h). */
+const REFUSED_MS = 5_000;
+
+/** The player's own return to the last picture, not a move of the viewer. */
+function isReturn(toSec: number, shownSec: number): boolean {
+  return Math.abs(toSec - shownSec) < 0.01;
+}
+
+function noticeText(interrupted: boolean, refused: boolean, waiting: boolean): string {
   if (interrupted)
     return 'Playback was interrupted. Buffered video can finish; retry starts from the beginning.';
+  if (refused) return 'This part has not arrived yet.';
   if (waiting) return 'Waiting for more video…';
   return 'Playback may pause while more video arrives.';
 }
@@ -83,21 +92,24 @@ function noticeText(interrupted: boolean, waiting: boolean): string {
 function PlaybackNotice({
   mayPause,
   waiting,
+  refused,
   interrupted,
   retrying,
   onRestart,
 }: {
   readonly mayPause: boolean;
   readonly waiting: boolean;
+  /** The viewer jumped past the part converted so far. */
+  readonly refused: boolean;
   readonly interrupted: boolean;
   readonly retrying: boolean;
   readonly onRestart: () => Promise<void>;
 }): React.JSX.Element | null {
   const stalled = interrupted || waiting;
-  if (!mayPause && !stalled) return null;
+  if (!mayPause && !stalled && !refused) return null;
   return (
     <div className="retrieved-player__notice">
-      <output>{noticeText(interrupted, waiting)}</output>
+      <output>{noticeText(interrupted, refused, waiting)}</output>
       {stalled && (
         <button className="chip" type="button" disabled={retrying} onClick={() => void onRestart()}>
           Play from beginning
@@ -122,6 +134,9 @@ export function RetrievedPlayerDialog({
   const [failedSession, setFailedSession] = useState<string | null>(null);
   const [waitingSession, setWaitingSession] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
+  const [refused, setRefused] = useState(false);
+  /** Last position shown, to go back to after a refused jump. */
+  const shown = useRef(0);
   const session = snapshot.session;
   const interrupted = session !== null && failedSession === session.playback.sessionId;
   const waiting = session !== null && waitingSession === session.playback.sessionId;
@@ -134,14 +149,29 @@ export function RetrievedPlayerDialog({
     let active = true;
     let detach: (() => void) | undefined;
     let beating = false;
+    let explained: ReturnType<typeof setTimeout> | undefined;
+    shown.current = 0;
+    /** The bytes come in order: no session can start further on (ADR-0055). */
+    const refuse = (toSec: number) => {
+      if (isReturn(toSec, shown.current)) return;
+      element.currentTime = shown.current;
+      setRefused(true);
+      clearTimeout(explained);
+      explained = setTimeout(() => setRefused(false), REFUSED_MS);
+    };
     const fail = () => {
       if (active) setFailedSession(session.playback.sessionId);
     };
     const connect = async () => {
       try {
-        const cleanup = await attach(element, session.playback.url, fail);
-        if (active) detach = cleanup;
-        else cleanup();
+        const { url, startSec, offsetSec } = session.playback;
+        const attached = await attach(
+          element,
+          { url, startSec, offsetSec, durationSec: session.durationSec },
+          { onFatal: fail, onJump: refuse },
+        );
+        if (active) detach = attached.detach;
+        else attached.detach();
       } catch {
         fail();
       }
@@ -163,6 +193,8 @@ export function RetrievedPlayerDialog({
     return () => {
       active = false;
       clearInterval(timer);
+      clearTimeout(explained);
+      setRefused(false);
       element.pause();
       detach?.();
     };
@@ -213,6 +245,13 @@ export function RetrievedPlayerDialog({
             aria-label={title}
             controls
             autoPlay
+            onTimeUpdate={(event) => {
+              const element = event.currentTarget;
+              if (!element.seeking) shown.current = element.currentTime;
+            }}
+            onSeeking={(event) => {
+              if (!isReturn(event.currentTarget.currentTime, shown.current)) setRefused(false);
+            }}
             onWaiting={() => setWaitingSession(session.playback.sessionId)}
             onPlaying={() =>
               setWaitingSession((current) =>
@@ -232,6 +271,7 @@ export function RetrievedPlayerDialog({
           <PlaybackNotice
             mayPause={session.playbackMayPause}
             waiting={waiting}
+            refused={refused}
             interrupted={interrupted}
             retrying={retrying}
             onRestart={restart}

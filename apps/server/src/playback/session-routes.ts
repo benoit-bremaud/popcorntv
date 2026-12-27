@@ -7,6 +7,7 @@ import type { PlaybackStart } from '@popcorntv/shared';
 import { apiError, callerOf, invalid, MEDIA_ROUTE } from '../http.js';
 import { MAX_POSITION_SEC } from '../progress/routes.js';
 import type { LibraryRepository } from '../library/repository.js';
+import { withFilmTime } from './film-time-playlist.js';
 import { PLAYLIST_NAME, RETRIEVED_SUBTITLE_NAME } from './ffmpeg-args.js';
 import { confinedPath } from './routes.js';
 import type { SessionManager } from './session-manager.js';
@@ -42,13 +43,22 @@ async function openOrNull(path: string): Promise<FileHandle | null> {
   }
 }
 
+async function readAndClose(handle: FileHandle): Promise<string> {
+  try {
+    return await handle.readFile('utf8');
+  } finally {
+    await handle.close();
+  }
+}
+
 /**
  * UC5 sessions (spec hls-transcode, ADR-0006): `POST /playback/sessions` (200 direct |
  * 201 hls | 400 | 404 `media_not_found` | 422 `not_playable` | 502 `transcode_failed` |
  * 503 `transcode_busy` when no slot may be taken over, spec R5b), the playlist and segment
  * files, the heartbeat and `DELETE`.
  * UC6 (ADR-0007): the body's optional `startSec` resumes there (start over at or past the
- * end) and both answers carry `offsetSec`, the media time the player's timeline starts at.
+ * end) and both answers carry `offsetSec`, the media time the converted part starts at.
+ * The playlist is served in the film's time (ADR-0055): the part before `offsetSec` is a gap.
  */
 export function registerSessionRoutes(app: FastifyInstance, deps: SessionRoutesDeps): void {
   /** Another user's session answers like an unknown one (spec auth R10). */
@@ -147,16 +157,21 @@ export function registerSessionRoutes(app: FastifyInstance, deps: SessionRoutesD
     }
     const path = deps.sessions.filePath(id, file);
     if (path === null) return reply.code(404).send(apiError('segment_not_found'));
+    // Read now: a close during the reads below forgets it.
+    const offsetSec = deps.sessions.offsetSec(id);
     const handle = await openOrNull(path);
     // Not written yet, or removed by a concurrent close.
     if (handle === null) return reply.code(404).send(apiError('segment_not_found'));
-    let contentType = 'video/mp2t';
-    if (file === PLAYLIST_NAME) contentType = 'application/vnd.apple.mpegurl';
-    else if (file === RETRIEVED_SUBTITLE_NAME) contentType = 'text/vtt; charset=utf-8';
+    reply.code(200).header('Cache-Control', 'no-store');
+    if (file === PLAYLIST_NAME) {
+      const written = await readAndClose(handle);
+      return reply
+        .header('Content-Type', 'application/vnd.apple.mpegurl')
+        .send(withFilmTime(written, offsetSec));
+    }
+    const captions = file === RETRIEVED_SUBTITLE_NAME;
     return reply
-      .code(200)
-      .header('Content-Type', contentType)
-      .header('Cache-Control', 'no-store')
+      .header('Content-Type', captions ? 'text/vtt; charset=utf-8' : 'video/mp2t')
       .send(handle.createReadStream());
   });
 }

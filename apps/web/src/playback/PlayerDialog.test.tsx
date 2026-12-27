@@ -6,8 +6,9 @@ import type { PlaybackStart } from '@popcorntv/shared';
 import { media } from '../test-fixtures.js';
 import { PlayerDialog } from './PlayerDialog.js';
 import type { PlaybackApi } from './PlayerDialog.js';
+import type { attachHls, HlsSource } from './hls-source.js';
 
-const HLS: PlaybackStart = {
+const HLS: Extract<PlaybackStart, { mode: 'hls' }> = {
   mode: 'hls',
   sessionId: 's1',
   url: '/api/playback/sessions/s1/index.m3u8',
@@ -21,11 +22,14 @@ const DIRECT: PlaybackStart = {
   startSec: 0,
   offsetSec: 0,
 };
-const heat = media({ id: 'heat', title: 'Heat' });
+const heat = media({ id: 'heat', title: 'Heat', durationSec: 6000 });
+
+type Attach = typeof attachHls;
+const SOURCE: HlsSource = { hold: () => undefined, detach: () => undefined };
 
 function fakeApi(result: Awaited<ReturnType<PlaybackApi['start']>>) {
   return {
-    start: vi.fn(async () => result),
+    start: vi.fn<PlaybackApi['start']>(async () => result),
     heartbeat: vi.fn(async () => undefined),
     stop: vi.fn(async () => undefined),
     save: vi.fn<PlaybackApi['save']>(async () => undefined),
@@ -40,7 +44,7 @@ describe('PlayerDialog over HLS', () => {
   it('attaches the playlist, then detaches and ends the session on close', async () => {
     const api = fakeApi(HLS);
     const detach = vi.fn();
-    const attach = vi.fn(async () => detach);
+    const attach = vi.fn<Attach>(async () => ({ ...SOURCE, detach }));
     const user = userEvent.setup();
     render(
       <PlayerDialog
@@ -54,10 +58,10 @@ describe('PlayerDialog over HLS', () => {
     );
 
     await waitFor(() => expect(attach).toHaveBeenCalledOnce());
-    const [video, url] = attach.mock.calls[0] as unknown as [HTMLVideoElement, string];
+    const [video, stream] = attach.mock.calls[0] as Parameters<Attach>;
     expect(video.tagName).toBe('VIDEO');
     expect(video.hasAttribute('src')).toBe(false);
-    expect(url).toBe(HLS.url);
+    expect(stream).toMatchObject({ url: HLS.url, startSec: 0, offsetSec: 0, durationSec: 6000 });
 
     await user.click(screen.getByRole('button', { name: 'Close player' }));
     await waitFor(() => expect(api.stop).toHaveBeenCalledWith('s1'));
@@ -73,7 +77,7 @@ describe('PlayerDialog over HLS', () => {
         directPlay={false}
         onClose={onClose}
         api={api}
-        attach={vi.fn(async () => vi.fn())}
+        attach={async () => SOURCE}
       />,
     );
     await waitFor(() => expect(api.start).toHaveBeenCalledOnce());
@@ -94,7 +98,7 @@ describe('PlayerDialog over HLS', () => {
         directPlay={false}
         onClose={vi.fn()}
         api={api}
-        attach={async () => detach}
+        attach={async () => ({ ...SOURCE, detach })}
       />,
     );
     await waitFor(() => expect(document.querySelector('video')).not.toBeNull());
@@ -116,7 +120,7 @@ describe('PlayerDialog over HLS', () => {
           directPlay={false}
           onClose={vi.fn()}
           api={api}
-          attach={async () => () => undefined}
+          attach={async () => SOURCE}
         />
       </StrictMode>,
     );
@@ -129,7 +133,7 @@ describe('PlayerDialog over HLS', () => {
   it('sends a heartbeat every 20 s while open', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const api = fakeApi(HLS);
-    const attach = vi.fn(async () => () => undefined);
+    const attach = vi.fn(async () => SOURCE);
     render(
       <PlayerDialog
         profileId="kid"
@@ -162,7 +166,7 @@ describe('PlayerDialog over HLS', () => {
         directPlay={false}
         onClose={vi.fn()}
         api={api}
-        attach={async () => () => undefined}
+        attach={async () => SOURCE}
       />,
     );
     await waitFor(() => expect(document.querySelector('video')).not.toBeNull());
@@ -182,9 +186,9 @@ describe('PlayerDialog over HLS', () => {
         directPlay={false}
         onClose={vi.fn()}
         api={api}
-        attach={async (_video, _url, onFatal) => {
+        attach={async (_video, _stream, { onFatal }) => {
           onFatal();
-          return () => undefined;
+          return SOURCE;
         }}
       />,
     );
@@ -312,7 +316,7 @@ describe('PlayerDialog resume and progress', () => {
     expect(element.currentTime).toBe(754);
   });
 
-  it('does not seek an HLS stream that already starts at the offset, and saves absolute time', async () => {
+  it("leaves the start of a resumed HLS film to its source, then saves the film's time", async () => {
     const api = fakeApi({ ...HLS, startSec: 754, offsetSec: 754 });
     render(
       <PlayerDialog
@@ -322,20 +326,24 @@ describe('PlayerDialog resume and progress', () => {
         startSec={754}
         onClose={vi.fn()}
         api={api}
-        attach={async () => () => undefined}
+        attach={async () => SOURCE}
       />,
     );
     const element = await videoOf();
 
     fireEvent.loadedMetadata(element);
+    // hls.js goes there itself: a seek of ours would stop it from skipping an empty start.
     expect(element.currentTime).toBe(0);
-    element.currentTime = 12.7;
+    fireEvent.pause(element);
+    expect(api.save).not.toHaveBeenCalled();
+    element.currentTime = 766.7;
+    fireEvent.seeked(element);
     fireEvent.pause(element);
 
     await waitFor(() => expect(api.save).toHaveBeenCalledWith('kid', 'heat', 766));
   });
 
-  it('seeks a copied HLS resume from its keyframe and saves whole seconds', async () => {
+  it('saves whole seconds of a copied HLS film', async () => {
     const api = fakeApi({ ...HLS, startSec: 42, offsetSec: 39.96 });
     render(
       <PlayerDialog
@@ -345,14 +353,14 @@ describe('PlayerDialog resume and progress', () => {
         startSec={42}
         onClose={vi.fn()}
         api={api}
-        attach={async () => () => undefined}
+        attach={async () => SOURCE}
       />,
     );
     const element = await videoOf();
 
     fireEvent.loadedMetadata(element);
-    expect(element.currentTime).toBeCloseTo(2.04, 6);
-    element.currentTime = 0.05;
+    element.currentTime = 40.01;
+    fireEvent.seeked(element);
     fireEvent.pause(element);
 
     await waitFor(() => expect(api.save).toHaveBeenCalledWith('kid', 'heat', 40));
@@ -434,8 +442,8 @@ describe('PlayerDialog resume and progress', () => {
     expect(api.save).toHaveBeenCalledWith('kid', 'heat', 5);
   });
 
-  it('saves nothing before the metadata and the resume seek', async () => {
-    const api = fakeApi(DIRECT);
+  it('saves nothing before the picture at the resume point', async () => {
+    const api = fakeApi({ ...DIRECT, startSec: 754 });
     const user = userEvent.setup();
     render(
       <PlayerDialog
@@ -449,6 +457,8 @@ describe('PlayerDialog resume and progress', () => {
     );
     const element = await videoOf();
 
+    fireEvent.pause(element);
+    fireEvent.loadedMetadata(element);
     fireEvent.pause(element);
     await user.click(screen.getByRole('button', { name: 'Close player' }));
 
@@ -473,7 +483,7 @@ describe('PlayerDialog next episode', () => {
         onNext={onNext}
         onClose={vi.fn()}
         api={api}
-        attach={async () => () => undefined}
+        attach={async () => SOURCE}
       />,
     );
     const element = await videoOf();
@@ -518,7 +528,7 @@ describe('PlayerDialog next episode', () => {
         next={following}
         onClose={vi.fn()}
         api={fakeApi(HLS)}
-        attach={async () => () => undefined}
+        attach={async () => SOURCE}
       />,
     );
     const element = await videoOf();
@@ -585,7 +595,7 @@ describe('PlayerDialog subtitles', () => {
     ],
   });
 
-  it('adds one track per text subtitle stream, shifted by the HLS offset', async () => {
+  it('adds one unshifted track per text subtitle stream, also in a resumed HLS film', async () => {
     const api = fakeApi({ ...HLS, startSec: 754, offsetSec: 754 });
     render(
       <PlayerDialog
@@ -595,7 +605,7 @@ describe('PlayerDialog subtitles', () => {
         startSec={754}
         onClose={vi.fn()}
         api={api}
-        attach={async () => () => undefined}
+        attach={async () => SOURCE}
       />,
     );
 
@@ -604,8 +614,8 @@ describe('PlayerDialog subtitles', () => {
     expect(
       tracks.map((track) => [track.kind, track.label, track.srclang, track.getAttribute('src')]),
     ).toEqual([
-      ['subtitles', 'Français', 'fre', '/api/media/heat/subtitles/1?offsetSec=754'],
-      ['subtitles', 'Track 3', '', '/api/media/heat/subtitles/2?offsetSec=754'],
+      ['subtitles', 'Français', 'fre', '/api/media/heat/subtitles/1?offsetSec=0'],
+      ['subtitles', 'Track 3', '', '/api/media/heat/subtitles/2?offsetSec=0'],
     ]);
   });
 
@@ -637,5 +647,308 @@ describe('PlayerDialog subtitles', () => {
     );
 
     expect((await videoOf()).querySelectorAll('track')).toHaveLength(0);
+  });
+});
+
+describe('PlayerDialog jump outside the converted part (#645)', () => {
+  const episode = media({ id: 'e1', title: 'Pilot', kind: 'episode', durationSec: 100 });
+  const following = media({ id: 'e2', title: 'Second', kind: 'episode', durationSec: 100 });
+
+  function session(id: string, startSec: number): PlaybackStart {
+    return { ...HLS, sessionId: id, url: `/api/playback/sessions/${id}/index.m3u8`, startSec };
+  }
+
+  /** A playing film of 100 s resumed at 30 s; `jump` is what hls-source reports. */
+  async function playingFilm(paused = false) {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const api = fakeApi(session('s1', 30));
+    api.start
+      .mockResolvedValueOnce(session('s1', 30))
+      .mockImplementation(async ({ startSec = 0 }) => session('s2', startSec));
+    const hold = vi.fn();
+    const attach = vi.fn<Attach>(async () => ({ ...SOURCE, hold }));
+    const onNext = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <PlayerDialog
+        profileId="kid"
+        item={episode}
+        directPlay={false}
+        startSec={30}
+        audioIndex={1}
+        next={following}
+        onNext={onNext}
+        onClose={onClose}
+        api={api}
+        attach={attach}
+      />,
+    );
+    const element = await videoOf();
+    await waitFor(() => expect(attach).toHaveBeenCalledOnce());
+    const state = { paused };
+    Object.defineProperty(element, 'paused', { get: () => state.paused });
+    element.pause = vi.fn(() => {
+      state.paused = true;
+    });
+    fireEvent.loadedMetadata(element);
+    fireEvent.seeked(element);
+    const jump = (toSec: number): void => {
+      element.currentTime = toSec;
+      act(() => attach.mock.lastCall?.[2].onJump(toSec));
+    };
+    const wait = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+    return { api, attach, element, hold, jump, onClose, onNext, wait };
+  }
+
+  it('ends the session, opens one at the place asked and plays on in the same video', async () => {
+    const { api, attach, element, hold, jump, wait } = await playingFilm();
+    api.start.mockResolvedValue(session('s2', 80));
+
+    jump(80.6);
+
+    expect(screen.getByRole('status')).toHaveTextContent('Preparing playback…');
+    expect(hold).toHaveBeenCalledOnce();
+    expect(element.paused).toBe(true);
+    expect(api.stop).not.toHaveBeenCalled();
+    await wait(300);
+    expect(api.stop).toHaveBeenCalledExactlyOnceWith('s1');
+    expect(api.start).toHaveBeenLastCalledWith({
+      mediaId: 'e1',
+      directPlay: false,
+      startSec: 80,
+      audioIndex: 1,
+    });
+    expect(attach).toHaveBeenCalledTimes(2);
+    expect(attach.mock.lastCall?.[1]).toMatchObject({ startSec: 80, durationSec: 100 });
+    expect(document.querySelector('video')).toBe(element);
+    expect(element.autoplay).toBe(true);
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('keeps a paused film paused', async () => {
+    const { api, element, jump, wait } = await playingFilm(true);
+    api.start.mockResolvedValue(session('s2', 80));
+
+    jump(80);
+    await wait(300);
+
+    expect(element.autoplay).toBe(false);
+  });
+
+  it('plays on when the browser pauses for a drag and plays at its end (Chromium)', async () => {
+    const { api, element, jump, wait } = await playingFilm(true);
+    api.start.mockResolvedValue(session('s2', 80));
+
+    jump(80);
+    fireEvent.play(element);
+    await wait(300);
+
+    expect(element.pause).toHaveBeenCalledTimes(2);
+    expect(element.autoplay).toBe(true);
+  });
+
+  it('opens one session for the last of several quick moves', async () => {
+    const { api, jump, wait } = await playingFilm();
+
+    jump(80);
+    await wait(200);
+    jump(10);
+    await wait(200);
+    jump(60);
+    await wait(300);
+
+    expect(api.start.mock.calls.map(([body]) => body.startSec)).toEqual([30, 60]);
+  });
+
+  it('closes a session outdated while it was starting, then opens the last place asked', async () => {
+    const { api, attach, jump, wait } = await playingFilm();
+    let ready: (start: PlaybackStart) => void = () => undefined;
+    api.start.mockReturnValueOnce(new Promise((done) => (ready = done)));
+    api.start.mockResolvedValue(session('s3', 10));
+
+    jump(80);
+    await wait(300);
+    jump(10);
+    await wait(300);
+    await act(async () => ready(session('s2', 80)));
+    await wait(0);
+
+    expect(api.stop.mock.calls).toEqual([['s1'], ['s2']]);
+    expect(attach).toHaveBeenCalledTimes(2);
+    expect(attach.mock.lastCall?.[1].startSec).toBe(10);
+  });
+
+  it.each([
+    ['at the very end', 99.8, 99],
+    ['before the start', -1, 0],
+  ])('asks for a place the server accepts %s', async (_case, toSec, startSec) => {
+    const { api, jump, wait } = await playingFilm();
+
+    jump(toSec);
+    await wait(300);
+
+    expect(api.start.mock.lastCall?.[0].startSec).toBe(startSec);
+  });
+
+  it('tries again while the slot of the closed session is still held', async () => {
+    const { api, attach, jump, wait } = await playingFilm();
+    api.start.mockResolvedValueOnce('busy').mockResolvedValueOnce('busy');
+
+    jump(80);
+    await wait(1_300);
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    await wait(1_000);
+
+    expect(api.start).toHaveBeenCalledTimes(4);
+    expect(attach).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('stops trying when the player closes while the slot is still held', async () => {
+    const { api, jump, wait } = await playingFilm();
+    api.start.mockResolvedValue('busy');
+
+    jump(80);
+    await wait(300);
+    fireEvent.click(screen.getByRole('button', { name: 'Close player' }));
+    await wait(5_000);
+
+    expect(api.start).toHaveBeenCalledTimes(2);
+    expect(api.stop).toHaveBeenCalledExactlyOnceWith('s1');
+  });
+
+  it('gives up after ten more tries, without losing the saved position', async () => {
+    const { api, jump, wait } = await playingFilm();
+    api.start.mockResolvedValue('busy');
+
+    jump(80);
+    await wait(10_300);
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Another title is being transcoded.');
+    expect(api.start).toHaveBeenCalledTimes(12);
+    fireEvent.click(screen.getByRole('button', { name: 'Close player' }));
+    expect(api.save).not.toHaveBeenCalled();
+  });
+
+  it('shows the failure when the new session cannot start', async () => {
+    const { api, jump, wait } = await playingFilm();
+    api.start.mockResolvedValue('failed');
+
+    jump(80);
+    await wait(300);
+
+    expect(screen.getByRole('alert')).toHaveTextContent('This file could not be played.');
+  });
+
+  it('ignores an error of the stream being replaced, not of the new one', async () => {
+    const { attach, jump, wait } = await playingFilm();
+
+    jump(80);
+    act(() => attach.mock.calls[0]?.[2].onFatal());
+    await wait(300);
+    act(() => attach.mock.calls[0]?.[2].onFatal());
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    act(() => attach.mock.calls[1]?.[2].onFatal());
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+  });
+
+  it('saves nothing from the move until the new picture', async () => {
+    const { api, element, jump, wait } = await playingFilm();
+    api.start.mockResolvedValue(session('s2', 80));
+
+    jump(80);
+    fireEvent.seeked(element);
+    fireEvent.pause(element);
+    await wait(300);
+    fireEvent.loadedMetadata(element);
+    fireEvent.pause(element);
+    expect(api.save).not.toHaveBeenCalled();
+
+    fireEvent.seeked(element);
+    fireEvent.pause(element);
+    await waitFor(() => expect(api.save).toHaveBeenCalledWith('kid', 'e1', 80));
+  });
+
+  it('does not save the place asked when the browser pauses before it announces the move', async () => {
+    const { api, element, jump, wait } = await playingFilm();
+    api.start.mockResolvedValue('failed');
+    const seeking = vi.spyOn(element, 'seeking', 'get').mockReturnValue(true);
+
+    element.currentTime = 95;
+    fireEvent.pause(element);
+    fireEvent.timeUpdate(element);
+    jump(95);
+    seeking.mockReturnValue(false);
+    await wait(300);
+    fireEvent.click(screen.getByRole('button', { name: 'Close player' }));
+
+    expect(api.save).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /Next episode/ })).toBeNull();
+  });
+
+  it('plays on when Play is pressed after the new session, before its picture', async () => {
+    const { element, jump, wait } = await playingFilm(true);
+
+    jump(80);
+    await wait(300);
+    fireEvent.play(element);
+    jump(10);
+    await wait(300);
+
+    expect(element.autoplay).toBe(true);
+  });
+
+  it('keeps playing when the viewer moves again before the new picture', async () => {
+    const { api, element, jump, wait } = await playingFilm();
+    api.start.mockResolvedValueOnce(session('s2', 80)).mockResolvedValueOnce(session('s3', 10));
+
+    jump(80);
+    await wait(300);
+    jump(10);
+    await wait(300);
+
+    expect(element.autoplay).toBe(true);
+    expect(api.stop.mock.calls).toEqual([['s1'], ['s2']]);
+  });
+
+  it('opens nothing when the player closes just after the move', async () => {
+    const { api, jump, onClose, wait } = await playingFilm();
+
+    jump(80);
+    fireEvent.click(screen.getByRole('button', { name: 'Close player' }));
+    await wait(1_000);
+
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(api.start).toHaveBeenCalledOnce();
+    expect(api.stop).toHaveBeenCalledExactlyOnceWith('s1');
+    expect(api.save).not.toHaveBeenCalled();
+  });
+
+  it('ends the new session when the player closes while it starts', async () => {
+    const { api, jump, wait } = await playingFilm();
+    let ready: (start: PlaybackStart) => void = () => undefined;
+    api.start.mockReturnValueOnce(new Promise((done) => (ready = done)));
+
+    jump(80);
+    await wait(300);
+    fireEvent.click(screen.getByRole('button', { name: 'Close player' }));
+    await act(async () => ready(session('s2', 80)));
+    await wait(0);
+
+    expect(api.stop.mock.calls).toEqual([['s1'], ['s2']]);
+  });
+
+  it('plays the next episode asked during a jump, and opens nothing more', async () => {
+    const { api, element, jump, onNext, wait } = await playingFilm();
+    fireEvent.ended(element);
+
+    jump(10);
+    fireEvent.click(screen.getByRole('button', { name: /Next episode/ }));
+    await wait(1_000);
+
+    expect(onNext).toHaveBeenCalledExactlyOnceWith(following);
+    expect(api.start).toHaveBeenCalledOnce();
+    expect(api.stop).toHaveBeenCalledExactlyOnceWith('s1');
   });
 });

@@ -8,7 +8,8 @@
 
 Every Play goes through `POST /playback/sessions`: the server confirms direct play with
 `directPlayMime` or starts an HLS session. Resume (UC6) adds a start offset:
-[02-sequence-resume-a-title](02-sequence-resume-a-title.md).
+[02-sequence-resume-a-title](02-sequence-resume-a-title.md). Moving the bar:
+[02-sequence-jump-in-a-title](02-sequence-jump-in-a-title.md).
 
 ## Diagram
 
