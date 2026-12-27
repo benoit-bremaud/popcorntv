@@ -76,6 +76,9 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+  /* A wide window cuts the bottom, under the text, never the heads (#650). */
+  object-position: 50% 0;
+  transform-origin: 50% 0;
   animation: ken-burns var(--duration-ken-burns) var(--ease-in-out) infinite alternate;
 }
 
@@ -501,7 +504,7 @@
     transform: scale(1);
   }
   to {
-    transform: scale(1.08) translate(-1%, -1%);
+    transform: scale(1.08) translate(-1%, 0);
   }
 }
 

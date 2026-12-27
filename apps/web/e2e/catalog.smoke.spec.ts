@@ -160,6 +160,14 @@ for (const username of ['qa-owner', 'long-owner-name-without-spaces']) {
     const bell = header.getByRole('button', { name: 'Notifications', exact: true });
     const account = header.locator('summary');
     await expect(account).toContainText(username);
+    // The name is centred in its box (#650).
+    const offCentre = await account.evaluate((element) => {
+      const range = document.createRange();
+      range.selectNode(element.lastChild ?? element);
+      const [name, box] = [range.getBoundingClientRect(), element.getBoundingClientRect()];
+      return Math.abs(name.top + name.bottom - box.top - box.bottom) / 2;
+    });
+    expect(offCentre).toBeLessThanOrEqual(1);
     await expect(bell).toHaveAttribute('aria-expanded', 'false');
 
     for (const viewportWidth of [320, 390]) {
