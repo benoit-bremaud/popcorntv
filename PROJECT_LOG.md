@@ -35,6 +35,13 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
 - The owner updated the Pi staging, retrieval off, after a backup. The QA pass filed #645 to #651. The owner's
   acceptance is still pending.
 
+## 2026-12-27 — #411 test plan for the family session
+
+- `docs/design/09-test-plan.md`: five tasks of #411 on the DVD case journey (#618), participants, what to observe,
+  pass criteria and a results template. Proposed; no session has run.
+- Written from the issues: the #618 study branch was not pushed. To check against the validated mockups (#481).
+- Two pass criteria are new and wait for the owner: the case turned over without a hint, the animation tolerated.
+
 ## 2026-12-26 — #636 one command sets up the Prowlarr source
 
 - Merged: PR #644 `4f0ca16`, gate attested on `2e35a39`.
