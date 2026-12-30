@@ -4,6 +4,13 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-30 — `minimatch` 11.0.25 clears a new advisory
+
+- GHSA-p9q2-3w37-w9wr (moderate, CPU denial of service) was published today and made the gate refuse every pull
+  request, starting with #653. The owner chose a separate fix.
+- Two scoped overrides pin 11.0.25: under `typescript-estree` (lint only) and under `glob`, which `@fastify/static`
+  brings into the production server.
+
 ## 2026-12-27 — #646 to #651 defects of the staging QA pass
 
 - One pull request, one commit per defect, on top of #645: #648 and #649 change the same players.
