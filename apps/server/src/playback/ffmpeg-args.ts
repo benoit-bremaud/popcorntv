@@ -10,7 +10,7 @@ export const RETRIEVED_SUBTITLE_NAME = 'captions-fr.vtt';
 /** The only segment names ever joined to a session directory. */
 export const SEGMENT_PATTERN = /^segment-\d{5}\.ts$/;
 const SEGMENT_TEMPLATE = 'segment-%05d.ts';
-const SEGMENT_SECONDS = 6;
+export const SEGMENT_SECONDS = 6;
 
 /** Codecs every HLS player decodes; anything else is re-encoded (ADR-0006 §1). */
 const COPY_VIDEO = new Set(['h264']);

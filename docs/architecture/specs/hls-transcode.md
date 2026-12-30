@@ -2,8 +2,10 @@
 
 > **Feature**: Playback — [use cases](../diagrams/playback/01-use-case.md),
 > [sequence](../diagrams/playback/02-sequence-watch-a-title.md),
+> [jump](../diagrams/playback/02-sequence-jump-in-a-title.md),
 > [state](../diagrams/playback/05-state-playback-session.md)
-> **Issue**: #8 · **Related ADRs**: ADR-0001, ADR-0004, ADR-0005, ADR-0006
+> **Issue**: #8 · **Related ADRs**: ADR-0001, ADR-0004, ADR-0005, ADR-0006,
+> ADR-0055 (#645: R7, R8, §2.4 and extension 5d)
 > Format: Cockburn casual use case.
 
 ## 1. Requirements
@@ -26,6 +28,11 @@
   and its player shows the 4a message; a pending open taken over answers 3d.
 - **R6** Done when an MKV/HEVC + AC-3 (or similar) file plays through HLS in Chromium and
   Firefox.
+- **R7** The bar shows the time and the length of the film, from the first picture, also after a
+  resume. It falls back to the converted part only when the length is unknown.
+- **R8** The viewer can jump anywhere in a library film, before the resume point included. Two
+  exceptions stay inside the converted part: a film played while it arrives, and a browser that
+  only plays HLS natively (ADR-0055).
 
 ## 2. Data rules
 
@@ -57,6 +64,52 @@ A file without audio maps video only. Subtitles are ignored (#24).
 MPEG-TS segments, 6 s target, `EVENT` playlist growing as FFmpeg writes it
 (`#EXT-X-ENDLIST` added at the end): `<dir>/index.m3u8`, `<dir>/segment-00000.ts` …
 The media path is the argument of `-i`; the process is spawned without a shell.
+
+### 2.4 Film time in the playlist (ADR-0055)
+
+**Server.** The file FFmpeg writes is not changed. When `offsetSec > 0`, the playlist route adds,
+before the first segment:
+
+- `#EXT-X-GAP` segments of 6 s, the last one shorter, whose durations add up to `offsetSec`, with
+  the fixed address `gap.ts`, never served (404);
+- then one `#EXT-X-DISCONTINUITY`;
+- `#EXT-X-TARGETDURATION` is raised to 6 when FFmpeg wrote less;
+- `#EXT-X-VERSION` is raised to 8, the version that defines the gap tag.
+
+The gap depends on `offsetSec` only, never on the target duration: FFmpeg raises that one while it
+writes a copied film, and a gap that changes between two answers stops playback with a fatal error.
+A pure function builds the text.
+
+**Web.**
+
+| Value | Rule |
+| ----- | ---- |
+| Length of the bar | `durationSec` of the title, or of the start answer for a film that arrives, given to hls.js at attachment; unknown → not given |
+| First position | `startSec`. hls.js receives it as its start position and goes there itself; in direct play and native HLS the element is moved at `loadedmetadata`. When the first picture comes a fraction of a second later (copied sound, converted video), the player goes to that picture, 0.01 s after its start because Chromium truncates the position it is given. Later moves into that empty start (1 s at most) do the same; any other place of the converted part stays reachable, also when a start on a keyframe loads the second segment first |
+| Position known | once the picture at the first position is ready; false during any move, and from a jump until the picture of the new session. Nothing is saved while it is false: timer, pause, close, next episode |
+| Position saved | the element's own time, floored: `offsetSec` is no longer added |
+| Subtitles | requested with `offsetSec=0` |
+| Converted part | from `offsetSec` to the end of the last playlist segment, each edge within 0.5 s: playlist times and real pictures differ by a fraction |
+
+**Jump** to `t` outside the converted part of a library film (extensions 5d to 5g):
+
+- `startSec` is `floor(t)`, at most `durationSec − 1`, because the server starts over at or past the
+  end.
+- The same `<video>` stays in place with the message over it: full screen, volume and the chosen
+  subtitles are kept.
+- The player notes whether the film was playing, pauses it, and stops the loading of the old hls.js.
+  That instance is destroyed only when the new one attaches, so the bar stays usable. The film
+  plays again only if it was playing.
+- Chromium pauses the film during a drag of the bar and sends `play` at its end: a `play` received
+  while the jump is prepared means *play once ready*.
+- hls.js can move the position by itself to skip a hole. It reports `bufferSeekOverHole` first: the
+  move that follows, while a jump is pending, is not the viewer's and is ignored.
+- From the first move until the new session attaches, every move of the viewer sets the new target,
+  even inside the old converted part.
+- Each start has a number. Only the latest may change the screen, save or fail; an older one is
+  closed as soon as its session is known.
+- The slot of the closed session may still be held (`202`). A `busy` answer is therefore tried again
+  every second, for 10 s at most, before message 3c.
 
 ## 3. UC5 — Watch a title (HLS)
 
@@ -93,8 +146,20 @@ Extensions:
 - 5a. No request for 60 s (tab closed, network lost) → the watchdog kills the session.
 - 5b. Request on a closed or unknown session → `404 session_not_found`.
 - 5c. Segment name not matching `segment-NNNNN.ts` → `404` (no path is built from it).
-- 5d. Seeking past the part written so far is not possible yet (EVENT playlist); the
-  seek bar grows as FFmpeg advances. Seek-ahead is a follow-up issue.
+- 5d. The viewer jumps to `t` outside the converted part of a library film → the player stops
+  loading, waits 300 ms without another move, closes the session, opens one at `t` with the same
+  audio track, and shows *Preparing playback…* meanwhile. It then plays, or stays paused, as
+  before the jump. No position is saved in between.
+- 5e. Another jump, a close or *Next episode* while that session starts → the session is closed as
+  soon as it is known; only the last request counts. The next start waits for that answer, up to the
+  probe and start limits of the server.
+- 5f. That session is refused or fails → messages of 3c and 3d; the position saved before the jump
+  is kept, also when the player is then closed.
+- 5g. FFmpeg has written the last segment → a jump after it stays in the session, which ends there.
+- 5h. A film played while it arrives, jump past the converted part → the player goes back to the last
+  position shown before the jump (never recorded while a jump is in progress) and says *This part
+  has not arrived yet.* until the viewer's next move or for 5 s. That return is not a move of the
+  viewer and is never refused. After an interruption, the interruption message stays instead.
 
 ## 4. Non-functional
 

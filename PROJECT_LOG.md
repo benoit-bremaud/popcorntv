@@ -4,6 +4,20 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-27 — #645 real position and length on the playback bar
+
+- The owner chose solution A of ADR-0055 (415/500): the playlist declares the unconverted part as a gap.
+- The bar of a converted film shows its own time and length. A jump outside the converted part restarts there; a
+  film still arriving goes back to the last picture with a message.
+- Tried with the real server and player in Chromium, Firefox and WebKit. That trial found a converted film frozen
+  after a jump, now fixed. The review found a position saved too early and a refused jump without end, fixed too.
+  Not proved: Safari (#652), the Pi, a full-size film.
+
+## 2026-12-27 — Pi staging updated to `27fe7ab`
+
+- The owner updated the Pi staging, retrieval off, after a backup. The QA pass filed #645 to #651. The owner's
+  acceptance is still pending.
+
 ## 2026-12-27 — #411 test plan for the family session
 
 - `docs/design/09-test-plan.md`: five tasks of #411 on the DVD case journey (#618), participants, what to observe,
@@ -13,6 +27,7 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
 
 ## 2026-12-26 — #636 one command sets up the Prowlarr source
 
+- Merged: PR #644 `4f0ca16`, gate attested on `2e35a39`.
 - The owner chose a fixed command for Internet Archive (410/500) over a private page (390), terminal questions (370)
   and a port on the Pi (275).
 - `retrieval_indexer.py` creates the account and adds the source without opening a page or a port. It never replaces

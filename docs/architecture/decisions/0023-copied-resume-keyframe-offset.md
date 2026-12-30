@@ -1,6 +1,6 @@
 # ADR-0023 — Copied resume starts on the probed keyframe
 
-- Status: accepted (brick #55, owner approval 2026-11-08); input options per ADR-0028 (#118)
+- Status: accepted (brick #55, owner approval 2026-11-08); input options per ADR-0028 (#118); the web no longer adds `offsetSec` to `currentTime` (ADR-0055, #645)
 - Date: 2026-11-08
 - Deciders: owner
 - Related: spec [resume-playback](../specs/resume-playback.md) 4a, spec

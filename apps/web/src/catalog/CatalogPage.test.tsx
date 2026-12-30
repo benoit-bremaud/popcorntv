@@ -412,6 +412,7 @@ describe('CatalogPage continue watching', () => {
     const player = await screen.findByRole('dialog', { name: 'Playing Alien' });
     await waitFor(() => expect(player.querySelector('video')).not.toBeNull());
     fireEvent.loadedMetadata(player.querySelector('video') as HTMLVideoElement);
+    fireEvent.seeked(player.querySelector('video') as HTMLVideoElement);
     await user.click(within(player).getByRole('button', { name: 'Close player' }));
     await user.click(within(detail).getByRole('button', { name: 'Close' }));
     return user;

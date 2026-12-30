@@ -110,7 +110,8 @@ playback authorization and the #440 button/accessibility integration remain sepa
   (`transcoder`) or direct play when the file is complete. Closing the player releases the lease
   and stops the retrieval; bytes stay.
 - **Seek** into a missing range: the retrieval reorders its pieces around the target; the player
-  waits with a bounded deadline (REQ-18, REQ-19 kept).
+  waits with a bounded deadline (REQ-18, REQ-19 kept). Until this is built, the player goes back
+  with a message ([HLS spec](hls-transcode.md) 5h).
 - **Failure** (REQ-56, option B): the buffer keeps playing; at its end the player pauses with
   "source unavailable", retries with backoff, resumes by itself and offers Retry. The VPN kill
   switch ([ADR-0035](../decisions/0035-share-retrieval-vpn-namespace.md),

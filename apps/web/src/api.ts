@@ -144,8 +144,8 @@ export function artworkUrl(file: string): string {
 }
 
 /**
- * URL of a WebVTT track served by `GET /media/:id/subtitles/:index`, its cues shifted by the
- * player's `offsetSec` (ADR-0009 §3).
+ * URL of a WebVTT track served by `GET /media/:id/subtitles/:index`, its cues shifted by
+ * `offsetSec` (ADR-0009 §3); the player asks 0, its time is the film's time (ADR-0055).
  */
 export function subtitleUrl(mediaId: string, index: number, offsetSec: number): string {
   return `${API}/media/${encodeURIComponent(mediaId)}/subtitles/${index}?offsetSec=${offsetSec}`;

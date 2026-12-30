@@ -5,6 +5,7 @@
 - Deciders: owner
 - Related: UC6 / UC7 ([spec](../specs/resume-playback.md)), ADR-0005, ADR-0006, issue #9
 - Amended by: ADR-0023 (§2: a copied resume reports the keyframe FFmpeg really starts at);
+  ADR-0055 (§2: the HLS timeline is the film's own, #645);
   [ADR-0051](0051-custom-player-controls-with-an-in-player-track-panel.md), once accepted, replaces
   the single *Next episode* button with an offer card and a countdown in the redesign
 
