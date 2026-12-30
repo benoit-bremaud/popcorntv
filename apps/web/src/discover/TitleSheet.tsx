@@ -35,6 +35,7 @@ export function TitleSheet({
   useHistoryLayer(ref);
   const [details, setDetails] = useState<DiscoverDetails | null>(null);
   const [busy, setBusy] = useState(false);
+  const [listFailed, setListFailed] = useState(false);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -45,8 +46,12 @@ export function TitleSheet({
 
   async function toggle(): Promise<void> {
     setBusy(true);
-    await api.setWishlisted(profileId, title.kind, title.tmdbId, !wishlisted);
-    onWishlistChanged();
+    // Removed first, so that a second failure is announced too.
+    setListFailed(false);
+    const changed = await api.setWishlisted(profileId, title.kind, title.tmdbId, !wishlisted);
+    setListFailed(!changed);
+    // Offline, a reload would answer an empty list and show the title as removed (#646).
+    if (changed) onWishlistChanged();
     setBusy(false);
   }
 
@@ -125,6 +130,11 @@ export function TitleSheet({
                 {wishlisted ? '✓ In my list' : '+ My list'}
               </button>
             </div>
+            {listFailed && (
+              <p className="muted" role="alert">
+                My list was not changed. Try again.
+              </p>
+            )}
             {title.kind === 'movie' && shown.mediaId === null && (
               <MovieSourceStatus
                 key={title.tmdbId}

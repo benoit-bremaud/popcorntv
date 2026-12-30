@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { WatchProgress } from '@popcorntv/shared';
+import type { Media, WatchProgress } from '@popcorntv/shared';
 import { ACTION, DOCUMENTARY, DRAMA, media, metadata } from '../test-fixtures.js';
 import {
   availableGenres,
@@ -8,6 +8,7 @@ import {
   catalogItems,
   collapseCopies,
   continueWatchingRow,
+  episodeToPlay,
   isWatched,
   watchedIds,
   genreRows,
@@ -290,6 +291,61 @@ describe('continueWatchingRow', () => {
     );
 
     expect(row?.items).toHaveLength(20);
+  });
+});
+
+describe('episodeToPlay (#647)', () => {
+  const at = (season: number | null, number: number): Media =>
+    media({
+      id: `s${season}e${number}`,
+      title: 'Dark',
+      kind: 'episode',
+      season,
+      episode: number,
+    });
+  const special = at(0, 1);
+  const [e1, e2, e3] = [at(1, 1), at(1, 2), at(2, 1)];
+  const episodes = [special, e1, e2, e3];
+  const row = (item: Media, positionSec: number, finished = false): WatchProgress => ({
+    mediaId: item.id,
+    positionSec,
+    durationSec: 100,
+    finished,
+    updatedAt: '',
+  });
+
+  it.each([
+    { state: 'never started, specials aside', progress: [], expected: e1 },
+    { state: 'last left in an episode', progress: [row(e2, 40), row(e1, 95, true)], expected: e2 },
+    { state: 'last finished an episode', progress: [row(e1, 95, true)], expected: e2 },
+    { state: 'last finished a season', progress: [row(e2, 95, true)], expected: e3 },
+    {
+      state: 'barely started an episode after another',
+      progress: [row(e3, 3), row(e2, 40)],
+      expected: e2,
+    },
+    {
+      state: 'finished the last episode, not the first',
+      progress: [row(e3, 95, true), row(e2, 95, true)],
+      expected: e1,
+    },
+    {
+      state: 'finished every regular episode',
+      progress: [row(e3, 95, true), row(e2, 95, true), row(e1, 95, true)],
+      expected: special,
+    },
+    {
+      state: 'finished everything',
+      progress: [special, e3, e2, e1].map((item) => row(item, 95, true)),
+      expected: e1,
+    },
+    { state: 'only watched another title', progress: [row(film, 40)], expected: e1 },
+  ])('picks the episode of a series $state', ({ progress, expected }) => {
+    expect(episodeToPlay(episodes, progress)?.id).toBe(expected.id);
+  });
+
+  it('picks nothing in a series without episodes', () => {
+    expect(episodeToPlay([], [])).toBeNull();
   });
 });
 

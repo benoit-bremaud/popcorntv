@@ -123,6 +123,37 @@ describe('attachHls', () => {
     expect(onFatal).toHaveBeenCalledOnce();
   });
 
+  it('tells when the native playlist is closed, until detached (#649)', async () => {
+    hlsState.supported = false;
+    const element = video(true);
+    const onComplete = vi.fn();
+    const { detach } = await attachHls(element, STREAM, handlers({ onComplete }));
+    const lasts = (duration: number): void => {
+      Object.defineProperty(element, 'duration', { configurable: true, value: duration });
+      element.dispatchEvent(new Event('durationchange'));
+    };
+
+    lasts(Infinity);
+    expect(onComplete).not.toHaveBeenCalled();
+    lasts(90);
+    expect(onComplete).toHaveBeenCalledOnce();
+    detach();
+    lasts(91);
+    expect(onComplete).toHaveBeenCalledOnce();
+  });
+
+  it('tells when the hls.js playlist is closed (#649)', async () => {
+    const onComplete = vi.fn();
+    await attachHls(video(false), STREAM, handlers({ onComplete }));
+    const [hls] = hlsState.instances;
+
+    hls?.emit('hlsLevelUpdated', { details: { live: true, edge: 40 } });
+    expect(onComplete).not.toHaveBeenCalled();
+    hls?.emit('hlsLevelUpdated', { details: { live: false, edge: 90 } });
+
+    expect(onComplete).toHaveBeenCalledOnce();
+  });
+
   it('prefers hls.js when MSE exists, even if native HLS is claimed', async () => {
     const element = video(true);
 

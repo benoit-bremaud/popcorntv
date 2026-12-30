@@ -16,6 +16,8 @@ export interface HlsHandlers {
   readonly onFatal: () => void;
   /** The viewer moved outside the converted part or, on a held source, anywhere. */
   readonly onJump: (toSec: number) => void;
+  /** The whole film is converted: the playlist is closed. May be called again. */
+  readonly onComplete?: () => void;
 }
 
 /** An attached stream. */
@@ -41,7 +43,7 @@ const FIRST_PICTURE_MAX_SEC = 1;
 export async function attachHls(
   video: HTMLVideoElement,
   stream: HlsStream,
-  { onFatal, onJump }: HlsHandlers,
+  { onFatal, onJump, onComplete }: HlsHandlers,
 ): Promise<HlsSource> {
   const { default: Hls } = await import('hls.js');
   if (Hls.isSupported()) {
@@ -53,6 +55,7 @@ export async function attachHls(
     let ownMove = false;
     hls.on(Hls.Events.LEVEL_UPDATED, (_event, { details }) => {
       endSec = details.live ? details.edge : Infinity;
+      if (!details.live) onComplete?.();
     });
     hls.on(Hls.Events.ERROR, (_event, data) => {
       if (held && data.details === Hls.ErrorDetails.BUFFER_SEEK_OVER_HOLE) ownMove = true;
@@ -112,12 +115,18 @@ export async function attachHls(
       if (stream.startSec > 0) video.currentTime = stream.startSec;
     };
     video.addEventListener('loadedmetadata', seekToStart);
+    // Natively, a playlist still growing has an infinite length.
+    const checkComplete = (): void => {
+      if (Number.isFinite(video.duration)) onComplete?.();
+    };
+    video.addEventListener('durationchange', checkComplete);
     video.src = stream.url;
     return {
       hold: () => undefined,
       detach: () => {
         video.removeEventListener('error', onFatal);
         video.removeEventListener('loadedmetadata', seekToStart);
+        video.removeEventListener('durationchange', checkComplete);
         video.removeAttribute('src');
       },
     };

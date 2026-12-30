@@ -75,6 +75,8 @@ function PreparationMessage({
 
 /** How long a refused jump is explained (spec hls-transcode 5h). */
 const REFUSED_MS = 5_000;
+/** Playback without a wait after which the may-pause notice leaves the picture (#649). */
+const STEADY_MS = 5_000;
 
 /** The player's own return to the last picture, not a move of the viewer. */
 function isReturn(toSec: number, shownSec: number): boolean {
@@ -133,6 +135,9 @@ export function RetrievedPlayerDialog({
   useHistoryLayer(dialog);
   const [failedSession, setFailedSession] = useState<string | null>(null);
   const [waitingSession, setWaitingSession] = useState<string | null>(null);
+  /** Session whose may-pause notice has been shown long enough. */
+  const [informedSession, setInformedSession] = useState<string | null>(null);
+  const steady = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [retrying, setRetrying] = useState(false);
   const [refused, setRefused] = useState(false);
   /** Last position shown, to go back to after a refused jump. */
@@ -140,6 +145,7 @@ export function RetrievedPlayerDialog({
   const session = snapshot.session;
   const interrupted = session !== null && failedSession === session.playback.sessionId;
   const waiting = session !== null && waitingSession === session.playback.sessionId;
+  const informed = session !== null && informedSession === session.playback.sessionId;
   useEffect(() => {
     if (dialog.current && !dialog.current.open) dialog.current.showModal();
   }, []);
@@ -168,7 +174,13 @@ export function RetrievedPlayerDialog({
         const attached = await attach(
           element,
           { url, startSec, offsetSec, durationSec: session.durationSec },
-          { onFatal: fail, onJump: refuse },
+          {
+            onFatal: fail,
+            onJump: refuse,
+            onComplete: () => {
+              if (active) setInformedSession(session.playback.sessionId);
+            },
+          },
         );
         if (active) detach = attached.detach;
         else attached.detach();
@@ -194,6 +206,7 @@ export function RetrievedPlayerDialog({
       active = false;
       clearInterval(timer);
       clearTimeout(explained);
+      clearTimeout(steady.current);
       setRefused(false);
       element.pause();
       detach?.();
@@ -252,12 +265,17 @@ export function RetrievedPlayerDialog({
             onSeeking={(event) => {
               if (!isReturn(event.currentTarget.currentTime, shown.current)) setRefused(false);
             }}
-            onWaiting={() => setWaitingSession(session.playback.sessionId)}
-            onPlaying={() =>
-              setWaitingSession((current) =>
-                current === session.playback.sessionId ? null : current,
-              )
-            }
+            onWaiting={() => {
+              clearTimeout(steady.current);
+              setWaitingSession(session.playback.sessionId);
+            }}
+            onPause={() => clearTimeout(steady.current)}
+            onPlaying={() => {
+              const { sessionId } = session.playback;
+              setWaitingSession((current) => (current === sessionId ? null : current));
+              clearTimeout(steady.current);
+              steady.current = setTimeout(() => setInformedSession(sessionId), STEADY_MS);
+            }}
             onError={() => setFailedSession(session.playback.sessionId)}
           >
             <track
@@ -269,7 +287,7 @@ export function RetrievedPlayerDialog({
             />
           </video>
           <PlaybackNotice
-            mayPause={session.playbackMayPause}
+            mayPause={session.playbackMayPause && !informed}
             waiting={waiting}
             refused={refused}
             interrupted={interrupted}
