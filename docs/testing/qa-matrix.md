@@ -814,3 +814,20 @@ The runs on the Pi wait for the owner's qualification (#509).
 | E645-14 | Subtle: click far ahead on the bar of a playing film, close at once: the film resumes where it was, not at the click | Chromium, native bar; `PlayerDialog.test.tsx` | Staging, Firefox and Safari by hand |
 | E645-15 | Subtle: arriving film that has caught up with what arrived, jump ahead: one return, then it goes on when more arrives | Chromium, Firefox, WebKit; `RetrievedPlayerDialog.test.tsx` | Simulated only until #509 |
 | E645-16 | Subtle: copied film resumed exactly on a keyframe, then 5 and 8 s back: playback starts at the point asked, same session | Chromium, Firefox, WebKit; `hls-source.test.ts` | Staging, a real film |
+
+## Playback and sheet defects — #646 to #651, 2026-12-27
+
+"Real Chromium" is the built web player with simulated server answers and synthetic films.
+
+| Case | Check | Evidence | Remaining boundary |
+|---|---|---|---|
+| E646-01 | Subtle: network cut, press **+ My list**, then **✓ In my list** on a listed title: a message, the label does not change, the retry works and clears the message | `DiscoverPage.test.tsx`; the addition in real Chromium | Staging |
+| E647-01 | Series never started, in progress, finished: the top button plays the right episode; the episodes come before *Where to watch* | `DetailDialog.test.tsx`, `catalog.test.ts`; in progress at 390, 1280 and 1728 px in real Chromium | Staging, a real series |
+| E647-02 | Subtle: a series with specials starts at season 1, and the specials come last | `catalog.test.ts` | Staging, a real series |
+| E648-01 | The *Next episode* button stays off the native controls at 390, 844, 1280 and 1920 px wide | `catalog.smoke.spec.ts`, Chromium | Firefox and Safari by hand |
+| E648-02 | Subtle: in full screen the button is hidden until the end; at the end the player leaves full screen and the button can be pressed | Real Chromium, driven by a script; `PlayerDialog.test.tsx` | By hand in the owner's Chrome; the iPhone's own player is not covered (#652) |
+| E649-01 | Arriving film: the may-pause notice leaves after 5 s of steady playback; a real wait shows *Waiting for more video…*, which goes away on resume | Real Chromium, a playlist held open then closed; `RetrievedPlayerDialog.test.tsx` | Simulated only until #509 |
+| E649-02 | Subtle: a wait or a pause restarts the 5 s; the closed playlist hides the notice at once | `RetrievedPlayerDialog.test.tsx`, `hls-source.test.ts` | Same |
+| E650-01 | At 1728, 1280 and 390 px: the top of the hero image is visible and the account name is centred in its box | Real Chromium; `catalog.smoke.spec.ts` for the name | Staging, a real image |
+| E651-01 | Closing a sheet, leaving the page or closing the tab sends one release; none when nothing was registered (not configured, forbidden, busy) | Real Chromium and a recording server, against two before; `movie-playback.test.ts` | Staging |
+| E651-02 | Subtle: a first preparation still in flight when the sheet closes is released once; pressing Play then closing at once sends two, the second for the request in flight | Same | Staging |

@@ -160,6 +160,14 @@ for (const username of ['qa-owner', 'long-owner-name-without-spaces']) {
     const bell = header.getByRole('button', { name: 'Notifications', exact: true });
     const account = header.locator('summary');
     await expect(account).toContainText(username);
+    // The name is centred in its box (#650).
+    const offCentre = await account.evaluate((element) => {
+      const range = document.createRange();
+      range.selectNode(element.lastChild ?? element);
+      const [name, box] = [range.getBoundingClientRect(), element.getBoundingClientRect()];
+      return Math.abs(name.top + name.bottom - box.top - box.bottom) / 2;
+    });
+    expect(offCentre).toBeLessThanOrEqual(1);
     await expect(bell).toHaveAttribute('aria-expanded', 'false');
 
     for (const viewportWidth of [320, 390]) {
@@ -425,5 +433,67 @@ test('the playing video and its controls stay inside the window', async ({ page 
       bottom: viewport.height,
     });
     await expect(player, label).toHaveJSProperty('scrollHeight', viewport.height);
+  }
+});
+
+test('the next episode button stays off the native controls (#648)', async ({ page }) => {
+  await openCatalog(page);
+  const streams = [
+    { type: 'video', codec: 'vp8', width: 32, height: 18, language: null },
+  ] satisfies StreamInfo[];
+  const [heat] = MEDIA;
+  if (heat === undefined) throw new Error('no title');
+  const series: Media = { ...heat, id: 'show', kind: 'series', title: 'Show', relativePath: null };
+  const episodes = [1, 2].map((episode): Media => ({
+    ...heat,
+    id: `e${episode}`,
+    kind: 'episode',
+    title: 'An episode with a rather long title that has to wrap on a phone',
+    seriesId: 'show',
+    season: 1,
+    episode,
+    streams,
+    metadata: null,
+  }));
+  await page.route('**/api/libraries/lib-1/media', (route) =>
+    route.fulfill({ json: [series, ...episodes] }),
+  );
+  await page.reload();
+  const start: PlaybackStart = {
+    mode: 'direct',
+    url: '/api/media/e1/file',
+    mime: 'video/webm',
+    startSec: 0,
+    offsetSec: 0,
+  };
+  await page.route('**/api/playback/sessions', (route) => route.fulfill({ json: start }));
+  await page.route('**/api/media/e1/file', (route) =>
+    route.fulfill({ path: 'e2e/fixtures/red-16x9.webm', contentType: 'video/webm' }),
+  );
+  await page.route('**/api/profiles/default/media/e1/progress', (route) =>
+    route.fulfill({ status: 204 }),
+  );
+  await page.getByRole('button', { name: 'Show', exact: true }).first().click();
+  await page.getByRole('button', { name: '▶ Play S1 E1' }).click();
+
+  // The film lasts a fraction of a second: its end brings the button.
+  const next = page.getByRole('button', { name: /^Next episode/ });
+  await expect(next).toBeVisible();
+  for (const viewport of [
+    { width: 1920, height: 937 },
+    { width: 1280, height: 720 },
+    { width: 844, height: 390 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(viewport);
+    const label = `${viewport.width}x${viewport.height}`;
+    const button = await next.boundingBox();
+    const close = await page.getByRole('button', { name: 'Close player' }).boundingBox();
+    if (button === null || close === null) throw new Error(`hidden at ${label}`);
+    expect(button.x, label).toBeGreaterThanOrEqual(0);
+    expect(button.x + button.width, label).toBeLessThanOrEqual(viewport.width);
+    expect(button.y, label).toBeGreaterThanOrEqual(close.y + close.height);
+    // Clear of the lower half, where the volume, full screen and menu controls open.
+    expect(button.y + button.height, label).toBeLessThan(viewport.height / 2);
   }
 });

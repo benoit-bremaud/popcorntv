@@ -87,7 +87,10 @@ export function createMoviePlayback(
   let disposing: Promise<void> | undefined;
   let wake: (() => void) | undefined;
   let register = true;
+  /** Its lease is live and to be renewed. */
   let registered = false;
+  /** The server may still hold the consumer: a release is owed. */
+  let held = false;
   let intent: 'prefetch' | 'early_play' = 'prefetch';
   let version = 0;
   let stopped = false;
@@ -103,7 +106,11 @@ export function createMoviePlayback(
       /* log: n/a — best-effort UI cleanup; server leases remain authoritative. */
     }
   };
-  const release = () => quiet(() => api.release(profileId, consumerId));
+  const release = async (): Promise<void> => {
+    if (!held) return;
+    held = false;
+    await quiet(() => api.release(profileId, consumerId));
+  };
   const wait = (ms?: number): Promise<void> =>
     new Promise((resolve) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -125,20 +132,33 @@ export function createMoviePlayback(
   const renewLease = async (): Promise<void> => {
     if (!(await api.renew(profileId, consumerId, abort.signal))) {
       registered = false;
+      held = false;
       register = true;
     }
     renewAt = leaseRenewal();
   };
   // Each step below answers whether the current pass may go on.
   const registerDemand = async (ticket: number): Promise<boolean> => {
-    const prepared = await api.prepare(profileId, tmdbId, consumerId, intent, abort.signal);
-    if (stale(ticket)) {
-      await release();
-      return false;
+    let prepared: RetrievalQueueStatus;
+    try {
+      prepared = await api.prepare(profileId, tmdbId, consumerId, intent, abort.signal);
+    } catch (error) {
+      // Aborted or lost: the server may have accepted it all the same. A 4xx is a sure refusal.
+      const status = error instanceof ApiRequestError ? error.status : null;
+      if (status === null || status < 400 || status >= 500) held = true;
+      throw error;
     }
     const { state, retryAtMs } = prepared;
     const retrievalOff = state === 'unavailable' && prepared.reason === 'startup_refused';
-    if (state === 'not_configured' || state === 'not_allowed' || retrievalOff) {
+    const refused = state === 'not_configured' || state === 'not_allowed' || retrievalOff;
+    // `busy` is answered before the consumer is recorded; an earlier one stays held.
+    if (!refused && state !== 'busy') held = true;
+    if (stale(ticket)) {
+      // Also covers a preparation accepted after the sheet or the player was closed.
+      await release();
+      return false;
+    }
+    if (refused) {
       publish({ ...value, retrievalOff, readiness: { state, fillRatio: 0, retryAtMs: null } });
       register = false;
       stopped = true;
@@ -236,7 +256,7 @@ export function createMoviePlayback(
         }
       }
     } finally {
-      // Repeating withdrawal after an ignored abort covers a late accepted preparation.
+      // Sent only if a preparation was still in flight when the sheet closed.
       const session = value.session;
       if (session) await quiet(() => api.stop(session.playback.sessionId));
       await release();

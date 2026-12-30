@@ -360,7 +360,10 @@ export function PlayerDialog({
           onPause={() => void save()}
           onTimeUpdate={checkFinished}
           onEnded={() => {
-            if (next !== null) setOfferNext(true);
+            if (next === null) return;
+            setOfferNext(true);
+            // Only the video is in full screen: the button would stay hidden behind it (#648).
+            if (document.fullscreenElement === video.current) void document.exitFullscreen();
           }}
           // In HLS mode hls.js reports fatal errors itself; a detach (re-render, close) also
           // fires `error` on the element and must not count as a failure.

@@ -110,13 +110,17 @@ Extensions:
 
 1. The position crosses 90 % of the file's duration (of the element's in direct play when
    the file's is unknown; never of a growing HLS playlist) or the video ends.
-2. The player shows **Next episode: <title>**.
+2. The player shows **Next episode: <title>**, under the close button, clear of the native controls
+   (#648).
 3. The viewer presses it; the player saves the current position and plays the next
    episode from its own resume point (or 0).
 
 Extensions:
 
 - 1a. Last episode of the series → nothing is offered.
+- 2a. The video is in full screen: only the video is displayed, so the button is hidden. When the
+  episode ends, the player leaves full screen and the button shows. Before the end, the viewer
+  leaves full screen to reach it (#648).
 - 3a. The viewer ignores it → nothing happens; no autoplay countdown in the MVP.
 
 ## 5. Non-functional

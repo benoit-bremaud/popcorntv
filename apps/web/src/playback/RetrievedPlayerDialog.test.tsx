@@ -318,3 +318,52 @@ it('drops the refusal at the next move of the viewer, not at its own return', ()
   fireEvent.seeking(video);
   expect(screen.queryByText('This part has not arrived yet.')).not.toBeInTheDocument();
 });
+
+const MAY_PAUSE = 'Playback may pause while more video arrives.';
+
+it('hides the may-pause notice after five seconds of steady playback (#649)', () => {
+  vi.useFakeTimers();
+  const { video } = renderSession();
+  fireEvent.playing(video);
+  act(() => vi.advanceTimersByTime(4_999));
+  expect(screen.getByText(MAY_PAUSE)).toBeInTheDocument();
+
+  act(() => vi.advanceTimersByTime(1));
+
+  expect(screen.queryByText(MAY_PAUSE)).not.toBeInTheDocument();
+});
+
+it.each(['waiting', 'pause'] as const)('does not count a %s as steady playback', (event) => {
+  vi.useFakeTimers();
+  const { video } = renderSession();
+  fireEvent.playing(video);
+  act(() => vi.advanceTimersByTime(4_000));
+  fireEvent[event](video);
+  act(() => vi.advanceTimersByTime(4_000));
+  fireEvent.playing(video);
+
+  act(() => vi.advanceTimersByTime(4_000));
+
+  expect(screen.getByText(MAY_PAUSE)).toBeInTheDocument();
+});
+
+it('hides the notice at once when the whole film has arrived', () => {
+  const { attach } = renderSession();
+  expect(screen.getByText(MAY_PAUSE)).toBeInTheDocument();
+
+  act(() => attach.mock.calls[0]?.[2].onComplete?.());
+
+  expect(screen.queryByText(MAY_PAUSE)).not.toBeInTheDocument();
+});
+
+it('shows only a real wait once the notice is gone, and drops it on resume', () => {
+  const { video, attach } = renderSession();
+  act(() => attach.mock.calls[0]?.[2].onComplete?.());
+
+  fireEvent.waiting(video);
+  expect(screen.getByText('Waiting for more video…')).toBeInTheDocument();
+  fireEvent.playing(video);
+
+  expect(screen.queryByText('Waiting for more video…')).not.toBeInTheDocument();
+  expect(screen.queryByText(MAY_PAUSE)).not.toBeInTheDocument();
+});

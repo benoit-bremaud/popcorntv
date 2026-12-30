@@ -381,3 +381,134 @@ it.each(['not_allowed', 'not_configured'] as const)(
     expect(listener).not.toHaveBeenCalled();
   },
 );
+
+it('releases a registered consumer once when the sheet closes (#651)', async () => {
+  const h = fixture();
+  h.owner.retain();
+  await h.flush();
+
+  await h.owner.close();
+
+  expect(h.api.release).toHaveBeenCalledExactlyOnceWith('p1', h.api.prepare.mock.calls[0]?.[2]);
+});
+
+it('sends no second release after a player that already gave its consumer back (#651)', async () => {
+  const h = fixture();
+  h.owner.retain();
+  await h.flush();
+  h.owner.play();
+  await h.flush();
+  expect(h.api.release).toHaveBeenCalledOnce();
+
+  await h.owner.close();
+
+  expect(h.api.release).toHaveBeenCalledOnce();
+});
+
+it.each([
+  { state: 'not_configured', reason: null },
+  { state: 'not_allowed', reason: null },
+  { state: 'unavailable', reason: 'startup_refused' },
+  { state: 'busy', reason: null },
+] as const)(
+  'releases nothing when the server registered nothing: $state (#651)',
+  async (refusal) => {
+    const h = fixture();
+    h.api.prepare.mockResolvedValue({ ...refusal, retryAtMs: null });
+    h.owner.retain();
+    await h.flush();
+
+    await h.owner.close();
+
+    expect(h.api.release).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
+  { answer: 'forbidden', status: 403, releases: 0 },
+  { answer: 'failed on the server', status: 503, releases: 1 },
+  { answer: 'lost', status: null, releases: 1 },
+])(
+  'releases $releases time(s) after a preparation $answer (#651)',
+  async ({ status, releases }) => {
+    const h = fixture();
+    h.api.prepare.mockRejectedValue(new ApiRequestError('/retrieval', status));
+    h.owner.retain();
+    await h.flush();
+
+    await h.owner.close();
+
+    expect(h.api.release).toHaveBeenCalledTimes(releases);
+  },
+);
+
+it('releases again when a second preparation was in flight at closing (#651)', async () => {
+  const h = fixture();
+  h.owner.retain();
+  await h.flush();
+  h.api.prepare.mockImplementationOnce(
+    (_profile, _film, _consumer, _intent, signal) =>
+      new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('aborted')));
+      }),
+  );
+  h.owner.play();
+  await h.flush();
+
+  await h.owner.close();
+
+  // The first ends the known demand, the second one that may have been recorded after it.
+  expect(h.api.release).toHaveBeenCalledTimes(2);
+});
+
+it('releases nothing once the server dropped the lease and refused a new one (#651)', async () => {
+  const h = fixture();
+  h.owner.retain();
+  await h.flush();
+  h.api.renew.mockResolvedValueOnce(false);
+  h.api.prepare.mockResolvedValueOnce({ state: 'not_configured', reason: null, retryAtMs: null });
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(h.api.prepare).toHaveBeenCalledTimes(2);
+
+  await h.owner.close();
+
+  expect(h.api.release).not.toHaveBeenCalled();
+});
+
+it('releases once a preparation aborted in flight, which the server may have accepted (#651)', async () => {
+  const h = fixture();
+  h.api.prepare.mockImplementation(
+    (_profile, _film, _consumer, _intent, signal) =>
+      new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('aborted')));
+      }),
+  );
+  h.owner.retain();
+  await h.flush();
+
+  await h.owner.close();
+
+  expect(h.api.release).toHaveBeenCalledOnce();
+});
+
+it('releases a preparation accepted after the player was stopped, sheet still open (#651)', async () => {
+  const h = fixture();
+  let accept: (value: RetrievalQueueStatus) => void = () => undefined;
+  h.api.prepare.mockImplementationOnce(
+    () =>
+      new Promise((done) => {
+        accept = done;
+      }),
+  );
+  h.owner.retain();
+  await h.flush();
+  await h.owner.stopPlayer();
+  expect(h.api.release).not.toHaveBeenCalled();
+
+  accept({ state: 'retrieving', reason: null, retryAtMs: null });
+  await h.flush();
+  expect(h.api.release).toHaveBeenCalledOnce();
+
+  await h.owner.close();
+  expect(h.api.release).toHaveBeenCalledOnce();
+});
