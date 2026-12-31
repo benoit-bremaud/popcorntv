@@ -101,9 +101,18 @@ export class LibraryScanner {
   ): Promise<StoreOutcome> {
     const stored = this.repository.findStoredFile(library.id, file.realPath);
     // The relative path is part of the fingerprint: a renamed link to the same target
-    // must refresh the path-derived fields (title, year, episode…).
+    // must refresh the path-derived fields (title, year, episode…). So must a file the
+    // parser now reads differently, or a corrected rule would never reach known files (#302).
+    const parsed = parseMediaName(relativePath, library.kind);
+    const sameName =
+      stored?.kind === parsed.kind &&
+      stored.parsedTitle === parsed.title &&
+      stored.season === parsed.season &&
+      stored.episode === parsed.episode &&
+      stored.episodeEnd === parsed.episodeEnd;
     if (
-      stored?.fileSize === file.fileSize &&
+      sameName &&
+      stored.fileSize === file.fileSize &&
       stored.fileMtimeMs === file.fileMtimeMs &&
       stored.relativePath === relativePath
     ) {
@@ -116,7 +125,6 @@ export class LibraryScanner {
       // log: n/a — reported as a skipped file, logged by scanLibrary
       return 'probe_failed';
     }
-    const parsed = parseMediaName(relativePath, library.kind);
     const seriesId =
       parsed.kind === 'episode'
         ? this.repository.findOrCreateSeries(
@@ -138,6 +146,7 @@ export class LibraryScanner {
         seriesId,
       },
       probed.streams,
+      stored !== null && !sameName,
     );
     return stored ? 'updated' : 'added';
   }

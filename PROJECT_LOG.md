@@ -4,8 +4,18 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-31 — `js-yaml` 4.3.3 and `glob` 15.0.5 clear three more advisories
+
+- Merged: PR #658 `231c5c8`, gate attested on `4cc6c43`.
+- Published on 2026-12-30 in the evening, they blocked the gate of #654. The owner chose a separate fix again.
+- `glob` 14 has no fix for GHSA-ph72-6qx5-m2gq and the stable `@fastify/static` accepts only `glob` 14, so the
+  override forces a major version. The server never calls it. Remove it once `@fastify/static` accepts `glob` 15.
+- A fourth advisory, GHSA-w4g8-mp59-hhc3 (low, `glob` before 15.0.14), followed at night. `glob` 15.0.19 and
+  `minimatch` 11.0.30 ship with #654, on the owner's choice, to run one gate instead of two.
+
 ## 2026-12-30 — `minimatch` 11.0.25 clears a new advisory
 
+- Merged: PR #657 `b8c6bb7`, gate attested on `53b77b1`.
 - GHSA-p9q2-3w37-w9wr (moderate, CPU denial of service) was published today and made the gate refuse every pull
   request, starting with #653. The owner chose a separate fix.
 - Two scoped overrides pin 11.0.25: under `typescript-estree` (lint only) and under `glob`, which `@fastify/static`
@@ -13,6 +23,7 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
 
 ## 2026-12-27 — #646 to #651 defects of the staging QA pass
 
+- Merged: PR #656 `1c2cfc6`, gate attested on `7b92877`.
 - One pull request, one commit per defect, on top of #645: #648 and #649 change the same players.
 - #647: the top of a series plays the episode saved last, or the one after it. Specials come last.
 - #648: the *Next episode* button moves under the close button. In full screen it cannot be shown, so the player leaves
@@ -30,6 +41,16 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
   after a jump, now fixed. The review found a position saved too early and a refused jump without end, fixed too.
   Not proved: Safari (#652), the Pi, a full-size film.
 
+## 2026-12-27 — #302 dotted show folders read as the show
+
+- `The.Wire/Season.01/The.Wire.S01E01.mp4` was filed under a series named "Season 01". The scan now reads dots and
+  underscores in the season folder, and `S01.E02`, like spaces.
+- A scan skipped unchanged files, so series already filed wrongly would have stayed. It now stores again a file
+  whose name reads differently: same row, progress kept, the empty wrong series and its
+  TMDB data removed. The review found that this data could otherwise stay on an episode.
+- Limit: a wrongly filed episode replaced by another file before that scan loses its progress.
+- Not proved: a match on the real TMDB, and the replay on staging.
+
 ## 2026-12-27 — Pi staging updated to `27fe7ab`
 
 - The owner updated the Pi staging, retrieval off, after a backup. The QA pass filed #645 to #651. The owner's
@@ -37,6 +58,7 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
 
 ## 2026-12-27 — #411 test plan for the family session
 
+- Merged: PR #653 `a6eb5a4`, gate attested on `3fff4bd`.
 - `docs/design/09-test-plan.md`: five tasks of #411 on the DVD case journey (#618), participants, what to observe,
   pass criteria and a results template. Proposed; no session has run.
 - Written from the issues: the #618 study branch was not pushed. To check against the validated mockups (#481).

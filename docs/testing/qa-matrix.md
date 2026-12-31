@@ -794,6 +794,14 @@ The runs on the Pi wait for the owner's qualification (#509).
 | E615-01 | Subtle: in a window wider than 16:9, and on a phone in both directions, the whole video stays inside the window and the player does not scroll | Chromium only |
 | E615-02 | On staging, on a wide window: pause, seek bar, volume and full screen are visible without scrolling | To check after the next staging update |
 
+## Dotted show folders — #302, 2026-12-27
+
+| Case | Evidence | Remaining boundary |
+|---|---|---|
+| E302-01 | Scan `The.Wire/Season.01/The.Wire.S01E01.mp4`: the series is "The Wire", season 1, episode 1 | Unit and scanner tests; TMDB match to check on staging |
+| E302-02 | Subtle: a series already stored as "Season 01" moves to "The Wire" on the next scan, the episode keeps its progress, and "Season 01" disappears | Scanner test on a rebuilt row; to replay on staging |
+| E302-03 | Subtle: the scan after that one reports nothing updated, also once TMDB has renamed the series | Scanner test |
+
 ## Playback bar — #645, 2026-12-27
 
 | Case | Check | Evidence | Remaining boundary |

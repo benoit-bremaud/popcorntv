@@ -32,9 +32,9 @@
     "overrides": {
       "@esbuild-kit/core-utils>esbuild": "0.25.12",
       "@eslint/eslintrc>js-yaml": "4.3.3",
-      "@fastify/static>glob": "15.0.5",
-      "@typescript-eslint/typescript-estree>minimatch": "11.0.25",
-      "glob>minimatch": "11.0.25"
+      "@fastify/static>glob": "15.0.19",
+      "@typescript-eslint/typescript-estree>minimatch": "11.0.30",
+      "glob>minimatch": "11.0.30"
     },
     "onlyBuiltDependencies": [
       "esbuild",

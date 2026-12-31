@@ -7,12 +7,14 @@ import type {
   Genre,
   Library,
   Media,
+  MediaKind,
   MediaMetadata,
   ProviderIds,
   StreamInfo,
 } from '@popcorntv/shared';
 import type { AppDatabase } from '../db/index.js';
 import { libraries, media, streams, watchProgress } from '../db/schema.js';
+import { NO_METADATA } from '../metadata/repository.js';
 import { carryOverTargets } from './identity.js';
 import type { ParsedName } from './name-parser.js';
 
@@ -27,9 +29,11 @@ export type MediaInput = ParsedName & {
   readonly seriesId: string | null;
 };
 
-/** File fingerprint used to skip probing unchanged files (spec extension 7b). */
-export interface StoredFile {
+/** File fingerprint and parsed name used to skip unchanged files (spec extension 7b). */
+export interface StoredFile extends Pick<ParsedName, 'season' | 'episode' | 'episodeEnd'> {
   readonly id: string;
+  readonly kind: MediaKind;
+  readonly parsedTitle: string;
   readonly fileSize: number | null;
   readonly fileMtimeMs: number | null;
   readonly relativePath: string | null;
@@ -84,7 +88,7 @@ export class LibraryRepository {
     return this.db.select(libraryColumns).from(libraries).where(eq(libraries.id, id)).get() ?? null;
   }
 
-  /** The stored fingerprint of a file (by real path), or null when never scanned. */
+  /** The stored fingerprint and parsed name of a file (by real path), or null when never scanned. */
   findStoredFile(libraryId: string, filePath: string): StoredFile | null {
     return (
       this.db
@@ -93,6 +97,11 @@ export class LibraryRepository {
           fileSize: media.fileSize,
           fileMtimeMs: media.fileMtimeMs,
           relativePath: media.relativePath,
+          kind: media.kind,
+          parsedTitle: media.parsedTitle,
+          season: media.season,
+          episode: media.episode,
+          episodeEnd: media.episodeEnd,
         })
         .from(media)
         .where(and(eq(media.libraryId, libraryId), eq(media.filePath, filePath)))
@@ -144,8 +153,16 @@ export class LibraryRepository {
     return id;
   }
 
-  /** Inserts or replaces the row keyed by `(libraryId, filePath)` and its streams; returns the media id. */
-  upsertMedia(libraryId: string, input: MediaInput, fileStreams: readonly StreamInfo[]): string {
+  /**
+   * Inserts or replaces the row keyed by `(libraryId, filePath)` and its streams; returns the
+   * media id. `renamed` says the row held another title: its TMDB data goes with it (#302).
+   */
+  upsertMedia(
+    libraryId: string,
+    input: MediaInput,
+    fileStreams: readonly StreamInfo[],
+    renamed = false,
+  ): string {
     const id = randomUUID();
     const values = { ...input, libraryId, parsedTitle: input.title };
     return this.db.transaction((tx) => {
@@ -155,7 +172,7 @@ export class LibraryRepository {
         // A file the scan found changed may carry a new title, year or tag: look it up again.
         .onConflictDoUpdate({
           target: [media.libraryId, media.filePath],
-          set: { ...values, metadataFetchedAt: null },
+          set: { ...values, ...(renamed ? NO_METADATA : {}), metadataFetchedAt: null },
         })
         .returning({ id: media.id })
         .get();

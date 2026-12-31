@@ -48,9 +48,11 @@ const RESOLUTION_LABEL = /^(\d{3,4}p|[48]k|uhd|hd|sd)$/i;
 const PART_SUFFIX = /[ ._-](?:cd|dvd|part|pt|disc|disk)[ ._-]?(\d{1,3}|[a-d])$/i;
 /** Lazy title up to the first `(year)`; `clean()` trims the space, so no `\s*` here (backtracking). */
 const TITLE_YEAR = /^(.*?)\(((?:18|19|20)\d{2})\)/;
-const SEASON_FOLDER = /^season\s*(\d+)$/i;
+/** `Season 01`, and the scene-style `Season.01` / `Season_01`. */
+const SEASON_FOLDER = /^season[\s._]*(\d+)$/i;
 const SPECIALS_FOLDER = /^specials$/i;
-const EPISODE_CODE = /\bS(\d{1,2})\s?E(\d{1,3})(?:-?E?(\d{1,3}))?\b/i;
+/** `S01E02`, `S01.E02`; the edges are `\b` that also accept `_` (`Show_S01E02_720p`). */
+const EPISODE_CODE = /(?<![a-z0-9])S(\d{1,2})[\s._]?E(\d{1,3})(?:-?E?(\d{1,3}))?(?![a-z0-9])/i;
 const EPISODE_CODE_X = /\b(\d{1,2})x(\d{2,3})\b/i;
 
 /** True for Plex / Jellyfin extras (spec extension 5b): folders and file suffixes. */
