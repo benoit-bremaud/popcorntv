@@ -19,32 +19,40 @@ export function PosterCard({ item, onOpen, progress }: Props): React.JSX.Element
   const name = seen ? `${title}, watched` : title;
   const watched = progress !== undefined && progress > 0 ? Math.round(progress * 100) : 0;
   return (
-    <button
-      type="button"
-      className="poster"
-      aria-label={watched > 0 ? `${name}, ${watched}% watched` : name}
-      onClick={(event) => onOpen(item, event.currentTarget)}
-    >
-      {poster === null ? (
-        <span className="poster__placeholder" aria-hidden="true">
+    <>
+      <button
+        type="button"
+        className="poster"
+        aria-label={watched > 0 ? `${name}, ${watched}% watched` : name}
+        onClick={(event) => onOpen(item, event.currentTarget)}
+      >
+        {poster === null ? (
+          <span className="poster__placeholder" aria-hidden="true">
+            {item.title}
+          </span>
+        ) : (
+          <img className="poster__image" src={artworkUrl(poster)} alt="" loading="lazy" />
+        )}
+        {seen && (
+          <span className="poster__watched" aria-hidden="true">
+            ✓
+          </span>
+        )}
+        {rating !== null && (
+          <span className="poster__rating" aria-hidden="true">
+            ★ {rating.toFixed(1)}
+          </span>
+        )}
+        {watched > 0 && (
+          <progress className="poster__progress" max={1} value={progress} aria-hidden="true" />
+        )}
+      </button>
+      {/* Without artwork the poster already shows its title. */}
+      {poster !== null && (
+        <p className="poster-title" aria-hidden="true">
           {item.title}
-        </span>
-      ) : (
-        <img className="poster__image" src={artworkUrl(poster)} alt="" loading="lazy" />
+        </p>
       )}
-      {seen && (
-        <span className="poster__watched" aria-hidden="true">
-          ✓
-        </span>
-      )}
-      {rating !== null && (
-        <span className="poster__rating" aria-hidden="true">
-          ★ {rating.toFixed(1)}
-        </span>
-      )}
-      {watched > 0 && (
-        <progress className="poster__progress" max={1} value={progress} aria-hidden="true" />
-      )}
-    </button>
+    </>
   );
 }
