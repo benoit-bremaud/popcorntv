@@ -2,6 +2,10 @@
 {
 	admin off
 	skip_install_trust
+	# The port is published for TCP only: no HTTP/3 to advertise (#664).
+	servers {
+		protocols h1 h2
+	}
 	pki {
 		ca local {
 			name "PopCornTV staging"
