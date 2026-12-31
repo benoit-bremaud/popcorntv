@@ -207,7 +207,10 @@ function ProfileForm({
           aria-label={`${legend}: name`}
           aria-invalid={refused !== null && NAME_ERRORS.includes(refused.error)}
           aria-describedby={refused === null ? undefined : errorId}
-          onChange={(event) => setName(event.target.value)}
+          onChange={(event) => {
+            setName(event.target.value);
+            setRefused(null);
+          }}
         />
         <select
           className="input"

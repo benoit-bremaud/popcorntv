@@ -25,8 +25,9 @@ function preparationText(state: Readiness['state']): string {
   switch (state) {
     case 'not_allowed':
       return 'This profile cannot play this film.';
-    case 'unsupported':
     case 'not_configured':
+      return 'This film cannot be played here.';
+    case 'unsupported':
       return 'This film is not available to play yet.';
     case 'failed':
       return 'Playback could not be prepared. You can try again.';

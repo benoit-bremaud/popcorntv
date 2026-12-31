@@ -143,13 +143,13 @@ test('a missing film sheet searches sources and remains distinct from library pl
   await expect(sources).toBeVisible();
   await expect(playback).toHaveCount(0);
   await expect(sheet.getByRole('button', { name: 'Play in my library' })).toHaveCount(0);
-  // The dev server's StrictMode doubles each search: compare, never count.
+  // The dev server's StrictMode doubles each search: the second opening adds as many as the first.
   const firstOpening = searches;
   await sheet.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Synthetic film (2000)' }).first().click();
   await expect(sources).toBeVisible();
   await expect(playback).toHaveCount(0);
-  expect(searches).toBeGreaterThan(firstOpening);
+  expect(searches).toBe(2 * firstOpening);
   expect(errors).toEqual([]);
 });
 
@@ -548,7 +548,11 @@ test('catalog controls are 44 px high and posters carry their title (#379, #382)
   );
   await page.reload();
   const caption = page.locator('.poster-title', { hasText: 'Alien' }).first();
-  await expect(caption).toBeVisible();
+  for (const name of ['Catalog tabs', 'Catalog filters'])
+    await expect(page.getByRole('navigation', { name, exact: true })).toBeVisible();
+  await caption.click();
+  await expect(page.getByRole('dialog', { name: 'Alien' })).toBeVisible();
+  await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: 'Films', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Top rated', exact: true })).toBeVisible();

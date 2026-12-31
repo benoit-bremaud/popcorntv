@@ -16,6 +16,8 @@ function statusText({ readiness, retrievalOff }: MoviePlaybackSnapshot): string 
   switch (state) {
     case 'buffered':
       return 'Ready to play.';
+    case 'not_configured':
+      return 'This film cannot be played here.';
     case 'unsupported':
       return 'Playback is not available for this film yet.';
     case 'not_allowed':
@@ -41,6 +43,7 @@ export function MoviePlaybackControl({
   const [owner, setOwner] = useState(() => createMoviePlayback(profileId, tmdbId, api));
   const [snapshot, setSnapshot] = useState(owner.snapshot);
   const [open, setOpen] = useState(false);
+  const [answered, setAnswered] = useState(false);
   useEffect(() => {
     const unsubscribe = owner.subscribe(setSnapshot);
     owner.retain();
@@ -70,8 +73,10 @@ export function MoviePlaybackControl({
     (snapshot.retrievalOff && state === 'unavailable') ||
     ['not_allowed', 'unsupported', 'failed'].includes(state);
   const label = state === 'buffered' ? 'Play' : 'Prepare playback';
-  // No retrieval service: a button that can never work helps nobody; the source line says why (#605).
-  if (state === 'not_configured' && !open) return null;
+  if (!answered && state !== 'loading') setAnswered(true);
+  // No retrieval service: a button that can never work helps nobody, not even while the first answer
+  // is on its way; the source line says why (#605).
+  if (!open && (!answered || state === 'not_configured')) return null;
   async function restart(): Promise<void> {
     await owner.restart();
   }

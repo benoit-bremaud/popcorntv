@@ -105,7 +105,6 @@ describe('ManageProfiles', () => {
     expect(other).not.toHaveAccessibleDescription();
 
     await user.type(name, 'Kid');
-    await user.click(screen.getByRole('button', { name: 'Add' }));
 
     expect(name).toHaveAttribute('aria-invalid', 'false');
     expect(screen.queryByRole('alert')).toBeNull();

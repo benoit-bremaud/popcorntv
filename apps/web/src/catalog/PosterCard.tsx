@@ -19,13 +19,13 @@ export function PosterCard({ item, onOpen, progress }: Props): React.JSX.Element
   const name = seen ? `${title}, watched` : title;
   const watched = progress !== undefined && progress > 0 ? Math.round(progress * 100) : 0;
   return (
-    <>
-      <button
-        type="button"
-        className="poster"
-        aria-label={watched > 0 ? `${name}, ${watched}% watched` : name}
-        onClick={(event) => onOpen(item, event.currentTarget)}
-      >
+    <button
+      type="button"
+      className="poster-card"
+      aria-label={watched > 0 ? `${name}, ${watched}% watched` : name}
+      onClick={(event) => onOpen(item, event.currentTarget)}
+    >
+      <span className="poster">
         {poster === null ? (
           <span className="poster__placeholder" aria-hidden="true">
             {item.title}
@@ -46,13 +46,13 @@ export function PosterCard({ item, onOpen, progress }: Props): React.JSX.Element
         {watched > 0 && (
           <progress className="poster__progress" max={1} value={progress} aria-hidden="true" />
         )}
-      </button>
+      </span>
       {/* Without artwork the poster already shows its title. */}
       {poster !== null && (
-        <p className="poster-title" aria-hidden="true">
+        <span className="poster-title" aria-hidden="true">
           {item.title}
-        </p>
+        </span>
       )}
-    </>
+    </button>
   );
 }

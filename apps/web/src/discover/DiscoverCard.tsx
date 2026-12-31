@@ -17,13 +17,13 @@ export function DiscoverCard({
   const name = title.year === null ? title.title : `${title.title} (${title.year})`;
   const owned = title.mediaId !== null;
   return (
-    <>
-      <button
-        type="button"
-        className="poster"
-        aria-label={owned ? `${name}, ${availableLabel.toLowerCase()}` : name}
-        onClick={(event) => onOpen(title, event.currentTarget)}
-      >
+    <button
+      type="button"
+      className="poster-card"
+      aria-label={owned ? `${name}, ${availableLabel.toLowerCase()}` : name}
+      onClick={(event) => onOpen(title, event.currentTarget)}
+    >
+      <span className="poster">
         {title.posterPath === null ? (
           <span className="poster__placeholder" aria-hidden="true">
             {title.title}
@@ -41,13 +41,13 @@ export function DiscoverCard({
             ★ {title.voteAverage.toFixed(1)}
           </span>
         )}
-      </button>
+      </span>
       {/* Without artwork the poster already shows its title. */}
       {title.posterPath !== null && (
-        <p className="poster-title" aria-hidden="true">
+        <span className="poster-title" aria-hidden="true">
           {title.title}
-        </p>
+        </span>
       )}
-    </>
+    </button>
   );
 }

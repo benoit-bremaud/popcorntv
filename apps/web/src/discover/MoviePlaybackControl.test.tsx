@@ -75,3 +75,12 @@ it('keeps the early click while a healthy engine is only busy with the film', as
   expect(screen.getByRole('button', { name: 'Prepare playback' })).toBeEnabled();
   view.unmount();
 });
+
+it('offers no button before the first answer (#605)', async () => {
+  const api = fakeMoviePlaybackApi();
+  api.prepare.mockReturnValue(new Promise(() => undefined));
+  const view = render(<MoviePlaybackControl profileId="p1" tmdbId={603} title="Film" api={api} />);
+  await waitFor(() => expect(api.prepare).toHaveBeenCalled());
+  expect(view.container).toBeEmptyDOMElement();
+  view.unmount();
+});

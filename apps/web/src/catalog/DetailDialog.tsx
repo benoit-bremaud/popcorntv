@@ -128,8 +128,8 @@ export function DetailDialog({
   const resume = (media: Media): number => resumeAt(saved?.get(media.id));
   const episodes = seasons.flatMap((season) => season.episodes);
   // UC25: the tracks of the title, or of a series' first episode. Until the viewer picks one,
-  // every file plays its first track (direct play kept, ADR-0019); a pick is matched by
-  // language on each played file (Next episode included, spec audio-track R4).
+  // every file plays its first track (direct play kept, ADR-0019); a pick is matched on
+  // each played file, by index and language (Next episode included, spec audio-track R4).
   const tracks = audioTracks((episodes[0] ?? item).streams);
   const trackLabels = audioLabels(tracks);
   const [chosen, setChosen] = useState<AudioTrack | null>(null);
@@ -230,6 +230,7 @@ export function DetailDialog({
                   onChange={(event) => {
                     // Another file lists its own tracks: back to its first one.
                     setChosen(null);
+                    setMarkFailed(false);
                     setCopyId(event.currentTarget.value);
                   }}
                 >
