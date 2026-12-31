@@ -4,6 +4,13 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-31 — Staging runs `278f185`, QA pass done
+
+- The owner updated the Pi staging to `278f185` (`main`), which brings the new interface and the fixes #645 to #651 and #302.
+- The QA pass confirmed #645, #646, #647, #650 and #302 on it. #649 and #651 need retrieval, which is off there; leaving
+  full screen (#648) is left to the owner by hand.
+- It found five new defects, filed as #660 to #664, and saw eight known ones again. The owner asked to fix them all.
+
 ## 2026-12-31 — `js-yaml` 4.3.3 and `glob` 15.0.5 clear three more advisories
 
 - Merged: PR #658 `231c5c8`, gate attested on `4cc6c43`.

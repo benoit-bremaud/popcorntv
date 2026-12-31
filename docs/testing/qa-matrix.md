@@ -839,3 +839,21 @@ The runs on the Pi wait for the owner's qualification (#509).
 | E650-01 | At 1728, 1280 and 390 px: the top of the hero image is visible and the account name is centred in its box | Real Chromium; `catalog.smoke.spec.ts` for the name | Staging, a real image |
 | E651-01 | Closing a sheet, leaving the page or closing the tab sends one release; none when nothing was registered (not configured, forbidden, busy) | Real Chromium and a recording server, against two before; `movie-playback.test.ts` | Staging |
 | E651-02 | Subtle: a first preparation still in flight when the sheet closes is released once; pressing Play then closing at once sends two, the second for the request in flight | Same | Staging |
+
+## Defects of the staging QA pass — 2026-12-31
+
+"Chromium" is the web player with simulated server answers.
+
+| Case | Check | Evidence | Remaining boundary |
+|---|---|---|---|
+| E660-01 | Subtle: network cut, press a *My providers* button: a message, the button does not change, the retry works and clears the message | `WhereToWatch.test.tsx` | Staging |
+| E294-01 | Subtle: network cut, press *Mark as watched*: a message, the mark and the resume offer stay, the retry clears the message | `DetailDialog.test.tsx`; the message in Chromium | Staging |
+| E661-01 | Subtle: two tracks of the same language: the second one can be chosen and is the one played | `playback.test.ts`, `DetailDialog.test.tsx` | Staging, a real file |
+| E157-01 | An undetermined language reads *Track N*, two identical labels carry their number, no Audio choice on a title that cannot play | `language.test.ts`, `DetailDialog.test.tsx` | Staging; the rest of #157 stays open |
+| E662-01 | Subtle: a sheet is open, the wheel over the page behind moves nothing; the page is at the same place once closed; the content does not shift on a wide window | `catalog.smoke.spec.ts`; the width with visible scrollbars in Chromium | Under 40rem, a visible scrollbar gives its width back to the page while the sheet is open; Firefox and Safari by hand |
+| E663-01 | A refused profile name shows its message under its own field, which is marked invalid; a server failure does not mark the name | `ManageProfiles.test.tsx` | Staging, a screen reader |
+| E303-01 | Subtle: the focus goes to the link field on opening, back to the button after *Save*, *Remove* or *Cancel*, and stays in the field after an error | `TitleLink.test.tsx` | Staging |
+| E379-01 | Buttons, chips, tabs and the search field are at least 44 px high | `catalog.smoke.spec.ts` for the library | Staging, on a phone |
+| E382-01 | The title is under its poster, on two lines at most; a poster without artwork shows it once | `catalog.smoke.spec.ts`; at 390 and 1280 px in Chromium | Staging; the redesign may replace it |
+| E605-01 | No retrieval service: one message, without a button; it differs for an owner and a viewer | `MovieSourceStatus.test.tsx`, `MoviePlaybackControl.test.tsx` | Staging, both accounts |
+| E664-01 | The answers no longer advertise HTTP/3 (`alt-svc`) | `caddy validate` on both staging files | The header, on staging after the next update |
