@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { languageLabel } from './language.js';
+import { audioLabels, languageLabel } from './language.js';
 
 describe('languageLabel (issue #260)', () => {
   it('maps ISO 639-2 codes to readable language names', () => {
@@ -34,8 +34,12 @@ describe('languageLabel (issue #260)', () => {
     expect(languageLabel('ak')).toBe('Akan');
   });
 
-  it('falls back to the code when the language is undetermined or unknown', () => {
-    expect(languageLabel('und')).toBe('und');
+  it('says nothing for an undetermined language (#157)', () => {
+    expect(languageLabel('und')).toBeNull();
+    expect(languageLabel(' UND ')).toBeNull();
+  });
+
+  it('falls back to the code when the language is unknown', () => {
     expect(languageLabel('bih')).toBe('bih');
     expect(languageLabel('bh')).toBe('bh');
     expect(languageLabel('qaa')).toBe('qaa');
@@ -48,5 +52,39 @@ describe('languageLabel (issue #260)', () => {
     expect(languageLabel(undefined)).toBeNull();
     expect(languageLabel('')).toBeNull();
     expect(languageLabel('   ')).toBeNull();
+  });
+});
+
+describe('audioLabels (#157)', () => {
+  it('names each track by its language and codec', () => {
+    expect(
+      audioLabels([
+        { index: 0, codec: 'aac', language: 'fre' },
+        { index: 1, codec: 'aac', language: 'eng' },
+      ]),
+    ).toEqual(['Français (aac)', 'English (aac)']);
+  });
+
+  it('numbers the tracks whose language is undetermined or missing', () => {
+    expect(
+      audioLabels([
+        { index: 0, codec: 'mp3', language: 'und' },
+        { index: 1, codec: 'ac3', language: null },
+      ]),
+    ).toEqual(['Track 1 (mp3)', 'Track 2 (ac3)']);
+  });
+
+  it('adds the track number to identical labels only', () => {
+    expect(
+      audioLabels([
+        { index: 0, codec: 'ac3', language: 'fre' },
+        { index: 1, codec: 'ac3', language: 'fra' },
+        { index: 2, codec: 'aac', language: 'eng' },
+      ]),
+    ).toEqual(['Français (ac3), track 1', 'Français (ac3), track 2', 'English (aac)']);
+  });
+
+  it('answers no label without a track', () => {
+    expect(audioLabels([])).toEqual([]);
   });
 });

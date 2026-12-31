@@ -120,7 +120,7 @@ describe('WhereToWatch — my providers (UC29)', () => {
     ]);
   });
 
-  it('keeps the toggle as it was when the server refuses', async () => {
+  it('keeps the toggle and says so when the server refuses, until a retry works (#660)', async () => {
     const user = userEvent.setup();
     const api = mineApi([], false);
     render(
@@ -138,6 +138,14 @@ describe('WhereToWatch — my providers (UC29)', () => {
       'aria-pressed',
       'false',
     );
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'My providers were not changed. Try again.',
+    );
+
+    api.set.mockResolvedValue(true);
+    await user.click(screen.getByRole('button', { name: 'Netflix' }));
+    expect(screen.getByRole('button', { name: 'Netflix' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('shows no toggle without a profile or without a counting offer', async () => {

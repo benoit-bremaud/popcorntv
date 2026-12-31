@@ -468,8 +468,11 @@ describe('DetailDialog watched mark (spec watched-marks)', () => {
     expect(markWatched).toHaveBeenCalledWith('kid', 'heat', false);
   });
 
-  it('should keep the old state when the server refuses the mark', async () => {
+  it('should keep the old state and say so when the server refuses the mark', async () => {
     const markWatched = vi.fn(async () => false);
+    const progress = vi.fn(async () => [
+      { ...finished, positionSec: 600, durationSec: 6000, finished: false },
+    ]);
     const user = userEvent.setup();
     render(
       <DetailDialog
@@ -480,17 +483,48 @@ describe('DetailDialog watched mark (spec watched-marks)', () => {
         onClose={vi.fn()}
         canPlay={always}
         api={fakeApi()}
-        progress={async () => []}
+        progress={progress}
         markWatched={markWatched}
       />,
     );
 
     await user.click(await screen.findByRole('button', { name: 'Mark as watched' }));
 
-    expect(await screen.findByRole('button', { name: 'Mark as watched' })).toHaveAttribute(
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The watched mark was not changed. Try again.',
+    );
+    expect(screen.getByRole('button', { name: 'Mark as watched' })).toHaveAttribute(
       'aria-pressed',
       'false',
     );
+    // A reload while offline answers nothing: the resume offer must survive (#294).
+    expect(progress).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: /Resume from/ })).toBeInTheDocument();
+  });
+
+  it('should drop the failure message once a retry works (#294)', async () => {
+    const markWatched = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+    const user = userEvent.setup();
+    render(
+      <DetailDialog
+        titleLink={noLink}
+        profileId="kid"
+        item={heat}
+        seasons={[]}
+        onClose={vi.fn()}
+        canPlay={always}
+        api={fakeApi()}
+        progress={vi.fn().mockResolvedValueOnce([]).mockResolvedValue([finished])}
+        markWatched={markWatched}
+      />,
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Mark as watched' }));
+    await screen.findByRole('alert');
+    await user.click(screen.getByRole('button', { name: 'Mark as watched' }));
+
+    expect(await screen.findByRole('button', { name: '✓ Watched' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 
@@ -663,7 +697,7 @@ describe('DetailDialog audio track (spec audio-track)', () => {
     const { user, api } = renderDetail(dual);
 
     const audio = await screen.findByRole('combobox', { name: 'Audio' });
-    const french = within(audio).getAllByRole('option', { name: 'Français (ac3)' });
+    const french = within(audio).getAllByRole('option', { name: /^Français \(ac3\), track \d$/ });
     expect(french.map((option) => option.getAttribute('value'))).toEqual(['1', '2']);
     await user.selectOptions(audio, '2');
     await user.click(screen.getByRole('button', { name: '▶ Play' }));
@@ -674,6 +708,50 @@ describe('DetailDialog audio track (spec audio-track)', () => {
       startSec: 0,
       audioIndex: 2,
     });
+  });
+
+  it('plays the second track when both have the same language (#661)', async () => {
+    const twins = media({
+      id: 'twins',
+      title: 'Twins',
+      relativePath: 'Twins.mp4',
+      streams: [
+        H264_AAC[0] as Media['streams'][number],
+        { type: 'audio', codec: 'aac', width: null, height: null, language: 'und' },
+        { type: 'audio', codec: 'ac3', width: null, height: null, language: 'und' },
+      ],
+    });
+    const { user, api } = renderDetail(twins);
+
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: 'Audio' }),
+      'Track 2 (ac3)',
+    );
+    await user.click(screen.getByRole('button', { name: '▶ Play' }));
+
+    expect(api.start).toHaveBeenCalledWith({
+      mediaId: 'twins',
+      directPlay: false,
+      startSec: 0,
+      audioIndex: 1,
+    });
+  });
+
+  it('offers no audio choice for a file that cannot play (#157)', async () => {
+    const sound = { type: 'audio', codec: 'aac', width: null, height: null } as const;
+    renderDetail(
+      media({
+        id: 'sound',
+        title: 'Sound',
+        streams: [
+          { ...sound, language: 'eng' },
+          { ...sound, language: 'fre' },
+        ],
+      }),
+    );
+
+    await screen.findByText('No synopsis yet.');
+    expect(screen.queryByRole('combobox')).toBeNull();
   });
 
   it('should offer no choice for a single track', async () => {
