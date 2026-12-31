@@ -14,7 +14,9 @@ being deleted with the old row.
   the same title.
 - **R2** Same title (`identityKeys`, pure): an episode by its series row, season and
   episode number; any other file by its parsed title, year and part, or by its TMDB id
-  (metadata, else the `{tmdb-…}` tag of the new file name) and part.
+  (metadata, else the `{tmdb-…}` tag of the new file name) and part. Known limit: an episode
+  still filed under a wrong series name (#302) and replaced before the next scan has another
+  series row than its replacement, so its progress is lost.
 - **R3** Exactly one present file must match; an ambiguous or missing match carries nothing
   (the progress goes with the old row, as before). A file deleted on purpose next to a
   kept copy of the same title (a 720p removed beside a 4K) hands its progress to that copy.

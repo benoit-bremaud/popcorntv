@@ -64,7 +64,7 @@ The owner calls `POST /libraries/:id/scan`.
 4. For each file, System resolves the real path, reads its size and mtime, and checks
    the real path stays under the root; the file now counts as seen.
 5. System probes the real path with `ffprobe` (duration, streams: type, codec, width,
-   height, language) unless the stored fingerprint is unchanged (7b).
+   height, language) unless the stored file is unchanged (7b).
 6. System parses the relative path into a `ParsedName` (film: title + year; episode:
    series title, season, number) with the pure name parser (ADR-0002).
 7. System upserts the `Media` row keyed by `(libraryId, filePath)` and replaces its
@@ -116,10 +116,13 @@ The owner calls `POST /libraries/:id/scan`.
   episode (`series`, `season`, `number`) → both are stored (one `Media` per file; the
   key is the file path). The catalog (issue #5) decides how to present duplicates; the
   scan never drops a file silently.
-- **7b. The file is unchanged** (same size, mtime and relative path as the stored row) →
-  probing and parsing are skipped, the row counts as neither added nor updated. A renamed
-  link to the same file changes the relative path, so its title / year are re-parsed.
-  Continue at 3.
+- **7b. The file is unchanged** (same size, mtime and relative path as the stored row, and
+  the parser still reads the same kind, title, season and episode or range) → probing is skipped, the
+  row counts as neither added nor updated. A renamed link to the same file changes the
+  relative path, so its title / year are refreshed. A file that a corrected parser rule reads
+  differently is stored again under the same row and counts as updated: it joins the right
+  series, its progress stays, the TMDB data of the wrong title is cleared, and step 8 removes
+  the series left empty (#302). Continue at 3.
 - **\*a. A scan or an enrichment (UC2) of the same library is already running** →
   `409 { error: 'scan_running' }`. One lock per library covers the walk *and* its
   included enrichment, so an enrichment in flight can never save a match for a file this
@@ -142,6 +145,7 @@ The owner calls `POST /libraries/:id/scan`.
   | `Show (2008)/Season 01/Show S01E02 Title.mkv`                 | episode: series "Show" (the show folder wins over the file prefix), year 2008, season 1, episode 2 |
   | `Show/Season 01/Show S01E02-E03.mkv` · `S01E02E03` · `s01e02-03` | episode range 2–3 (one `Media`, `episodeEnd` 3) |
   | `Show/Season 01/S01E02.mkv` · `Show/Season 01/1x02.mkv`       | series from the show folder, `NxNN` fallback       |
+  | `The.Show/Season.01/The.Show.S01E02.mkv` · `Season_1` · `S01.E02` · `The_Show_S01E02` | scene style: dots and underscores read as spaces, series "The Show", season 1, episode 2 |
   | `Show/Season 00/Show S00E01.mkv` · `Show/Specials/Some Special.mkv` | special, season 0                           |
   | `Title (2019)/extras/`, `trailers/`, `behind the scenes/`, … (below the title folder) and `*-trailer.mkv`, `*.sample.mkv` | listed in `skipped`, reason `extra` |
 

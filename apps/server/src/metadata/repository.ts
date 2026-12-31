@@ -33,6 +33,20 @@ const TITLE_KINDS: readonly MediaKind[] = ['film', 'series', 'unknown'];
 
 const episodes = alias(media, 'episodes');
 
+/** The TMDB columns of a row that has no match; its title is restored apart. */
+export const NO_METADATA = {
+  tmdbId: null,
+  overview: null,
+  genres: null,
+  releaseDate: null,
+  runtimeMin: null,
+  voteAverage: null,
+  voteCount: null,
+  cast: null,
+  posterPath: null,
+  backdropPath: null,
+} as const;
+
 /** SQLite access of the metadata domain: pending rows, episodes and the metadata columns. */
 export class MetadataRepository {
   constructor(private readonly db: AppDatabase) {}
@@ -136,16 +150,7 @@ export class MetadataRepository {
       .update(media)
       .set({
         title: sql`${media.parsedTitle}`,
-        tmdbId: null,
-        overview: null,
-        genres: null,
-        releaseDate: null,
-        runtimeMin: null,
-        voteAverage: null,
-        voteCount: null,
-        cast: null,
-        posterPath: null,
-        backdropPath: null,
+        ...NO_METADATA,
         metadataFetchedAt: fetchedAt,
       })
       .where(or(eq(media.id, id), eq(media.seriesId, id)))

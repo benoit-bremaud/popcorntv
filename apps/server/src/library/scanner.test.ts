@@ -1,10 +1,11 @@
 import { chmod, mkdir, mkdtemp, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Library } from '@popcorntv/shared';
 import { openDatabase } from '../db/index.js';
-import { watchProgress } from '../db/schema.js';
+import { media, watchProgress } from '../db/schema.js';
 import type { AppDatabase } from '../db/index.js';
 import type { MetadataInput } from '../metadata/matcher.js';
 import { MetadataRepository } from '../metadata/repository.js';
@@ -170,6 +171,101 @@ describe('LibraryScanner', () => {
 
     expect(report).toEqual({ added: 0, updated: 0, removed: 0, skipped: [] });
     expect(probe).toHaveBeenCalledTimes(1);
+  });
+
+  describe('a file stored under a name the parser now reads differently (#302)', () => {
+    /** The rows left by the parser that took `Season.01` for the show folder. */
+    async function storedWrongly(): Promise<{ series: Library; episodeId: string }> {
+      const series = repository.createLibrary({ name: 'Series', rootPath: root, kind: 'series' });
+      await touch(root, 'The.Wire/Season.01/The.Wire.S01E01.mp4');
+      await scanner.scan(series);
+      db.update(media)
+        .set({ title: 'Season 01', parsedTitle: 'Season 01' })
+        .where(eq(media.libraryId, series.id))
+        .run();
+      const episode = repository.listMedia(series.id).find((item) => item.kind === 'episode');
+      if (!episode) throw new Error('no episode');
+      return { series, episodeId: episode.id };
+    }
+
+    it('moves it to the right series, keeps its progress and drops the wrong series', async () => {
+      const { series, episodeId } = await storedWrongly();
+      db.insert(watchProgress)
+        .values({ profileId: 'default', mediaId: episodeId, positionSec: 42, updatedAt: NOW })
+        .run();
+
+      const report = await scanner.scan(series);
+
+      expect(report).toEqual({ added: 0, updated: 1, removed: 0, skipped: [] });
+      const rows = repository.listMedia(series.id);
+      const shows = rows.filter((item) => item.kind === 'series');
+      expect(shows.map((item) => item.title)).toEqual(['The Wire']);
+      expect(rows.find((item) => item.kind === 'episode')).toMatchObject({
+        id: episodeId,
+        seriesId: shows[0]?.id,
+      });
+      expect(db.select().from(watchProgress).all()).toMatchObject([
+        { mediaId: episodeId, positionSec: 42 },
+      ]);
+    });
+
+    it('leaves it alone on the next scan, also once TMDB has renamed it', async () => {
+      const { series } = await storedWrongly();
+      expect(await scanner.scan(series)).toMatchObject({ updated: 1 });
+      const metadata = new MetadataRepository(db);
+      for (const item of repository.listMedia(series.id)) {
+        metadata.saveMetadata(item.id, { ...SOPRANOS, title: 'Renamed' }, NOW);
+      }
+      probe.mockClear();
+
+      const report = await scanner.scan(series);
+
+      expect(report).toMatchObject({ added: 0, updated: 0 });
+      expect(probe).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['episode', { episode: null }],
+      ['season', { season: null }],
+      ['kind', { kind: 'unknown' as const }],
+      ['range end', { episodeEnd: null }],
+    ])('stores it again when only the %s differs', async (_field, wrong) => {
+      const series = repository.createLibrary({ name: 'Series', rootPath: root, kind: 'series' });
+      await touch(root, 'Show/Season 01/Show.S01.E02-E03_720p.mkv');
+      await scanner.scan(series);
+      db.update(media).set(wrong).where(eq(media.kind, 'episode')).run();
+
+      expect(await scanner.scan(series)).toMatchObject({ added: 0, updated: 1 });
+      const stored = db.select().from(media).where(eq(media.kind, 'episode')).get();
+      expect(stored).toMatchObject({ season: 1, episode: 2, episodeEnd: 3 });
+    });
+
+    it('drops the TMDB data of the wrong title, but keeps it when only the file changed', async () => {
+      const { series, episodeId } = await storedWrongly();
+      const metadata = new MetadataRepository(db);
+      const row = () => db.select().from(media).where(eq(media.id, episodeId)).get();
+      metadata.saveMetadata(episodeId, { ...SOPRANOS, overview: 'Wrong show' }, NOW);
+
+      await scanner.scan(series);
+      expect(row()).toMatchObject({ tmdbId: null, overview: null, metadataFetchedAt: null });
+
+      metadata.saveMetadata(episodeId, { ...SOPRANOS, overview: 'Right show' }, NOW);
+      const file = join(root, 'The.Wire/Season.01/The.Wire.S01E01.mp4');
+      await utimes(file, new Date('2030-01-01'), new Date('2030-01-01'));
+      await scanner.scan(series);
+      expect(row()).toMatchObject({ overview: 'Right show', metadataFetchedAt: null });
+    });
+
+    it('keeps the previous row when the file can no longer be probed', async () => {
+      const { series, episodeId } = await storedWrongly();
+      const failing = new LibraryScanner(repository, makeProbe(['S01E01.mp4']), root);
+
+      const report = await failing.scan(series);
+
+      expect(report).toMatchObject({ updated: 0, removed: 0 });
+      expect(report.skipped).toMatchObject([{ reason: 'probe_failed' }]);
+      expect(repository.listMedia(series.id).map((item) => item.id)).toContain(episodeId);
+    });
   });
 
   it('re-probes a file whose size changed, mtime kept', async () => {

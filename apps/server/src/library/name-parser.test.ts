@@ -244,6 +244,44 @@ describe('parseMediaName — series', () => {
     });
   });
 
+  it.each([
+    ['The.Wire/Season.01/The.Wire.S01E02.mp4', 'The Wire', 1, 2],
+    ['The_Wire/Season_1/The_Wire.S01E02.mp4', 'The Wire', 1, 2],
+    ['The.Wire/Season.1/episode.S01.E02.mp4', 'The Wire', 1, 2],
+    ['The Wire/The.Wire.S01.E02.mp4', 'The Wire', 1, 2],
+    ['The.Wire.S01.E02-E03.mp4', 'The Wire', 1, 2],
+    ['The_Wire/Season_1/The_Wire_S01E02.mp4', 'The Wire', 1, 2],
+    ['The_Wire/Season_1/S01E02_720p.mp4', 'The Wire', 1, 2],
+    ['The_Wire_S01_E02.mp4', 'The Wire', 1, 2],
+  ])('reads the scene-style form %s (#302)', (path, title, season, episode) => {
+    expect(parseMediaName(path, 'series')).toMatchObject({
+      kind: 'episode',
+      title,
+      season,
+      episode,
+    });
+  });
+
+  it.each(['Show/BS01E02.mkv', 'Show/S01E02nd.mkv'])(
+    'does not read an episode code inside a longer word: %s',
+    (path) => {
+      expect(parseMediaName(path, 'series').kind).toBe('unknown');
+    },
+  );
+
+  it('reads the end of a range written after a dotted code', () => {
+    expect(parseMediaName('Show/Show.S01.E02-E03.mkv', 'series').episodeEnd).toBe(3);
+  });
+
+  it.each(['Season.Finale', 'Season.01.Extended', 'The.Season.01'])(
+    'keeps %s as a show name: only a bare season number is a season folder',
+    (folder) => {
+      expect(parseMediaName(`${folder}/Show.S01E02.mkv`, 'series').title).toBe(
+        folder.replaceAll('.', ' '),
+      );
+    },
+  );
+
   it('reads provider ids from the show folder', () => {
     expect(
       parseMediaName('Dark (2017) [tmdbid-70523]/Season 01/Dark S01E01.mkv', 'series'),
