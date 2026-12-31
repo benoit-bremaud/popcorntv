@@ -22,7 +22,9 @@ leaveStaleLayers();
 createRoot(root).render(
   <StrictMode>
     <AuthGate>
-      {(_user, account, openAdmin) => <App account={account} onAddLibrary={openAdmin} />}
+      {(user, account, openAdmin) => (
+        <App account={account} owner={user.role === 'owner'} onAddLibrary={openAdmin} />
+      )}
     </AuthGate>
   </StrictMode>,
 );

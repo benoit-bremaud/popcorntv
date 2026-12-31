@@ -16,7 +16,6 @@ function statusText({ readiness, retrievalOff }: MoviePlaybackSnapshot): string 
   switch (state) {
     case 'buffered':
       return 'Ready to play.';
-    case 'not_configured':
     case 'unsupported':
       return 'Playback is not available for this film yet.';
     case 'not_allowed':
@@ -38,7 +37,7 @@ export function MoviePlaybackControl({
   tmdbId,
   title,
   api = moviePlaybackApi,
-}: Props): React.JSX.Element {
+}: Props): React.JSX.Element | null {
   const [owner, setOwner] = useState(() => createMoviePlayback(profileId, tmdbId, api));
   const [snapshot, setSnapshot] = useState(owner.snapshot);
   const [open, setOpen] = useState(false);
@@ -69,8 +68,10 @@ export function MoviePlaybackControl({
   const state = snapshot.readiness.state;
   const blocked =
     (snapshot.retrievalOff && state === 'unavailable') ||
-    ['not_configured', 'not_allowed', 'unsupported', 'failed'].includes(state);
+    ['not_allowed', 'unsupported', 'failed'].includes(state);
   const label = state === 'buffered' ? 'Play' : 'Prepare playback';
+  // No retrieval service: a button that can never work helps nobody; the source line says why (#605).
+  if (state === 'not_configured' && !open) return null;
   async function restart(): Promise<void> {
     await owner.restart();
   }

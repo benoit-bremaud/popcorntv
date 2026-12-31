@@ -28,6 +28,8 @@ type Props = {
   readonly storage?: Storage;
   /** The signed-in account's menu (sign out, change password), shown in the header. */
   readonly account?: ReactNode;
+  /** The signed-in account owns the server: some messages tell it more (#605). */
+  readonly owner?: boolean;
   /** Owners only: opens the library section from the empty catalog (spec library-management R7). */
   readonly onAddLibrary?: () => void;
   /** Injected in tests; defaults to the real Discover API (UC26). */
@@ -61,6 +63,7 @@ export function App({
   profileApi,
   storage,
   account,
+  owner,
   onAddLibrary,
   discover,
   notifications,
@@ -173,7 +176,7 @@ export function App({
         )}
         {view.kind === 'active' && (
           <>
-            <nav className="tabs" aria-label="Catalog">
+            <nav className="tabs" aria-label="Catalog tabs">
               <button
                 type="button"
                 className="chip"
@@ -200,6 +203,7 @@ export function App({
             ) : (
               <DiscoverPage
                 profileId={view.profile.id}
+                owner={owner}
                 api={discover}
                 openTitle={tab.openTitle}
                 onPlayInLibrary={(mediaId) => setTab({ kind: 'library', openMediaId: mediaId })}

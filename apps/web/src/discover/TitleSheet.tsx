@@ -12,6 +12,8 @@ type Props = {
   readonly title: DiscoverTitle;
   readonly profileId: string;
   readonly wishlisted: boolean;
+  /** The signed-in account owns the server (#605). */
+  readonly owner?: boolean;
   readonly api: DiscoverApi;
   /** Called after a wishlist change so My list reloads. */
   readonly onWishlistChanged: () => void;
@@ -25,6 +27,7 @@ export function TitleSheet({
   title,
   profileId,
   wishlisted,
+  owner,
   api,
   onWishlistChanged,
   onPlayInLibrary,
@@ -141,6 +144,7 @@ export function TitleSheet({
                 profileId={profileId}
                 tmdbId={title.tmdbId}
                 search={api.sources}
+                owner={owner}
               />
             )}
             <WhereToWatch

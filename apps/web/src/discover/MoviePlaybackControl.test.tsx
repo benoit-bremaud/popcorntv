@@ -42,14 +42,11 @@ it('recreates a closed owner when the browser restores the page from its back-fo
   view.unmount();
 });
 
-it('shows unavailable preparation as a disabled action without an implementation/configuration checklist', async () => {
+it('shows nothing when the server has no retrieval service (#605)', async () => {
   const api = fakeMoviePlaybackApi();
   api.prepare.mockResolvedValue({ state: 'not_configured', reason: null, retryAtMs: null });
   const view = render(<MoviePlaybackControl profileId="p1" tmdbId={603} title="Film" api={api} />);
-  expect(
-    await screen.findByText('Playback is not available for this film yet.'),
-  ).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Prepare playback' })).toBeDisabled();
+  await waitFor(() => expect(view.container).toBeEmptyDOMElement());
   expect(api.readiness).not.toHaveBeenCalled();
   expect(api.start).not.toHaveBeenCalled();
   view.unmount();
