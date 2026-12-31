@@ -117,4 +117,46 @@ describe('TitleLink', () => {
     expect(screen.queryByLabelText('My link')).not.toBeInTheDocument();
     expect(api.save).not.toHaveBeenCalled();
   });
+
+  it('opts the field out of autofill and never takes the focus on load (#303)', async () => {
+    render(<TitleLink kind="movie" tmdbId={603} api={fakeApi({ url: null, editable: true })} />);
+
+    const add = await screen.findByRole('button', { name: '+ Add my link' });
+    expect(add).not.toHaveFocus();
+    await userEvent.click(add);
+
+    const field = screen.getByLabelText('My link');
+    expect(field).toHaveFocus();
+    expect(field).toHaveAttribute('name', 'title-link');
+    expect(field).toHaveAttribute('autocomplete', 'off');
+  });
+
+  it.each([
+    ['Save', 'Edit link'],
+    ['Remove', '+ Add my link'],
+    ['Cancel', 'Edit link'],
+  ])('moves the focus to the opening button after %s (#303)', async (action, opener) => {
+    render(<TitleLink kind="movie" tmdbId={603} api={fakeApi({ url: URL, editable: true })} />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit link' }));
+    await userEvent.click(screen.getByRole('button', { name: action }));
+
+    expect(await screen.findByRole('button', { name: opener })).toHaveFocus();
+  });
+
+  it.each([
+    ['an invalid link', 'nope', true],
+    ['a refused save', URL, false],
+  ])('keeps the focus in the field after %s (#303)', async (_case, typed, saved) => {
+    render(
+      <TitleLink kind="movie" tmdbId={603} api={fakeApi({ url: null, editable: true }, saved)} />,
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: '+ Add my link' }));
+    await userEvent.type(screen.getByLabelText('My link'), typed);
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await screen.findByRole('alert');
+    expect(screen.getByLabelText('My link')).toHaveFocus();
+  });
 });
