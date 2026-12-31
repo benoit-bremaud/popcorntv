@@ -856,7 +856,7 @@ The runs on the Pi wait for the owner's qualification (#509).
 | E379-01 | Buttons, chips, tabs and the search field are at least 44 px high | `catalog.smoke.spec.ts` for the library | Staging, on a phone |
 | E382-01 | The title is under its poster, on two lines at most, and opens the sheet; a poster without artwork shows it once | `catalog.smoke.spec.ts`; at 390 and 1280 px in Chromium | Staging; the redesign may replace it |
 | E605-01 | No retrieval service: one message, without a button, not even for the first second; a slow first answer shows the button after 1 s; it differs for an owner and a viewer | `MovieSourceStatus.test.tsx`, `MoviePlaybackControl.test.tsx` | Staging, both accounts |
-| E297-01 | The two navigations of the library have their own names: *Catalog tabs* and *Catalog filters* | `catalog.smoke.spec.ts`; axe on the library: no violation | Staging, a screen reader |
+| E297-01 | The two navigations of the library have their own names: *Catalog tabs* and *Catalog filters* | `catalog.smoke.spec.ts`; axe on the library, a title dialog, Administration and the 404 page: no violation | Staging, a screen reader |
 | E299-01 | The application and the 404 page have a description | Lighthouse `meta-description` passes on both | Staging, Lighthouse |
 | E611-01 | Static files carry the same `Cross-Origin-Resource-Policy` as the API, once per answer | Caddy with the staging file | The header, on staging after the next update |
 | E664-01 | The answers no longer advertise HTTP/3 (`alt-svc`) | `caddy validate` on both staging files; no `alt-svc` from a local Caddy with the staging file | The header, on staging after the next update |
