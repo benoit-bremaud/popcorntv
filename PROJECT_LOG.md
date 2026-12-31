@@ -4,6 +4,14 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2026-12-31 — #643 the installed engine can be replaced
+
+- The installer refused any other engine, so no correction could reach the Pi after the first installation.
+- `replace_retrieval_engine.py` replaces the engine while no session is open, keeps the previous one and can put it
+  back. Proposed in ADR-0053: two renames (430/500) over one folder per version (360) and a manual deletion (230).
+- A session planned with the old engine was already refused by the start: a test now proves it.
+- Not proved: the Pi (#509).
+
 ## 2026-12-31 — `js-yaml` 4.3.3 and `glob` 15.0.5 clear three more advisories
 
 - Merged: PR #658 `231c5c8`, gate attested on `4cc6c43`.

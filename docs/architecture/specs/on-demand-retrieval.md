@@ -569,6 +569,12 @@ This command alone does not make a film playable on the Pi. These come first:
   starts (#636, [SEQ-indexer-setup](../diagrams/on-demand-retrieval/02-sequence-indexer-setup.md)). It opens no port,
   keeps the login mandatory and never replaces an account or a source. It prints the number of the source, which goes
   in the record of the **next** session: the running server configuration is already written.
+- **S16** — The owner replaces the installed engine with one command, only while no session is open
+  (#643, [SEQ-engine-replacement](../diagrams/on-demand-retrieval/02-sequence-engine-replacement.md)). It holds the
+  session lock to the end. The new engine is written and checked beside the old one, then shown by renames. The last whole
+  engine is kept, and the same tool puts it back when the owner names it.
+- **S17** — A session belongs to the engine it was planned with. The start compares the package digest of the
+  record with the installed package and refuses before the session is spent.
 
 ### Cases
 
@@ -592,7 +598,9 @@ This command alone does not make a film playable on the Pi. These come first:
 | Server running during the change | Refused. The server is stopped first and started last. |
 | Source set-up interrupted | The request already sent ends within one minute. Run the same command again after that. A source that Prowlarr stores later is tested by the next run. |
 | Source test without a clear success | An existing source is refused until a clear test. A new one counts only if Prowlarr stored it, because it stores only a tested source. |
-| Engine code change | Out of scope: the installer refuses a different engine tree. Needs an upgrade path. |
+| Engine code change | Close the session, run the replacement command, then plan a new generation (S16). The installer alone still refuses a different engine tree. |
+| Replacement interrupted | The installed engine is whole or absent, never a mixture. Run the same command again, or `restore`. |
+| Session planned before a replacement, not started | Refused by the start, not spent (S17). Plan a new one. |
 
 ### Effort finding and delivery
 
@@ -630,6 +638,7 @@ fits a supervised test, not daily use. It needs its own decision before producti
 - **Command**: `retrieval_session.py` (root), `retrieval_session_steps.py` (uid 1000),
   `_config`, `_containers`, `_engine`, `_film`, `_files`, `_layout` and `_store`.
 - **Source set-up**: `retrieval_indexer.py` (uid 1000, #636).
+- **Engine replacement**: `replace_retrieval_engine.py` (root, #643), run from the checkout like the installer.
 - **Server**: `server-config.ts`, `server-runtime.ts` and `closed-session.ts` (delivery 2).
 - **Accepted rule to amend**: "create once, then reuse the exact ids" (2026-12-18) in ADR-0053, the
   lifecycle sequence, the local retrieval README and `retrieval_tracked.py`. The lifecycle

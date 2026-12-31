@@ -147,3 +147,26 @@ Scores are estimates and the gap is very small. With safety at 40, A leads (424 
 The owner names the exact film, also when it is a favourite: the command cannot know it. Automatic
 deletion and kept favourites need their own decision. Sequence:
 [SEQ-film-removal](../diagrams/on-demand-retrieval/02-sequence-film-removal.md).
+
+## Amendment 2026-12-31 (proposed): the installed engine can be replaced
+
+Decision C installs an engine once and refuses another one, so no correction could reach the Pi (#643). Proposed to the
+owner with the pull request of #643; accepted when it is merged.
+
+| Criterion (weight) | A — two renames, one previous engine kept | B — one folder per version and a link | C — the owner deletes by hand, then installs |
+|---|---|---|---|
+| Recovery after a cut or a bad engine (30) | 4 | 5: every version stays | 1 |
+| Safety: only a checked engine, no start meanwhile (30) | 5: session lock, checks before any move | 3: every check of the path refuses links today | 2: nothing prevents an open session |
+| Effort (20) | 4 | 2 | 5 |
+| Simple for the owner (20) | 4 | 4 | 2 |
+| **Total /500** | **430** | 360 | 230 |
+
+Scores are estimates. Sensitivity: with recovery at 50, A leads (421 to 400). **Fallback**: B, a design change.
+
+- `scripts/replace_retrieval_engine.py` replaces the engine and the lifetime helper, or puts the previous engine back.
+  The installer does not change: it still refuses a different tree.
+- For an instant no engine is installed. Nothing can start then, and the same command finishes the work.
+- Only one previous engine is kept. `restore` deletes the engine that it replaces.
+
+Rules: [specification § 11](../specs/on-demand-retrieval.md#11-retrieval-session-564), S16 and S17. Sequence:
+[SEQ-engine-replacement](../diagrams/on-demand-retrieval/02-sequence-engine-replacement.md).
