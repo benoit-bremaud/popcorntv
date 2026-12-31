@@ -138,6 +138,35 @@ describe('WhereToWatch — my providers (UC29)', () => {
       'aria-pressed',
       'false',
     );
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'My providers were not changed. Try again.',
+    );
+  });
+
+  it('announces a failed change until the next successful retry', async () => {
+    const user = userEvent.setup();
+    const api = mineApi([], true);
+    api.set.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    render(
+      <WhereToWatch
+        kind="movie"
+        tmdbId={1}
+        load={async () => answer()}
+        profileId="p1"
+        myProviders={api}
+      />,
+    );
+
+    const netflix = await screen.findByRole('button', { name: 'Netflix' });
+    await user.click(netflix);
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'My providers were not changed. Try again.',
+    );
+    expect(netflix).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(netflix);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(netflix).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('shows no toggle without a profile or without a counting offer', async () => {

@@ -131,6 +131,7 @@ function MineToggles({
   readonly api: MyProvidersApi;
 }): React.JSX.Element | null {
   const [mine, setMine] = useState<ReadonlySet<number> | null>(null);
+  const [changeFailed, setChangeFailed] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -151,7 +152,10 @@ function MineToggles({
   if (mine === null || providers.size === 0) return null;
 
   async function toggle(provider: MyProvider, value: boolean): Promise<void> {
-    if (!(await api.set(profileId, provider, value))) return;
+    setChangeFailed(false);
+    const changed = await api.set(profileId, provider, value);
+    setChangeFailed(!changed);
+    if (!changed) return;
     setMine((current) => {
       const next = new Set(current);
       if (value) next.add(provider.providerId);
@@ -180,6 +184,11 @@ function MineToggles({
           );
         })}
       </ul>
+      {changeFailed && (
+        <p className="muted" role="alert">
+          My providers were not changed. Try again.
+        </p>
+      )}
     </div>
   );
 }
