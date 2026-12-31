@@ -36,7 +36,7 @@ function message(error: ApiErrorCode | null): string {
 type SaveProfile = (name: string, avatar: AvatarColor) => Promise<ProfileFailure | null>;
 
 /** The refusals that concern the name typed, not the server or the household. */
-const NAME_ERRORS: readonly (ApiErrorCode | null)[] = ['invalid_request', 'profile_name_taken'];
+const NAME_ERRORS = new Set<ApiErrorCode | null>(['invalid_request', 'profile_name_taken']);
 
 type Props = {
   readonly profiles: readonly Profile[];
@@ -205,7 +205,7 @@ function ProfileForm({
           required
           placeholder="Name"
           aria-label={`${legend}: name`}
-          aria-invalid={refused !== null && NAME_ERRORS.includes(refused.error)}
+          aria-invalid={refused !== null && NAME_ERRORS.has(refused.error)}
           aria-describedby={refused === null ? undefined : errorId}
           onChange={(event) => {
             setName(event.target.value);
