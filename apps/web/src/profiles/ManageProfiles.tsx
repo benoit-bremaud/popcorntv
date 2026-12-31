@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { AVATAR_COLORS, PROFILE_NAME_MAX } from '@popcorntv/shared';
 import type { ApiErrorCode, AvatarColor, Profile } from '@popcorntv/shared';
 import { createProfile, deleteProfile, updateProfile } from '../api.js';
@@ -32,6 +32,12 @@ function message(error: ApiErrorCode | null): string {
   return MESSAGES[error] ?? 'The server refused the change.';
 }
 
+/** Saves a name and a colour; answers the refusal, or null once saved. */
+type SaveProfile = (name: string, avatar: AvatarColor) => Promise<ProfileFailure | null>;
+
+/** The refusals that concern the name typed, not the server or the household. */
+const NAME_ERRORS: readonly (ApiErrorCode | null)[] = ['invalid_request', 'profile_name_taken'];
+
 type Props = {
   readonly profiles: readonly Profile[];
   /** Called after every successful write so the owner sees the new list. */
@@ -52,17 +58,15 @@ export function ManageProfiles({
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
 
+  /** The refusal, shown by the caller next to what caused it (#663); null once saved. */
   async function run(
     write: () => Promise<{ readonly ok: true } | ProfileFailure>,
-  ): Promise<boolean> {
-    const result = await write();
-    if (!result.ok) {
-      setError(message(result.error));
-      return false;
-    }
+  ): Promise<ProfileFailure | null> {
     setError(null);
+    const result = await write();
+    if (!result.ok) return result;
     onChanged();
-    return true;
+    return null;
   }
 
   return (
@@ -70,9 +74,11 @@ export function ManageProfiles({
       <h2 id="manage-title" className="profiles-title" ref={heading} tabIndex={-1}>
         Manage profiles
       </h2>
-      <p className="profile-error" role="alert">
-        {error}
-      </p>
+      {error !== null && (
+        <p className="profile-error" role="alert">
+          {error}
+        </p>
+      )}
       <ul className="manage-list">
         {profiles.map((profile) => (
           <ProfileRow
@@ -80,7 +86,9 @@ export function ManageProfiles({
             profile={profile}
             onSave={(name, avatar) => run(() => api.update(profile.id, { name, avatar }))}
             onDelete={async () => {
-              if (await run(() => api.remove(profile.id))) heading.current?.focus();
+              const refused = await run(() => api.remove(profile.id));
+              if (refused === null) heading.current?.focus();
+              else setError(message(refused.error));
             }}
           />
         ))}
@@ -104,7 +112,7 @@ function ProfileRow({
   onDelete,
 }: {
   readonly profile: Profile;
-  readonly onSave: (name: string, avatar: AvatarColor) => Promise<boolean>;
+  readonly onSave: SaveProfile;
   readonly onDelete: () => Promise<void>;
 }): React.JSX.Element {
   const [confirming, setConfirming] = useState(false);
@@ -168,15 +176,20 @@ function ProfileForm({
   readonly submit: string;
   readonly initial?: Profile;
   readonly className?: string;
-  readonly onSubmit: (name: string, avatar: AvatarColor) => Promise<boolean>;
+  readonly onSubmit: SaveProfile;
 }): React.JSX.Element {
   const [name, setName] = useState(initial?.name ?? '');
   const [avatar, setAvatar] = useState<AvatarColor>(initial?.avatar ?? 'blue');
+  const [refused, setRefused] = useState<ProfileFailure | null>(null);
+  const errorId = useId();
 
   async function send(event: React.SyntheticEvent<HTMLFormElement, SubmitEvent>): Promise<void> {
     event.preventDefault();
-    const saved = await onSubmit(name.trim(), avatar);
-    if (saved && initial === undefined) setName('');
+    // Removed first, so that a second refusal is announced too.
+    setRefused(null);
+    const refusal = await onSubmit(name.trim(), avatar);
+    setRefused(refusal);
+    if (refusal === null && initial === undefined) setName('');
   }
 
   return (
@@ -192,6 +205,8 @@ function ProfileForm({
           required
           placeholder="Name"
           aria-label={`${legend}: name`}
+          aria-invalid={refused !== null && NAME_ERRORS.includes(refused.error)}
+          aria-describedby={refused === null ? undefined : errorId}
           onChange={(event) => setName(event.target.value)}
         />
         <select
@@ -209,6 +224,11 @@ function ProfileForm({
         <button type="submit" className="button">
           {submit}
         </button>
+        {refused !== null && (
+          <p className="profile-error profile-form__error" id={errorId} role="alert">
+            {message(refused.error)}
+          </p>
+        )}
       </fieldset>
     </form>
   );

@@ -139,7 +139,6 @@
 }
 
 .profile-error {
-  min-height: var(--leading-body);
   margin: 0;
   color: var(--color-accent-text);
 }
@@ -182,6 +181,10 @@
   margin: 0;
   padding: 0;
   border: 0;
+}
+
+.profile-form__error {
+  grid-column: 1 / -1;
 }
 
 .profile-form-add {

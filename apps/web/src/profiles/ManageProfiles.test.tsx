@@ -86,6 +86,43 @@ describe('ManageProfiles', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(text);
   });
 
+  it('ties a refused name to its own field until it is fixed (#663)', async () => {
+    const { user } = setup({
+      create: vi
+        .fn<ProfileApi['create']>()
+        .mockResolvedValueOnce({ ok: false, error: 'invalid_request' })
+        .mockResolvedValueOnce({ ok: true, profile: me }),
+    });
+    const name = screen.getByRole('textbox', { name: 'Add a profile: name' });
+
+    await user.type(name, '   ');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+
+    expect(name).toBeInvalid();
+    expect(name).toHaveAccessibleDescription('Enter a name of 1 to 40 characters.');
+    const other = screen.getByRole('textbox', { name: 'Edit Me: name' });
+    expect(other).toHaveAttribute('aria-invalid', 'false');
+    expect(other).not.toHaveAccessibleDescription();
+
+    await user.type(name, 'Kid');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+
+    expect(name).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('does not call the name wrong when the server is out of reach (#663)', async () => {
+    const { user } = setup({ create: vi.fn(async () => ({ ok: false, error: null }) as const) });
+    const name = screen.getByRole('textbox', { name: 'Add a profile: name' });
+
+    await user.type(name, 'Kid');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+
+    expect(name).toHaveAttribute('aria-invalid', 'false');
+    expect(name).toHaveAccessibleDescription('The server could not be reached.');
+    expect(name).toHaveValue('Kid');
+  });
+
   it('closes with Done', async () => {
     const { user, onDone } = setup();
 
