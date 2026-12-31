@@ -3,6 +3,9 @@ import { createMoviePlayback, moviePlaybackApi } from '../playback/movie-playbac
 import type { MoviePlaybackApi, MoviePlaybackSnapshot } from '../playback/movie-playback.js';
 import { RetrievedPlayerDialog } from '../playback/RetrievedPlayerDialog.js';
 
+/** A server without retrieval answers at once; a busy one may take far longer (#605). */
+const FIRST_ANSWER_GRACE_MS = 1000;
+
 type Props = {
   readonly profileId: string;
   readonly tmdbId: number;
@@ -43,7 +46,11 @@ export function MoviePlaybackControl({
   const [owner, setOwner] = useState(() => createMoviePlayback(profileId, tmdbId, api));
   const [snapshot, setSnapshot] = useState(owner.snapshot);
   const [open, setOpen] = useState(false);
-  const [answered, setAnswered] = useState(false);
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(true), FIRST_ANSWER_GRACE_MS);
+    return () => clearTimeout(timer);
+  }, []);
   useEffect(() => {
     const unsubscribe = owner.subscribe(setSnapshot);
     owner.retain();
@@ -73,10 +80,10 @@ export function MoviePlaybackControl({
     (snapshot.retrievalOff && state === 'unavailable') ||
     ['not_allowed', 'unsupported', 'failed'].includes(state);
   const label = state === 'buffered' ? 'Play' : 'Prepare playback';
-  if (!answered && state !== 'loading') setAnswered(true);
-  // No retrieval service: a button that can never work helps nobody, not even while the first answer
-  // is on its way; the source line says why (#605).
-  if (!open && (!answered || state === 'not_configured')) return null;
+  if (!settled && state !== 'loading') setSettled(true);
+  // No retrieval service: a button that can never work helps nobody, not even for the instant before
+  // the first answer; the source line says why (#605). A slow answer keeps the early click (REQ-49).
+  if (!open && (!settled || state === 'not_configured')) return null;
   async function restart(): Promise<void> {
     await owner.restart();
   }
