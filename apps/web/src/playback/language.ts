@@ -1,3 +1,5 @@
+import type { AudioTrack } from '@popcorntv/shared';
+
 /** Mapping from ISO 639-2 (3-letter) language codes to ISO 639-1 (2-letter) codes. */
 const ISO_639_2_TO_1: Readonly<Record<string, string>> = {
   aar: 'aa',
@@ -205,7 +207,7 @@ const ISO_639_2_TO_1: Readonly<Record<string, string>> = {
 /**
  * Requests the track language's own name, such as `Français` for `fre`.
  * Falls back to the trimmed code when no reliable name is available and returns
- * null for missing or blank metadata so the caller can show a numbered label.
+ * null for missing, blank or undetermined metadata so the caller can show a numbered label.
  */
 export function languageLabel(code: string | null | undefined): string | null {
   if (code === null || code === undefined) return null;
@@ -213,8 +215,10 @@ export function languageLabel(code: string | null | undefined): string | null {
   if (trimmed === '') return null;
 
   const lower = trimmed.toLowerCase();
-  // Intl may name undetermined tracks "root" and the Bihari group "Bhojpuri".
-  if (lower === 'und' || lower === 'bih' || lower === 'bh') return trimmed;
+  // `und` says the language is undetermined: as useful to a viewer as no code (#157).
+  if (lower === 'und') return null;
+  // Intl may name the Bihari group "Bhojpuri".
+  if (lower === 'bih' || lower === 'bh') return trimmed;
   // Native locale data can conflate these languages with Filipino and Akan.
   if (lower === 'tgl' || lower === 'tl') return 'Tagalog';
   if (lower === 'twi' || lower === 'tw') return 'Twi';
@@ -228,4 +232,17 @@ export function languageLabel(code: string | null | undefined): string | null {
   } catch {
     return trimmed;
   }
+}
+
+/** One label per track, in order; a track number tells two identical labels apart (#157). */
+export function audioLabels(tracks: readonly AudioTrack[]): string[] {
+  const labels = tracks.map((track) => {
+    const name = languageLabel(track.language) ?? `Track ${track.index + 1}`;
+    return `${name} (${track.codec})`;
+  });
+  return labels.map((label, position) =>
+    labels.indexOf(label) === labels.lastIndexOf(label)
+      ? label
+      : `${label}, track ${(tracks[position]?.index ?? position) + 1}`,
+  );
 }

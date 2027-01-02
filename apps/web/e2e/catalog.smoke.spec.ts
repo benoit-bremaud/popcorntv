@@ -58,6 +58,16 @@ const PROFILE = { id: 'default', name: 'Me', avatar: 'red' } satisfies Profile;
 const OWNER = { id: 'u1', username: 'owner', role: 'owner' } satisfies User;
 const EMPTY_NOTIFICATIONS: NotificationList = { items: [], unread: 0 };
 
+/** Runs `step` on each item one after the other: the steps share one page, so they cannot run together. */
+async function sequentially<T>(
+  [item, ...rest]: readonly T[],
+  step: (item: T) => Promise<void>,
+): Promise<void> {
+  if (item === undefined) return;
+  await step(item);
+  return sequentially(rest, step);
+}
+
 async function openCatalog(
   page: Page,
   notifications = EMPTY_NOTIFICATIONS,
@@ -138,15 +148,18 @@ test('a missing film sheet searches sources and remains distinct from library pl
   await page.getByRole('button', { name: 'Synthetic film (2000)' }).first().click();
   const sheet = page.getByRole('dialog', { name: 'Synthetic film' });
   const sources = sheet.getByText('Sources found. Playback readiness is checked separately.');
-  const playback = sheet.getByText('Playback is not available for this film yet.');
+  // No engine, so no button that can never work (#605).
+  const playback = sheet.getByRole('button', { name: 'Prepare playback' });
   await expect(sources).toBeVisible();
-  await expect(playback).toBeVisible();
+  await expect(playback).toHaveCount(0);
   await expect(sheet.getByRole('button', { name: 'Play in my library' })).toHaveCount(0);
+  // The dev server's StrictMode doubles each search: the second opening adds as many as the first.
+  const firstOpening = searches;
   await sheet.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Synthetic film (2000)' }).first().click();
   await expect(sources).toBeVisible();
-  await expect(playback).toBeVisible();
-  expect(searches).toBe(2);
+  await expect(playback).toHaveCount(0);
+  expect(searches).toBe(2 * firstOpening);
   expect(errors).toEqual([]);
 });
 
@@ -170,9 +183,9 @@ for (const username of ['qa-owner', 'long-owner-name-without-spaces']) {
     expect(offCentre).toBeLessThanOrEqual(1);
     await expect(bell).toHaveAttribute('aria-expanded', 'false');
 
-    for (const viewportWidth of [320, 390]) {
+    await sequentially([320, 390], async (viewportWidth) => {
       await page.setViewportSize({ width: viewportWidth, height: 740 });
-      for (const control of [profile, bell, account]) {
+      await sequentially([profile, bell, account], async (control) => {
         await expect(control).toBeVisible();
         const bounds = await control.evaluate((element) => {
           const { left, right, width, height } = element.getBoundingClientRect();
@@ -183,7 +196,7 @@ for (const username of ['qa-owner', 'long-owner-name-without-spaces']) {
         expect(bounds.width).toBeGreaterThanOrEqual(44);
         expect(bounds.height).toBeGreaterThanOrEqual(44);
         await control.click({ trial: true });
-      }
+      });
 
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewportWidth);
 
@@ -199,7 +212,7 @@ for (const username of ['qa-owner', 'long-owner-name-without-spaces']) {
       expect(panelBounds.right).toBeLessThanOrEqual(viewportWidth);
       await signOut.click({ trial: true });
       await account.click();
-    }
+    });
   });
 }
 
@@ -237,7 +250,7 @@ for (const state of ['empty', 'populated'] as const) {
       : panel.getByText('Nothing new on your list.');
     await expect(content).toBeVisible();
 
-    for (const width of [320, 390, 639, 640, 768, 1280]) {
+    await sequentially([320, 390, 639, 640, 768, 1280], async (width) => {
       await page.setViewportSize({ width, height: 844 });
       const bounds = await panel.evaluate((element) => {
         const { left, right } = element.getBoundingClientRect();
@@ -255,7 +268,7 @@ for (const state of ['empty', 'populated'] as const) {
       expect(await content.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(
         await content.evaluate((element) => element.clientWidth),
       );
-    }
+    });
   });
 }
 
@@ -415,25 +428,28 @@ test('the playing video and its controls stay inside the window', async ({ page 
     .poll(() => video.evaluate((element: HTMLVideoElement) => element.videoWidth))
     .toBe(32);
   await expect(video).toHaveCSS('object-fit', 'contain');
-  for (const viewport of [
-    { width: 1920, height: 937 },
-    { width: 844, height: 390 },
-    { width: 390, height: 844 },
-  ]) {
-    await page.setViewportSize(viewport);
-    const box = await video.evaluate((element) => {
-      const { top, right, bottom, left } = element.getBoundingClientRect();
-      return { top, right, bottom, left };
-    });
-    const label = `${viewport.width}x${viewport.height}`;
-    expect(box, label).toEqual({
-      top: 0,
-      left: 0,
-      right: viewport.width,
-      bottom: viewport.height,
-    });
-    await expect(player, label).toHaveJSProperty('scrollHeight', viewport.height);
-  }
+  await sequentially(
+    [
+      { width: 1920, height: 937 },
+      { width: 844, height: 390 },
+      { width: 390, height: 844 },
+    ],
+    async (viewport) => {
+      await page.setViewportSize(viewport);
+      const box = await video.evaluate((element) => {
+        const { top, right, bottom, left } = element.getBoundingClientRect();
+        return { top, right, bottom, left };
+      });
+      const label = `${viewport.width}x${viewport.height}`;
+      expect(box, label).toEqual({
+        top: 0,
+        left: 0,
+        right: viewport.width,
+        bottom: viewport.height,
+      });
+      await expect(player, label).toHaveJSProperty('scrollHeight', viewport.height);
+    },
+  );
 });
 
 test('the next episode button stays off the native controls (#648)', async ({ page }) => {
@@ -479,21 +495,93 @@ test('the next episode button stays off the native controls (#648)', async ({ pa
   // The film lasts a fraction of a second: its end brings the button.
   const next = page.getByRole('button', { name: /^Next episode/ });
   await expect(next).toBeVisible();
-  for (const viewport of [
-    { width: 1920, height: 937 },
-    { width: 1280, height: 720 },
-    { width: 844, height: 390 },
-    { width: 390, height: 844 },
-  ]) {
-    await page.setViewportSize(viewport);
-    const label = `${viewport.width}x${viewport.height}`;
-    const button = await next.boundingBox();
-    const close = await page.getByRole('button', { name: 'Close player' }).boundingBox();
-    if (button === null || close === null) throw new Error(`hidden at ${label}`);
-    expect(button.x, label).toBeGreaterThanOrEqual(0);
-    expect(button.x + button.width, label).toBeLessThanOrEqual(viewport.width);
-    expect(button.y, label).toBeGreaterThanOrEqual(close.y + close.height);
-    // Clear of the lower half, where the volume, full screen and menu controls open.
-    expect(button.y + button.height, label).toBeLessThan(viewport.height / 2);
-  }
+  await sequentially(
+    [
+      { width: 1920, height: 937 },
+      { width: 1280, height: 720 },
+      { width: 844, height: 390 },
+      { width: 390, height: 844 },
+    ],
+    async (viewport) => {
+      await page.setViewportSize(viewport);
+      const label = `${viewport.width}x${viewport.height}`;
+      const button = await next.boundingBox();
+      const close = await page.getByRole('button', { name: 'Close player' }).boundingBox();
+      if (button === null || close === null) throw new Error(`hidden at ${label}`);
+      expect(button.x, label).toBeGreaterThanOrEqual(0);
+      expect(button.x + button.width, label).toBeLessThanOrEqual(viewport.width);
+      expect(button.y, label).toBeGreaterThanOrEqual(close.y + close.height);
+      // Clear of the lower half, where the volume, full screen and menu controls open.
+      expect(button.y + button.height, label).toBeLessThan(viewport.height / 2);
+    },
+  );
+});
+
+test('the page stays still behind an open dialog (#662)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 400 });
+  await openCatalog(page);
+  await page.route('**/api/discover/movie/1/providers', (route) =>
+    route.fulfill({ json: { link: null, offers: [] } }),
+  );
+  await page.route('**/api/title-links/movie/1', (route) =>
+    route.fulfill({ json: { url: null, editable: false } }),
+  );
+  const scrollY = () => page.evaluate(() => window.scrollY);
+  const poster = page.getByRole('button', { name: 'Heat', exact: true }).last();
+  await poster.click();
+  await expect(page.getByRole('dialog', { name: 'Heat' })).toBeVisible();
+  const before = await scrollY();
+  expect(before).toBeGreaterThan(300);
+  await page.mouse.move(20, 200);
+  await page.mouse.wheel(0, -300);
+  await page.waitForTimeout(300);
+  expect(await scrollY()).toBe(before);
+
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await scrollY()).toBe(before);
+  await page.mouse.wheel(0, -300);
+  await expect.poll(scrollY).toBeLessThan(before);
+});
+
+test('catalog controls are 44 px high and posters carry their title (#379, #382)', async ({
+  page,
+}) => {
+  await openCatalog(page);
+  await page.route('**/api/libraries/lib-1/media', (route) =>
+    route.fulfill({
+      json: MEDIA.map((media) => ({
+        ...media,
+        metadata: { ...media.metadata, posterPath: '/poster.jpg' },
+      })),
+    }),
+  );
+  await page.route('**/api/artwork/**', (route) =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="3"/>',
+    }),
+  );
+  await page.reload();
+  const caption = page.locator('.poster-title', { hasText: 'Alien' }).first();
+  await sequentially(['Catalog tabs', 'Catalog filters'], async (name) => {
+    await expect(page.getByRole('navigation', { name, exact: true })).toBeVisible();
+  });
+  await caption.click();
+  await expect(page.getByRole('dialog', { name: 'Alien' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Films', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Top rated', exact: true })).toBeVisible();
+  const small = await page
+    .locator('main :is(.button, .chip, .tab, .search__input)')
+    .evaluateAll((controls) =>
+      controls
+        .map((control) => ({
+          name: control.textContent,
+          height: Math.round(control.getBoundingClientRect().height),
+        }))
+        .filter(({ height }) => height < 44),
+    );
+  expect(small).toEqual([]);
 });

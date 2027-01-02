@@ -13,7 +13,7 @@ import { TitleLink } from '../discover/TitleLink.js';
 import type { TitleLinkApi } from '../discover/TitleLink.js';
 import { WhereToWatch } from '../discover/WhereToWatch.js';
 import { browserCanPlay } from '../playback/can-play.js';
-import { languageLabel } from '../playback/language.js';
+import { audioLabels } from '../playback/language.js';
 import { PlayerDialog } from '../playback/PlayerDialog.js';
 import type { PlaybackApi } from '../playback/PlayerDialog.js';
 import { formatPosition, resumeAt } from '../playback/resume.js';
@@ -128,17 +128,25 @@ export function DetailDialog({
   const resume = (media: Media): number => resumeAt(saved?.get(media.id));
   const episodes = seasons.flatMap((season) => season.episodes);
   // UC25: the tracks of the title, or of a series' first episode. Until the viewer picks one,
-  // every file plays its first track (direct play kept, ADR-0019); a pick is matched by
-  // language on each played file (Next episode included, spec audio-track R4).
+  // every file plays its first track (direct play kept, ADR-0019); a pick is matched on
+  // each played file, by index and language (Next episode included, spec audio-track R4).
   const tracks = audioTracks((episodes[0] ?? item).streams);
+  const trackLabels = audioLabels(tracks);
   const [chosen, setChosen] = useState<AudioTrack | null>(null);
   const playingAudio =
     playing === null || chosen === null ? 0 : matchAudioTrack(playing.media.streams, chosen);
   const watched = saved !== null && isWatched(item, episodes, saved);
+  const [markFailed, setMarkFailed] = useState(false);
 
   /** UC23: marks the title (a series: all its episodes) watched or not, then reloads. */
   async function toggleWatched(): Promise<void> {
-    await markWatched(profileId, item.id, !watched);
+    // Removed first, so that a second failure is announced too.
+    setMarkFailed(false);
+    if (!(await markWatched(profileId, item.id, !watched))) {
+      // Offline, a reload would answer no progress and drop the resume offer (#294).
+      setMarkFailed(true);
+      return;
+    }
     await refreshProgress();
   }
   // The Play button that opened the player gets the focus back when it closes (spec step 6).
@@ -222,6 +230,7 @@ export function DetailDialog({
                   onChange={(event) => {
                     // Another file lists its own tracks: back to its first one.
                     setChosen(null);
+                    setMarkFailed(false);
                     setCopyId(event.currentTarget.value);
                   }}
                 >
@@ -284,7 +293,12 @@ export function DetailDialog({
               </button>
             </div>
           )}
-          {tracks.length > 1 && (
+          {markFailed && (
+            <p className="muted" role="alert">
+              The watched mark was not changed. Try again.
+            </p>
+          )}
+          {tracks.length > 1 && (playable(item) || upNext !== null) && (
             <label className="detail__audio">
               <span className="muted">Audio </span>
               <select
@@ -292,9 +306,9 @@ export function DetailDialog({
                 value={chosen?.index ?? 0}
                 onChange={(event) => setChosen(tracks[Number(event.currentTarget.value)] ?? null)}
               >
-                {tracks.map((track) => (
+                {tracks.map((track, position) => (
                   <option key={track.index} value={track.index}>
-                    {languageLabel(track.language) ?? `Track ${track.index + 1}`} ({track.codec})
+                    {trackLabels[position]}
                   </option>
                 ))}
               </select>

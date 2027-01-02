@@ -19,25 +19,33 @@ export function DiscoverCard({
   return (
     <button
       type="button"
-      className="poster"
+      className="poster-card"
       aria-label={owned ? `${name}, ${availableLabel.toLowerCase()}` : name}
       onClick={(event) => onOpen(title, event.currentTarget)}
     >
-      {title.posterPath === null ? (
-        <span className="poster__placeholder" aria-hidden="true">
+      <span className="poster">
+        {title.posterPath === null ? (
+          <span className="poster__placeholder" aria-hidden="true">
+            {title.title}
+          </span>
+        ) : (
+          <img className="poster__image" src={posterUrl(title.posterPath)} alt="" loading="lazy" />
+        )}
+        {owned && (
+          <span className="poster__badge" aria-hidden="true">
+            {availableLabel}
+          </span>
+        )}
+        {title.voteAverage > 0 && (
+          <span className="poster__rating" aria-hidden="true">
+            ★ {title.voteAverage.toFixed(1)}
+          </span>
+        )}
+      </span>
+      {/* Without artwork the poster already shows its title. */}
+      {title.posterPath !== null && (
+        <span className="poster-title" aria-hidden="true">
           {title.title}
-        </span>
-      ) : (
-        <img className="poster__image" src={posterUrl(title.posterPath)} alt="" loading="lazy" />
-      )}
-      {owned && (
-        <span className="poster__badge" aria-hidden="true">
-          {availableLabel}
-        </span>
-      )}
-      {title.voteAverage > 0 && (
-        <span className="poster__rating" aria-hidden="true">
-          ★ {title.voteAverage.toFixed(1)}
         </span>
       )}
     </button>

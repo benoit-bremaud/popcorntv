@@ -152,6 +152,8 @@ normal executable activates film retrieval only with `RETRIEVAL_ENABLED=1`: it t
 root-owned `/etc/popcorntv/retrieval-server.json` (no symlink, directories root-owned and not
 group- or world-writable), which names the native engine sockets and the adult profiles. Any
 other value refuses to start; unset or `0` leaves retrieval `not_configured`.
+The film sheet then shows one message and no playback button: an owner reads that the server has no
+retrieval service, a viewer that the film cannot be played here (#605).
 
 When retrieval is enabled but cannot start, the server starts without it and the local library stays
 available (#579):

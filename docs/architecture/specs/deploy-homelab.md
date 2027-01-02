@@ -10,7 +10,7 @@
   ADR 0009); `/api/health` stays open for Uptime Kuma. No app port is published.
 - **R2** Caddy sends HSTS, a strict CSP without inline script or style,
   `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy:
-  same-origin`, `Permissions-Policy`, `nosniff` and `no-referrer` (#46, spec auth §5).
+  same-origin`, `Cross-Origin-Resource-Policy: same-origin`, `Permissions-Policy`, `nosniff` and `no-referrer` (#46, spec auth §5).
 - **R3** The web build and the API come from the same image tag; hashed assets are cached
   for good and kept 30 days after an upgrade, `index.html` is revalidated.
 - **R3a** (Amended by ADR-0041: app paths will answer `index.html`; the Caddy rule is

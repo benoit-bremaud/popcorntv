@@ -22,7 +22,7 @@ type Props = {
 /** Type tabs, then the views of that type, then its genres: each level appears after the previous choice. */
 export function Controls({ state, types, views, genres, dispatch }: Props): React.JSX.Element {
   return (
-    <nav className="controls" aria-label="Catalog">
+    <nav className="controls" aria-label="Catalog filters">
       <fieldset className="controls__level">
         <legend className="visually-hidden">Type</legend>
         {(['all', ...types] as const).map((type) => (

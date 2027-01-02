@@ -4,6 +4,10 @@
 {
 	admin off
 	skip_install_trust
+	# The port is published for TCP only: no HTTP/3 to advertise (#664).
+	servers {
+		protocols h1 h2
+	}
 }
 
 # Security headers, imported by the site and by its error routes: `handle_errors` does not
@@ -15,6 +19,7 @@
 		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
 		X-Frame-Options "DENY"
 		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Resource-Policy "same-origin"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "no-referrer"
 		-Server
