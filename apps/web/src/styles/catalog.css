@@ -31,6 +31,8 @@
 }
 
 .button {
+  box-sizing: border-box;
+  min-block-size: var(--touch-target);
   padding: var(--space-2) var(--space-5);
   border: 0;
   border-radius: var(--radius-sm);
@@ -44,10 +46,16 @@
     transform var(--duration-press) var(--ease-out);
 }
 
+/* A link does not centre its text in a taller box, a button does. */
+a.button {
+  display: inline-flex;
+  align-items: center;
+}
+
 .button:active,
 .tab:active,
 .chip:active,
-.poster:active {
+.poster-card:active .poster {
   transform: scale(0.97);
 }
 
@@ -142,6 +150,9 @@
 
 .tab,
 .chip {
+  box-sizing: border-box;
+  min-block-size: var(--touch-target);
+  min-inline-size: var(--touch-target);
   padding: var(--space-2) var(--space-4);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-pill);
@@ -261,20 +272,28 @@
   padding: var(--space-3) 0;
 }
 
-/* Poster */
+/* Poster: the button holds the framed image and its title, both open the sheet. */
+.poster-card {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
 .poster {
   position: relative;
   display: block;
   width: 100%;
   aspect-ratio: 2 / 3;
-  padding: 0;
   overflow: hidden;
-  border: 0;
   border-radius: var(--radius-md);
   background: var(--color-surface);
-  color: var(--color-text);
-  font: inherit;
-  cursor: pointer;
+  text-align: center;
   transition:
     transform var(--duration-ui) var(--ease-out),
     box-shadow var(--duration-ui) var(--ease-out);
@@ -295,7 +314,14 @@
   pointer-events: none;
 }
 
-.poster:focus-visible {
+/* The ring follows the lifted poster. */
+.poster-card:focus-visible {
+  outline: none;
+}
+
+.poster-card:focus-visible .poster {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
   transform: translateY(var(--lift)) scale(1.04);
   box-shadow:
     0 0 0 1px var(--color-gold),
@@ -303,7 +329,7 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .poster:hover {
+  .poster-card:hover .poster {
     transform: translateY(var(--lift)) scale(1.04);
     box-shadow:
       0 0 0 1px var(--color-gold),
@@ -311,7 +337,7 @@
       var(--shadow-raised);
   }
 
-  .poster:hover::after {
+  .poster-card:hover .poster::after {
     transform: translateX(100%);
     transition: transform var(--duration-enter) var(--ease-out);
   }
@@ -344,6 +370,31 @@
   color: var(--color-gold);
   font-size: var(--text-sm);
   font-weight: var(--weight-bold);
+}
+
+/* The title under its poster, two lines at most (#382). */
+.poster-title {
+  display: -webkit-box;
+  margin-block-start: var(--space-2);
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+/* The page behind an open dialog stays still (#662). On a wide window the scrollbar always keeps
+   its room, so nothing shifts; the player covers the whole window and takes that room too. */
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+
+@media (width >= 40rem) {
+  html:not(:has(.player[open])) {
+    scrollbar-gutter: stable;
+  }
 }
 
 /* Detail dialog */
@@ -464,6 +515,8 @@
 }
 
 .detail__season ol {
+  display: grid;
+  gap: var(--space-1);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -519,9 +572,9 @@
     animation-name: fade;
   }
 
-  .poster:hover,
-  .poster:focus-visible,
-  .poster:active,
+  .poster-card:hover .poster,
+  .poster-card:focus-visible .poster,
+  .poster-card:active .poster,
   .button:active,
   .tab:active,
   .chip:active {
@@ -726,6 +779,8 @@
 }
 
 .search__input {
+  box-sizing: border-box;
+  min-block-size: var(--touch-target);
   width: 100%;
   max-width: var(--measure);
   padding: var(--space-2) var(--space-4);

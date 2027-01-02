@@ -139,7 +139,6 @@
 }
 
 .profile-error {
-  min-height: var(--leading-body);
   margin: 0;
   color: var(--color-accent-text);
 }
@@ -184,11 +183,17 @@
   border: 0;
 }
 
+.profile-form__error {
+  grid-column: 1 / -1;
+}
+
 .profile-form-add {
   width: min(100%, var(--dialog-width));
 }
 
+/* A select is border-box in Chromium, an input content-box: one box model lines them up (#175). */
 .input {
+  box-sizing: border-box;
   min-width: 0;
   min-height: var(--touch-target);
   padding: var(--space-2) var(--space-3);

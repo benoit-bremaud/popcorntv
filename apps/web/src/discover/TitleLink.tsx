@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { normaliseTitleLink } from '@popcorntv/shared';
 import type { DiscoverKind, TitleLink as Link } from '@popcorntv/shared';
 import { loadTitleLink, saveTitleLink } from '../api.js';
@@ -27,6 +27,23 @@ export function TitleLink({ kind, tmdbId, api = titleLinkApi }: Props): React.JS
   const [error, setError] = useState<'invalid' | 'failed' | null>(null);
   const [busy, setBusy] = useState(false);
   const fieldId = useId();
+  const field = useRef<HTMLInputElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  /** Set by the owner's own action only: a title that loads never takes the focus (#303). */
+  const moveFocus = useRef(false);
+  const editing = draft !== null;
+
+  // Opening or closing the form removes the focused button: the focus follows the change.
+  useEffect(() => {
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    (editing ? field : opener).current?.focus();
+  }, [editing]);
+
+  function edit(value: string | null): void {
+    moveFocus.current = true;
+    setDraft(value);
+  }
 
   useEffect(() => {
     let live = true;
@@ -47,9 +64,13 @@ export function TitleLink({ kind, tmdbId, api = titleLinkApi }: Props): React.JS
     const ok = await api.save(kind, tmdbId, url);
     setBusy(false);
     setError(ok ? null : 'failed');
-    if (!ok || link === null) return;
+    if (!ok || link === null) {
+      // The disabled button lost the focus while the call ran.
+      field.current?.focus();
+      return;
+    }
     setLink({ ...link, url });
-    setDraft(null);
+    edit(null);
   }
 
   function submit(event: React.SyntheticEvent<HTMLFormElement, SubmitEvent>): void {
@@ -57,6 +78,7 @@ export function TitleLink({ kind, tmdbId, api = titleLinkApi }: Props): React.JS
     const url = normaliseTitleLink(draft ?? '');
     if (url === null) {
       setError('invalid');
+      field.current?.focus();
       return;
     }
     void save(url);
@@ -76,11 +98,12 @@ export function TitleLink({ kind, tmdbId, api = titleLinkApi }: Props): React.JS
       )}
       {link.editable && draft === null && (
         <button
+          ref={opener}
           type="button"
           className="chip"
           onClick={() => {
             setError(null);
-            setDraft(link.url ?? '');
+            edit(link.url ?? '');
           }}
         >
           {link.url === null ? '+ Add my link' : 'Edit link'}
@@ -92,7 +115,10 @@ export function TitleLink({ kind, tmdbId, api = titleLinkApi }: Props): React.JS
             My link
           </label>
           <input
+            ref={field}
             id={fieldId}
+            name="title-link"
+            autoComplete="off"
             className="input"
             type="url"
             inputMode="url"
@@ -109,7 +135,7 @@ export function TitleLink({ kind, tmdbId, api = titleLinkApi }: Props): React.JS
               Remove
             </button>
           )}
-          <button type="button" className="chip" onClick={() => setDraft(null)}>
+          <button type="button" className="chip" onClick={() => edit(null)}>
             Cancel
           </button>
           {error !== null && (

@@ -61,11 +61,6 @@
   min-height: var(--touch-target);
 }
 
-/* A select is border-box in Chromium, an input content-box: one box model lines them up (#175). */
-.admin .input {
-  box-sizing: border-box;
-}
-
 .admin-report {
   display: block;
   padding: var(--space-2) 0;

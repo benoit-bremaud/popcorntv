@@ -219,7 +219,8 @@ receives `Pick<ProfileRepository, 'adoptOrphans' | 'createFirst'>`.
   `same-origin` holds and the cookie accompanies `<video>`, `<img>` and `<track>`.
 - Caddy sets `Strict-Transport-Security: max-age=31536000`, `X-Frame-Options: DENY`,
   `Permissions-Policy: camera=(), microphone=(), geolocation=()`,
-  `Cross-Origin-Opener-Policy: same-origin` and a CSP on the web build
+  `Cross-Origin-Opener-Policy: same-origin`,
+  `Cross-Origin-Resource-Policy: same-origin` and a CSP on the web build
   (`frame-ancestors 'none'`; details in #46) with `header` directives. Fastify answers
   `Cache-Control: no-store` unless a route sets its own policy (artwork).
 - Fastify listens on `0.0.0.0` inside the container on a private Docker network shared

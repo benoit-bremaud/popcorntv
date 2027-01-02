@@ -31,6 +31,8 @@ title sheet as a button that opens it in a new tab.
   link**, a URL field with Save, Cancel and Remove; a link the shared rule refuses shows
   "Enter an http(s) link"; a save or remove the server refuses shows "Could not save the
   link. Try again." A load failure shows nothing; the rest of the sheet is unaffected.
+  The focus goes to the URL field when the form opens or refuses, and back to **Add my link** /
+  **Edit link** after Save, Remove or Cancel (#303).
 - **R7** Each change logs `title_link.set` or `title_link.removed` (info) with `kind`,
   `tmdbId`, `userId` — never the URL (it may carry a private token in its query).
 

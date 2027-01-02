@@ -106,12 +106,14 @@ export function effectiveAudioIndex(streams: readonly StreamInfo[], index: numbe
 }
 
 /**
- * The index of the chosen track in another file (Next episode): the first track of the same
- * language when the choice has one, else the same index; the first when absent. Pure.
+ * The index of the chosen track in a file: the same index when it has the chosen language there
+ * (always true on the file it was chosen on, #661), else the first track of that language (Next
+ * episode), else the same index; the first when absent. Pure.
  */
 export function matchAudioTrack(streams: readonly StreamInfo[], chosen: AudioTrack): number {
   if (chosen.language !== null) {
-    const same = audioTracks(streams).find((track) => track.language === chosen.language);
+    const sameLanguage = audioTracks(streams).filter((track) => track.language === chosen.language);
+    const same = sameLanguage.find((track) => track.index === chosen.index) ?? sameLanguage[0];
     if (same !== undefined) return same.index;
   }
   return effectiveAudioIndex(streams, chosen.index);

@@ -50,9 +50,9 @@ it('retries a failed search explicitly and ignores stale results after a title c
   fireEvent.click(await screen.findByRole('button', { name: 'Check sources again' }));
   await waitFor(() => expect(search).toHaveBeenCalledTimes(2));
   view.rerender(<MovieSourceStatus profileId="p2" tmdbId={604} search={search} />);
-  expect(await screen.findByText('Source search is not configured.')).toBeInTheDocument();
+  expect(await screen.findByText('This film cannot be played here.')).toBeInTheDocument();
   await act(async () => finish?.({ state: 'sources_found', candidateCount: 1, retryAtMs: 1000 }));
-  expect(screen.getByRole('status')).toHaveTextContent('Source search is not configured.');
+  expect(screen.getByRole('status')).toHaveTextContent('This film cannot be played here.');
 });
 
 it.each(['idle', 'searching', 'inconclusive', 'busy', 'stopped'] as const)(
@@ -68,3 +68,17 @@ it.each(['idle', 'searching', 'inconclusive', 'busy', 'stopped'] as const)(
     expect(search).toHaveBeenCalledTimes(1);
   },
 );
+
+it('tells an owner that the server has no retrieval service (#605)', async () => {
+  const search = vi.fn<DiscoverApi['sources']>(async () => ({
+    state: 'not_configured',
+    candidateCount: 0,
+    retryAtMs: null,
+  }));
+  render(<MovieSourceStatus profileId="p1" tmdbId={603} search={search} owner />);
+
+  expect(
+    await screen.findByText('Film retrieval is not configured on this server.'),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('button')).not.toBeInTheDocument();
+});

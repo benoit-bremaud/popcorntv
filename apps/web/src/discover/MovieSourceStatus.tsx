@@ -6,6 +6,8 @@ type Props = {
   readonly profileId: string;
   readonly tmdbId: number;
   readonly search: DiscoverApi['sources'];
+  /** An owner can act on a missing service; a viewer only learns that the film cannot play (#605). */
+  readonly owner?: boolean;
 };
 
 const labels: Record<SourceSearchState | 'failed' | 'loading', string> = {
@@ -15,14 +17,19 @@ const labels: Record<SourceSearchState | 'failed' | 'loading', string> = {
   sources_found: 'Sources found. Playback readiness is checked separately.',
   inconclusive: 'No confirmed source yet. You can check again later.',
   unsupported: 'This film cannot be matched to a source yet.',
-  not_configured: 'Source search is not configured.',
+  not_configured: 'This film cannot be played here.',
   busy: 'Source search is busy. Try again shortly.',
   stopped: 'Source search stopped. Try again later.',
   failed: 'Sources could not be checked. Try again later.',
 };
 
 /** Minimal current-sheet wiring; source discovery never advertises a playable title. */
-export function MovieSourceStatus({ profileId, tmdbId, search }: Props): React.JSX.Element {
+export function MovieSourceStatus({
+  profileId,
+  tmdbId,
+  search,
+  owner = false,
+}: Props): React.JSX.Element {
   const [state, setState] = useState<SourceSearchState | 'failed' | 'loading'>('loading');
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -43,7 +50,11 @@ export function MovieSourceStatus({ profileId, tmdbId, search }: Props): React.J
 
   return (
     <div>
-      <output>{labels[state]}</output>
+      <output>
+        {state === 'not_configured' && owner
+          ? 'Film retrieval is not configured on this server.'
+          : labels[state]}
+      </output>
       {['idle', 'searching', 'inconclusive', 'busy', 'stopped', 'failed'].includes(state) && (
         <button type="button" className="chip" onClick={() => setAttempt((value) => value + 1)}>
           Check sources again

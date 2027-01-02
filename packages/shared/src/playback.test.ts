@@ -148,6 +148,18 @@ describe('matchAudioTrack', () => {
     expect(matchAudioTrack(next, { index: 0, codec: 'aac', language: 'fre' })).toBe(1);
   });
 
+  it('keeps the chosen track when several share its language (#661)', () => {
+    const dual = [audio('und'), audio('und')];
+    expect(matchAudioTrack(dual, { index: 1, codec: 'ac3', language: 'und' })).toBe(1);
+    expect(matchAudioTrack(dual, { index: 0, codec: 'mp3', language: 'und' })).toBe(0);
+  });
+
+  it('takes the first track of the language when the chosen index has another one (#661)', () => {
+    const other = [audio('eng'), audio('fre'), audio('fre')];
+    expect(matchAudioTrack(other, { index: 0, codec: 'aac', language: 'fre' })).toBe(1);
+    expect(matchAudioTrack(other, { index: 5, codec: 'aac', language: 'fre' })).toBe(1);
+  });
+
   it('falls back to the same index without a language match, else the first', () => {
     expect(matchAudioTrack(next, { index: 1, codec: 'aac', language: 'jpn' })).toBe(1);
     expect(matchAudioTrack(next, { index: 1, codec: 'aac', language: null })).toBe(1);

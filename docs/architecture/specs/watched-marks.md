@@ -35,4 +35,5 @@ shows what it has watched.
 ## 3. Extensions
 
 - 1a. The title is watched: the viewer presses **✓ Watched**; the progress is forgotten.
-- 2a. The server refuses or is unreachable: the dialog reloads and keeps the old state.
+- 2a. The server refuses or is unreachable: the dialog keeps the old state and says that the mark was
+  not changed. It does not reload: offline, that would drop the resume offer (#294).

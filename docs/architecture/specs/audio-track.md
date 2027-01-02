@@ -17,10 +17,12 @@ The viewer picks the audio track (language) of a file with several before pressi
 - **R3** FFmpeg maps `0:a:<audioIndex>` and encodes that track by its own codec (copied when
   HLS-safe, else stereo AAC); an index past the last track falls back to the first.
 - **R4** The detail dialog shows an **Audio** select (readable language name, with the
-  code as fallback and "Track N" when missing, plus the
-  codec) when the title (a series: its first episode) has more than one track. Until the viewer
+  code as fallback and "Track N" when missing or undetermined, plus the
+  codec) when the title (a series: its first episode) has more than one track and
+  the title, or one of its episodes, can play. Until the viewer
   picks a track, every file plays its first one (direct play kept). A pick applies to every
-  Play of the dialog, Next episode included, matched by language on each file (the first
-  track of that language, else the same index, else the first).
+  Play of the dialog, Next episode included, matched on each file: the same index when it
+  has the chosen language, else the first track of that language, else the same index, else the
+  first. Two tracks with the same label also carry their number.
 - **R5** Done when `audioTracks`, the FFmpeg mapping, the forced HLS and the select have
   tests.

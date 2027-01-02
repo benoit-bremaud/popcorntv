@@ -26,6 +26,8 @@ type OpenHandler = (title: DiscoverTitle, trigger: HTMLElement) => void;
 
 type Props = {
   readonly profileId: string;
+  /** The signed-in account owns the server (#605). */
+  readonly owner?: boolean;
   /** Opens a title on disk in the library (spec R4). */
   readonly onPlayInLibrary: (mediaId: string) => void;
   /** Injected in tests; defaults to the real API. */
@@ -70,6 +72,7 @@ export function titleKey(title: Pick<DiscoverTitle, 'kind' | 'tmdbId'>): string 
 /** UC26: My list, the TMDB rows, a search, and the title sheet. */
 export function DiscoverPage({
   profileId,
+  owner,
   onPlayInLibrary,
   api = discoverApi,
   openTitle = null,
@@ -215,6 +218,7 @@ export function DiscoverPage({
           title={withLocalMatch(open, wishlist)}
           profileId={profileId}
           wishlisted={listed.has(titleKey(open))}
+          owner={owner}
           api={api}
           onWishlistChanged={() => void refreshWishlist()}
           onPlayInLibrary={onPlayInLibrary}

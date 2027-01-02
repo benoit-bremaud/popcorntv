@@ -38,7 +38,8 @@ observed on their web clients). "Keep" marks what PopCornTV adopts.
   number of items desc then name; items within a row sorted A–Z. Genre 99 never gets a
   genre row (it already is a type).
 - **Artwork**: `posterPath` / `backdropPath` are served by `GET /artwork/:file`; an item
-  without a poster shows a token-styled placeholder with its title.
+  without a poster shows a token-styled placeholder with its title. With a poster, the title is
+  under it, on two lines at most, and opens the sheet too (#382).
 
 ## 3. UC3 — Browse the catalog
 
