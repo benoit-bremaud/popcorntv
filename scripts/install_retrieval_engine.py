@@ -5,7 +5,7 @@
 The archive is an uncompressed `git archive` of the reviewed commit. Only the fixed
 `ENGINE_FILES` members are read; every other member is ignored. The tree goes to
 `/opt/popcorntv` (root, directories 0755, files 0444) through one atomic rename; an identical
-installed tree is kept, a different one is refused. The generation's lifetime package is then
+installed tree is kept, a different one is refused (`replace_retrieval_engine.py` replaces it). The generation's lifetime package is then
 built by the installed builder itself, so the printed digest is the one the engine measures.
 The helper and unit files are created exclusively, never overwritten. Nothing is enabled,
 started or reloaded, and no key, VPN file or service is touched.
@@ -33,6 +33,7 @@ import tarfile
 import tempfile
 from collections.abc import Callable, Sequence
 
+from retrieval_lifetime import exact_modes
 from retrieval_service import (
     ENGINE_FILE_LIMIT,
     ENGINE_FILES,
@@ -61,7 +62,12 @@ def _chown(path: str | int, uid: int, gid: int) -> None:
 
 def build_installed(root: Path, generation: str) -> dict[str, object]:
     """Run the installed builder, so the digest comes from the code the engine runs."""
-    builder = root / ENGINE_ROOT / "scripts/retrieval_service.py"
+    return build_tree(root / ENGINE_ROOT, generation)
+
+
+def build_tree(tree: Path, generation: str) -> dict[str, object]:
+    """Run the builder of one engine tree on its own files."""
+    builder = tree / "scripts/retrieval_service.py"
     result = subprocess.run(
         # -B: root must not leave unmeasured bytecode inside the installed tree.
         [PYTHON_PATH, "-I", "-B", str(builder), "--generation", generation],
@@ -144,27 +150,52 @@ def _write(path: Path, content: bytes, chown: Chown) -> None:
         os.close(fd)
 
 
-def _same_tree(destination: Path, files: dict[str, bytes]) -> bool:
-    expected = set(files)
-    found: set[str] = set()
-    for path in destination.rglob("*"):
+def read_tree(destination: Path) -> dict[str, bytes]:
+    """Return every file of an installed tree, or refuse one that root did not write alone."""
+    files: dict[str, bytes] = {}
+    for path in (destination, *destination.rglob("*")):
         info = os.lstat(path)
-        relative = path.relative_to(destination).as_posix()
         if stat.S_ISDIR(info.st_mode):
-            if info.st_uid != _ROOT_UID or info.st_mode & 0o022:
-                return False
+            # The engine runs as uid 1000: it must be able to enter every folder.
+            if (
+                info.st_uid != _ROOT_UID
+                or info.st_mode & 0o022
+                or info.st_mode & 0o555 != 0o555
+            ):
+                raise InstallRefusal("install_engine_unsafe")
             continue
         if (
             not stat.S_ISREG(info.st_mode)
             or info.st_uid != _ROOT_UID
             or stat.S_IMODE(info.st_mode) != 0o444
             or info.st_nlink != 1
-            or relative not in expected
-            or path.read_bytes() != files[relative]
+            or info.st_size > ENGINE_FILE_LIMIT
         ):
-            return False
-        found.add(relative)
-    return found == expected
+            raise InstallRefusal("install_engine_unsafe")
+        files[path.relative_to(destination).as_posix()] = path.read_bytes()
+    return files
+
+
+def _same_tree(destination: Path, files: dict[str, bytes]) -> bool:
+    try:
+        return read_tree(destination) == files
+    except InstallRefusal:
+        return False
+
+
+def write_tree(staging: Path, files: dict[str, bytes], chown: Chown) -> None:
+    """Fill an empty private folder, then open it for reading. The caller renames it."""
+    for relative, content in files.items():
+        target = staging / relative
+        for directory in reversed(target.relative_to(staging).parents[:-1]):
+            folder = staging / directory
+            if not folder.exists():
+                folder.mkdir(mode=0o755)
+                chown(str(folder), 0, 0)
+        _write(target, content, chown)
+    # Root-owned install directory: traversable and readable, writable by root only.
+    os.chmod(staging, 0o755)  # fmt: skip  # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions
+    chown(str(staging), 0, 0)
 
 
 def install_tree(root: Path, files: dict[str, bytes], chown: Chown) -> bool:
@@ -183,17 +214,7 @@ def install_tree(root: Path, files: dict[str, bytes], chown: Chown) -> bool:
         return False
     staging = Path(tempfile.mkdtemp(prefix=".popcorntv-", dir=parent))
     try:
-        for relative, content in files.items():
-            target = staging / relative
-            for directory in reversed(target.relative_to(staging).parents[:-1]):
-                folder = staging / directory
-                if not folder.exists():
-                    folder.mkdir(mode=0o755)
-                    chown(str(folder), 0, 0)
-            _write(target, content, chown)
-        # Root-owned install directory: traversable and readable, writable by root only.
-        os.chmod(staging, 0o755)  # fmt: skip  # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions
-        chown(str(staging), 0, 0)
+        write_tree(staging, files, chown)
         os.rename(staging, destination)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
@@ -259,6 +280,7 @@ def install_units(
         _write(root / path, content, chown)
 
 
+@exact_modes()
 def install(
     root: Path,
     archive: Path,

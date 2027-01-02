@@ -758,6 +758,12 @@ The runs on the Pi wait for the owner's qualification (#509).
 | E636-06 | Subtle: an account, a source or a server that appears while the owner types the password is refused, and nothing is replaced | Synthetic |
 | E636-07 | Subtle: a slow read of the source list is tried again, within two minutes in all | Synthetic clock |
 | E636-08 | To do by the owner: the real Internet Archive test through the VPN on the Pi, and the memory used | After #509 |
+| E643-01 | The replacement shows the new engine and its helper, keeps the old one, and the installer accepts the next generation | Real files and real builder, temporary root |
+| E643-02 | Subtle: a power cut before every rename, sync or deletion, and in the middle of the copy: the engine is whole or absent, and the same command or `restore` finishes | Simulated cut, one computer |
+| E643-03 | An open session or a running session command refuses both operations, and no start can take the lock during the change | Real lock and markers |
+| E643-04 | Subtle: a session planned with the old engine is refused by the new one, and accepted again once the old one is back | Real start check, synthetic records |
+| E643-05 | Subtle: an engine that cannot be checked is deleted only when the owner says so, and bytecode left by root is not a damage | Simulated builder and disk failures |
+| E643-06 | To do by the owner: one replacement and one return on the Pi, with real units and systemd | After the first installation (#509) |
 
 ## Client command history — #614, 2026-12-25
 

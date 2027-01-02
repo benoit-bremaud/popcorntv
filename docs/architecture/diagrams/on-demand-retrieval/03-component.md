@@ -216,6 +216,7 @@ title: cmp — Tracked retrieval lifecycle and engine installation
 flowchart LR
   subgraph Owner ["Owner-run tools on the Pi (root unless stated)"]
     Inst["[component] Engine installer (verified archive to /opt/popcorntv)"]
+    Repl["[component] Engine replacement (previous engine kept)"]
     Life["[component] Tracked retrieval lifecycle (start, stop, ordered rebuild)"]
     Setup["[component] Source set-up (uid 1000)"]
   end
@@ -230,6 +231,8 @@ flowchart LR
   Engine["[component] Native engine (see above)"]
   Docker["[component] Docker daemon"]
   Inst -->|"fixed module list, sha256"| Pkg
+  Repl -->|"engine and helper, by renames"| Pkg
+  Repl -->|"session lock"| State
   Life --> Gate
   Life --> ClientC
   Life --> ProwC
@@ -248,5 +251,7 @@ flowchart LR
   `deploy/local-retrieval/compose.json`; its pins come with the installation.
 - **Source set-up** (#636): creates the account and one source in the running Prowlarr, before the server starts
   ([sequence](02-sequence-indexer-setup.md)). It opens no port and takes no installation lock.
+- **Engine replacement** (#643): only while no session is open
+  ([sequence](02-sequence-engine-replacement.md)). It uses the archive reader and the tree writer of the installer.
 - **Installer and lifecycle never touch the VPN file**: the owner supplies it; tests double
   Docker, systemd and the filesystem.

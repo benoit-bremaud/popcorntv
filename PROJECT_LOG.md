@@ -6,6 +6,7 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
 
 ## 2027-01-02 — SQLite CVE-2026-159452 accepted until 2027-02-07
 
+- Merged: PR #666 `f98376d`, gate attested on `e170fca`.
 - The scan of the application image started to report it in Debian's `libsqlite3-0` and blocked the gate of #666 and #659.
   Debian 13 has no fix and marks it as minor.
 - The overflow is in FTS5. The application does not load that library. Its own copy in `better-sqlite3` (3.53.4) is also
@@ -22,6 +23,14 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
 - The QA pass confirmed #645, #646, #647, #650 and #302 on it. #649 and #651 need retrieval, which is off there; leaving
   full screen (#648) is left to the owner by hand.
 - It found five new defects, filed as #660 to #664, and saw eight known ones again. The owner asked to fix them all.
+
+## 2026-12-31 — #643 the installed engine can be replaced
+
+- The installer refused any other engine, so no correction could reach the Pi after the first installation.
+- `replace_retrieval_engine.py` replaces the engine while no session is open, keeps the previous one and can put it
+  back. Proposed in ADR-0053: two renames (430/500) over one folder per version (360) and a manual deletion (230).
+- A session planned with the old engine was already refused by the start: a test now proves it.
+- Not proved: the Pi (#509).
 
 ## 2026-12-31 — `js-yaml` 4.3.3 and `glob` 15.0.5 clear three more advisories
 
@@ -62,6 +71,7 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
 
 ## 2026-12-27 — #302 dotted show folders read as the show
 
+- Merged: PR #654 `278f185`, gate attested on `cb1d4ff`.
 - `The.Wire/Season.01/The.Wire.S01E01.mp4` was filed under a series named "Season 01". The scan now reads dots and
   underscores in the season folder, and `S01.E02`, like spaces.
 - A scan skipped unchanged files, so series already filed wrongly would have stayed. It now stores again a file

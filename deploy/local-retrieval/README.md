@@ -778,6 +778,39 @@ sudo python3 -I scripts/install_retrieval_engine.py --archive /tmp/popcorntv-eng
 
 The installer reads only `ENGINE_FILES` from the archive, writes `/opt/popcorntv` through one
 atomic rename, and prints the lifetime digest the engine measures. It enables and starts nothing.
+It refuses to replace another engine (`install_engine_differs`): use the next section.
+
+### Engine replacement (owner-run, as root)
+
+It is tested on a computer only, not on the Pi (#509). Close the retrieval session first: the command refuses while
+one is open. Build and copy the archive as above, and run the command from a checkout of the **same commit**:
+
+```bash
+sudo python3 -I -B scripts/replace_retrieval_engine.py replace --archive /tmp/popcorntv-engine.tar --sha256 <hex>
+```
+
+The answer gives `engine`, the digest of the installed engine, and `previous_engine`, the digest of the one kept in
+`/opt/popcorntv-previous`. Then plan a new generation and install its units with the installer above. A session planned
+before the replacement never starts: `session_package_mismatch`.
+
+To put the previous engine back, close the session again. Without `--engine`, the command gives the digest and changes
+nothing. With it, it deletes the engine installed now:
+
+```bash
+sudo python3 -I -B scripts/replace_retrieval_engine.py restore --engine <previous_engine>
+```
+
+| Answer | What to do |
+|---|---|
+| `engine_missing: true` | The command was cut between two renames, and nothing can start. Run it again, or run `restore`. |
+| `replace_session_open` | Close the session first. |
+| `session_busy` | Another session command runs. Wait for its end. |
+| `install_archive_member_invalid`, `replace_engine_incomplete` | The checkout and the archive are not of the same commit. Nothing changed. |
+| `replace_confirmation_required` | `restore` needs the digest given in `previous_engine`. |
+| `replace_previous_unusable` | No whole previous engine is kept. Use `replace` with its archive. |
+| `replace_helper_unsafe` | `/usr/local/libexec/popcorntv/retrieval-lifetime.py` is not a file of root. Find out why before anything else. |
+| `replace_engine_damaged` | The installed engine could not be checked. Nothing changed. Run it again. If it comes back, add `--delete-damaged`: this engine is then deleted, not kept as previous. |
+| Any other reason | Run it again. If it comes back, stop there and report it. |
 
 ### Facts not measured honestly yet
 
@@ -974,8 +1007,8 @@ folders of the [tracked lifecycle](#pi-tracked-lifecycle-adr-0053) and
 One owner command creates the Prowlarr account and adds Internet Archive. It opens no page and no port. It was tested
 offline on the AMD64 image only, not on the Pi, through the VPN or with the real source.
 
-1. Before the first engine installation, check that `/opt/popcorntv` does not exist. The installer refuses to replace
-   another engine tree, so the installed commit must already contain this command.
+1. Check that the installed engine contains this command. If it is older, [replace it](#engine-replacement-owner-run-as-root)
+   first.
 2. Start a session with no film. Leave the staging server stopped.
 3. In a terminal, as uid 1000 and without `sudo`:
 
