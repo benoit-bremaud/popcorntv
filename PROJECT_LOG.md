@@ -13,6 +13,8 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
 - Owner decision (MCDA A in #666 425, B own PR 330, C wait 265): accept this CVE for `libsqlite3-0` only. Re-check with #116.
 - The waiver file makes the gate rebuild the discovery images, and a scan ahead of it found CVE-2026-154739 and
   CVE-2026-154740 in Alpine's `sqlite-libs` of Radarr and Prowlarr. Alpine has the fix: both pin `3.54.1-r2`, no waiver.
+- Radarr also moves to `krb5-libs` `1.22.5-r0`: Alpine no longer serves `1.22.4-r0`. The retrieval Prowlarr uses the same
+  recipe under an unchanged tag: rebuild it before its next start.
 
 ## 2026-12-31 — Staging runs `278f185`, QA pass done
 

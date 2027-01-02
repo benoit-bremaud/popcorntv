@@ -325,7 +325,8 @@ The same change repins Prowlarr to nightly `3.2.1.5868-ls39`
 `sqlite-libs=3.54.1-r1` to the Radarr runtime layer, for the .NET 10.0.15 and Alpine HIGH
 findings both images carried; no waiver added. On 2026-12-24 (#600) Prowlarr moves to nightly `3.3.0.5894-ls41`
 (tag `popcorntv-prowlarr:3.3.0.5894-libxml2r5`), which has the corrected YamlDotNet. On 2027-01-02 both
-layers pin `sqlite-libs=3.54.1-r2` for CVE-2026-154739 and CVE-2026-154740; no waiver added. The Radarr and ingress tags and the package
+layers pin `sqlite-libs=3.54.1-r2` for CVE-2026-154739 and CVE-2026-154740, and Radarr moves to
+`krb5-libs=1.22.5-r0` (`1.22.4-r0` is no longer served); no waiver added. The Radarr and ingress tags and the package
 label are unchanged, so an image built before one of these package changes still passes the label check: the HIGH/CRITICAL
 image scan before every start is the control that refuses it. `apk add` runs without
 `--upgrade`, so only the pinned packages move.
