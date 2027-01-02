@@ -248,7 +248,11 @@ def test_an_open_session_refuses_both_operations(bench: Bench) -> None:
     token = uuid4().hex
     marker = bench.root / store._DIRECTORY / f"{token}.issued-{'a' * 16}"
     write_private(marker, "")
-    for operation in (bench.replace, lambda: bench.restore(str(replaced["engine"]))):
+    operations: tuple[Callable[[], object], ...] = (
+        bench.replace,
+        lambda: bench.restore(str(replaced["engine"])),
+    )
+    for operation in operations:
         with pytest.raises(installer.InstallRefusal, match="replace_session_open"):
             operation()
     assert bench.shows(bench.engine, NEW)
