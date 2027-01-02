@@ -4,6 +4,14 @@ Chronological operational logbook (newest first). Complements `git log` with the
 context: merged PRs, decisions, tags, infra events. Not a release changelog — that is
 `CHANGELOG.md`. Entries before 2026-10-24 #27 use the former name, Popcorno.
 
+## 2027-01-02 — SQLite CVE-2026-159452 accepted until 2027-02-07
+
+- The scan of the application image started to report it in Debian's `libsqlite3-0` and blocked the gate of #666 and #659.
+  Debian 13 has no fix and marks it as minor.
+- The overflow is in FTS5. The application does not load that library. Its own copy in `better-sqlite3` (3.53.4) is also
+  older than the fixed 3.55.0, but the application creates no FTS5 table: #529 follows that copy.
+- Owner decision (MCDA A in #666 425, B own PR 330, C wait 265): accept this CVE for `libsqlite3-0` only. Re-check with #116.
+
 ## 2026-12-31 — Staging runs `278f185`, QA pass done
 
 - The owner updated the Pi staging to `278f185` (`main`), which brings the new interface and the fixes #645 to #651 and #302.
