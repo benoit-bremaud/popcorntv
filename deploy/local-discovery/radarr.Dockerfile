@@ -54,7 +54,7 @@ FROM lscr.io/linuxserver/radarr:nightly-7.1.0.10947-ls36@sha256:943aa63178b50eb7
 # Keep the reviewed application/base; correct only the vulnerable native OS packages (#464, #472, #503).
 RUN apk add --no-cache libxml2=2.13.9-r5 \
     busybox=1.37.0-r35 busybox-binsh=1.37.0-r35 ssl_client=1.37.0-r35 \
-    libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 krb5-libs=1.22.4-r0 sqlite-libs=3.54.1-r1
+    libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 krb5-libs=1.22.4-r0 sqlite-libs=3.54.1-r2
 # Preserve the vendor's init/native OS packages, replace its complete published app.
 RUN rm -rf /app/radarr/bin && mkdir -p /app/radarr/bin
 COPY --from=backend /out/ /app/radarr/bin/

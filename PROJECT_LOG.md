@@ -11,6 +11,8 @@ context: merged PRs, decisions, tags, infra events. Not a release changelog — 
 - The overflow is in FTS5. The application does not load that library. Its own copy in `better-sqlite3` (3.53.4) is also
   older than the fixed 3.55.0, but the application creates no FTS5 table: #529 follows that copy.
 - Owner decision (MCDA A in #666 425, B own PR 330, C wait 265): accept this CVE for `libsqlite3-0` only. Re-check with #116.
+- The waiver file makes the gate rebuild the discovery images, and a scan ahead of it found CVE-2026-154739 and
+  CVE-2026-154740 in Alpine's `sqlite-libs` of Radarr and Prowlarr. Alpine has the fix: both pin `3.54.1-r2`, no waiver.
 
 ## 2026-12-31 — Staging runs `278f185`, QA pass done
 
